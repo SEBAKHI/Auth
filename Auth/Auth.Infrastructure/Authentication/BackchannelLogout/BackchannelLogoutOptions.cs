@@ -10,8 +10,19 @@ public sealed record BackchannelLogoutOptions
     /// <summary>The production limits.</summary>
     public static BackchannelLogoutOptions Default { get; } = new();
 
-    /// <summary>Notices waiting to be sent, across every application; a notice past it is dropped.</summary>
+    /// <summary>
+    /// Notices queued and not yet read, across every application; a notice past it is dropped. The
+    /// notices read and waiting in their application's lane are bounded by the same number, so at
+    /// most twice it are held in memory.
+    /// </summary>
     public int QueueCapacity { get; init; } = 10_000;
+
+    /// <summary>
+    /// Notices one application may have waiting in its lane; a notice past it is dropped. Half the
+    /// capacity, so a mass end of one application's sessions behind a receiver that hangs leaves
+    /// room for every other application's notices.
+    /// </summary>
+    public int MaxWaitingPerApplication { get; init; } = 5_000;
 
     /// <summary>Requests in flight across every application.</summary>
     public int MaxConcurrentSends { get; init; } = 8;

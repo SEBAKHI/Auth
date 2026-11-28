@@ -43,7 +43,7 @@ The SDK's bearer scheme accepts only an access token's types (`JWT`, `at+jwt`, `
 - An application that registers an address ends the session within about a second of the sign-out, instead of up to one access-token lifetime later.
 - An application on an SDK older than 2.2, or with its own validation that skips the type check, must update before it registers an address.
 - **Residual risk.**
-  - Best effort: a restart while notices are queued, a full queue (10 000 notices), or a receiver down past the retries loses the notice; the application then learns at its next refresh, as before.
+  - Best effort: a restart while notices are queued, a full queue (10 000 notices queued, and 10 000 waiting for their receivers, at most 5 000 of them for one application), or a receiver down past the retries loses the notice; the application then learns at its next refresh, as before.
   - An administrator who may edit an application can point its address at any `https` host, private networks included, and receive that application's logout tokens; the same permission already sets its redirect addresses.
   - The discovery document lists the feature while the switch is off.
   - A session whose row is missing and whose path knew only its id cannot be told (the token names a person, and nothing else does).

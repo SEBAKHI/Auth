@@ -85,7 +85,9 @@ public sealed class BackchannelLogoutDelivery : IDisposable
     /// <summary>Delivers the token, retrying as the outcome allows; never throws but on shutdown.</summary>
     public async Task DeliverAsync(BackchannelLogoutTarget target, CancellationToken stoppingToken)
     {
-        var retriesUsed = 0;
+        // Two budgets, kept apart: a 403 retry never spends one of the retries an unavailable
+        // receiver gets, and an earlier unavailable answer never takes the 403 its one retry.
+        var unavailableRetries = 0;
         var forbiddenRetried = false;
 
         for (var attempt = 1; ; attempt++)
@@ -104,17 +106,23 @@ public sealed class BackchannelLogoutDelivery : IDisposable
 
             TimeSpan? retryAfter = outcome switch
             {
-                BackchannelLogoutOutcome.Unavailable when retriesUsed < _options.RetryDelays.Count =>
-                    _options.RetryDelays[retriesUsed],
-                BackchannelLogoutOutcome.Forbidden when !forbiddenRetried && retriesUsed < _options.RetryDelays.Count =>
+                BackchannelLogoutOutcome.Unavailable when unavailableRetries < _options.RetryDelays.Count =>
+                    _options.RetryDelays[unavailableRetries],
+                BackchannelLogoutOutcome.Forbidden when !forbiddenRetried =>
                     _options.ForbiddenRetryDelay,
                 _ => null,
             };
 
             if (retryAfter is { } delay)
             {
-                retriesUsed++;
-                forbiddenRetried |= outcome == BackchannelLogoutOutcome.Forbidden;
+                if (outcome == BackchannelLogoutOutcome.Forbidden)
+                {
+                    forbiddenRetried = true;
+                }
+                else
+                {
+                    unavailableRetries++;
+                }
                 await Task.Delay(delay, _timeProvider, stoppingToken);
                 continue;
             }
@@ -127,23 +135,25 @@ public sealed class BackchannelLogoutDelivery : IDisposable
     private async Task<(BackchannelLogoutOutcome Outcome, int? Status)> AttemptAsync(
         BackchannelLogoutTarget target, CancellationToken stoppingToken)
     {
-        string token;
-        try
-        {
-            // Signed for each attempt: a new jti, and a body a strict firewall rule judges anew.
-            token = _tokens.GenerateLogoutToken(target.ApplicationCode, target.UserId, target.SessionId);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "Back-channel logout: the token for session {SessionId} of application {ApplicationId} could not be signed",
-                target.SessionId, target.ApplicationId);
-            return (BackchannelLogoutOutcome.SigningFailed, null);
-        }
-
+        // The slot first, then the token: a wait for a slot is not bounded by the attempt timeout,
+        // and a token signed before it could reach the receiver past its two-minute exp.
         await _sendSlots.WaitAsync(stoppingToken);
         try
         {
+            string token;
+            try
+            {
+                // Signed for each attempt: a new jti, and a body a strict firewall rule judges anew.
+                token = _tokens.GenerateLogoutToken(target.ApplicationCode, target.UserId, target.SessionId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex,
+                    "Back-channel logout: the token for session {SessionId} of application {ApplicationId} could not be signed",
+                    target.SessionId, target.ApplicationId);
+                return (BackchannelLogoutOutcome.SigningFailed, null);
+            }
+
             using var timeout = new CancellationTokenSource(_options.AttemptTimeout, _timeProvider);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
             using var request = new HttpRequestMessage(HttpMethod.Post, target.Address)

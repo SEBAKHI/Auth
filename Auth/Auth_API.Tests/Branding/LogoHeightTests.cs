@@ -113,8 +113,9 @@ public class LogoHeightTests
     {
         var columns = OrganizationCreationSchemaTests.DeclaredColumns(TableSource(table), table);
         // Columns later batches appended after this one (the platform's fonts: PlatformFontsTests;
-        // the hidden languages: HiddenLanguagesTests; the sign-in panel switch).
-        var later = table == "PlatformSettings" ? 6 : 0;
+        // the hidden languages: HiddenLanguagesTests; the sign-in panel switch; the application's
+        // back-channel logout address: BackchannelLogoutSchemaTests).
+        var later = table == "PlatformSettings" ? 6 : 1;
 
         columns.Should().NotBeEmpty();
         var column = columns[^(1 + later)];

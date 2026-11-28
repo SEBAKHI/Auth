@@ -513,6 +513,10 @@ public class ExchangeAuthorizationCodeCommandHandlerTests
             s => s.TerminateSessionAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        _credentialRevocationMock.Verify(
+            s => s.TerminateSessionAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

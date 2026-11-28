@@ -15,9 +15,11 @@ namespace Auth.Infrastructure.Authentication.BackchannelLogout;
 /// <remarks>
 /// <para>
 /// Best effort, in memory (ADR 0006): what is queued or waiting when the process stops is lost, and
-/// the applications learn at their next refresh. The notices waiting in lanes count against
-/// <see cref="BackchannelLogoutOptions.QueueCapacity"/> as well, so memory stays bounded however
-/// slowly a receiver answers; past it a notice is dropped, logged and counted.
+/// the applications learn at their next refresh. The notices waiting in lanes are bounded by
+/// <see cref="BackchannelLogoutOptions.QueueCapacity"/> as well, and one application's by
+/// <see cref="BackchannelLogoutOptions.MaxWaitingPerApplication"/>, so memory stays bounded however
+/// slowly a receiver answers, and one receiver cannot use up the room of the others; past either a
+/// notice is dropped, logged and counted.
 /// </para>
 /// <para>
 /// Writes one Information summary line per application per
@@ -116,7 +118,7 @@ public sealed class BackchannelLogoutSender : BackgroundService
                 lane.Running++;
                 start = true;
             }
-            else if (_waiting < _options.QueueCapacity)
+            else if (_waiting < _options.QueueCapacity && lane.Waiting.Count < _options.MaxWaitingPerApplication)
             {
                 lane.Waiting.Enqueue(target);
                 _waiting++;
@@ -151,8 +153,11 @@ public sealed class BackchannelLogoutSender : BackgroundService
             {
                 await _delivery.DeliverAsync(current, stoppingToken);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            catch (Exception) when (stoppingToken.IsCancellationRequested)
             {
+                // Shutdown, whatever surfaced it (a cancelled wait, or a disposed send slot once
+                // the container is torn down): what waits in this lane is lost, by design, and
+                // is not logged once per notice.
                 return;
             }
             catch (Exception ex)

@@ -388,6 +388,7 @@ public sealed class ConfidentialClientFlowTests : IDisposable
 
         _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
             "seeing a redeemed code is no way to end the server's session");
+        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -415,6 +416,7 @@ public sealed class ConfidentialClientFlowTests : IDisposable
         ShouldBeInvalidClient(await Exchange(code, PublicUri, assertion: null));
 
         _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -50,6 +50,7 @@ public sealed class BackchannelLogoutSenderTests : IAsyncDisposable
     private BackchannelLogoutQueue _queue = null!;
     private BackchannelLogoutSender _sender = null!;
     private BackchannelLogoutDelivery _delivery = null!;
+    private BackchannelLogoutCounters _counters = null!;
     private readonly CancellationTokenSource _stop = new();
 
     public BackchannelLogoutSenderTests()
@@ -81,7 +82,7 @@ public sealed class BackchannelLogoutSenderTests : IAsyncDisposable
         services.AddScoped(_ => sessions.Object);
         var provider = services.BuildServiceProvider();
 
-        var counters = new BackchannelLogoutCounters();
+        var counters = _counters = new BackchannelLogoutCounters();
         _queue = new BackchannelLogoutQueue(options, counters, NullLogger<BackchannelLogoutQueue>.Instance);
         var resolver = new BackchannelLogoutTargetResolver(
             provider.GetRequiredService<IServiceScopeFactory>(), options, TimeProvider.System,
@@ -288,6 +289,23 @@ public sealed class BackchannelLogoutSenderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AForbiddenThenUnavailable_KeepsItsOneRetry_AndTheTwoNetworkRetries()
+    {
+        // Two budgets: the 403 retry spends none of the retries an unavailable receiver gets.
+        Register(Crm, "CRM");
+        var answers = new ConcurrentQueue<HttpStatusCode>(
+            [HttpStatusCode.Forbidden, HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable]);
+        _receiver.Answer = _ => answers.TryDequeue(out var next) ? next : HttpStatusCode.OK;
+        await StartAsync();
+
+        _queue.TryEnqueue(new BackchannelLogoutNotice(Guid.NewGuid(), Guid.NewGuid(), Crm));
+
+        await Eventually(() => _receiver.Calls.Count == 4, "one 403 retry, then two network retries");
+        await Task.Delay(200);
+        _receiver.Calls.Should().HaveCount(4);
+    }
+
+    [Fact]
     public async Task AForbiddenTwice_IsRefused_AfterOneRetry()
     {
         Register(Crm, "CRM");
@@ -359,6 +377,26 @@ public sealed class BackchannelLogoutSenderTests : IAsyncDisposable
         await Eventually(() => _receiver.Calls.Any(c => c.Uri.Host == "shop.example.com"), "the other application", 1000);
         (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(1));
         _receiver.MaxInFlight("crm.example.com").Should().Be(2, "at most two requests to one application at once");
+    }
+
+    [Fact]
+    public async Task OneApplicationsWaitingNotices_CannotUseUpTheRoomOfTheOthers()
+    {
+        Register(Crm, "CRM");
+        Register(Shop, "SHOP");
+        _receiver.Hang = request => request.RequestUri!.Host == "crm.example.com";
+        await StartAsync(Fast with { AttemptTimeout = TimeSpan.FromSeconds(10), MaxWaitingPerApplication = 2 });
+
+        // Two in progress, two waiting, two over the application's waiting cap.
+        for (var i = 0; i < 6; i++)
+        {
+            _queue.TryEnqueue(new BackchannelLogoutNotice(Guid.NewGuid(), Guid.NewGuid(), Crm));
+        }
+
+        _queue.TryEnqueue(new BackchannelLogoutNotice(Guid.NewGuid(), Guid.NewGuid(), Shop));
+
+        await Eventually(() => _receiver.Calls.Any(c => c.Uri.Host == "shop.example.com"), "the other application is still told");
+        _counters.Drain().Should().ContainSingle(c => c.ApplicationId == Crm).Which.Dropped.Should().Be(2);
     }
 
     /// <summary>A platform app's own session: no application (the test helper always names one).</summary>
