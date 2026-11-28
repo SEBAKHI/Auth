@@ -59,8 +59,8 @@ public class TokenValidationSiteGuardTests
 
         signer.Should().NotContain("TokenValidationParameters");
         signer.Should().NotContain("ValidateToken(");
-        Regex.Matches(signer, @"SigningCredentials = SigningKeys\.Current\b").Count.Should().Be(2,
-            "the user token and the machine token, both read at sign time");
+        Regex.Matches(signer, @"SigningCredentials = SigningKeys\.Current\b").Count.Should().Be(3,
+            "the user token, the machine token and the logout token (OI-155 PR B2), all read at sign time");
         Regex.Matches(signer, @"SigningCredentials = (?!SigningKeys\.Current\b)").Should().BeEmpty(
             "no token is signed with credentials captured at startup");
     }
