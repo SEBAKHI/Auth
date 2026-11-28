@@ -1094,6 +1094,9 @@
   <data name="Application.InitiateLoginUriInvalid" xml:space="preserve">
     <value>登录发起 URI 必须是绝对的 https 地址（仅 localhost 允许 http），且不含片段（fragment）和用户信息。</value>
   </data>
+  <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
+    <value>后台通道注销（back-channel logout）URI 必须是绝对的 https 地址（仅 localhost 允许 http），不超过 500 个可打印 ASCII 字符，且不含片段（fragment）和用户信息。</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL长度不能超过500个字符。</value>
   </data>

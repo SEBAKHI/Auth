@@ -106,6 +106,12 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             application.SetInitiateLoginUri(request.InitiateLoginUri, request.CreatedBy);
         }
 
+        // Null or blank registers none (OI-155 PR B2): the application is not told of ended sessions.
+        if (!string.IsNullOrWhiteSpace(request.BackchannelLogoutUri))
+        {
+            application.SetBackchannelLogoutUri(request.BackchannelLogoutUri, request.CreatedBy);
+        }
+
         // Null means none: a new application is granted openid only until an
         // administrator allows more.
         if (request.AllowedScopes is not null)
@@ -157,7 +163,8 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             RedirectListChange.Between([], application.ConfidentialRedirectUris),
             RedirectListChange.Between([], application.PostLogoutRedirectUris),
             request.CreatedBy,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            BackchannelLogoutUri: LaunchAddressChange.Between(null, application.BackchannelLogoutUri));
         if (listsChanged.HasChanges)
         {
             await _publisher.Publish(listsChanged, CancellationToken.None);
@@ -187,6 +194,7 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             LogoUrl = _imageUrlComposer.Compose(application.LogoUrl),
             LogoUrlDark = _imageUrlComposer.Compose(application.LogoUrlDark),
             InitiateLoginUri = application.InitiateLoginUri,
+            BackchannelLogoutUri = application.BackchannelLogoutUri,
             ContactEmail = application.ContactEmail,
             IsActive = application.IsActive,
             AccessMode = application.AccessMode,

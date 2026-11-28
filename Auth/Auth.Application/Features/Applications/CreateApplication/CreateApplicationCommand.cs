@@ -31,6 +31,11 @@ namespace Auth.Application.Features.Applications.CreateApplication;
 /// after accepting an invitation that gave them one of its roles (OI-192). Null, absent or
 /// blank means none.
 /// </param>
+/// <param name="BackchannelLogoutUri">
+/// Where this server posts a logout token when one of the application's sessions ends
+/// (OpenID Connect Back-Channel Logout 1.0, OI-155 PR B2). Null, absent or blank means none:
+/// the application is not told.
+/// </param>
 public record CreateApplicationCommand(
     string Code,
     string Name,
@@ -52,7 +57,8 @@ public record CreateApplicationCommand(
     string? LogoUrlDark = null,
     IReadOnlyList<string>? PostLogoutRedirectUris = null,
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
-    string? InitiateLoginUri = null) : IRequest<ErrorOr<ApplicationDto>>
+    string? InitiateLoginUri = null,
+    string? BackchannelLogoutUri = null) : IRequest<ErrorOr<ApplicationDto>>
 {
     /// <summary>
     /// The ID of the user creating this application (for audit).

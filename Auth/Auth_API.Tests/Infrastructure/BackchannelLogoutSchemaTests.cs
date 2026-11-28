@@ -1,0 +1,43 @@
+using Auth_API.Tests.Helpers;
+
+namespace Auth_API.Tests.Infrastructure;
+
+/// <summary>
+/// Pins the shape of OI-155 PR B2's schema change: <c>Applications.BackchannelLogoutUri</c>, published
+/// BEFORE the API that reads it (every application read selects it). Appended last and nullable with
+/// no default, so the DACPAC publish is a plain <c>ALTER TABLE … ADD</c>; an API built before it
+/// names its columns and never reads it (TB2-9), and a row without it is an application that is told
+/// nothing.
+/// </summary>
+public class BackchannelLogoutSchemaTests
+{
+    private static string TableSource() =>
+        File.ReadAllText(Directory.GetFiles(
+                Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Tables"),
+                "Applications.sql",
+                SearchOption.AllDirectories)
+            .Should().ContainSingle().Subject);
+
+    [Fact]
+    public void TheColumn_IsLast_AfterTheLogoHeight_AndNullableWithoutADefault()
+    {
+        var columns = OrganizationCreationSchemaTests.DeclaredColumns(TableSource(), "Applications");
+
+        columns.Should().HaveCountGreaterThan(2);
+        columns.Select(c => c.Name).TakeLast(2).Should().Equal(["LogoHeightPx", "BackchannelLogoutUri"],
+            "it is appended, so the publish does not rebuild the table");
+        columns.Single(c => c.Name == "BackchannelLogoutUri").Definition.Should().MatchRegex(@"^NVARCHAR\(500\)\s+NULL$");
+    }
+
+    [Fact]
+    public void EveryApplicationRead_NamesItsColumns_SoAnOlderApiNeverMeetsTheNewOne()
+    {
+        // TB2-9: an API from before this change selects named columns, never *, so the new column
+        // is invisible to it; this one reads it in every SELECT of the repository.
+        var repository = File.ReadAllText(Path.Combine(
+            ApiSourceScan.SolutionDirectory(), "Auth.Infrastructure", "Persistence", "ApplicationRepository.cs"));
+
+        repository.Should().NotContain("SELECT *");
+        repository.Should().Contain("[BackchannelLogoutUri]");
+    }
+}

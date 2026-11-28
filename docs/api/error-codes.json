@@ -155,6 +155,12 @@
       "pointer": "#/theme"
     },
     {
+      "code": "Application.BackchannelLogoutUriInvalid",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/backchannelLogoutUri"
+    },
+    {
       "code": "Application.BaseUrlTooLong",
       "status": 400,
       "source": "catalog",

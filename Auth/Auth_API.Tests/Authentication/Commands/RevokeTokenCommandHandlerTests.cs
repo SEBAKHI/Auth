@@ -194,7 +194,7 @@ public sealed class RevokeTokenCommandHandlerTests : IDisposable
         result.IsError.Should().BeFalse();
         _credentialRevocationMock.Verify(
             c => c.TerminateSessionAsync(
-                sessionId, It.IsAny<Guid?>(), TokenRevocationReasons.RevocationRequested, It.IsAny<CancellationToken>()),
+                sessionId, It.IsAny<Guid?>(), TokenRevocationReasons.RevocationRequested, SessionEndOrigin.ThisApplication, It.IsAny<CancellationToken>()),
             Times.Once());
     }
 
@@ -288,7 +288,7 @@ public sealed class RevokeTokenCommandHandlerTests : IDisposable
             r => r.GetByTokenHashAsync(FakeCredentialHasher.CandidatesOf("hash:refresh-token-value"), cancellation.Token), Times.Once());
         _credentialRevocationMock.Verify(
             c => c.TerminateSessionAsync(
-                sessionId, revokedBy, TokenRevocationReasons.RevocationRequested, CancellationToken.None),
+                sessionId, revokedBy, TokenRevocationReasons.RevocationRequested, SessionEndOrigin.ThisApplication, CancellationToken.None),
             Times.Once());
         _credentialRevocationMock.VerifyNoOtherCalls();
         // The service revokes the session's refresh tokens, this one included.

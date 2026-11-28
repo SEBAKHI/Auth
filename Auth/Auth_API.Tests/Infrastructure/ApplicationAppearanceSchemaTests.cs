@@ -28,9 +28,10 @@ public class ApplicationAppearanceSchemaTests
     {
         var names = OrganizationCreationSchemaTests.DeclaredColumns(TableSource()).Select(c => c.Name).ToList();
 
-        // Only a later batch follows them: the logo height on the sign-in pages (LogoHeightTests).
-        names.Should().HaveCountGreaterThan(4);
-        names.TakeLast(4).Should().Equal(["AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx"],
+        // Only later batches follow them: the logo height on the sign-in pages (LogoHeightTests), and
+        // the back-channel logout address (BackchannelLogoutSchemaTests).
+        names.Should().HaveCountGreaterThan(5);
+        names.TakeLast(5).Should().Equal(["AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri"],
             "they are appended, so the publish does not rebuild the table");
     }
 

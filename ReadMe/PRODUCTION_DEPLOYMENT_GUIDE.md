@@ -3898,6 +3898,40 @@ without an `Origin`) refreshes as before. `refresh_expires_in` keeps counting
   is refused). The application must renew its access token once it expires; an application whose token
   validation allows a long clock skew renews later, so wait past that skew.
 
+**Back-channel logout (OI-155 PR B2).** When a person's session in an application ends here (a sign-out,
+an administrator, a password change, a forgotten device, the concurrent-session limit, the application's
+sessions ended), the Auth API posts a signed logout token (OpenID Connect Back-Channel Logout 1.0) to the
+address the application registered, so an application that validates its access tokens itself ends the
+session within about a second instead of at its next refresh. Nothing is sent to an application that has
+no address, so nothing changes at the deploy until an application registers one. Delivery is best effort
+and in memory: a restart with notices queued, a full queue, or a receiver down past the retries loses the
+notice, and the application then learns at its next refresh. The decision is
+`docs/adr/0007-backchannel-logout.md`; what an application builds is in the integration guide,
+«Back-channel logout».
+
+* **Order, for each existing deployment:** publish the DACPAC first, then deploy the Auth API, then the
+  console (the new field, switch and hints). The DACPAC adds one nullable column; **Generate Script** must
+  contain only `ALTER TABLE [dbo].[Applications] ADD [BackchannelLogoutUri] NVARCHAR (500) NULL`. The new
+  API reads that column in every application read, so an API deployed before the DACPAC fails every
+  application read: if that happens, publish the DACPAC at once. An older API on the new column works as
+  before.
+* **Outbound access:** the Auth API's server now makes HTTPS requests to the addresses administrators
+  register. Allow outbound HTTPS from it to each application's receiver; it connects to no loopback,
+  link-local or metadata address (outside a development installation), uses no proxy and follows no
+  redirect. Private network addresses are allowed.
+* **Each application that wants it:** update to SDK 2.2 (or add the token type check to its own token
+  validation), deploy its receiver, then register the receiver's address in the console (the
+  application's **Back-channel logout URI**). In that order: before the type check, a logout token would
+  pass that application's bearer validation.
+* **Rollback:** for one application, clear its address; for every application, switch
+  `BackchannelLogoutEnabled` off in the console (no redeploy; notices already queued are dropped). Full
+  rollback: the previous API; the column stays, unused.
+* **Check after the deploy (it can fail):** register a test receiver's address on one application; sign
+  in to that application and to the console in one browser; sign out of the console. One POST arrives at
+  the receiver within a few seconds, with a `logout_token` that verifies against `/.well-known/jwks.json`
+  and whose `sid` is the `sid` of the application's access token. The API's log shows one
+  "Back-channel logout to application … Delivered" line. With the switch off, nothing arrives.
+
 * **Settings** (System settings → Access → Identity provider (SSO), «إعدادات النظام» › «الوصول» ›
   «موفر الهوية (SSO)»; hot, no restart):
   * `IdpSessionLifetimeDays` — 7, unchanged; now the lifetime of a session signed in with «Stay signed
@@ -3945,6 +3979,10 @@ without an `Origin`) refreshes as before. `refresh_expires_in` keeps counting
     sessions end with their SSO session» above). Read on every refresh and on every sign-in that replaces
     a browser's session; off is the rollback, with no redeploy and no DACPAC. Independent of
     `SingleLogoutEnabled`.
+  * `BackchannelLogoutEnabled` (OI-155 PR B2) — on by default («الإشعار الخلفي بالخروج (back-channel
+    logout)»): logout tokens are posted to the applications that registered an address (see «Back-channel
+    logout» above). Read at every send; off is the rollback for every application at once, with no
+    redeploy; queued notices are then dropped. The discovery document lists the feature either way.
 * **Database:** the DACPAC adds four nullable columns and one procedure parameter. Click **Generate
   Script** and read it before publishing ([Phase 2, Step 3](#step-3--publish)). It must contain only:
   * `ALTER TABLE [dbo].[IdpSessions] ADD [IsPersistent] BIT NULL, [LastActivityAt] DATETIME2 NULL`

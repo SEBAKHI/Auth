@@ -246,6 +246,18 @@ public class IdentityProviderSettings
     public bool ApplicationSessionsEndWithSsoSession { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets whether this server tells an application, at the address it registered,
+    /// that one of its sessions ended (OpenID Connect Back-Channel Logout 1.0, OI-155 PR B2):
+    /// a signed logout token is posted for every session a sign-out, an administrator, a
+    /// password change or any other end of a person's sessions ended, so an application that
+    /// validates its access tokens itself signs the person out at once instead of at its next
+    /// refresh. On by default: nothing is sent until an application registers an address.
+    /// Read at every send, so turning it off is the rollback for every application at once,
+    /// with no redeploy; notifications already queued are then dropped.
+    /// </summary>
+    public bool BackchannelLogoutEnabled { get; set; } = true;
+
+    /// <summary>
     /// Gets the step-up ticket lifetime as a TimeSpan, held to 1 to 60 minutes.
     /// </summary>
     /// <remarks>

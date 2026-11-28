@@ -1,0 +1,315 @@
+using Auth.Application.Configuration;
+using Auth.Application.Interfaces;
+using Auth.Domain.Entities;
+using Auth.Domain.Enums;
+using Auth.Domain.Events;
+using Auth.Domain.Interfaces.Repositories;
+using Auth.Infrastructure.Authentication;
+using Auth_API.Modules.Authentication.EventHandlers;
+using Auth_API.Tests.Helpers;
+using MediatR;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Auth_API.Tests.Authentication.BackchannelLogout;
+
+/// <summary>
+/// OI-155 PR B2 (amendment A-D5): every path of <see cref="CredentialRevocationService"/> that ends
+/// sessions publishes one <see cref="SessionsEndedEvent"/> after its writes, naming the sessions,
+/// their applications when it knows them, and who ended them (TB2-1, TB2-2, TB2-14, TB2-15); and
+/// <see cref="BackchannelLogoutEventHandler"/> turns it into notices, never for the application's
+/// own end, and never throwing.
+/// </summary>
+/// <remarks>
+/// Deliberate breaks: the handler's origin check removed (TB2-15 red); the cascade's publish
+/// removed (TB2-1 red).
+/// </remarks>
+public class SessionsEndedPublishingTests
+{
+    private readonly Mock<IUserSessionRepository> _sessions = new();
+    private readonly Mock<IRefreshTokenRepository> _tokens = new();
+    private readonly Mock<IIdpSessionRepository> _idpSessions = new();
+    private readonly Mock<IIdpSessionReader> _reader = new();
+    private readonly Mock<IPublisher> _publisher = new();
+    private readonly List<SessionsEndedEvent> _published = [];
+    private readonly CredentialRevocationService _service;
+
+    public SessionsEndedPublishingTests()
+    {
+        _tokens
+            .Setup(r => r.RevokeAllForApplicationAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _tokens
+            .Setup(r => r.RevokeForUserAndApplicationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _tokens
+            .Setup(r => r.GetLiveByIdpSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _sessions
+            .Setup(r => r.TerminateForApplicationAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _sessions
+            .Setup(r => r.TerminateForUserAndApplicationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _sessions
+            .Setup(r => r.GetActiveSessionsForUserAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _reader.Setup(r => r.IsLiveAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _publisher
+            .Setup(p => p.Publish(It.IsAny<SessionsEndedEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<SessionsEndedEvent, CancellationToken>((e, _) => _published.Add(e))
+            .Returns(Task.CompletedTask);
+
+        _service = new CredentialRevocationService(
+            _sessions.Object,
+            _tokens.Object,
+            _idpSessions.Object,
+            new Mock<ITokenBlacklistService>().Object,
+            new FakeCredentialHasher(),
+            TestHelpers.CreateOptions(new JwtSettings()),
+            _reader.Object,
+            TestHelpers.CreateOptions(new IdentityProviderSettings()),
+            _publisher.Object,
+            TimeProvider.System,
+            NullLogger<CredentialRevocationService>.Instance);
+    }
+
+    private SessionsEndedEvent TheOnlyEvent()
+    {
+        _published.Should().ContainSingle("each path publishes once");
+        _publisher.Verify(p => p.Publish(It.IsAny<SessionsEndedEvent>(), CancellationToken.None), Times.Once,
+            "after the writes, without the request's token");
+        return _published.Single();
+    }
+
+    // --- TB2-2: every path ---
+
+    [Fact]
+    public async Task EndingOneSession_PublishesItsId_ForTheSenderToRead()
+    {
+        var sessionId = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+
+        await _service.TerminateSessionAsync(sessionId, admin, "User terminated", CancellationToken.None);
+
+        var ended = TheOnlyEvent();
+        ended.Sessions.Should().Equal(new SessionEnded(sessionId, null));
+        ended.ApplicationsKnown.Should().BeFalse("only the id is known here");
+        ended.UserId.Should().BeNull();
+        ended.Origin.Should().Be(SessionEndOrigin.Elsewhere, "the overload without an origin is the person's or an administrator's");
+        ended.TriggeredBy.Should().Be(admin);
+    }
+
+    [Fact]
+    public async Task TheApplicationsOwnEnd_IsPublishedWithItsOrigin()
+    {
+        var sessionId = Guid.NewGuid();
+
+        await _service.TerminateSessionAsync(
+            sessionId, null, TokenRevocationReasonsForTest.Revoked, SessionEndOrigin.ThisApplication, CancellationToken.None);
+
+        TheOnlyEvent().Origin.Should().Be(SessionEndOrigin.ThisApplication);
+    }
+
+    [Fact]
+    public async Task EndingAPersonsSessions_PublishesEachWithItsApplication()
+    {
+        var userId = Guid.NewGuid();
+        var crm = Guid.NewGuid();
+        var withApp = TestHelpers.CreateUserSession(userId: userId, applicationId: crm);
+        var spared = TestHelpers.CreateUserSession(userId: userId);
+        _sessions
+            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([withApp, spared]);
+
+        await _service.TerminateSessionsAsync(userId, spared.Id, userId, "User terminated others", CancellationToken.None);
+
+        var ended = TheOnlyEvent();
+        ended.Sessions.Should().Equal(new SessionEnded(withApp.Id, crm));
+        ended.ApplicationsKnown.Should().BeTrue();
+        ended.UserId.Should().Be(userId);
+    }
+
+    [Fact]
+    public async Task APasswordChange_WithNothingSpared_PublishesTheSessionsItEnded()
+    {
+        var userId = Guid.NewGuid();
+        var session = TestHelpers.CreateUserSession(userId: userId);
+        _sessions
+            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([session]);
+
+        await _service.RevokeCredentialsAsync(userId, null, null, userId, "Password changed", CancellationToken.None);
+
+        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(session.Id, session.ApplicationId));
+    }
+
+    [Fact]
+    public async Task ForgettingADevice_PublishesItsSessions()
+    {
+        var userId = Guid.NewGuid();
+        var session = TestHelpers.CreateUserSession(userId: userId);
+        _sessions.Setup(r => r.GetActiveByDeviceHashAsync(userId, "device", It.IsAny<CancellationToken>())).ReturnsAsync([session]);
+
+        await _service.TerminateSessionsByDeviceAsync(userId, "device", "Device forgotten", CancellationToken.None);
+
+        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(session.Id, session.ApplicationId));
+    }
+
+    [Fact]
+    public async Task AnEvictionAtTheConcurrentLimit_PublishesTheEvictedSessions()
+    {
+        var userId = Guid.NewGuid();
+        var evicted = TestHelpers.CreateUserSession(userId: userId);
+        _sessions.Setup(r => r.TerminateBeyondLimitAsync(userId, 3, "session_limit", It.IsAny<CancellationToken>())).ReturnsAsync([evicted]);
+
+        await _service.EnforceConcurrentSessionLimitAsync(userId, 3, "session_limit", CancellationToken.None);
+
+        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(evicted.Id, evicted.ApplicationId));
+    }
+
+    [Fact]
+    public async Task EndingAnApplicationsSessions_PublishesBothTheRevokedAndTheEnded()
+    {
+        var applicationId = Guid.NewGuid();
+        var revoked = Guid.NewGuid();
+        var rowOnly = Guid.NewGuid();
+        _tokens
+            .Setup(r => r.RevokeAllForApplicationAsync(applicationId, It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([revoked]);
+        _sessions
+            .Setup(r => r.TerminateForApplicationAsync(applicationId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([revoked, rowOnly]);
+
+        await _service.TerminateApplicationSessionsAsync(applicationId, null, Guid.NewGuid(), "Access revoked", CancellationToken.None);
+
+        var ended = TheOnlyEvent();
+        ended.Sessions.Should().BeEquivalentTo([new SessionEnded(revoked, applicationId), new SessionEnded(rowOnly, applicationId)]);
+        ended.UserId.Should().BeNull("an application's sessions span people");
+    }
+
+    [Fact]
+    public async Task APathThatEndedNothing_PublishesNothing()
+    {
+        await _service.TerminateSessionsAsync(Guid.NewGuid(), null, null, "nothing", CancellationToken.None);
+
+        _published.Should().BeEmpty();
+    }
+
+    // --- TB2-1 and TB2-14: the cascade, a row missing included ---
+
+    [Fact]
+    public async Task ASingleLogout_PublishesEveryEndedSession_WithTheApplicationItsTokenNamed_RowOrNoRow()
+    {
+        var userId = Guid.NewGuid();
+        var idpSessionId = Guid.NewGuid();
+        var crm = Guid.NewGuid();
+        // A session whose UserSessions row was never written: its refresh token names it (A-D3).
+        var noRow = Guid.NewGuid();
+        var platform = Guid.NewGuid();
+        var live = new[]
+        {
+            RefreshToken.Create(userId, "h1", "j1", crm, TimeSpan.FromDays(1), null, null, sessionId: noRow, idpSessionId: idpSessionId),
+            RefreshToken.Create(userId, "h2", "j2", null, TimeSpan.FromDays(1), null, null, sessionId: platform, idpSessionId: idpSessionId),
+        };
+        _tokens
+            .SetupSequence(r => r.GetLiveByIdpSessionAsync(userId, idpSessionId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(live)
+            .ReturnsAsync([])
+            .ReturnsAsync([]);
+
+        await _service.EndSignInsBornFromIdpSessionAsync(userId, idpSessionId, "SignOut", userId);
+
+        var ended = TheOnlyEvent();
+        ended.Sessions.Should().BeEquivalentTo([new SessionEnded(noRow, crm), new SessionEnded(platform, null)]);
+        ended.ApplicationsKnown.Should().BeTrue("the token says, so a null is a platform app's own");
+        ended.UserId.Should().Be(userId);
+    }
+
+    // --- TB2-15: a failing publish changes nothing for the caller ---
+
+    [Fact]
+    public async Task APublishThatThrows_LeavesThePathsAnswerAsItWas()
+    {
+        _publisher
+            .Setup(p => p.Publish(It.IsAny<SessionsEndedEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("handler down"));
+
+        var end = () => _service.TerminateSessionAsync(Guid.NewGuid(), null, "logout", CancellationToken.None);
+
+        await end.Should().NotThrowAsync();
+        _sessions.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), "logout", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // --- The handler ---
+
+    [Fact]
+    public async Task TheHandler_QueuesEveryApplicationsSession_AndNoneOfAPlatformAppsOwn()
+    {
+        var queue = new RecordingQueue();
+        var handler = new BackchannelLogoutEventHandler(queue, NullLogger<BackchannelLogoutEventHandler>.Instance);
+        var userId = Guid.NewGuid();
+        var crm = Guid.NewGuid();
+        var appSession = Guid.NewGuid();
+
+        await handler.Handle(Event(userId, applicationsKnown: true, SessionEndOrigin.Elsewhere,
+            new SessionEnded(appSession, crm), new SessionEnded(Guid.NewGuid(), null)), CancellationToken.None);
+
+        queue.Notices.Should().Equal(new BackchannelLogoutNotice(appSession, userId, crm));
+    }
+
+    [Fact]
+    public async Task TheHandler_QueuesASessionKnownByIdOnly_ForTheSenderToRead()
+    {
+        var queue = new RecordingQueue();
+        var handler = new BackchannelLogoutEventHandler(queue, NullLogger<BackchannelLogoutEventHandler>.Instance);
+        var sessionId = Guid.NewGuid();
+
+        await handler.Handle(Event(null, applicationsKnown: false, SessionEndOrigin.Elsewhere, new SessionEnded(sessionId, null)), CancellationToken.None);
+
+        queue.Notices.Should().Equal(new BackchannelLogoutNotice(sessionId, null, null));
+    }
+
+    [Fact]
+    public async Task TheHandler_QueuesNothing_ForTheApplicationsOwnEnd()
+    {
+        var queue = new RecordingQueue();
+        var handler = new BackchannelLogoutEventHandler(queue, NullLogger<BackchannelLogoutEventHandler>.Instance);
+
+        await handler.Handle(Event(null, applicationsKnown: false, SessionEndOrigin.ThisApplication, new SessionEnded(Guid.NewGuid(), null)), CancellationToken.None);
+
+        queue.Notices.Should().BeEmpty("its refresh refused, its token revoked, its own server sign-out: it knows");
+    }
+
+    [Fact]
+    public async Task TheHandler_NeverThrows_WhenTheQueueDoes()
+    {
+        var queue = new Mock<IBackchannelLogoutQueue>();
+        queue.Setup(q => q.TryEnqueue(It.IsAny<BackchannelLogoutNotice>())).Throws(new InvalidOperationException("queue gone"));
+        var handler = new BackchannelLogoutEventHandler(queue.Object, NullLogger<BackchannelLogoutEventHandler>.Instance);
+
+        var handle = () => handler.Handle(
+            Event(Guid.NewGuid(), true, SessionEndOrigin.Elsewhere, new SessionEnded(Guid.NewGuid(), Guid.NewGuid())), CancellationToken.None);
+
+        await handle.Should().NotThrowAsync();
+    }
+
+    private static SessionsEndedEvent Event(Guid? userId, bool applicationsKnown, SessionEndOrigin origin, params SessionEnded[] sessions) =>
+        new(Guid.NewGuid(), userId, sessions, applicationsKnown, origin, null, DateTimeOffset.UtcNow);
+
+    private sealed class RecordingQueue : IBackchannelLogoutQueue
+    {
+        public List<BackchannelLogoutNotice> Notices { get; } = [];
+
+        public bool TryEnqueue(BackchannelLogoutNotice notice)
+        {
+            Notices.Add(notice);
+            return true;
+        }
+    }
+
+    private static class TokenRevocationReasonsForTest
+    {
+        public const string Revoked = "revoked by its holder";
+    }
+}

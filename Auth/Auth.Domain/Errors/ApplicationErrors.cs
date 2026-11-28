@@ -152,6 +152,12 @@ public static class ApplicationErrors
         code: "Application.InitiateLoginUriInvalid",
         description: "The initiate login URI must be an absolute https URL (http allowed for localhost only) without a fragment or user information.");
 
+    // Where this server posts logout tokens (OI-155 PR B2): the initiate-login URI's rule plus
+    // printable ASCII, and the length under the same code, since the field is new.
+    public static readonly Error BackchannelLogoutUriInvalid = Error.Validation(
+        code: "Application.BackchannelLogoutUriInvalid",
+        description: "The back-channel logout URI must be an absolute https URL (http allowed for localhost only) of at most 500 printable ASCII characters, without a fragment or user information.");
+
     public static readonly Error InitiateLoginUriTooLong = Error.Validation(
         code: "Application.InitiateLoginUriTooLong",
         description: "URL must not exceed 500 characters.");

@@ -110,6 +110,10 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         var storedInitiateLoginUri = application.InitiateLoginUri;
         var storedBaseUrl = application.BaseUrl;
 
+        // Where this server posts the application's logout tokens, as stored (OI-155 PR B2), for
+        // the audit row of the redirect allowlists: a change sends those tokens elsewhere.
+        var storedBackchannelLogoutUri = application.BackchannelLogoutUri;
+
         // Update application. The client resends the composed absolute URL it
         // last read, so the logo is normalized back to its storage key —
         // otherwise the row stores a host-bound URL that breaks the moment the
@@ -164,6 +168,13 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         if (request.InitiateLoginUri is not null)
         {
             application.SetInitiateLoginUri(request.InitiateLoginUri, request.ModifiedBy);
+        }
+
+        // The same rule for the back-channel logout address (OI-155 PR B2): null leaves it, so an
+        // older client cannot strip it; the empty string removes it.
+        if (request.BackchannelLogoutUri is not null)
+        {
+            application.SetBackchannelLogoutUri(request.BackchannelLogoutUri, request.ModifiedBy);
         }
 
         // Same rule for the allowed scopes: null leaves them as they are, so a
@@ -243,7 +254,8 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             RedirectListChange.Between(storedConfidentialRedirectUris, application.ConfidentialRedirectUris),
             RedirectListChange.Between(storedPostLogoutRedirectUris, application.PostLogoutRedirectUris),
             request.ModifiedBy,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            BackchannelLogoutUri: LaunchAddressChange.Between(storedBackchannelLogoutUri, application.BackchannelLogoutUri));
         if (listsChanged.HasChanges)
         {
             await _publisher.Publish(listsChanged, CancellationToken.None);
@@ -274,6 +286,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             LogoUrl = _imageUrlComposer.Compose(application.LogoUrl),
             LogoUrlDark = _imageUrlComposer.Compose(application.LogoUrlDark),
             InitiateLoginUri = application.InitiateLoginUri,
+            BackchannelLogoutUri = application.BackchannelLogoutUri,
             ContactEmail = application.ContactEmail,
             IsActive = application.IsActive,
             AccessMode = application.AccessMode,

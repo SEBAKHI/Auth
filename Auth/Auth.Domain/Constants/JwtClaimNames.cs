@@ -199,4 +199,10 @@ public static class JwtClaimNames
     /// Standard claim: "client_id" (RFC 9068 §2.2, RFC 8693 §4.3)
     /// </summary>
     public const string ClientId = "client_id";
+
+    /// <summary>
+    /// The events a security event token reports; on a logout token, the one member
+    /// <see cref="BackchannelLogoutTokens.EventType"/> (OpenID Connect Back-Channel Logout 1.0 §2.4).
+    /// </summary>
+    public const string Events = "events";
 }

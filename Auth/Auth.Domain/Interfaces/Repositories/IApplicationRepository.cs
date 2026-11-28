@@ -20,6 +20,14 @@ public interface IApplicationRepository
     Task<AppEntity?> GetByIdIncludingDeletedAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The back-channel logout registration of an application (OI-155 PR B2): its code, whether
+    /// it is switched on, and its address. Soft-deleted applications are excluded, so a deleted
+    /// application is told nothing.
+    /// </summary>
+    Task<Auth.Domain.ReadModels.Authentication.BackchannelLogoutRegistration?> GetBackchannelLogoutRegistrationAsync(
+        Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
     /// <see cref="GetByIdIncludingDeletedAsync"/> for several ids in one read: the
     /// applications found, soft-deleted ones included, so a list can show their names
     /// and tell which are deleted. Never for operational or credential paths.

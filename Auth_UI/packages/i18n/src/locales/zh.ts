@@ -238,6 +238,7 @@ export const zh: TranslationResources = {
     logoHeightPx: "徽标高度",
     themeEnabled: "自有外观",
     initiateLoginUri: "登录发起 URI（Initiate login URI）",
+    backchannelLogoutUri: "后台通道注销 URI",
     logoUrl: "徽标",
     maxConcurrentSessions: "并发会话上限",
     memberCount: "成员",
@@ -1047,6 +1048,8 @@ export const zh: TranslationResources = {
     baseUrlHint: "应用自身的地址，用于生成返回该应用的链接。",
     initiateLoginUri: "登录发起 URI（Initiate login URI）",
     initiateLoginUriHint: "此应用中发起其自身登录的地址。当有人接受一个授予其此应用角色的邀请后，会被发送到这里并完成登录。留空时，若此应用有重定向 URI 且基础 URL 为 https，则改为发送到基础 URL；否则停留在其所属组织的页面。必须使用 https（仅 localhost 允许 http）。",
+    backchannelLogoutUri: "后台通道注销 URI",
+    backchannelLogoutUriHint: "后台通道注销（OpenID Connect Back-Channel Logout）指本服务器在应用的某个会话结束时通知该应用的服务器：用户退出登录、管理员结束其会话、或密码被修改。签名的注销令牌会发送到此地址，应用即可立即让该用户退出，而不必等到下一次续期。只有在应用服务器会校验该令牌、且其 API 拒绝把该令牌当作凭据时才登记此地址。留空则不发送任何内容。必须使用 https（仅 localhost 允许 http）。",
     logoUrlDark: "深色模式标志 URL",
     logoUrlDarkHint: "访问者使用深色模式时代替标志显示。留空则两种模式显示同一标志。",
     logoDialogTitle: "应用标志",
@@ -2908,6 +2911,9 @@ export const zh: TranslationResources = {
       applicationSessionsEndWithSsoSession: "应用登录随 SSO 会话结束",
       applicationSessionsEndWithSsoSessionHint:
         "应用的登录与其所源自的单点登录（SSO）会话绑定：该会话结束时（登出、长时间未使用或达到最长时限），应用的下一次续期会被拒绝，用户需重新登录。使用应用即计为使用 SSO 会话，因此正在应用中工作的人会保持登录。因此，未勾选“保持登录”的登录在闲置时限内未被使用时结束，即使在使用中也会在浏览器会话最长时限时结束。默认开启。关闭即为回退：应用的登录将只在登出（单点登出开启时）或其自身过期时结束。",
+      backchannelLogoutEnabled: "后台通道注销",
+      backchannelLogoutEnabledHint:
+        "当某人在某个应用中的会话在此结束时（退出登录、管理员操作、修改密码、忘记设备），本服务器会向该应用登记的地址发送一个签名的注销令牌，应用即可立即让其退出，而不必等到下一次续期。在应用登记地址之前不会发送任何内容。尽力而为：因重启而丢失的通知，会在应用下一次续期时得知。默认开启。关闭即可一次性为所有应用回退。",
       applicationMfaEnforcement: "应用程序双因素强制",
       applicationMfaEnforcementHint:
         "当应用程序要求双因素身份验证（2FA）而登录未证明时，服务器的做法。仅影响管理员勾选了“强制双重认证”的应用程序。监视：不阻止任何人；服务器记录本会被阻止的人（app-mfa.would-require）。强制：用户会被送回以第二因素登录；如果账户没有验证器应用，则先进入设置页面（/two-factor/required），然后继续进入该应用程序；从未证明过这一点的应用程序会话将在下次续期时结束。“监视”即回滚方式。",

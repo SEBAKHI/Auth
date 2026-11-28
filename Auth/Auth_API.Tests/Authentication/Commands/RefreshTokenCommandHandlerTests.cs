@@ -3,6 +3,7 @@ using Auth.Application.DTOs;
 using Auth.Application.Features.Authentication.RefreshToken;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
+using Auth.Domain.Enums;
 using Auth.Domain.Entities;
 using Auth.Domain.Errors;
 using Auth.Domain.Events;
@@ -2371,7 +2372,7 @@ public class RefreshTokenCommandHandlerTests
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code, "a final refusal: the application signs the person in again");
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, CancellationToken.None),
+            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication, CancellationToken.None),
             Times.Once());
         _refreshTokenRepositoryMock.Verify(
             r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()),
@@ -2395,7 +2396,7 @@ public class RefreshTokenCommandHandlerTests
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never());
         _refreshTokenRepositoryMock.Verify(
             r => r.UpdateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never(),
@@ -2434,7 +2435,7 @@ public class RefreshTokenCommandHandlerTests
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code, "a final refusal: the app lands on its sign-in page");
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, CancellationToken.None),
+            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication, CancellationToken.None),
             Times.Once());
         _refreshTokenRepositoryMock.Verify(
             r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()),
@@ -2468,7 +2469,7 @@ public class RefreshTokenCommandHandlerTests
         ArrangeIdpSessionLive(idpSessionId, live: false);
         _credentialRevocationMock
             .Setup(s => s.TerminateSessionAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database down"));
 
         var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);

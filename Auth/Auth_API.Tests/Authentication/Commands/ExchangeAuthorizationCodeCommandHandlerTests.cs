@@ -854,7 +854,7 @@ public class ExchangeAuthorizationCodeCommandHandlerTests
         result.IsError.Should().BeTrue("no tokens leave for a sign-in whose browser signed out meanwhile");
         result.FirstError.Code.Should().Be(AuthErrors.AuthorizationCodeInvalid.Code);
         _credentialRevocationMock.Verify(
-            r => r.TerminateSessionAsync(issued, userId, TokenRevocationReasons.SingleLogout, CancellationToken.None), Times.Once);
+            r => r.TerminateSessionAsync(issued, userId, TokenRevocationReasons.SingleLogout, SessionEndOrigin.ThisApplication, CancellationToken.None), Times.Once);
         _authorizationCodeRepositoryMock.Verify(
             r => r.RecordIssuedSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }

@@ -1094,6 +1094,9 @@
   <data name="Application.InitiateLoginUriInvalid" xml:space="preserve">
     <value>لاگ اِن شروع کرنے کا URI ایک مکمل https URL ہونا چاہیے (http صرف localhost کے لیے)، بغیر fragment اور بغیر صارف کی معلومات (user information) کے۔</value>
   </data>
+  <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
+    <value>بیک چینل لاگ آؤٹ (back-channel logout) URI ایک مکمل https URL ہونا چاہیے (http صرف localhost کے لیے)، زیادہ سے زیادہ 500 قابلِ طباعت ASCII حروف کا، بغیر fragment اور بغیر صارف کی معلومات (user information) کے۔</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL ۵۰۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
   </data>

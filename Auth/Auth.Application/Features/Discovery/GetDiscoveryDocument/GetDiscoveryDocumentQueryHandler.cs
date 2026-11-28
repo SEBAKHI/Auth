@@ -77,7 +77,12 @@ public class GetDiscoveryDocumentQueryHandler
             // instead of sign-in when the browser has no session.
             PromptValuesSupported = ["login", "none", "create"],
             // ui_locales on authorize and end-session: the accounts pages' languages.
-            UiLocalesSupported = Languages.Supported
+            UiLocalesSupported = Languages.Supported,
+            // OI-155 PR B2: a logout token is posted to each application that registered a
+            // back-channel logout address, and it always carries sid. There is no ID token here,
+            // so that sid is the sid of the application's access tokens of the ended session.
+            BackchannelLogoutSupported = true,
+            BackchannelLogoutSessionSupported = true
         };
 
         return Task.FromResult<ErrorOr<DiscoveryDocumentDto>>(document);

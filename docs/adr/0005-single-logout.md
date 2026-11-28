@@ -75,10 +75,10 @@ What the person sees: without "Stay signed in", an application's sign-in ends af
 ## Consequences
 
 - **The platform's own apps** (console, accounts) see the sign-out at once: their API reads the session blacklist.
-- **An application** validates its access tokens itself (the SDK does) and learns at its next refresh, which is refused, at most one access-token lifetime later (`Jwt:AccessTokenLifetimeMinutes`, 15 by default). Introspection shortens that window for an application that asks (§3, as amended); Back-Channel Logout will, for an application that registers an address.
+- **An application** validates its access tokens itself (the SDK does) and learns at its next refresh, which is refused, at most one access-token lifetime later (`Jwt:AccessTokenLifetimeMinutes`, 15 by default). Introspection shortens that window for an application that asks (§3, as amended); Back-Channel Logout closes it for an application that registers an address ([ADR 0007](0007-backchannel-logout.md)).
 - **A server-side application's sign-out can answer `sso_session_ended: true` where it answered `false` before** (ADR 0004 §4): when the same person signed in again in that browser after their SSO session went idle, the application's chain moved to the new session, so the sign-out ends the browser's current session. The answer is right: that session did end. *With §10's switch on this case no longer arises:* nothing moves from a session that went idle.
 - **Residual risk.**
-  - That window, until an application can be notified at the sign-out (Back-Channel Logout, below).
+  - That window, for an application that has not registered a back-channel logout address ([ADR 0007](0007-backchannel-logout.md)).
   - *Superseded by §10 while its switch is on:* a session that idles out or reaches its maximum ended no application (by decision D-155-1 (a)). Under §10 it ends them at their next refresh, so the timing cases above last at most one access-token lifetime, after which the refresh is refused anyway.
   - `refresh_expires_in`, and a rotated refresh token's own expiry, still count `Jwt:RefreshTokenLifetimeDays`, although under §10 the chain ends at the SSO session's maximum at the latest. It is an upper bound: an application that schedules by it is refused earlier, which it must already handle.
   - Chains issued before OI-154 carry no link and end at their own expiry.
@@ -91,7 +91,7 @@ What the person sees: without "Stay signed in", an application's sign-in ends af
 
 ## Alternatives considered
 
-- **OpenID Connect Back-Channel Logout 1.0 now** (a signed logout token posted to each application's registered address). Closes the window for applications that validate locally, at the cost of a schema column, a console field, a signer, an outbound sender with its SSRF surface, and a receiver in each application. Decided as the next step (owner decision D-155-2 (a)); the service method returns the ended sessions so it can attach to exactly them.
+- **OpenID Connect Back-Channel Logout 1.0 now** (a signed logout token posted to each application's registered address). Closes the window for applications that validate locally, at the cost of a schema column, a console field, a signer, an outbound sender with its SSRF surface, and a receiver in each application. Decided as the next step (owner decision D-155-2 (a)), and built in PR B2: [ADR 0007](0007-backchannel-logout.md).
 - **OpenID Connect Front-Channel Logout 1.0** (hidden frames on the signed-out page). Browsers partition or block the third-party cookies those frames depend on, so it often ends nothing. Rejected.
 - **Refuse an application's refresh once its SSO session is not live** (Keycloak's SSO Session Idle and Max applied to clients). Also ends applications on idle and lifetime ends, which cannot be told apart from a sign-out, and bounds every application's session by them. Offered as D-155-1 (b), not chosen at first; chosen later as the tree model (D-155-9, §10), with the application's own refreshes counting as uses so a session in use does not idle out.
 

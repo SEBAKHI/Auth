@@ -65,6 +65,10 @@ CREATE TABLE [dbo].[Applications]
     -- area it takes on the page, never the image. NULL = none chosen, the shipped default
     -- (LogoHeights in Auth.Domain). Declared last for the same reason as LogoUrlDark.
     [LogoHeightPx] INT NULL,
+    -- Where this server posts a logout token when one of the application's sessions ends
+    -- (OpenID Connect Back-Channel Logout 1.0, OI-155 PR B2). NULL = the application is not told.
+    -- Declared last for the same reason as LogoUrlDark.
+    [BackchannelLogoutUri] NVARCHAR(500) NULL,
 
     CONSTRAINT [PK_Applications] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Applications_Code] UNIQUE ([Code]),

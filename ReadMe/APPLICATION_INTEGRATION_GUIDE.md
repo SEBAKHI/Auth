@@ -579,9 +579,11 @@ and AuthSystem's own API refuses the access tokens of that session.
 - An access token your application already holds stays valid until it expires, at most one access token
   lifetime later (`Jwt:AccessTokenLifetimeMinutes`, 15 by default): your application validates it itself
   (the SDK does). Your server can shorten this by asking: [introspection](#introspection-is-this-token-still-active)
-  answers `active: false` for your own token from the sign-out on. A notification sent to your server at the sign-out
-  (OpenID Connect Back-Channel Logout), which closes that window for an application that registers an
-  address, is not offered yet.
+  answers `active: false` for your own token from the sign-out on.
+- At once, when your application registered a back-channel logout address: AuthSystem posts a signed
+  logout token to your server within about a second of the sign-out, and your server ends the matching
+  session. See [Back-channel logout](#back-channel-logout-being-told-when-a-session-ends). Delivery is
+  best effort, so the refused refresh above stays your backstop.
 
 **A sign-in that finishes after the sign-out.** A code your application redeems after the AuthSystem
 session it was issued from has ended is refused with `Auth.AuthorizationCodeInvalid`, and no tokens are
@@ -626,6 +628,93 @@ only the AuthSystem session, and your session ends at its next refresh if
 *In code:* `EndSignInsBornFromIdpSessionAsync` in
 `Auth/Auth.Infrastructure/Authentication/CredentialRevocationService.cs`; the decision is
 `docs/adr/0005-single-logout.md`.
+
+### Back-channel logout: being told when a session ends
+
+Back-channel logout (OpenID Connect Back-Channel Logout 1.0) means AuthSystem tells your **server**,
+server to server, that one of your application's sessions ended, instead of your application finding
+out at its next refresh. Without it, an access token your application already holds keeps working for
+up to one access token lifetime after a sign-out (15 minutes by default). With it, your server ends the
+session within about a second.
+
+**When AuthSystem tells you.** Whenever it ends a session of your application that it did not end at
+your own request: a sign-out in the person's browser (single logout, above), the person ending a
+session from their session list, an administrator ending a user's sessions, a password change, a
+forgotten device, the concurrent session limit, and your application's sessions ended by a change to
+who may sign in. It does not tell you about an end your application asked for itself (a refused
+refresh, a token you revoked, your own [sign-out from your server](#signing-out-from-your-server-server_end_session_endpoint)),
+which you already know from the answer. It sends nothing for a switched-off or deleted application,
+and nothing when a session merely expires. The discovery document says
+`backchannel_logout_supported: true` and `backchannel_logout_session_supported: true`.
+
+**Turning it on, in this order.**
+
+1. Update your application to **SDK 2.2** or later, or add the type check below to your own token
+   validation. Do this first: the logout token carries your application's audience and AuthSystem's
+   signature, so an API that does not check the token type would accept it as a bearer token until
+   it expires (two minutes). SDK 2.2's bearer scheme accepts only the types of an access token
+   (`JWT`, `at+jwt`, `application/at+jwt`) and refuses `logout+jwt`.
+2. Build and deploy the receiver (below).
+3. In the console, open the application and set **Back-channel logout URI** to the receiver's address:
+   absolute `https` (`http` only on `localhost`, `127.0.0.1` or `[::1]`, for development), no
+   fragment, no user information, printable ASCII, at most 500 characters. An empty field turns it
+   off for your application. In the API it is `backchannelLogoutUri` on the application (null on an
+   update leaves it as it is, the empty string removes it).
+
+**What arrives.** A `POST` with `Content-Type: application/x-www-form-urlencoded` and one field,
+`logout_token`, a JWT signed with AuthSystem's current key (RS256, header `typ: logout+jwt` and
+`kid`). Its claims:
+
+| Claim | Value |
+|-------|-------|
+| `iss` | AuthSystem's issuer, as in your access tokens |
+| `aud` | your application's code (`client_id`) |
+| `iat`, `exp` | when it was signed; `exp` is `iat` plus 120 seconds |
+| `jti` | a new GUID on every attempt |
+| `sub` | the person's id, as in your access tokens |
+| `sid` | the ended session: the `sid` of the access tokens of that session |
+| `events` | `{"http://schemas.openid.net/event/backchannel-logout": {}}` |
+
+There is no `nonce`. AuthSystem issues no ID token, so match `sid` against the `sid` of the access
+tokens you keep for each session.
+
+**The receiver.** One anonymous endpoint, `POST` only:
+
+1. Read `logout_token` from the form. Missing or empty: answer `400`.
+2. Verify it with the keys from `jwks_uri` (the same set your bearer scheme uses), RS256 only, and
+   check: `typ` is `logout+jwt`; `iss` is AuthSystem's issuer; `aud` is your code; `iat` is within a
+   few minutes of now and `exp` has not passed; `events` holds the member above; `nonce` is absent;
+   `sid` is present. Any failure: answer `400`.
+3. Refuse a `jti` you have already seen before its `exp` (keep each for its two minutes).
+4. End your local session (or sessions) whose stored access-token `sid` equals the token's `sid`.
+   Finding none is not an error: the session may already have ended.
+5. Answer `200` (or `204`) with `Cache-Control: no-store`. Never redirect: a `3xx` is a failure.
+
+And everywhere else in your application, refuse a `typ: logout+jwt` token as a bearer token (step 1).
+
+**Delivery.** Best effort, from AuthSystem's memory: each attempt allows 5 seconds; a network error, a
+timeout, a `5xx` or a `429` is retried twice (after about 5 and 30 seconds), each time with a fresh
+token; a `403` is retried once after about 5 seconds, since a web application firewall in front of
+your receiver may have refused one particular token (a strict rule on `--` in a form body matches
+about one token in six); any other `4xx` and every `3xx` are not retried. At most two notices to your
+application are in progress at a time, so a slow receiver delays only your own. A notice is lost when
+AuthSystem restarts before sending it, when its queue is full, or when your receiver stays down past
+the retries: your application then learns at its next refresh, as without back-channel logout. If
+your receiver sits behind a firewall, exclude its path from rules that inspect form bodies.
+
+**Addresses AuthSystem will not call.** Every address the host resolves to is checked when the
+connection is made: loopback (outside a development installation), link-local addresses and cloud
+metadata services, and the other special-purpose ranges are refused, no proxy is used, and no
+redirect is followed. Private network addresses are allowed, since an application's server often
+lives on one.
+
+A deployment can switch back-channel logout off for every application at once
+(`IdentityProvider:BackchannelLogoutEnabled`); nothing is then sent, while the discovery document still
+lists the feature.
+
+*In code:* `Auth/Auth.Infrastructure/Authentication/BackchannelLogout/` (the queue, the sender and its
+delivery), `OutboundAddressGuard` in `Auth/Auth.Infrastructure/Security/`, and `GenerateLogoutToken` in
+`JwtTokenService`; the decision is `docs/adr/0007-backchannel-logout.md`.
 
 ### Let a user create their organization from your application
 

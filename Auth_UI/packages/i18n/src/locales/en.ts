@@ -242,6 +242,7 @@ export const en = {
     logoHeightPx: "Logo height",
     themeEnabled: "Own appearance",
     initiateLoginUri: "Initiate login URI",
+    backchannelLogoutUri: "Back-channel logout URI",
     logoUrl: "Logo",
     maxConcurrentSessions: "Maximum concurrent sessions",
     memberCount: "Members",
@@ -1084,6 +1085,8 @@ export const en = {
       "The application's own address, used to build links back to it.",
     initiateLoginUri: "Initiate login URI",
     initiateLoginUriHint: "The address in this application that starts its own sign-in. When someone accepts an invitation that gives them a role in this application, they are sent there and signed in. Left empty, they are sent to the base URL instead when this application has a redirect URI and an https base URL, and otherwise stay on their organization page. https required (http only for localhost).",
+    backchannelLogoutUri: "Back-channel logout URI",
+    backchannelLogoutUriHint: "Back-channel logout (OpenID Connect Back-Channel Logout) means this server tells the application's server when one of its sessions ends: a sign-out, an administrator ending the sessions, a password change. A signed logout token is posted to this address, so the application can sign the person out at once instead of at its next renewal. Register it only once the application's server checks the token and its API refuses that token as a credential. Leave empty and nothing is sent. https required (http only for localhost).",
     logoUrlDark: "Dark-mode logo URL",
     logoUrlDarkHint: "Shown instead of the logo when the visitor uses dark mode. Leave empty to show the same logo in both modes.",
     logoDialogTitle: "Application logo",
@@ -3074,6 +3077,9 @@ export const en = {
       applicationSessionsEndWithSsoSession: "Application sign-ins end with the SSO session",
       applicationSessionsEndWithSsoSessionHint:
         "An application’s sign-in is tied to the single sign-on (SSO) session it began from: once that session ends (a sign-out, too long without use, or its maximum), the application’s next renewal is refused and the person signs in again. Using the application counts as using the SSO session, so a person at work in it stays signed in. A sign-in without “Stay signed in” therefore ends after the inactivity limit without use, and at the browser session maximum even in use. On by default. Turning it off is the rollback: an application’s sign-in then ends only at a sign-out (with single logout on) or at its own expiry.",
+      backchannelLogoutEnabled: "Back-channel logout",
+      backchannelLogoutEnabledHint:
+        "When a person's session in an application ends here (a sign-out, an administrator, a password change, a forgotten device), this server posts a signed logout token to the address the application registered, so the application signs the person out at once instead of at its next renewal. Nothing is sent until an application registers its address. Best effort: a notice lost to a restart is learned at the application's next renewal. On by default. Turning it off is the rollback for every application at once.",
       applicationMfaEnforcement: "Application two-factor enforcement",
       applicationMfaEnforcementHint:
         "What the server does when an application requires two-factor authentication (2FA) and a sign-in did not prove it. Only applications whose administrator ticked “Require two-factor” are affected. Monitor: nobody is stopped; the server logs who would be (app-mfa.would-require). Enforce: the person is sent back to sign in with their second factor or, when the account has no authenticator app, to a page that sets one up (/two-factor/required) and then continues to the application; an application sign-in that never proved it ends at its next renewal. Monitor is the rollback.",

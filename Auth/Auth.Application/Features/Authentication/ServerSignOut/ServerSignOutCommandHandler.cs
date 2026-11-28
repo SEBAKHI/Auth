@@ -213,8 +213,11 @@ public sealed class ServerSignOutCommandHandler : IRequestHandler<ServerSignOutC
     {
         if (live.SessionId is { } sessionId)
         {
+            // Its own session: the application asked, so it is not told again (OI-155 PR B2). The
+            // other applications' sessions the cascade ends are told.
             await _credentialRevocation.TerminateSessionAsync(
-                sessionId, live.UserId, TokenRevocationReasons.SignedOutByApplication, CancellationToken.None);
+                sessionId, live.UserId, TokenRevocationReasons.SignedOutByApplication, SessionEndOrigin.ThisApplication,
+                CancellationToken.None);
             return;
         }
 

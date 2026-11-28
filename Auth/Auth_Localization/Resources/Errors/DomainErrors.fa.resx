@@ -1094,6 +1094,9 @@
   <data name="Application.InitiateLoginUriInvalid" xml:space="preserve">
     <value>نشانی شروع ورود باید یک URL مطلق https باشد (http فقط برای localhost مجاز است)، بدون fragment و بدون اطلاعات کاربر (user information).</value>
   </data>
+  <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
+    <value>نشانی اعلان خروج پشت‌صحنه (back-channel logout URI) باید یک URL مطلق https باشد (http فقط برای localhost مجاز است)، حداکثر 500 نویسه ASCII قابل چاپ، بدون fragment و بدون اطلاعات کاربر (user information).</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>آدرس URL نباید بیش از ۵۰۰ کاراکتر باشد.</value>
   </data>

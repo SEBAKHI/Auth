@@ -201,8 +201,10 @@ public class RevokeTokenCommandHandler : IRequestHandler<RevokeTokenCommand, Err
             // it revokes every refresh token issued under it, this one included,
             // and blacklists its id, so the access token already handed out stops
             // working now instead of at its expiry.
+            // The token's holder asked for it, so its application is not told again (OI-155 PR B2).
             await _credentialRevocation.TerminateSessionAsync(
-                sessionId, revokedBy, TokenRevocationReasons.RevocationRequested, CancellationToken.None);
+                sessionId, revokedBy, TokenRevocationReasons.RevocationRequested, SessionEndOrigin.ThisApplication,
+                CancellationToken.None);
 
             _logger.LogInformation(
                 "Revoked refresh token for user {UserId} and ended its session {SessionId}",

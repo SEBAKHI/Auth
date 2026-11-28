@@ -1083,6 +1083,20 @@ export function ApplicationDetailPage() {
                 fullWidth: true,
               },
               {
+                // Where this server posts the application's logout tokens
+                // (OI-155 PR B2). Laid out like the lists above, for the same
+                // reasons; DetailList drops the row while none is registered.
+                label: t("applications.backchannelLogoutUri"),
+                value: app.backchannelLogoutUri ? (
+                  <div className="flex flex-col items-start">
+                    <span dir="ltr" className="max-w-full">
+                      {app.backchannelLogoutUri}
+                    </span>
+                  </div>
+                ) : null,
+                fullWidth: true,
+              },
+              {
                 // Always shown: openid is every application's, so the row is
                 // never empty, and "openid" alone is the answer that matters
                 // most — the application is granted nothing beyond the user's

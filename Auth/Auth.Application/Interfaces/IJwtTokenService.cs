@@ -66,6 +66,21 @@ public interface IJwtTokenService
     string GenerateMachineAccessToken(string clientId, IReadOnlyCollection<string> scopes);
 
     /// <summary>
+    /// Mints a logout token (OpenID Connect Back-Channel Logout 1.0 §2.4, OI-155 PR B2) telling
+    /// the application whose code is <paramref name="audience"/> that the session
+    /// <paramref name="sessionId"/> ended: header <c>typ: logout+jwt</c>, RS256 under the current
+    /// signing key, and the claims <c>iss</c>, <c>aud</c>, <c>iat</c>, <c>exp</c> (<c>iat</c> +
+    /// <c>BackchannelLogoutTokens.TokenLifetime</c>), a new <c>jti</c>, <c>sub</c> (the user id, as in
+    /// the access token), <c>sid</c> (the session id, the <c>sid</c> of that session's access
+    /// tokens) and <c>events</c>. Never <c>nonce</c>. A new token on every call, so every delivery
+    /// attempt carries its own <c>jti</c>.
+    /// </summary>
+    /// <param name="audience">The application code.</param>
+    /// <param name="subject">The user id.</param>
+    /// <param name="sessionId">The ended session.</param>
+    string GenerateLogoutToken(string audience, Guid subject, Guid sessionId);
+
+    /// <summary>
     /// Generates a cryptographically secure random opaque value. Despite the name, it mints
     /// every opaque bearer value this server issues: refresh tokens, authorization codes, the
     /// IdP session token, two-factor challenge tokens and external-login nonces.

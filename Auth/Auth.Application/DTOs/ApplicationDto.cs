@@ -25,6 +25,11 @@ public class ApplicationDto
     /// sent after accepting an invitation that gave them one of its roles; null when none.
     /// </summary>
     public string? InitiateLoginUri { get; set; }
+    /// <summary>
+    /// Where this server posts a logout token when one of the application's sessions ends
+    /// (OpenID Connect Back-Channel Logout 1.0, OI-155 PR B2); null when the application is not told.
+    /// </summary>
+    public string? BackchannelLogoutUri { get; set; }
     public string? ContactEmail { get; set; }
 
     /// <summary>

@@ -27,6 +27,9 @@ public class CreateApplicationCommandValidator : AbstractValidator<CreateApplica
         RuleFor(x => x.InitiateLoginUri!)
             .IsValidInitiateLoginUri()
             .When(x => !string.IsNullOrWhiteSpace(x.InitiateLoginUri));
+        RuleFor(x => x.BackchannelLogoutUri!)
+            .IsValidBackchannelLogoutUri()
+            .When(x => !string.IsNullOrWhiteSpace(x.BackchannelLogoutUri));
         RuleFor(x => x.ContactEmail!).IsValidContactEmail().When(x => x.ContactEmail is not null);
         RuleFor(x => x.SessionTimeoutMinutes).GreaterThan(0).WithErrorCode(ApplicationErrors.SessionTimeoutNotPositive.Code);
         RuleFor(x => x.MaxConcurrentSessions).GreaterThan(0).WithErrorCode(ApplicationErrors.MaxConcurrentSessionsNotPositive.Code);

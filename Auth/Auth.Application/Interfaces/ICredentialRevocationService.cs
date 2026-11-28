@@ -1,4 +1,5 @@
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 
 namespace Auth.Application.Interfaces;
 
@@ -82,6 +83,18 @@ public interface ICredentialRevocationService
     /// <param name="reason">Human-readable reason recorded on the row.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task TerminateSessionAsync(Guid sessionId, Guid? revokedBy, string reason, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <see cref="TerminateSessionAsync(Guid, Guid?, string, CancellationToken)"/>, naming who ended
+    /// the session as far as its application is concerned (OI-155 PR B2, amendment A-D5). The
+    /// overload without it is <see cref="SessionEndOrigin.Elsewhere"/>: the application is told
+    /// (back-channel logout). <see cref="SessionEndOrigin.ThisApplication"/> is for the
+    /// application's own request, which learns of the end from its answer: its refresh refused,
+    /// its token revoked, its own session in its server sign-out, its code exchange that found the
+    /// SSO session ended.
+    /// </summary>
+    Task TerminateSessionAsync(
+        Guid sessionId, Guid? revokedBy, string reason, SessionEndOrigin origin, CancellationToken cancellationToken);
 
     /// <summary>
     /// Kills the sessions of one application, or of one user in it: revokes

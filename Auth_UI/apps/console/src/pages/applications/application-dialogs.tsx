@@ -361,6 +361,7 @@ export function ApplicationCreateDialog({
     description: z.string().optional(),
     baseUrl: z.string().optional(),
     initiateLoginUri: z.string().optional(),
+    backchannelLogoutUri: z.string().optional(),
     logoUrl: z.string().optional(),
     logoUrlDark: z.string().optional(),
     contactEmail: z.string().optional(),
@@ -384,6 +385,7 @@ export function ApplicationCreateDialog({
       description: "",
       baseUrl: "",
       initiateLoginUri: "",
+      backchannelLogoutUri: "",
       logoUrl: "",
       logoUrlDark: "",
       contactEmail: "",
@@ -417,6 +419,7 @@ export function ApplicationCreateDialog({
           description: emptyToNull(values.description),
           baseUrl: emptyToNull(values.baseUrl),
           initiateLoginUri: emptyToNull(values.initiateLoginUri),
+          backchannelLogoutUri: emptyToNull(values.backchannelLogoutUri),
           logoUrl: emptyToNull(values.logoUrl),
           logoUrlDark: emptyToNull(values.logoUrlDark),
           contactEmail: emptyToNull(values.contactEmail),
@@ -630,6 +633,20 @@ export function ApplicationCreateDialog({
       />
       <FormField
         control={form.control}
+        name="backchannelLogoutUri"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("applications.backchannelLogoutUri")}</FormLabel>
+            <FormControl>
+              <Input placeholder="https://app.example.com/backchannel-logout" dir="ltr" {...field} />
+            </FormControl>
+            <FormDescription>{t("applications.backchannelLogoutUriHint")}</FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
         name="allowedScopes"
         render={({ field }) => (
           <FormItem>
@@ -790,6 +807,7 @@ export function ApplicationEditDialog({
     description: z.string().optional(),
     baseUrl: z.string().optional(),
     initiateLoginUri: z.string().optional(),
+    backchannelLogoutUri: z.string().optional(),
     logoUrl: z.string().optional(),
     logoUrlDark: z.string().optional(),
     contactEmail: z.string().optional(),
@@ -824,6 +842,7 @@ export function ApplicationEditDialog({
       description: "",
       baseUrl: "",
       initiateLoginUri: "",
+      backchannelLogoutUri: "",
       logoUrl: "",
       logoUrlDark: "",
       contactEmail: "",
@@ -937,6 +956,7 @@ export function ApplicationEditDialog({
       description: detail.description ?? "",
       baseUrl: detail.baseUrl ?? "",
       initiateLoginUri: detail.initiateLoginUri ?? "",
+      backchannelLogoutUri: detail.backchannelLogoutUri ?? "",
       logoUrl: detail.logoUrl ?? "",
       logoUrlDark: detail.logoUrlDark ?? "",
       contactEmail: detail.contactEmail ?? "",
@@ -969,6 +989,8 @@ export function ApplicationEditDialog({
           // Null on the wire means "leave it", like the dark-mode logo below,
           // so an emptied field goes out as "", which removes it.
           initiateLoginUri: values.initiateLoginUri?.trim() ?? "",
+          // The same rule: "" removes the address, and the application is told nothing more.
+          backchannelLogoutUri: values.backchannelLogoutUri?.trim() ?? "",
           logoUrl: emptyToNull(values.logoUrl),
           // The API reads null as "leave it" (clients older than the field
           // must not strip it), so an emptied field goes out as "", which
@@ -1185,6 +1207,20 @@ export function ApplicationEditDialog({
             <FormDescription>
               {t("applications.postLogoutRedirectUrisHint")}
             </FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="backchannelLogoutUri"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("applications.backchannelLogoutUri")}</FormLabel>
+            <FormControl>
+              <Input placeholder="https://app.example.com/backchannel-logout" dir="ltr" {...field} />
+            </FormControl>
+            <FormDescription>{t("applications.backchannelLogoutUriHint")}</FormDescription>
             <FormMessage />
           </FormItem>
         )}

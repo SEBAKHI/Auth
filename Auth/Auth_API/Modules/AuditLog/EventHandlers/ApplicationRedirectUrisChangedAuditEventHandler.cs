@@ -47,7 +47,8 @@ public class ApplicationRedirectUrisChangedAuditEventHandler : INotificationHand
                     applicationCode = notification.ApplicationCode,
                     redirectUris = notification.RedirectUris,
                     confidentialRedirectUris = notification.ConfidentialRedirectUris,
-                    postLogoutRedirectUris = notification.PostLogoutRedirectUris
+                    postLogoutRedirectUris = notification.PostLogoutRedirectUris,
+                    backchannelLogoutUri = notification.BackchannelLogoutUri
                 }));
 
             await _auditLogRepository.CreateAsync(log, cancellationToken);

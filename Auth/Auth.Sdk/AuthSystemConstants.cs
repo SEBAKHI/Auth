@@ -11,6 +11,15 @@ public static class AuthSystemConstants
     public const string BearerScheme = "Bearer";
 
     /// <summary>
+    /// The <c>typ</c> header values the <see cref="BearerScheme"/> accepts (SDK 2.2): the ones an
+    /// AuthSystem access token carries. Any other type is refused, the logout token of
+    /// back-channel logout (<c>logout+jwt</c>) first: it is signed by the same key for the same
+    /// audience, so without this check an application's API would accept one as a bearer token
+    /// until it expires. The same list as the AuthSystem's own userinfo scheme.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AccessTokenTypes = ["JWT", "at+jwt", "application/at+jwt"];
+
+    /// <summary>
     /// Authentication scheme name for API Key authentication.
     /// </summary>
     public const string ApiKeyScheme = "ApiKey";

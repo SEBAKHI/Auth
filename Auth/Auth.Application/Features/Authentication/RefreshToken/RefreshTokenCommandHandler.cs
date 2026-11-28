@@ -510,8 +510,10 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
         {
             if (storedToken.SessionId is { } endedSessionId)
             {
+                // The application learns it from this refusal: it is not told again (OI-155 PR B2).
                 await _credentialRevocation.TerminateSessionAsync(
-                    endedSessionId, null, TokenRevocationReasons.ApplicationMfaRequired, CancellationToken.None);
+                    endedSessionId, null, TokenRevocationReasons.ApplicationMfaRequired, SessionEndOrigin.ThisApplication,
+                    CancellationToken.None);
             }
             else
             {
@@ -616,8 +618,10 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
         {
             if (storedToken.SessionId is { } sessionId)
             {
+                // The application learns it from this refusal: it is not told again (OI-155 PR B2).
                 await _credentialRevocation.TerminateSessionAsync(
-                    sessionId, null, TokenRevocationReasons.IdpSessionEnded, CancellationToken.None);
+                    sessionId, null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication,
+                    CancellationToken.None);
                 return;
             }
 
