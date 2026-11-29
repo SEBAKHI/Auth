@@ -28,9 +28,10 @@ public class MachineDirectoryConsentSchemaTests
         var names = OrganizationCreationSchemaTests.DeclaredColumns(TableSource()).Select(c => c.Name).ToList();
 
         // Only later batches follow it: the application's appearance (ApplicationAppearanceSchemaTests)
-        // and the logo height on the sign-in pages (LogoHeightTests).
-        names.Should().HaveCountGreaterThan(5);
-        names.TakeLast(5).Should().Equal(["InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx"],
+        // the logo height on the sign-in pages (LogoHeightTests), and the back-channel logout address
+        // (BackchannelLogoutSchemaTests).
+        names.Should().HaveCountGreaterThan(6);
+        names.TakeLast(6).Should().Equal(["InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri"],
             "it is appended, so the publish does not rebuild the table");
     }
 

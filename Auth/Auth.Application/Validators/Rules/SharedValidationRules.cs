@@ -285,6 +285,34 @@ public static class SharedValidationRules
     }
 
     /// <summary>
+    /// An application's back-channel logout address (OI-155 PR B2), where this server posts a
+    /// logout token: at most 500 characters (the column), printable ASCII, absolute, <c>https</c>,
+    /// or <c>http</c> only on <c>localhost</c>, <c>127.0.0.1</c> or <c>[::1]</c> for local
+    /// development, with no fragment and no user information. One code for every failure. The
+    /// address is checked again when the connection is made (<c>OutboundAddressGuard</c>).
+    /// </summary>
+    public static IRuleBuilderOptions<T, string> IsValidBackchannelLogoutUri<T>(
+        this IRuleBuilder<T, string> ruleBuilder)
+    {
+        return ruleBuilder
+            .Must(IsAcceptableBackchannelLogoutUri).WithErrorCode(ApplicationErrors.BackchannelLogoutUriInvalid.Code);
+    }
+
+    /// <summary>The back-channel logout address's whole rule, the length included.</summary>
+    public static bool IsAcceptableBackchannelLogoutUri(string uri)
+    {
+        var trimmed = uri.Trim();
+        if (trimmed.Length is 0 or > 500 || !IsPrintableAscii(trimmed) || trimmed.Contains('#') ||
+            !Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed) || parsed.UserInfo.Length > 0)
+        {
+            return false;
+        }
+
+        return parsed.Scheme == Uri.UriSchemeHttps ||
+               (parsed.Scheme == Uri.UriSchemeHttp && IsDevelopmentLoopback(parsed));
+    }
+
+    /// <summary>
     /// The initiate-login URI's shape rule alone (the length aside), shared with the launch
     /// after an accepted invitation, which applies it again to the stored value: one
     /// definition of what may become the browser's destination.

@@ -109,4 +109,18 @@ public record DiscoveryDocumentDto
     /// </summary>
     [JsonPropertyName("ui_locales_supported")]
     public IReadOnlyList<string>? UiLocalesSupported { get; init; }
+
+    /// <summary>
+    /// Whether this server posts a logout token to an application's registered address when one
+    /// of its sessions ends (OpenID Connect Back-Channel Logout 1.0 §2.1, OI-155 PR B2).
+    /// </summary>
+    [JsonPropertyName("backchannel_logout_supported")]
+    public bool BackchannelLogoutSupported { get; init; }
+
+    /// <summary>
+    /// Whether the logout token carries <c>sid</c> (§2.1). This server issues no ID token: the
+    /// <c>sid</c> is the one the application's access tokens of that session carry.
+    /// </summary>
+    [JsonPropertyName("backchannel_logout_session_supported")]
+    public bool BackchannelLogoutSessionSupported { get; init; }
 }

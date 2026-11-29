@@ -112,6 +112,8 @@ public class SystemSettingsDefaultParityTests
     [InlineData("IdentityProvider", "SingleLogoutEnabled", "True")]
     // OI-155 PR C, D-155-9: an application's sign-in ends with its SSO session.
     [InlineData("IdentityProvider", "ApplicationSessionsEndWithSsoSession", "True")]
+    // OI-155 PR B2: back-channel logout is on; nothing is sent until an address is registered.
+    [InlineData("IdentityProvider", "BackchannelLogoutEnabled", "True")]
     // S24: an emailed second-factor code lives ten minutes after each send.
     [InlineData("TwoFactor", "EmailCodeLifetimeMinutes", "10")]
     // OI-215: a deployment that changes nothing keeps a password and a name at sign-up.

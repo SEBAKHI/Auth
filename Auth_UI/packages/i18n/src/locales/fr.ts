@@ -241,6 +241,7 @@ export const fr: TranslationResources = {
     logoHeightPx: "Hauteur du logo",
     themeEnabled: "Apparence propre",
     initiateLoginUri: "URI d'initiation de connexion (Initiate login URI)",
+    backchannelLogoutUri: "URI de déconnexion back-channel",
     logoUrl: "Logo",
     maxConcurrentSessions: "Nombre maximal de sessions simultanées",
     memberCount: "Membres",
@@ -1098,6 +1099,8 @@ export const fr: TranslationResources = {
       "L'adresse de l'application, utilisée pour construire les liens qui y ramènent.",
     initiateLoginUri: "URI d'initiation de connexion (Initiate login URI)",
     initiateLoginUriHint: "L'adresse de cette application qui lance sa propre connexion. Quand quelqu'un accepte une invitation qui lui donne un rôle dans cette application, il y est envoyé et connecté. Laissé vide, il est envoyé vers l'URL de base lorsque l'application a un URI de redirection et une URL de base en https, et reste sinon sur la page de son organisation. https obligatoire (http uniquement pour localhost).",
+    backchannelLogoutUri: "URI de déconnexion back-channel",
+    backchannelLogoutUriHint: "La déconnexion back-channel (OpenID Connect Back-Channel Logout) signifie que ce serveur prévient le serveur de l'application quand l'une de ses sessions prend fin : une déconnexion, un administrateur qui met fin aux sessions, un changement de mot de passe. Un jeton de déconnexion signé est envoyé à cette adresse, et l'application peut déconnecter la personne immédiatement au lieu d'attendre son prochain renouvellement. Ne l'enregistrez qu'une fois que le serveur de l'application vérifie le jeton et que son API refuse ce jeton comme justificatif. Laissé vide, rien n'est envoyé. https obligatoire (http uniquement pour localhost).",
     logoUrlDark: "URL du logo en mode sombre",
     logoUrlDarkHint: "Affiché à la place du logo lorsque le visiteur utilise le mode sombre. Laissez vide pour afficher le même logo dans les deux modes.",
     logoDialogTitle: "Logo de l'application",
@@ -3112,6 +3115,9 @@ export const fr: TranslationResources = {
       applicationSessionsEndWithSsoSession: "Les connexions aux applications prennent fin avec la session SSO",
       applicationSessionsEndWithSsoSessionHint:
         "La connexion d'une application est liée à la session d'authentification unique (SSO) dont elle est issue : quand cette session prend fin (une déconnexion, trop longtemps sans utilisation, ou sa durée maximale), le prochain renouvellement de l'application est refusé et la personne se reconnecte. Utiliser l'application compte comme une utilisation de la session SSO : une personne qui y travaille reste donc connectée. Une connexion sans « Rester connecté » prend ainsi fin après la limite d'inactivité sans utilisation, et à la durée maximale de la session de navigateur même en cours d'utilisation. Activé par défaut. Le désactiver est le retour arrière : la connexion d'une application ne prend alors fin qu'à une déconnexion (avec la déconnexion unique activée) ou à sa propre expiration.",
+      backchannelLogoutEnabled: "Déconnexion back-channel",
+      backchannelLogoutEnabledHint:
+        "Quand la session d'une personne dans une application prend fin ici (déconnexion, administrateur, changement de mot de passe, appareil oublié), ce serveur envoie un jeton de déconnexion signé à l'adresse que l'application a enregistrée, et l'application déconnecte la personne immédiatement au lieu d'attendre son prochain renouvellement. Rien n'est envoyé tant qu'aucune application n'a enregistré son adresse. Au mieux : un avis perdu lors d'un redémarrage est appris au prochain renouvellement de l'application. Activé par défaut. Le désactiver est le retour arrière pour toutes les applications à la fois.",
       applicationMfaEnforcement:
         "Application de l’authentification à deux facteurs",
       applicationMfaEnforcementHint:

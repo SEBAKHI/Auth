@@ -19955,6 +19955,7 @@ export interface components {
             logoUrl?: null | string;
             logoUrlDark?: null | string;
             initiateLoginUri?: null | string;
+            backchannelLogoutUri?: null | string;
             contactEmail?: null | string;
             isActive?: boolean;
             accessMode?: components["schemas"]["ApplicationAccessMode"];
@@ -20261,6 +20262,7 @@ export interface components {
             postLogoutRedirectUris?: null | string[];
             confidentialRedirectUris?: null | string[];
             initiateLoginUri?: null | string;
+            backchannelLogoutUri?: null | string;
         };
         CreateLoginDesignRequest: {
             name: string;
@@ -20420,6 +20422,8 @@ export interface components {
             code_challenge_methods_supported?: null | string[];
             prompt_values_supported?: null | string[];
             ui_locales_supported?: null | string[];
+            backchannel_logout_supported?: boolean;
+            backchannel_logout_session_supported?: boolean;
         };
         DraftTranslationRequest: {
             languageCode: string;
@@ -22437,6 +22441,7 @@ export interface components {
             postLogoutRedirectUris?: null | string[];
             confidentialRedirectUris?: null | string[];
             initiateLoginUri?: null | string;
+            backchannelLogoutUri?: null | string;
         };
         UpdateHiddenLanguagesRequest: {
             hiddenLanguages: null | string[];

@@ -36,7 +36,7 @@ public class ScopeSchemaTests
     private static readonly Dictionary<string, string[]> LaterBatchColumns = new()
     {
         // OI-192: InvitationLaunchSchemaTests.
-        ["Applications"] = ["AllowOrganizationCreation", "OrganizationCreatorRoleId", "LogoUrlDark", "InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx"],
+        ["Applications"] = ["AllowOrganizationCreation", "OrganizationCreatorRoleId", "LogoUrlDark", "InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri"],
         // OI-154: IdpSessionSchemaTests. OI-171: ConfidentialClientSchemaTests. OI-178: SignInOriginSchemaTests.
         ["AuthorizationCodes"] = ["IdpSessionId", "RequiresClientAuthentication", "UserAgent", "DeviceId"],
         ["RefreshTokens"] = ["IdpSessionId", "RequiresClientAuthentication"],

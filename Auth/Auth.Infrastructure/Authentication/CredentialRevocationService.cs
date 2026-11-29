@@ -5,6 +5,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Authentication;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -77,6 +78,36 @@ public class CredentialRevocationService : ICredentialRevocationService
         string reason,
         CancellationToken cancellationToken)
     {
+        var killed = new List<SessionEnded>();
+        try
+        {
+            await KillSessionsAsync(userId, exceptSessionId, revokedBy, reason, killed, cancellationToken);
+        }
+        finally
+        {
+            // Told even when the loop failed part way (review F7): the sessions before it have
+            // ended. The failure still reaches the caller. Never throws.
+            await PublishSessionsEndedAsync(
+                userId, killed, applicationsKnown: true, SessionEndOrigin.Elsewhere, revokedBy);
+        }
+
+        return killed.Count;
+    }
+
+    /// <summary>
+    /// <see cref="TerminateSessionsAsync"/> without its notice, for a caller that tells the
+    /// sessions it ended once, together with those it ends next.
+    /// </summary>
+    /// <param name="killed">Receives each session once it is killed, with the application its
+    /// row names, so a caller can tell those even when a later one fails.</param>
+    private async Task KillSessionsAsync(
+        Guid userId,
+        Guid? exceptSessionId,
+        Guid? revokedBy,
+        string reason,
+        List<SessionEnded> killed,
+        CancellationToken cancellationToken)
+    {
         // Get the active sessions before termination so each one can be
         // individually killed for real afterwards.
         var activeSessions = await _sessionRepository.GetActiveSessionsForUserAsync(
@@ -106,13 +137,12 @@ public class CredentialRevocationService : ICredentialRevocationService
             await _refreshTokenRepository.RevokeBySessionIdAsync(
                 session.Id, revokedBy, reason, cancellationToken);
             _blacklistService.BlacklistSession(session.Id.ToString(), session.ExpiresAt);
+            killed.Add(new SessionEnded(session.Id, session.ApplicationId));
         }
 
         _logger.LogInformation(
             "Terminated {SessionCount} sessions for user {UserId}",
             sessionsToKill.Count, userId);
-
-        return sessionsToKill.Count;
     }
 
     /// <inheritdoc />
@@ -125,17 +155,28 @@ public class CredentialRevocationService : ICredentialRevocationService
         var sessions = await _sessionRepository.GetActiveByDeviceHashAsync(
             userId, deviceHash, cancellationToken);
 
-        foreach (var session in sessions)
+        var ended = new List<SessionEnded>();
+        try
         {
-            await _sessionRepository.TerminateAsync(session.Id, reason, cancellationToken);
-            await _refreshTokenRepository.RevokeBySessionIdAsync(
-                session.Id, userId, reason, cancellationToken);
-            _blacklistService.BlacklistSession(session.Id.ToString(), session.ExpiresAt);
-        }
+            foreach (var session in sessions)
+            {
+                await _sessionRepository.TerminateAsync(session.Id, reason, cancellationToken);
+                await _refreshTokenRepository.RevokeBySessionIdAsync(
+                    session.Id, userId, reason, cancellationToken);
+                _blacklistService.BlacklistSession(session.Id.ToString(), session.ExpiresAt);
+                ended.Add(new SessionEnded(session.Id, session.ApplicationId));
+            }
 
-        _logger.LogInformation(
-            "Terminated {SessionCount} sessions for user {UserId} on one device",
-            sessions.Count, userId);
+            _logger.LogInformation(
+                "Terminated {SessionCount} sessions for user {UserId} on one device",
+                sessions.Count, userId);
+        }
+        finally
+        {
+            // The sessions ended before a failure part way are told (review F7). Never throws.
+            await PublishSessionsEndedAsync(
+                userId, ended, applicationsKnown: true, SessionEndOrigin.Elsewhere, userId);
+        }
 
         return sessions.Count;
     }
@@ -159,28 +200,44 @@ public class CredentialRevocationService : ICredentialRevocationService
         var evicted = await _sessionRepository.TerminateBeyondLimitAsync(
             userId, maxSessions, reason, cancellationToken);
 
-        foreach (var session in evicted)
+        var ended = new List<SessionEnded>();
+        try
         {
-            // revokedBy is the user themselves: no administrator asked for this,
-            // it is the account's own policy catching up with its own sign-in.
-            await _refreshTokenRepository.RevokeBySessionIdAsync(
-                session.Id, userId, reason, cancellationToken);
-            _blacklistService.BlacklistSession(session.Id.ToString(), session.ExpiresAt);
-        }
+            foreach (var session in evicted)
+            {
+                // revokedBy is the user themselves: no administrator asked for this,
+                // it is the account's own policy catching up with its own sign-in.
+                await _refreshTokenRepository.RevokeBySessionIdAsync(
+                    session.Id, userId, reason, cancellationToken);
+                _blacklistService.BlacklistSession(session.Id.ToString(), session.ExpiresAt);
+                ended.Add(new SessionEnded(session.Id, session.ApplicationId));
+            }
 
-        if (evicted.Count > 0)
+            if (evicted.Count > 0)
+            {
+                _logger.LogInformation(
+                    "Terminated {SessionCount} sessions for user {UserId} over the concurrent session limit of {MaxSessions}",
+                    evicted.Count, userId, maxSessions);
+            }
+        }
+        finally
         {
-            _logger.LogInformation(
-                "Terminated {SessionCount} sessions for user {UserId} over the concurrent session limit of {MaxSessions}",
-                evicted.Count, userId, maxSessions);
+            // The sessions ended before a failure part way are told (review F7). Never throws.
+            await PublishSessionsEndedAsync(
+                userId, ended, applicationsKnown: true, SessionEndOrigin.Elsewhere, userId);
         }
 
         return evicted;
     }
 
     /// <inheritdoc />
+    public Task TerminateSessionAsync(
+        Guid sessionId, Guid? revokedBy, string reason, CancellationToken cancellationToken) =>
+        TerminateSessionAsync(sessionId, revokedBy, reason, SessionEndOrigin.Elsewhere, cancellationToken);
+
+    /// <inheritdoc />
     public async Task TerminateSessionAsync(
-        Guid sessionId, Guid? revokedBy, string reason, CancellationToken cancellationToken)
+        Guid sessionId, Guid? revokedBy, string reason, SessionEndOrigin origin, CancellationToken cancellationToken)
     {
         // Same three moves every other path here makes, aimed at one session:
         // revoke what can mint a new access token, end the row, and blacklist
@@ -201,6 +258,10 @@ public class CredentialRevocationService : ICredentialRevocationService
 
         _logger.LogInformation(
             "Terminated session {SessionId}: {Reason}", sessionId, reason);
+
+        // Only the id is known here, by design (one round trip): the sender reads the row.
+        await PublishSessionsEndedAsync(
+            userId: null, [new SessionEnded(sessionId, null)], applicationsKnown: false, origin, revokedBy);
     }
 
     /// <inheritdoc />
@@ -242,6 +303,10 @@ public class CredentialRevocationService : ICredentialRevocationService
         _logger.LogInformation(
             "Killed {SessionCount} sessions of application {ApplicationId} (user {UserId}): {RevokedCount} with live refresh tokens revoked, {EndedCount} rows ended. {Reason}",
             killed, applicationId, userId, revokedSessions.Count, ended.Count, reason);
+
+        await PublishSessionsEndedAsync(
+            userId, [.. revokedSessions.Concat(endedOnly).Select(id => new SessionEnded(id, applicationId))],
+            applicationsKnown: true, SessionEndOrigin.Elsewhere, revokedBy);
 
         return killed;
     }
@@ -296,45 +361,66 @@ public class CredentialRevocationService : ICredentialRevocationService
         string reason,
         CancellationToken cancellationToken)
     {
-        var terminated = await TerminateSessionsAsync(
-            userId, exceptSessionId, revokedBy, reason, cancellationToken);
+        var terminated = new List<SessionEnded>();
+        var swept = UserTokenRevocation.None;
 
-        // Session-less refresh tokens (legacy/device flows) are reachable only by
-        // a blanket revocation, which would also kill the spared session's token
-        // — so they are swept only when nothing is being spared.
-        if (exceptSessionId is null)
+        try
         {
-            await _refreshTokenRepository.RevokeAllForUserAsync(userId, revokedBy, reason, cancellationToken);
+            // The rows first; those killed before a failure are told too (review F7).
+            await KillSessionsAsync(userId, exceptSessionId, revokedBy, reason, terminated, cancellationToken);
 
-            // The session loop above blacklists one sid per row it found, which
-            // misses any access token whose UserSessions row is not there to be
-            // found: LoginResponseBuilder mints the token first and inserts the
-            // row inside a catch that swallows failure by design, and a session
-            // ended by an earlier call is already filtered out by
-            // GetActiveSessionsForUserAsync. Those tokens carry a sid matching no
-            // row, so no per-session blacklisting can reach them. This one is
-            // keyed on the user and the instant, so it covers every access token
-            // issued before now regardless of what the session table knows —
-            // which is what makes "revoke everything" idempotent on the
-            // access-token dimension rather than only on the refresh dimension.
-            //
-            // Gated on nothing being spared, for the same reason the sweep above
-            // is: sparing a session means keeping its access token alive.
-            _blacklistService.BlacklistAllUserTokens(userId, DateTime.UtcNow);
+            // Session-less refresh tokens (legacy/device flows) are reachable only by
+            // a blanket revocation, which would also kill the spared session's token
+            // — so they are swept only when nothing is being spared.
+            if (exceptSessionId is null)
+            {
+                // Its sessions are told with the rows found above (amendment A-D4): a
+                // live chain whose row the expiry sweep ended is found only here.
+                swept = await _refreshTokenRepository.RevokeAllForUserAsync(userId, revokedBy, reason, cancellationToken);
+
+                // The session loop above blacklists one sid per row it found, which
+                // misses any access token whose UserSessions row is not there to be
+                // found: LoginResponseBuilder mints the token first and inserts the
+                // row inside a catch that swallows failure by design, and a session
+                // ended by an earlier call is already filtered out by
+                // GetActiveSessionsForUserAsync. Those tokens carry a sid matching no
+                // row, so no per-session blacklisting can reach them. This one is
+                // keyed on the user and the instant, so it covers every access token
+                // issued before now regardless of what the session table knows —
+                // which is what makes "revoke everything" idempotent on the
+                // access-token dimension rather than only on the refresh dimension.
+                //
+                // Gated on nothing being spared, for the same reason the sweep above
+                // is: sparing a session means keeping its access token alive.
+                _blacklistService.BlacklistAllUserTokens(userId, DateTime.UtcNow);
+            }
+
+            // The IdP SSO sessions behind the OIDC authorize flow. These live in
+            // their own table with their own lifetime and are invisible to every
+            // UserSessions operation, so they have to be named explicitly here.
+            var idpRevoked = await RevokeIdpSessionsAsync(
+                userId, exceptIdpSessionToken, cancellationToken);
+
+            _logger.LogInformation(
+                "Revoked credentials for user {UserId}: {SessionCount} sessions, {IdpSessionCount} SSO sessions. {Reason}",
+                userId, terminated.Count, idpRevoked, reason);
+        }
+        finally
+        {
+            // Told even when a later step failed: the rows above have ended whatever
+            // follows, and so have the sweep's sessions once it returned. Never throws.
+            await PublishSessionsEndedAsync(
+                userId, SessionEnded.EachOnce(terminated.Concat(swept.Sessions)), applicationsKnown: true,
+                SessionEndOrigin.Elsewhere, revokedBy);
         }
 
-        // The IdP SSO sessions behind the OIDC authorize flow. These live in
-        // their own table with their own lifetime and are invisible to every
-        // UserSessions operation, so they have to be named explicitly here.
-        var idpRevoked = await RevokeIdpSessionsAsync(
-            userId, exceptIdpSessionToken, cancellationToken);
-
-        _logger.LogInformation(
-            "Revoked credentials for user {UserId}: {SessionCount} sessions, {IdpSessionCount} SSO sessions. {Reason}",
-            userId, terminated, idpRevoked, reason);
-
-        return terminated;
+        return terminated.Count;
     }
+
+    /// <inheritdoc />
+    public Task NotifySessionsEndedAsync(
+        Guid userId, IReadOnlyList<SessionEnded> sessions, SessionEndOrigin origin, Guid? triggeredBy) =>
+        PublishSessionsEndedAsync(userId, sessions, applicationsKnown: true, origin, triggeredBy);
 
     /// <inheritdoc />
     public Task<int> RevokeIdpSessionsAsync(
@@ -739,6 +825,12 @@ public class CredentialRevocationService : ICredentialRevocationService
             "Single logout of IdP session {IdpSessionId} (user {UserId}, {Trigger}): {EndedCount} sign-ins ended",
             idpSessionId, userId, trigger, ended.Count);
 
+        // Every ended session, its application as its refresh token named it, row or no row (A-D3).
+        await PublishSessionsEndedAsync(
+            userId,
+            [.. ended.Where(s => s.SessionId is not null).Select(s => new SessionEnded(s.SessionId!.Value, s.ApplicationId))],
+            applicationsKnown: true, SessionEndOrigin.Elsewhere, endedBy);
+
         try
         {
             await _publisher.Publish(
@@ -758,7 +850,35 @@ public class CredentialRevocationService : ICredentialRevocationService
     }
 
     /// <summary>
-    /// The three moves of <see cref="TerminateSessionAsync"/> for one session of a single logout,
+    /// Tells whoever listens which sessions a path ended (OI-155 PR B2, amendment A-D5): once per
+    /// path, after its writes, without the request's token. Never throws: the sessions have ended,
+    /// and only the notice of it failed (each application then learns at its next refresh).
+    /// </summary>
+    private async Task PublishSessionsEndedAsync(
+        Guid? userId, IReadOnlyList<SessionEnded> sessions, bool applicationsKnown, SessionEndOrigin origin, Guid? triggeredBy)
+    {
+        if (sessions.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await _publisher.Publish(
+                new SessionsEndedEvent(
+                    Guid.NewGuid(), userId, sessions, applicationsKnown, origin, triggeredBy, _timeProvider.GetUtcNow()),
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Ended {SessionCount} sessions (user {UserId}), but publishing SessionsEndedEvent failed; their applications learn at their next refresh",
+                sessions.Count, userId);
+        }
+    }
+
+    /// <summary>
+    /// The three moves of <see cref="TerminateSessionAsync(Guid, Guid?, string, CancellationToken)"/> for one session of a single logout,
     /// each kept apart: the session counts as ended once its refresh tokens are revoked, since
     /// nothing can then mint for it, even when ending its row fails afterwards. Its id is
     /// blacklisted in every case, because a session whose tokens are gone is not read again.

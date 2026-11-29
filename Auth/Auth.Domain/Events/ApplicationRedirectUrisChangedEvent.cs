@@ -17,6 +17,9 @@ namespace Auth.Domain.Events;
 /// <param name="PostLogoutRedirectUris">The post-logout list's change; null when it did not change.</param>
 /// <param name="TriggeredBy">The administrator who saved the application.</param>
 /// <param name="OccurredAt">When the change was stored.</param>
+/// <param name="BackchannelLogoutUri">The back-channel logout address's change (OI-155 PR B2): where
+/// this server posts the application's logout tokens; null when it did not change. Last, with a
+/// default, because it arrived after the event's other members.</param>
 public sealed record ApplicationRedirectUrisChangedEvent(
     Guid EventId,
     Guid ApplicationId,
@@ -25,11 +28,13 @@ public sealed record ApplicationRedirectUrisChangedEvent(
     RedirectListChange? ConfidentialRedirectUris,
     RedirectListChange? PostLogoutRedirectUris,
     Guid? TriggeredBy,
-    DateTimeOffset OccurredAt) : IDomainEvent
+    DateTimeOffset OccurredAt,
+    LaunchAddressChange? BackchannelLogoutUri = null) : IDomainEvent
 {
-    /// <summary>True when at least one of the three lists changed.</summary>
+    /// <summary>True when at least one of the three lists, or the back-channel logout address, changed.</summary>
     public bool HasChanges =>
-        RedirectUris is not null || ConfidentialRedirectUris is not null || PostLogoutRedirectUris is not null;
+        RedirectUris is not null || ConfidentialRedirectUris is not null || PostLogoutRedirectUris is not null ||
+        BackchannelLogoutUri is not null;
 }
 
 /// <summary>One allowlist before and after a save.</summary>

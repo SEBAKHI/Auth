@@ -1094,6 +1094,9 @@
   <data name="Application.InitiateLoginUriInvalid" xml:space="preserve">
     <value>Oturum başlatma URI'si, parça (fragment) ve kullanıcı bilgisi içermeyen mutlak bir https URL'si olmalıdır (http yalnızca localhost için).</value>
   </data>
+  <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
+    <value>Arka kanal oturum kapatma (back-channel logout) URI'si, en fazla 500 yazdırılabilir ASCII karakterden oluşan, parça (fragment) ve kullanıcı bilgisi içermeyen mutlak bir https URL'si olmalıdır (http yalnızca localhost için).</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL 500 karakteri aşmamalıdır.</value>
   </data>

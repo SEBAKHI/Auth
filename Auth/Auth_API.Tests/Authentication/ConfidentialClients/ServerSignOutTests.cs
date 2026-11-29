@@ -727,7 +727,7 @@ public sealed class ServerSignOutTests : IDisposable
             caller.Token);
 
         revocation.Verify(r => r.RevokeIdpSessionByIdAsync(IdpSessionOf(idpToken).Id, CancellationToken.None), Times.Once);
-        revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), _user.Id, TokenRevocationReasons.SignedOutByApplication, CancellationToken.None), Times.Once);
+        revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), _user.Id, TokenRevocationReasons.SignedOutByApplication, SessionEndOrigin.ThisApplication, CancellationToken.None), Times.Once);
         _publisher.Verify(p => p.Publish(It.IsAny<UserSignedOutByApplicationEvent>(), CancellationToken.None), Times.Once);
     }
 

@@ -54,6 +54,14 @@ public class Application : AggregateRoot
     public string? InitiateLoginUri { get; private set; }
 
     /// <summary>
+    /// Gets the address this server posts a logout token to when one of the application's
+    /// sessions ends (OpenID Connect Back-Channel Logout 1.0, <c>backchannel_logout_uri</c>;
+    /// OI-155 PR B2), or null when the application is not told. Only ever an administrator's
+    /// registration; the connection is checked again when it is made.
+    /// </summary>
+    public string? BackchannelLogoutUri { get; private set; }
+
+    /// <summary>
     /// Gets the contact email for the application.
     /// </summary>
     public string? ContactEmail { get; private set; }
@@ -450,6 +458,27 @@ public class Application : AggregateRoot
     public void SetInitiateLoginUri(string? initiateLoginUri, Guid modifiedBy)
     {
         InitiateLoginUri = string.IsNullOrWhiteSpace(initiateLoginUri) ? null : initiateLoginUri.Trim();
+        SetModified(modifiedBy);
+    }
+
+    /// <summary>
+    /// Hydrates the back-channel logout address without touching audit fields. For repository
+    /// use only.
+    /// </summary>
+    public void LoadBackchannelLogoutUri(string? backchannelLogoutUri)
+    {
+        BackchannelLogoutUri = backchannelLogoutUri;
+    }
+
+    /// <summary>
+    /// Replaces the back-channel logout address; blank removes it, and the application is told
+    /// nothing more. Its format (an absolute https address, http on a loopback host only, no
+    /// fragment, no user information, printable ASCII, at most 500 characters) is enforced by
+    /// command validation, as for <see cref="SetInitiateLoginUri"/>.
+    /// </summary>
+    public void SetBackchannelLogoutUri(string? backchannelLogoutUri, Guid modifiedBy)
+    {
+        BackchannelLogoutUri = string.IsNullOrWhiteSpace(backchannelLogoutUri) ? null : backchannelLogoutUri.Trim();
         SetModified(modifiedBy);
     }
 

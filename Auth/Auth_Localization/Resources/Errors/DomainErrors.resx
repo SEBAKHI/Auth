@@ -1096,6 +1096,9 @@
   <data name="Application.InitiateLoginUriInvalid" xml:space="preserve">
     <value>The initiate login URI must be an absolute https URL (http allowed for localhost only) without a fragment or user information.</value>
   </data>
+  <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
+    <value>The back-channel logout URI must be an absolute https URL (http allowed for localhost only) of at most 500 printable ASCII characters, without a fragment or user information.</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL must not exceed 500 characters.</value>
   </data>

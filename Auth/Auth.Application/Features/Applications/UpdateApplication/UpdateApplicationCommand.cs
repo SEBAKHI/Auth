@@ -45,6 +45,12 @@ namespace Auth.Application.Features.Applications.UpdateApplication;
 /// UNCHANGED, like <c>LogoUrlDark</c>: the field arrived after this contract was published,
 /// and the console's logo uploads re-send the body without it. The empty string removes it.
 /// </param>
+/// <param name="BackchannelLogoutUri">
+/// Where this server posts a logout token when one of the application's sessions ends
+/// (OI-155 PR B2). Null leaves it UNCHANGED, like <c>InitiateLoginUri</c>: an older client
+/// that does not send it cannot strip it. The empty string removes it, and the application is
+/// told nothing more.
+/// </param>
 public record UpdateApplicationCommand(
     Guid Id,
     string Name,
@@ -66,7 +72,8 @@ public record UpdateApplicationCommand(
     string? LogoUrlDark = null,
     IReadOnlyList<string>? PostLogoutRedirectUris = null,
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
-    string? InitiateLoginUri = null) : IRequest<ErrorOr<ApplicationDto>>
+    string? InitiateLoginUri = null,
+    string? BackchannelLogoutUri = null) : IRequest<ErrorOr<ApplicationDto>>
 {
     /// <summary>
     /// The ID of the user modifying this application (for audit).

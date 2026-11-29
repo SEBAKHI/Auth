@@ -672,6 +672,10 @@ public static class SystemSettingsRegistry
                 // session it was born from is no longer live. Read on every
                 // refresh; turning it off is the rollback.
                 new SettingFieldDefinition("ApplicationSessionsEndWithSsoSession", SettingKind.Bool, DefaultValue: true),
+                // OI-155 PR B2, hot through IOptionsMonitor: read at every send. On by
+                // default: nothing is sent until an application registers its
+                // back-channel logout address. Turning it off is the rollback.
+                new SettingFieldDefinition("BackchannelLogoutEnabled", SettingKind.Bool, DefaultValue: true),
                 // S23, hot through IOptionsSnapshot: what an application's two-step
                 // requirement does. Monitor only logs who would be stopped. Enforce sends
                 // the person back to sign in with their second step, or to set up an

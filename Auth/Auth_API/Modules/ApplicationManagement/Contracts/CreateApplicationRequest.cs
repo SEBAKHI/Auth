@@ -64,4 +64,5 @@ public record CreateApplicationRequest(
     string? LogoUrlDark = null,
     IReadOnlyList<string>? PostLogoutRedirectUris = null,
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
-    string? InitiateLoginUri = null);
+    string? InitiateLoginUri = null,
+    string? BackchannelLogoutUri = null);

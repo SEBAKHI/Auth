@@ -3,6 +3,7 @@ using Auth.Application.DTOs;
 using Auth.Application.Features.Authentication.RefreshToken;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
+using Auth.Domain.Enums;
 using Auth.Domain.Entities;
 using Auth.Domain.Errors;
 using Auth.Domain.Events;
@@ -12,6 +13,7 @@ using ErrorOr;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Auth.Domain.ValueObjects;
+using Auth.Domain.ReadModels.Authentication;
 using RefreshTokenEntity = Auth.Domain.Entities.RefreshToken;
 
 namespace Auth_API.Tests.Authentication.Commands;
@@ -45,6 +47,12 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenKeyServiceMock = new FakeCredentialHasher();
         _loggerMock = new Mock<ILogger<RefreshTokenCommandHandler>>();
         _publisherMock = new Mock<IPublisher>();
+
+        // The user-wide sweep ends nothing unless a test says what it ended.
+        _refreshTokenRepositoryMock
+            .Setup(r => r.RevokeAllForUserAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserTokenRevocation.None);
 
         _tokenClaimsResolverMock
             .Setup(r => r.ResolveAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
@@ -354,7 +362,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenRepositoryMock
             .Setup(r => r.RevokeAllForUserAsync(
                 userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0);
+            .ReturnsAsync(new UserTokenRevocation(0, []));
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -387,7 +395,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenRepositoryMock
             .Setup(r => r.RevokeAllForUserAsync(
                 userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(2);
+            .ReturnsAsync(new UserTokenRevocation(2, []));
         _userRepositoryMock
             .Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
@@ -428,7 +436,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenRepositoryMock
             .Setup(r => r.RevokeAllForUserAsync(
                 userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0);
+            .ReturnsAsync(new UserTokenRevocation(0, []));
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -509,7 +517,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenRepositoryMock
             .Setup(r => r.RevokeAllForUserAsync(
                 userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0);
+            .ReturnsAsync(new UserTokenRevocation(0, []));
 
         var result = await _handler.Handle(command, CancellationToken.None);
 
@@ -539,7 +547,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenRepositoryMock
             .Setup(r => r.RevokeAllForUserAsync(
                 userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
+            .ReturnsAsync(new UserTokenRevocation(1, []));
         _userRepositoryMock
             .Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((User?)null);
@@ -577,7 +585,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenRepositoryMock
             .Setup(r => r.RevokeAllForUserAsync(
                 userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
+            .ReturnsAsync(new UserTokenRevocation(1, []));
         _userRepositoryMock
             .Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(TestHelpers.CreateUser(id: userId));
@@ -611,7 +619,7 @@ public class RefreshTokenCommandHandlerTests
                 reasonRevoked: TokenRevocationReasons.Rotated));
         _refreshTokenRepositoryMock
             .Setup(r => r.RevokeAllForUserAsync(userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(liveRefreshTokens);
+            .ReturnsAsync(new UserTokenRevocation(liveRefreshTokens, []));
         _userRepositoryMock
             .Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(TestHelpers.CreateUser(id: userId));
@@ -629,7 +637,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenRepositoryMock
             .Setup(r => r.RevokeAllForUserAsync(userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("refresh tokens counted"))
-            .ReturnsAsync(2);
+            .ReturnsAsync(new UserTokenRevocation(2, []));
         _credentialRevocationMock
             .Setup(c => c.RevokeAllCredentialsAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -946,6 +954,75 @@ public class RefreshTokenCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_LockedUser_TellsEveryOtherApplication_AndNotTheOneThatAsked()
+    {
+        // OI-155 PR B2, D-B2-5 (a). The application that asked learns from this answer
+        // (amendment A-D5), so its session goes out as its own end.
+        var command = CreateCommand();
+        var userId = Guid.NewGuid();
+        var asking = new SessionEnded(Guid.NewGuid(), Guid.NewGuid());
+        var other = new SessionEnded(Guid.NewGuid(), Guid.NewGuid());
+        _refreshTokenKeyServiceMock.Map(command.RefreshToken, "hashed-token");
+        _refreshTokenRepositoryMock
+            .Setup(r => r.GetByTokenHashAsync(FakeCredentialHasher.CandidatesOf("hashed-token"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestHelpers.CreateRefreshToken(
+                userId: userId, sessionId: asking.SessionId, expiresAt: DateTime.UtcNow.AddDays(7)));
+        _userRepositoryMock
+            .Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestHelpers.CreateUser(id: userId, status: Auth.Domain.Enums.UserStatus.Locked));
+        _refreshTokenRepositoryMock
+            .Setup(r => r.RevokeAllForUserAsync(userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserTokenRevocation(2, [asking, other]));
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(UserErrors.AccountLocked.Code);
+        _credentialRevocationMock.Verify(
+            c => c.NotifySessionsEndedAsync(
+                userId,
+                It.Is<IReadOnlyList<SessionEnded>>(sessions => sessions.SequenceEqual(new[] { other })),
+                SessionEndOrigin.Elsewhere,
+                null),
+            Times.Once());
+        _credentialRevocationMock.Verify(
+            c => c.NotifySessionsEndedAsync(
+                userId,
+                It.Is<IReadOnlyList<SessionEnded>>(sessions => sessions.SequenceEqual(new[] { asking })),
+                SessionEndOrigin.ThisApplication,
+                null),
+            Times.Once());
+    }
+
+    [Fact]
+    public async Task Handle_ReusedToken_TellsEveryApplicationTheSweepEndedASessionOf_ThePresentedOneToo()
+    {
+        // OI-155 PR B2, D-B2-5 (a): the wipe after the count finds the rows already ended, so
+        // only the count's answer names the sessions; either holder of the token may be the thief.
+        var userId = Guid.NewGuid();
+        var presented = new SessionEnded(Guid.NewGuid(), Guid.NewGuid());
+        var other = new SessionEnded(Guid.NewGuid(), null);
+        var command = SetupReusedToken(userId, liveRefreshTokens: 2, sessionId: presented.SessionId);
+        _refreshTokenRepositoryMock
+            .Setup(r => r.RevokeAllForUserAsync(userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserTokenRevocation(2, [presented, other]));
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(AuthErrors.TokenRevoked.Code);
+        _credentialRevocationMock.Verify(
+            c => c.NotifySessionsEndedAsync(
+                userId,
+                It.Is<IReadOnlyList<SessionEnded>>(sessions => sessions.SequenceEqual(new[] { presented, other })),
+                SessionEndOrigin.Elsewhere,
+                null),
+            Times.Once());
+        _credentialRevocationMock.Verify(
+            c => c.NotifySessionsEndedAsync(
+                It.IsAny<Guid>(), It.IsAny<IReadOnlyList<SessionEnded>>(), SessionEndOrigin.ThisApplication, It.IsAny<Guid?>()),
+            Times.Never());
+    }
+
+    [Fact]
     public async Task Handle_DeactivatedUser_RefusesAndRevokesEveryRemainingToken()
     {
         // The offboarding hole, at the door it was walked through. This path used
@@ -1127,7 +1204,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenKeyServiceMock.Map("new-refresh-token", "new-hash");
         _refreshTokenRepositoryMock
             .Setup(r => r.RevokeAllForUserAsync(userId, null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
+            .ReturnsAsync(new UserTokenRevocation(1, []));
 
         return (user, presented);
     }
@@ -2371,7 +2448,7 @@ public class RefreshTokenCommandHandlerTests
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code, "a final refusal: the application signs the person in again");
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, CancellationToken.None),
+            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication, CancellationToken.None),
             Times.Once());
         _refreshTokenRepositoryMock.Verify(
             r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()),
@@ -2394,6 +2471,10 @@ public class RefreshTokenCommandHandlerTests
         var act = () => _handler.Handle(CreateCommand("t0"), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
+        // Both overloads (review F9): an end through either is an end.
+        _credentialRevocationMock.Verify(
+            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never());
         _credentialRevocationMock.Verify(
             s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never());
@@ -2434,7 +2515,7 @@ public class RefreshTokenCommandHandlerTests
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code, "a final refusal: the app lands on its sign-in page");
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, CancellationToken.None),
+            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication, CancellationToken.None),
             Times.Once());
         _refreshTokenRepositoryMock.Verify(
             r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()),
@@ -2468,7 +2549,7 @@ public class RefreshTokenCommandHandlerTests
         ArrangeIdpSessionLive(idpSessionId, live: false);
         _credentialRevocationMock
             .Setup(s => s.TerminateSessionAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database down"));
 
         var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);

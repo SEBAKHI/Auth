@@ -221,6 +221,38 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
     }
 
+    /// <inheritdoc />
+    public string GenerateLogoutToken(string audience, Guid subject, Guid sessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audience);
+
+        var now = DateTime.UtcNow;
+        var descriptor = new SecurityTokenDescriptor
+        {
+            TokenType = BackchannelLogoutTokens.TokenType,
+            Issuer = _settings.Issuer,
+            Audience = audience,
+            IssuedAt = now,
+            Expires = now.Add(BackchannelLogoutTokens.TokenLifetime),
+            Claims = new Dictionary<string, object>
+            {
+                [JwtClaimNames.Subject] = subject.ToString(),
+                [JwtClaimNames.Sid] = sessionId.ToString(),
+                [JwtClaimNames.JwtId] = Guid.NewGuid().ToString(),
+                // A JSON object whose one member names the event and holds an empty object (§2.4).
+                [JwtClaimNames.Events] = new Dictionary<string, object>
+                {
+                    [BackchannelLogoutTokens.EventType] = new Dictionary<string, object>()
+                },
+            },
+            SigningCredentials = SigningKeys.Current
+        };
+
+        // As for the machine token: the JSON handler writes typ from the descriptor, and with
+        // default times off exactly iat and exp, no nbf.
+        return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
+    }
+
     /// <summary>
     /// <c>amr</c> and <c>auth_time</c>, or nothing. Written through the payload
     /// dictionary, not as subject claims: one <see cref="Claim"/> serializes as a

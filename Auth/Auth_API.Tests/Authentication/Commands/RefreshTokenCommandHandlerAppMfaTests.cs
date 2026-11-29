@@ -122,7 +122,7 @@ public class RefreshTokenCommandHandlerAppMfaTests
 
         result.FirstError.Code.Should().Be(ApplicationErrors.TwoFactorRequired.Code);
         _revocation.Verify(r => r.TerminateSessionAsync(
-            _sessionId, null, TokenRevocationReasons.ApplicationMfaRequired, It.IsAny<CancellationToken>()), Times.Once);
+            _sessionId, null, TokenRevocationReasons.ApplicationMfaRequired, SessionEndOrigin.ThisApplication, It.IsAny<CancellationToken>()), Times.Once);
         _revocation.VerifyNoOtherCalls();
         _tokens.Verify(r => r.RevokeAllForUserAsync(
             It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -140,6 +140,9 @@ public class RefreshTokenCommandHandlerAppMfaTests
         result.FirstError.Code.Should().Be(ApplicationErrors.TwoFactorRequired.Code);
         token.ReasonRevoked.Should().Be(TokenRevocationReasons.ApplicationMfaRequired);
         _tokens.Verify(r => r.UpdateAsync(token, It.IsAny<CancellationToken>()), Times.Once);
+        // Both overloads (review F9): an end through either is an end.
+        _revocation.Verify(r => r.TerminateSessionAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
         _revocation.Verify(r => r.TerminateSessionAsync(
             It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }

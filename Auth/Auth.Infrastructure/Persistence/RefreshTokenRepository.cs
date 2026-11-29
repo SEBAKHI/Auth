@@ -1,6 +1,8 @@
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
+using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Authentication;
 using Dapper;
 using Auth.Domain.ValueObjects;
 
@@ -176,7 +178,7 @@ public class RefreshTokenRepository : IRefreshTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> RevokeAllForUserAsync(
+    public async Task<UserTokenRevocation> RevokeAllForUserAsync(
         Guid userId,
         Guid? revokedBy,
         string reason,
@@ -184,7 +186,7 @@ public class RefreshTokenRepository : IRefreshTokenRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        return await connection.ExecuteScalarAsync<int>(
+        using var results = await connection.QueryMultipleAsync(
             "EXEC [dbo].[sp_RevokeAllUserTokens] @UserId, @RevokedBy, @ReasonRevoked",
             new
             {
@@ -192,6 +194,25 @@ public class RefreshTokenRepository : IRefreshTokenRepository
                 RevokedBy = revokedBy,
                 ReasonRevoked = reason
             });
+
+        var liveTokenCount = await results.ReadSingleAsync<int>();
+
+        // The ended sessions are the procedure's second result (OI-155 PR B2), read only when
+        // it is there: the procedure of an older database returns the count alone, and its
+        // sessions then go untold, as before.
+        IEnumerable<EndedSessionRow> rows = results.IsConsumed
+            ? []
+            : await results.ReadAsync<EndedSessionRow>();
+
+        return new UserTokenRevocation(
+            liveTokenCount,
+            SessionEnded.EachOnce(rows.Select(row => new SessionEnded(row.SessionId, row.ApplicationId))));
+    }
+
+    private sealed record EndedSessionRow
+    {
+        public Guid SessionId { get; init; }
+        public Guid? ApplicationId { get; init; }
     }
 
     /// <inheritdoc />

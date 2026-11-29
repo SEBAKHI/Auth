@@ -241,6 +241,7 @@ export const tr: TranslationResources = {
     logoHeightPx: "Logo yüksekliği",
     themeEnabled: "Kendi görünümü",
     initiateLoginUri: "Oturum başlatma URI'si (Initiate login URI)",
+    backchannelLogoutUri: "Arka kanal oturum kapatma URI'si",
     logoUrl: "Logo",
     maxConcurrentSessions: "Azami eşzamanlı oturum",
     memberCount: "Üyeler",
@@ -1082,6 +1083,8 @@ export const tr: TranslationResources = {
       "Uygulamanın kendi adresi; ona dönen bağlantıları oluşturmak için kullanılır.",
     initiateLoginUri: "Oturum başlatma URI'si (Initiate login URI)",
     initiateLoginUriHint: "Bu uygulamada kendi oturum açma işlemini başlatan adres. Biri, kendisine bu uygulamada rol veren bir daveti kabul ettiğinde buraya yönlendirilir ve oturumu açılır. Boş bırakılırsa, uygulamanın bir yönlendirme URI'si ve https temel URL'si varsa bunun yerine temel URL'ye yönlendirilir; yoksa organizasyon sayfasında kalır. https gereklidir (http yalnızca localhost için).",
+    backchannelLogoutUri: "Arka kanal oturum kapatma URI'si",
+    backchannelLogoutUriHint: "Arka kanal oturum kapatma (OpenID Connect Back-Channel Logout), bu sunucunun, uygulamanın oturumlarından biri sona erdiğinde uygulamanın sunucusuna haber vermesi demektir: bir oturum kapatma, bir yöneticinin oturumları sonlandırması, bir parola değişikliği. Bu adrese imzalı bir oturum kapatma belirteci gönderilir ve uygulama, bir sonraki yenilemeyi beklemeden kişinin oturumunu hemen kapatabilir. Yalnızca uygulamanın sunucusu belirteci doğruladığında ve API'si bu belirteci kimlik bilgisi olarak reddettiğinde kaydedin. Boş bırakılırsa hiçbir şey gönderilmez. https gereklidir (http yalnızca localhost için).",
     logoUrlDark: "Koyu mod logo URL'si",
     logoUrlDarkHint: "Ziyaretçi koyu modu kullandığında logonun yerine gösterilir. Her iki modda aynı logoyu göstermek için boş bırakın.",
     logoDialogTitle: "Uygulama logosu",
@@ -3061,6 +3064,9 @@ export const tr: TranslationResources = {
       applicationSessionsEndWithSsoSession: "Uygulama oturumları SSO oturumuyla sona erer",
       applicationSessionsEndWithSsoSessionHint:
         "Bir uygulamanın oturumu, başladığı çoklu oturum açma (SSO) oturumuna bağlıdır: o oturum sona erdiğinde (çıkış, uzun süre kullanılmama veya üst sınır), uygulamanın bir sonraki yenilemesi reddedilir ve kişi yeniden oturum açar. Uygulamayı kullanmak SSO oturumunu kullanmak sayılır; bu yüzden uygulamada çalışan kişinin oturumu açık kalır. Böylece “Oturumu açık tut” işaretlenmeden açılan oturum, hareketsizlik sınırı boyunca kullanılmazsa ve kullanılıyor olsa bile tarayıcı oturumu üst sınırında sona erer. Varsayılan olarak açıktır. Kapatmak geri dönüştür: uygulama oturumu o zaman yalnızca bir çıkışla (tek noktadan çıkış açıkken) ya da kendi süresi dolunca sona erer.",
+      backchannelLogoutEnabled: "Arka kanal oturum kapatma",
+      backchannelLogoutEnabledHint:
+        "Bir kişinin bir uygulamadaki oturumu burada sona erdiğinde (oturum kapatma, yönetici, parola değişikliği, unutulan cihaz), bu sunucu uygulamanın kaydettiği adrese imzalı bir oturum kapatma belirteci gönderir; uygulama, bir sonraki yenilemeyi beklemeden kişinin oturumunu hemen kapatır. Bir uygulama adresini kaydedene kadar hiçbir şey gönderilmez. En iyi çaba: yeniden başlatmada kaybolan bir bildirim, uygulamanın bir sonraki yenilemesinde öğrenilir. Varsayılan olarak açıktır. Kapatmak, tüm uygulamalar için aynı anda geri almadır.",
       applicationMfaEnforcement: "Uygulama iki faktörlü zorlaması",
       applicationMfaEnforcementHint:
         "Bir uygulama iki faktörlü kimlik doğrulama (2FA) gerektirdiğinde ve oturum açma bunu kanıtlamadığında sunucunun ne yaptığı. Yalnızca yöneticisinin “İki adımlı doğrulama zorunlu” seçeneğini işaretlediği uygulamalar etkilenir. İzleme: kimse durdurulmaz; sunucu kimin durdurulacağını kaydeder (app-mfa.would-require). Zorlama: kişi ikinci faktörüyle oturum açmaya geri gönderilir ya da hesabında doğrulayıcı uygulama yoksa bir tane kuran sayfaya (/two-factor/required) gider ve ardından uygulamaya devam eder; bunu hiç kanıtlamamış bir uygulama oturumu bir sonraki yenilemede sona erer. Geri alma yolu İzleme'dir.",

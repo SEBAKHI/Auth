@@ -409,8 +409,11 @@ public class ExchangeAuthorizationCodeCommandHandler
         {
             try
             {
+                // Nothing is returned to the application, which therefore holds no such session:
+                // it is not told (OI-155 PR B2).
                 await _credentialRevocation.TerminateSessionAsync(
-                    issuedSessionId, userId, TokenRevocationReasons.SingleLogout, CancellationToken.None);
+                    issuedSessionId, userId, TokenRevocationReasons.SingleLogout, SessionEndOrigin.ThisApplication,
+                    CancellationToken.None);
             }
             catch (Exception ex)
             {

@@ -1094,6 +1094,9 @@
   <data name="Application.InitiateLoginUriInvalid" xml:space="preserve">
     <value>L'URI d'initiation de connexion doit être une URL https absolue (http autorisé uniquement pour localhost), sans fragment ni informations d'utilisateur.</value>
   </data>
+  <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
+    <value>L'URI de déconnexion back-channel doit être une URL https absolue (http autorisé uniquement pour localhost) d'au plus 500 caractères ASCII imprimables, sans fragment ni informations d'utilisateur.</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>L'URL ne doit pas dépasser 500 caractères.</value>
   </data>
