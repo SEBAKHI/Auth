@@ -1,4 +1,6 @@
 using Auth.Domain.Entities;
+using Auth.Domain.Events;
+using Auth.Domain.ReadModels.Authentication;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ValueObjects;
 
@@ -115,8 +117,9 @@ internal sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
             .Select(r => Copy(r))
             .ToList());
 
-    // sp_RevokeAllUserTokens: every live token of the user, counted (OI-171: the reuse cascade).
-    public Task<int> RevokeAllForUserAsync(Guid userId, Guid? revokedBy, string reason, CancellationToken cancellationToken)
+    // sp_RevokeAllUserTokens: every live token of the user, counted (OI-171: the reuse cascade),
+    // and the sessions of the unexpired ones (OI-155 PR B2; this table holds no session rows).
+    public Task<UserTokenRevocation> RevokeAllForUserAsync(Guid userId, Guid? revokedBy, string reason, CancellationToken cancellationToken)
     {
         var live = _rows.Values.Where(r => r.UserId == userId && !r.IsRevoked).ToList();
         foreach (var row in live)
@@ -126,7 +129,10 @@ internal sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
             _rows[row.Id] = revoked;
         }
 
-        return Task.FromResult(live.Count);
+        var sessions = SessionEnded.EachOnce(live
+            .Where(r => r.SessionId.HasValue && !r.IsExpired())
+            .Select(r => new SessionEnded(r.SessionId!.Value, r.ApplicationId)));
+        return Task.FromResult(new UserTokenRevocation(live.Count, sessions));
     }
 
     public Task RevokeByDeviceAsync(Guid userId, string deviceInfo, Guid? revokedBy, string reason, CancellationToken cancellationToken) =>

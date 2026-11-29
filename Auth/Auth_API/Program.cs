@@ -1044,7 +1044,7 @@ builder.Services.AddHttpClient<IExternalAvatarImporter, ExternalAvatarImporter>(
 // OI-155 PR B2: OpenID Connect Back-Channel Logout 1.0. A path that ends sessions publishes
 // SessionsEndedEvent; its handler queues one notice per session without waiting; the sender
 // drains the queue in the background and posts a signed logout token to each application that
-// registered an address. Best effort, in memory (ADR 0006): the refresh refusal is the backstop.
+// registered an address. Best effort, in memory (ADR 0007): the refresh refusal is the backstop.
 // The named client refuses redirects, cookies, decompression and proxies, and checks every
 // address at connect time (loopback only in Development; private networks allowed).
 builder.Services.AddSingleton(Auth.Infrastructure.Authentication.BackchannelLogout.BackchannelLogoutOptions.Default);

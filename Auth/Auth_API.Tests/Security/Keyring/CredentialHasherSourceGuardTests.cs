@@ -46,10 +46,10 @@ public class CredentialHasherSourceGuardTests
         // the anonymous request and the two signed-in ones share; same purpose.
         App + "Authentication/Common/PasswordResetLinkIssuer.cs:82 Hash PasswordReset",
         App + "Authentication/IntrospectToken/IntrospectTokenQueryHandler.cs:174 Candidates RefreshToken",
-        App + "Authentication/Logout/LogoutCommandHandler.cs:73 Candidates RefreshToken",
+        App + "Authentication/Logout/LogoutCommandHandler.cs:78 Candidates RefreshToken",
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",
-        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:360 Hash RefreshToken",
+        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:369 Hash RefreshToken",
         App + "Authentication/ResetPassword/ResetPasswordCommandHandler.cs:79 Candidates PasswordReset",
         App + "Authentication/RevokeToken/RevokeTokenCommandHandler.cs:180 Candidates RefreshToken",
         // S24: the anonymous send of an emailed second-factor code, which finds its sign-in
@@ -79,10 +79,10 @@ public class CredentialHasherSourceGuardTests
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:77 Candidates WebhookKey",
         // S11 PR B: the issuing form a matched webhook key is compared with, to re-fingerprint it.
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:97 Hash WebhookKey",
-        Infra + "Authentication/CredentialRevocationService.cs:372 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:405 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:475 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:539 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:401 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:434 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:504 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:568 Candidates IdpSession",
         // The OTP hasher routes by scope prefix: Otp, TwoFactorBind and, from S24, TwoFactorEmailCode.
         Infra + "Authentication/HmacOtpHasher.cs:71 Hash PurposeOf(scope)",
         Infra + "Authentication/HmacOtpHasher.cs:94 Verify PurposeOf(scope)",

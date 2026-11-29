@@ -5,6 +5,7 @@ using Auth.Domain.Interfaces.Repositories;
 using Auth.Infrastructure.Authentication;
 using Auth_API.Tests.Helpers;
 using Microsoft.Extensions.Logging.Abstractions;
+using Auth.Domain.ReadModels.Authentication;
 
 namespace Auth_API.Tests.Authentication.Revocation;
 
@@ -26,6 +27,12 @@ public sealed class CredentialRevocationServiceHorizonTests
 
     public CredentialRevocationServiceHorizonTests()
     {
+        // The user-wide sweep ends nothing unless a test says what it ended.
+        _refreshTokens
+            .Setup(r => r.RevokeAllForUserAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserTokenRevocation.None);
+
         _sessions
             .Setup(r => r.GetActiveSessionsForUserAsync(
                 It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))

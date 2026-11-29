@@ -4,6 +4,7 @@ using Auth.Domain.Interfaces.Repositories;
 using Auth.Infrastructure.Authentication;
 using Auth_API.Tests.Helpers;
 using Microsoft.Extensions.Logging;
+using Auth.Domain.ReadModels.Authentication;
 
 namespace Auth_API.Tests.Authentication;
 
@@ -37,6 +38,12 @@ public class CredentialRevocationServiceTests
         // The hash is what storage is keyed by, so the spare-this-one tests need a
         // deterministic stand-in rather than a real HMAC.
         _tokenKeyServiceMock.MapAll(token => $"hash:{token}");
+
+        // The user-wide sweep ends nothing unless a test says what it ended.
+        _refreshTokenRepositoryMock
+            .Setup(r => r.RevokeAllForUserAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserTokenRevocation.None);
 
         // The application revocations report the sessions of the tokens they revoked;
         // none unless a test says otherwise.

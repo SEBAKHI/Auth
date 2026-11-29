@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Auth_API.Tests.Helpers;
 
 namespace Auth_API.Tests.Infrastructure;
@@ -39,5 +40,27 @@ public class BackchannelLogoutSchemaTests
 
         repository.Should().NotContain("SELECT *");
         repository.Should().Contain("[BackchannelLogoutUri]");
+    }
+
+    [Fact]
+    public void TheUserWideRevocation_ReturnsItsCountFirst_AndTheSessionsItEndedSecond()
+    {
+        // D-B2-4 (a): the procedure's count keeps its place and its meaning, so the API before this
+        // change (which reads the first value only) reads it as before; this one reads the sessions
+        // only when the second result is there, so it also runs against the procedure before it.
+        var procedure = File.ReadAllText(Path.Combine(
+            ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "StoredProcedures", "Authentication", "sp_RevokeAllUserTokens.sql"));
+        var repository = File.ReadAllText(Path.Combine(
+            ApiSourceScan.SolutionDirectory(), "Auth.Infrastructure", "Persistence", "RefreshTokenRepository.cs"));
+
+        Regex.Matches(procedure, @"^\s*SELECT\b[^\r\n]*", RegexOptions.Multiline)
+            .Select(match => match.Value.Trim())
+            .Should().Equal(
+                ["SELECT COUNT(*) AS [RevokedTokenCount]", "SELECT [SessionId], [ApplicationId]", "SELECT [SessionId], [ApplicationId]"],
+                "the count, then the sessions of the revoked tokens and of the ended rows");
+        procedure.Should().MatchRegex(@"\bUNION\b", "a session found from its token and its row comes back once");
+        Regex.Matches(procedure, @"\[ExpiresAt\]\s*>\s*@Now").Should().HaveCount(3,
+            "the count and both halves of the sessions leave out what had already expired");
+        repository.Should().Contain("ReadSingleAsync<int>()").And.Contain("results.IsConsumed");
     }
 }

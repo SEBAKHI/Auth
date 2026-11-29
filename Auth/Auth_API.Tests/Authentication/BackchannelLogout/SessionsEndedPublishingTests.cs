@@ -4,6 +4,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Authentication;
 using Auth.Infrastructure.Authentication;
 using Auth_API.Modules.Authentication.EventHandlers;
 using Auth_API.Tests.Helpers;
@@ -21,8 +22,9 @@ namespace Auth_API.Tests.Authentication.BackchannelLogout;
 /// own end, and never throwing.
 /// </summary>
 /// <remarks>
-/// Deliberate breaks: the handler's origin check removed (TB2-15 red); the cascade's publish
-/// removed (TB2-1 red).
+/// Deliberate breaks: the handler's origin check removed (TB2-15 red); the cascade naming no
+/// application (A-D3 undone: TB2-14, first half, red); the sweep's sessions left out of the
+/// password change's notice (A-D4 undone: TB2-14, second half, red).
 /// </remarks>
 public class SessionsEndedPublishingTests
 {
@@ -45,6 +47,9 @@ public class SessionsEndedPublishingTests
         _tokens
             .Setup(r => r.GetLiveByIdpSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        _tokens
+            .Setup(r => r.RevokeAllForUserAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserTokenRevocation.None);
         _sessions
             .Setup(r => r.TerminateForApplicationAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -142,6 +147,97 @@ public class SessionsEndedPublishingTests
         await _service.RevokeCredentialsAsync(userId, null, null, userId, "Password changed", CancellationToken.None);
 
         TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(session.Id, session.ApplicationId));
+    }
+
+    [Fact]
+    public async Task APasswordChange_WithNothingSpared_AlsoPublishesASessionOnlyTheSweepFound_EachOnce()
+    {
+        // TB2-14, second half (amendment A-D4, D-B2-4 (a)): a live chain whose row the expiry
+        // sweep already ended is found only by the blanket revocation, and is told with the rows.
+        var userId = Guid.NewGuid();
+        var crm = Guid.NewGuid();
+        var erp = Guid.NewGuid();
+        var withRow = TestHelpers.CreateUserSession(userId: userId, applicationId: crm);
+        var sweepOnly = Guid.NewGuid();
+        _sessions
+            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([withRow]);
+        _tokens
+            .Setup(r => r.RevokeAllForUserAsync(userId, userId, "Password changed", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserTokenRevocation(2, [new SessionEnded(withRow.Id, null), new SessionEnded(sweepOnly, erp)]));
+
+        await _service.RevokeCredentialsAsync(userId, null, null, userId, "Password changed", CancellationToken.None);
+
+        var ended = TheOnlyEvent();
+        ended.Sessions.Should().Equal(new SessionEnded(withRow.Id, crm), new SessionEnded(sweepOnly, erp));
+        ended.ApplicationsKnown.Should().BeTrue();
+        ended.TriggeredBy.Should().Be(userId);
+    }
+
+    [Fact]
+    public async Task APasswordChange_SparingTheCallersSession_DoesNotSweep_AndTellsTheRowsItEnded()
+    {
+        var userId = Guid.NewGuid();
+        var other = TestHelpers.CreateUserSession(userId: userId);
+        var spared = TestHelpers.CreateUserSession(userId: userId);
+        _sessions
+            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([other, spared]);
+
+        await _service.RevokeCredentialsAsync(userId, spared.Id, null, userId, "Password changed", CancellationToken.None);
+
+        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(other.Id, other.ApplicationId));
+        _tokens.Verify(r => r.RevokeAllForUserAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // --- D-B2-5 (a): the sweeps outside this service tell through it ---
+
+    [Fact]
+    public async Task NotifySessionsEnded_PublishesOnce_WithTheOriginAndWhoAsked()
+    {
+        var userId = Guid.NewGuid();
+        var session = new SessionEnded(Guid.NewGuid(), Guid.NewGuid());
+
+        await _service.NotifySessionsEndedAsync(userId, [session], SessionEndOrigin.Elsewhere, userId);
+
+        var ended = TheOnlyEvent();
+        ended.Sessions.Should().Equal(session);
+        ended.ApplicationsKnown.Should().BeTrue("the sweep read each application off the token or the row");
+        ended.Origin.Should().Be(SessionEndOrigin.Elsewhere);
+        ended.UserId.Should().Be(userId);
+        ended.TriggeredBy.Should().Be(userId);
+    }
+
+    [Fact]
+    public async Task NotifySessionsEnded_PublishesNothing_ForNoSession()
+    {
+        await _service.NotifySessionsEndedAsync(Guid.NewGuid(), [], SessionEndOrigin.Elsewhere, null);
+
+        _published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task NotifySessionsEnded_NeverThrows_WhenThePublishDoes()
+    {
+        _publisher
+            .Setup(p => p.Publish(It.IsAny<SessionsEndedEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("handler down"));
+
+        var notify = () => _service.NotifySessionsEndedAsync(
+            Guid.NewGuid(), [new SessionEnded(Guid.NewGuid(), null)], SessionEndOrigin.Elsewhere, null);
+
+        await notify.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public void EachOnce_KeepsTheFirstOrder_AndTheApplicationEitherEntryNames()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var crm = Guid.NewGuid();
+
+        SessionEnded.EachOnce([new SessionEnded(a, null), new SessionEnded(b, null), new SessionEnded(a, crm)])
+            .Should().Equal(new SessionEnded(a, crm), new SessionEnded(b, null));
     }
 
     [Fact]

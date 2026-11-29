@@ -8,6 +8,7 @@ using ErrorOr;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Auth.Domain.ValueObjects;
+using Auth.Domain.ReadModels.Authentication;
 using RefreshTokenEntity = Auth.Domain.Entities.RefreshToken;
 
 namespace Auth_API.Tests.Authentication.Commands;
@@ -35,6 +36,12 @@ public class LogoutCommandHandlerTests
         _credentialRevocationMock = new Mock<ICredentialRevocationService>();
         _sessionRepositoryMock = new Mock<IUserSessionRepository>();
         _loggerMock = new Mock<ILogger<LogoutCommandHandler>>();
+
+        // The user-wide sweep ends nothing unless a test says what it ended.
+        _refreshTokenRepositoryMock
+            .Setup(r => r.RevokeAllForUserAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserTokenRevocation.None);
 
         _jwtSettings = new JwtSettings
         {
@@ -139,6 +146,42 @@ public class LogoutCommandHandlerTests
         _refreshTokenRepositoryMock.Verify(
             r => r.RevokeAllForUserAsync(userId, userId, It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Once());
+    }
+
+    [Fact]
+    public async Task Handle_LogoutAllDevices_TellsEveryApplicationTheSweepEndedASessionOf()
+    {
+        // OI-155 PR B2, D-B2-5 (a): the sweep ends the rows itself, so only its answer names them.
+        var userId = Guid.NewGuid();
+        IReadOnlyList<SessionEnded> ended =
+            [new SessionEnded(Guid.NewGuid(), Guid.NewGuid()), new SessionEnded(Guid.NewGuid(), null)];
+        _refreshTokenRepositoryMock
+            .Setup(r => r.RevokeAllForUserAsync(userId, userId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserTokenRevocation(2, ended));
+
+        var result = await _handler.Handle(CreateCommand(userId: userId, logoutAllDevices: true), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _credentialRevocationMock.Verify(
+            c => c.NotifySessionsEndedAsync(userId, ended, Auth.Domain.Enums.SessionEndOrigin.Elsewhere, userId),
+            Times.Once());
+    }
+
+    [Fact]
+    public async Task Handle_SingleDeviceLogout_TellsNothingOfTheSweep()
+    {
+        // The session of this device is told by TerminateSessionAsync; nothing was swept.
+        var userId = Guid.NewGuid();
+
+        await _handler.Handle(CreateCommand(userId: userId), CancellationToken.None);
+
+        _credentialRevocationMock.Verify(
+            c => c.NotifySessionsEndedAsync(
+                It.IsAny<Guid>(),
+                It.Is<IReadOnlyList<SessionEnded>>(sessions => sessions.Count > 0),
+                It.IsAny<Auth.Domain.Enums.SessionEndOrigin>(),
+                It.IsAny<Guid?>()),
+            Times.Never());
     }
 
     [Fact]

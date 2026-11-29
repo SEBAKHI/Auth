@@ -1,5 +1,6 @@
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
+using Auth.Domain.Events;
 
 namespace Auth.Application.Interfaces;
 
@@ -95,6 +96,25 @@ public interface ICredentialRevocationService
     /// </summary>
     Task TerminateSessionAsync(
         Guid sessionId, Guid? revokedBy, string reason, SessionEndOrigin origin, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tells whoever listens that a path outside this service ended these sessions of a person
+    /// (<see cref="SessionsEndedEvent"/>; OI-155 PR B2, owner decision D-B2-5 (a)): the sweeps that
+    /// revoke every refresh token at once (sign-out from every device, an account that may no
+    /// longer renew, a reused refresh token). Every path of this service already tells it itself.
+    /// </summary>
+    /// <remarks>
+    /// Call it once, after the writes. It runs without the request's cancellation and never
+    /// throws: the sessions have ended either way, and only the notice of it can fail (their
+    /// applications then learn at their next refresh). Nothing is published for an empty list.
+    /// </remarks>
+    /// <param name="userId">The person whose sessions ended.</param>
+    /// <param name="sessions">The sessions ended, each once, with the application that held each
+    /// (null for a platform sign-in).</param>
+    /// <param name="origin">Who ended them, for the application that held them.</param>
+    /// <param name="triggeredBy">Who asked for the end; null for a system reaction.</param>
+    Task NotifySessionsEndedAsync(
+        Guid userId, IReadOnlyList<SessionEnded> sessions, SessionEndOrigin origin, Guid? triggeredBy);
 
     /// <summary>
     /// Kills the sessions of one application, or of one user in it: revokes

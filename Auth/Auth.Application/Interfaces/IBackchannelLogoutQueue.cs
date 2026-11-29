@@ -6,7 +6,7 @@ namespace Auth.Application.Interfaces;
 /// resolves the application and its registered address, and posts a signed logout token there.
 /// </summary>
 /// <remarks>
-/// Best effort and in memory, on purpose (ADR 0006): the refresh refusal stays the backstop, so a
+/// Best effort and in memory, on purpose (ADR 0007): the refresh refusal stays the backstop, so a
 /// notice lost to a restart or a full queue costs at most one access-token lifetime.
 /// </remarks>
 public interface IBackchannelLogoutQueue

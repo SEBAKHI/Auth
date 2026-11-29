@@ -224,11 +224,20 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
         // deactivated account renew forever.
         if (!user.CanRenewCredentials())
         {
-            await _refreshTokenRepository.RevokeAllForUserAsync(
+            var revoked = await _refreshTokenRepository.RevokeAllForUserAsync(
                 user.Id,
                 null, // revokedBy - system action
                 "User account locked",
                 cancellationToken);
+
+            // Every application holding one of the ended sessions is told (OI-155 PR B2,
+            // D-B2-5 (a)), but not of the session that asked: its application learns from this
+            // answer (amendment A-D5).
+            var asked = revoked.Sessions.Where(s => s.SessionId == storedToken.SessionId).ToList();
+            await _credentialRevocation.NotifySessionsEndedAsync(
+                user.Id, [.. revoked.Sessions.Except(asked)], SessionEndOrigin.Elsewhere, triggeredBy: null);
+            await _credentialRevocation.NotifySessionsEndedAsync(
+                user.Id, asked, SessionEndOrigin.ThisApplication, triggeredBy: null);
 
             return UserErrors.AccountLocked;
         }
@@ -988,7 +997,7 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
         // Counted here, before the wipe below sweeps the same rows again: this
         // count is what limits the owner's notice to one per incident. The stored
         // procedure behind it also ends every session row of the user.
-        var revokedCount = await _refreshTokenRepository.RevokeAllForUserAsync(
+        var revoked = await _refreshTokenRepository.RevokeAllForUserAsync(
             userId,
             null, // revokedBy - system action
             TokenRevocationReasons.RefreshTokenReuse,
@@ -996,7 +1005,13 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
 
         await RevokeRemainingCredentialsAsync(userId);
 
-        await NotifyReuseDetectedAsync(userId, revokedCount, ipAddress, CancellationToken.None);
+        // Only this call learns which sessions ended: the wipe above finds their rows already
+        // ended. Every application holding one is told (OI-155 PR B2, D-B2-5 (a)), the one whose
+        // token came back too, since either holder may be the thief. Never throws.
+        await _credentialRevocation.NotifySessionsEndedAsync(
+            userId, revoked.Sessions, SessionEndOrigin.Elsewhere, triggeredBy: null);
+
+        await NotifyReuseDetectedAsync(userId, revoked.LiveTokenCount, ipAddress, CancellationToken.None);
 
         return AuthErrors.TokenRevoked;
     }

@@ -5,6 +5,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Authentication;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -77,6 +78,26 @@ public class CredentialRevocationService : ICredentialRevocationService
         string reason,
         CancellationToken cancellationToken)
     {
+        var killed = await KillSessionsAsync(userId, exceptSessionId, revokedBy, reason, cancellationToken);
+
+        await PublishSessionsEndedAsync(
+            userId, killed, applicationsKnown: true, SessionEndOrigin.Elsewhere, revokedBy);
+
+        return killed.Count;
+    }
+
+    /// <summary>
+    /// <see cref="TerminateSessionsAsync"/> without its notice, for a caller that tells the
+    /// sessions it ended once, together with those it ends next.
+    /// </summary>
+    /// <returns>The sessions it killed, with the application each row names.</returns>
+    private async Task<IReadOnlyList<SessionEnded>> KillSessionsAsync(
+        Guid userId,
+        Guid? exceptSessionId,
+        Guid? revokedBy,
+        string reason,
+        CancellationToken cancellationToken)
+    {
         // Get the active sessions before termination so each one can be
         // individually killed for real afterwards.
         var activeSessions = await _sessionRepository.GetActiveSessionsForUserAsync(
@@ -112,11 +133,7 @@ public class CredentialRevocationService : ICredentialRevocationService
             "Terminated {SessionCount} sessions for user {UserId}",
             sessionsToKill.Count, userId);
 
-        await PublishSessionsEndedAsync(
-            userId, [.. sessionsToKill.Select(s => new SessionEnded(s.Id, s.ApplicationId))], applicationsKnown: true,
-            SessionEndOrigin.Elsewhere, revokedBy);
-
-        return sessionsToKill.Count;
+        return [.. sessionsToKill.Select(s => new SessionEnded(s.Id, s.ApplicationId))];
     }
 
     /// <inheritdoc />
@@ -321,15 +338,18 @@ public class CredentialRevocationService : ICredentialRevocationService
         string reason,
         CancellationToken cancellationToken)
     {
-        var terminated = await TerminateSessionsAsync(
+        var terminated = await KillSessionsAsync(
             userId, exceptSessionId, revokedBy, reason, cancellationToken);
+        var swept = UserTokenRevocation.None;
 
         // Session-less refresh tokens (legacy/device flows) are reachable only by
         // a blanket revocation, which would also kill the spared session's token
         // — so they are swept only when nothing is being spared.
         if (exceptSessionId is null)
         {
-            await _refreshTokenRepository.RevokeAllForUserAsync(userId, revokedBy, reason, cancellationToken);
+            // Its sessions are told with the rows found above (amendment A-D4): a
+            // live chain whose row the expiry sweep ended is found only here.
+            swept = await _refreshTokenRepository.RevokeAllForUserAsync(userId, revokedBy, reason, cancellationToken);
 
             // The session loop above blacklists one sid per row it found, which
             // misses any access token whose UserSessions row is not there to be
@@ -356,10 +376,19 @@ public class CredentialRevocationService : ICredentialRevocationService
 
         _logger.LogInformation(
             "Revoked credentials for user {UserId}: {SessionCount} sessions, {IdpSessionCount} SSO sessions. {Reason}",
-            userId, terminated, idpRevoked, reason);
+            userId, terminated.Count, idpRevoked, reason);
 
-        return terminated;
+        await PublishSessionsEndedAsync(
+            userId, SessionEnded.EachOnce(terminated.Concat(swept.Sessions)), applicationsKnown: true,
+            SessionEndOrigin.Elsewhere, revokedBy);
+
+        return terminated.Count;
     }
+
+    /// <inheritdoc />
+    public Task NotifySessionsEndedAsync(
+        Guid userId, IReadOnlyList<SessionEnded> sessions, SessionEndOrigin origin, Guid? triggeredBy) =>
+        PublishSessionsEndedAsync(userId, sessions, applicationsKnown: true, origin, triggeredBy);
 
     /// <inheritdoc />
     public Task<int> RevokeIdpSessionsAsync(

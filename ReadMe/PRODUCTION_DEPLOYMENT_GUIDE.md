@@ -3899,8 +3899,9 @@ without an `Origin`) refreshes as before. `refresh_expires_in` keeps counting
   validation allows a long clock skew renews later, so wait past that skew.
 
 **Back-channel logout (OI-155 PR B2).** When a person's session in an application ends here (a sign-out,
-an administrator, a password change, a forgotten device, the concurrent-session limit, the application's
-sessions ended), the Auth API posts a signed logout token (OpenID Connect Back-Channel Logout 1.0) to the
+a sign-out from every device, an administrator, a password change, a locked or deactivated account, a
+reused refresh token, a forgotten device, the concurrent-session limit, the application's sessions
+ended), the Auth API posts a signed logout token (OpenID Connect Back-Channel Logout 1.0) to the
 address the application registered, so an application that validates its access tokens itself ends the
 session within about a second instead of at its next refresh. Nothing is sent to an application that has
 no address, so nothing changes at the deploy until an application registers one. Delivery is best effort
@@ -3910,11 +3911,13 @@ notice, and the application then learns at its next refresh. The decision is
 «Back-channel logout».
 
 * **Order, for each existing deployment:** publish the DACPAC first, then deploy the Auth API, then the
-  console (the new field, switch and hints). The DACPAC adds one nullable column; **Generate Script** must
-  contain only `ALTER TABLE [dbo].[Applications] ADD [BackchannelLogoutUri] NVARCHAR (500) NULL`. The new
-  API reads that column in every application read, so an API deployed before the DACPAC fails every
-  application read: if that happens, publish the DACPAC at once. An older API on the new column works as
-  before.
+  console (the new field, switch and hints). The DACPAC adds one nullable column and changes one stored
+  procedure; **Generate Script** must contain only
+  `ALTER TABLE [dbo].[Applications] ADD [BackchannelLogoutUri] NVARCHAR (500) NULL` and
+  `ALTER PROCEDURE [dbo].[sp_RevokeAllUserTokens]` (it now also returns the sessions it ended, after the
+  count it always returned). The new API reads that column in every application read, so an API deployed
+  before the DACPAC fails every application read: if that happens, publish the DACPAC at once. An older
+  API on the new column and the new procedure works as before (it reads the count alone).
 * **Outbound access:** the Auth API's server now makes HTTPS requests to the addresses administrators
   register. Allow outbound HTTPS from it to each application's receiver; it connects to no loopback,
   link-local or metadata address (outside a development installation), uses no proxy and follows no

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-11-28 (OI-155, PR B2; owner decisions D-155-2 (a), D-B2-1, D-B2-2 (a), D-B2-3). Builds on [ADR 0005](0005-single-logout.md), whose residual it closes for applications that register an address: an application that validates its access tokens itself learned of a sign-out only at its next refresh, up to one access-token lifetime later. One schema column (`Applications.BackchannelLogoutUri`), one console field, one setting (`IdentityProvider:BackchannelLogoutEnabled`, on by default), and SDK 2.2.
+Accepted — 2026-11-28 (OI-155, PR B2; owner decisions D-155-2 (a), D-B2-1, D-B2-2 (a), D-B2-3). Builds on [ADR 0005](0005-single-logout.md), whose residual it closes for applications that register an address: an application that validates its access tokens itself learned of a sign-out only at its next refresh, up to one access-token lifetime later. One schema column (`Applications.BackchannelLogoutUri`), one stored procedure that also returns the sessions it ended (`sp_RevokeAllUserTokens`, D-B2-4 (a)), one console field, one setting (`IdentityProvider:BackchannelLogoutEnabled`, on by default), and SDK 2.2.
 
 ## Context
 
@@ -17,6 +17,8 @@ Three facts of this provider shape the design. It issues no ID tokens, so the to
 ### 1. Every end of a session is told, except the application's own
 
 Each path of `CredentialRevocationService` that ends sessions publishes one `SessionsEndedEvent` after its writes, with `CancellationToken.None`, inside a `try/catch`: the person's sessions, a device, the concurrent limit, one session, an application's sessions, the user-wide revocations, and the single-logout cascade. The event names each session, its application when the path knew it, and an origin. `SessionEndOrigin.ThisApplication` marks an end the application asked for and learns from the answer (its refresh refused, its token revoked, its own session in its server sign-out, the code exchange that found the SSO session ended); nothing is sent for those. Everything else is `Elsewhere`, the default: telling an application of its own action is harmless, missing a notice is the failure to avoid.
+
+Three paths end every session of a person with one statement outside that service: the sign-out from every device, a refresh by an account that may no longer renew (locked or deactivated), and a reused refresh token. That statement, `sp_RevokeAllUserTokens`, returns the sessions it ended after the count it always returned (D-B2-4 (a)), and each of the three tells them through `ICredentialRevocationService.NotifySessionsEndedAsync`, the same guarded publish (D-B2-5 (a)). A reused token tells every application, the one whose token came back too, since either holder may be the thief; a refused refresh tells every application but the one that asked. A password change with nothing spared tells the same statement's sessions with the rows it ended, so a live chain whose row the expiry sweep already ended is told as well.
 
 ### 2. A queue in memory, drained in the background
 
@@ -47,7 +49,7 @@ The SDK's bearer scheme accepts only an access token's types (`JWT`, `at+jwt`, `
   - An administrator who may edit an application can point its address at any `https` host, private networks included, and receive that application's logout tokens; the same permission already sets its redirect addresses.
   - The discovery document lists the feature while the switch is off.
   - A session whose row is missing and whose path knew only its id cannot be told (the token names a person, and nothing else does).
-- **Rollback.** Per application: clear its address. For every application: switch `IdentityProvider:BackchannelLogoutEnabled` off, with no redeploy; queued notices are dropped. Full rollback: the previous API (the column stays, unused).
+- **Rollback.** Per application: clear its address. For every application: switch `IdentityProvider:BackchannelLogoutEnabled` off, with no redeploy; queued notices are dropped. Full rollback: the previous API (the column stays, unused, and nothing reads the procedure's second result).
 
 ## Alternatives considered
 

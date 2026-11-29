@@ -54,14 +54,19 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         // Blacklist the access token to immediately invalidate it
         BlacklistAccessToken(request.AccessToken, request.UserId, request.LogoutAllDevices);
 
+        // The sessions the sweep below ended, told to their applications once this sign-out's
+        // writes are done (back-channel logout, OI-155 PR B2, D-B2-5 (a)).
+        IReadOnlyList<SessionEnded> endedEverywhere = [];
+
         if (request.LogoutAllDevices)
         {
             // Revoke all tokens for the user
-            await _refreshTokenRepository.RevokeAllForUserAsync(
+            var revoked = await _refreshTokenRepository.RevokeAllForUserAsync(
                 request.UserId,
                 request.UserId, // revokedBy - user initiated
                 "User initiated logout from all devices",
                 cancellationToken);
+            endedEverywhere = revoked.Sessions;
 
             _logger.LogInformation("User {UserId} logged out from all devices", request.UserId);
         }
@@ -140,6 +145,10 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
             _logger.LogWarning(ex,
                 "Failed to revoke IdP session on logout for user {UserId}", request.UserId);
         }
+
+        // Never throws. The single-device branch tells its session through TerminateSessionAsync.
+        await _credentialRevocation.NotifySessionsEndedAsync(
+            request.UserId, endedEverywhere, SessionEndOrigin.Elsewhere, triggeredBy: request.UserId);
 
         await _publisher.Publish(
             new UserLoggedOutEvent(request.UserId, request.LogoutAllDevices),

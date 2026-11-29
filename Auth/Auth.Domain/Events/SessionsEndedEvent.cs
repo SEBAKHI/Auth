@@ -31,4 +31,16 @@ public sealed record SessionsEndedEvent(
 /// <summary>One session a path ended.</summary>
 /// <param name="SessionId">The session id: the <c>sid</c> of its access tokens.</param>
 /// <param name="ApplicationId">The application that held it, when the path knew it.</param>
-public sealed record SessionEnded(Guid SessionId, Guid? ApplicationId);
+public sealed record SessionEnded(Guid SessionId, Guid? ApplicationId)
+{
+    /// <summary>
+    /// Each session once, in order of first appearance, with the application the first of its
+    /// entries that names one names: a session found both from its row and from its token comes
+    /// back twice, and only a platform sign-in has no application.
+    /// </summary>
+    public static IReadOnlyList<SessionEnded> EachOnce(IEnumerable<SessionEnded> sessions) =>
+        [.. sessions
+            .GroupBy(session => session.SessionId)
+            .Select(group => new SessionEnded(
+                group.Key, group.Select(session => session.ApplicationId).FirstOrDefault(id => id.HasValue)))];
+}

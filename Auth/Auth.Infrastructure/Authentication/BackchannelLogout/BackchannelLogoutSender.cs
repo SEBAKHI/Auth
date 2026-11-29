@@ -14,7 +14,7 @@ namespace Auth.Infrastructure.Authentication.BackchannelLogout;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Best effort, in memory (ADR 0006): what is queued or waiting when the process stops is lost, and
+/// Best effort, in memory (ADR 0007): what is queued or waiting when the process stops is lost, and
 /// the applications learn at their next refresh. The notices waiting in lanes are bounded by
 /// <see cref="BackchannelLogoutOptions.QueueCapacity"/> as well, and one application's by
 /// <see cref="BackchannelLogoutOptions.MaxWaitingPerApplication"/>, so memory stays bounded however
