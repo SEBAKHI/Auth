@@ -88,7 +88,7 @@ public sealed class BackchannelLogoutDelivery : IDisposable
     /// <summary>Whether back-channel logout is switched on now.</summary>
     public bool Enabled => _settings.CurrentValue.BackchannelLogoutEnabled;
 
-    /// <summary>Delivers the token, retrying as the outcome allows; never throws but on shutdown.</summary>
+    /// <summary>Delivers the token, retrying as the outcome allows; throws only on shutdown or when re-reading the application's registration fails (review F1), which <c>BackchannelLogoutSender.RunLaneAsync</c> catches and logs.</summary>
     public async Task DeliverAsync(BackchannelLogoutTarget target, CancellationToken stoppingToken)
     {
         // Two budgets, kept apart: a 403 retry never spends one of the retries an unavailable
