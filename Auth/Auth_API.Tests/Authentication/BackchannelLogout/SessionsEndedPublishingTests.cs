@@ -24,7 +24,9 @@ namespace Auth_API.Tests.Authentication.BackchannelLogout;
 /// <remarks>
 /// Deliberate breaks: the handler's origin check removed (TB2-15 red); the cascade naming no
 /// application (A-D3 undone: TB2-14, first half, red); the sweep's sessions left out of the
-/// password change's notice (A-D4 undone: TB2-14, second half, red).
+/// password change's notice (A-D4 undone: TB2-14, second half, red); that notice taken out of its
+/// <c>finally</c> (the later-step failure test red). All seen red on CI, the test assembly being
+/// unable to load on the authoring machine.
 /// </remarks>
 public class SessionsEndedPublishingTests
 {
