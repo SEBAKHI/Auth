@@ -43,10 +43,16 @@ public sealed class BackchannelLogoutQueue : IBackchannelLogoutQueue
             return true;
         }
 
+        // Counted every time, written once per summary interval and application (review F5): this
+        // runs inside the request that ended the sessions, and a mass end would write a line each.
         var droppedSoFar = _counters.Dropped(notice.ApplicationId);
-        _logger.LogWarning(
-            "Back-channel logout queue full: the notice for session {SessionId} of application {ApplicationId} is dropped ({DroppedCount} dropped since start); the application learns at its next refresh",
-            notice.SessionId, notice.ApplicationId, droppedSoFar);
+        if (_counters.FirstThisInterval(BackchannelLogoutCounters.Kinds.QueueFull, notice.ApplicationId))
+        {
+            _logger.LogWarning(
+                "Back-channel logout queue full: the notice for session {SessionId} of application {ApplicationId} is dropped ({DroppedCount} dropped since start); the application learns at its next refresh, and further drops until the next summary are counted there, not written",
+                notice.SessionId, notice.ApplicationId, droppedSoFar);
+        }
+
         return false;
     }
 }

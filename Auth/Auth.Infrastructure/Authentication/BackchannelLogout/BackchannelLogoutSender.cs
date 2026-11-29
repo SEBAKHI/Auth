@@ -24,7 +24,9 @@ namespace Auth.Infrastructure.Authentication.BackchannelLogout;
 /// <para>
 /// Writes one Information summary line per application per
 /// <see cref="BackchannelLogoutOptions.SummaryInterval"/> with the counts delivered, refused,
-/// failed and dropped, only when one of them is above zero (owner decision D-B2-2 (a)).
+/// failed, dropped and skipped, only when one of them is above zero (owner decision D-B2-2 (a)).
+/// A state that repeats for every notice (the switch off, a full lane) writes its own line once
+/// per interval; the summary carries the count (review F5).
 /// </para>
 /// </remarks>
 public sealed class BackchannelLogoutSender : BackgroundService
@@ -92,9 +94,16 @@ public sealed class BackchannelLogoutSender : BackgroundService
     {
         if (!_delivery.Enabled)
         {
-            _counters.Dropped(notice.ApplicationId);
-            _logger.LogInformation(
-                "Back-channel logout is switched off: the notice for session {SessionId} is dropped", notice.SessionId);
+            // Skipped, not lost: switching off is the rollback, and it writes one line per summary
+            // interval, not one per sign-out (review F5).
+            _counters.Skipped(notice.ApplicationId);
+            if (_counters.FirstThisInterval(BackchannelLogoutCounters.Kinds.SwitchedOff, null))
+            {
+                _logger.LogInformation(
+                    "Back-channel logout is switched off: notices are skipped, from the one for session {SessionId}; the summary counts them",
+                    notice.SessionId);
+            }
+
             return;
         }
 
@@ -127,9 +136,13 @@ public sealed class BackchannelLogoutSender : BackgroundService
             else
             {
                 var droppedSoFar = _counters.Dropped(target.ApplicationId);
-                _logger.LogWarning(
-                    "Back-channel logout: too many notices wait for their receivers; the notice for session {SessionId} of application {ApplicationId} is dropped ({DroppedCount} dropped since start)",
-                    target.SessionId, target.ApplicationId, droppedSoFar);
+                if (_counters.FirstThisInterval(BackchannelLogoutCounters.Kinds.LaneFull, target.ApplicationId))
+                {
+                    _logger.LogWarning(
+                        "Back-channel logout: too many notices wait for their receivers; the notice for session {SessionId} of application {ApplicationId} is dropped ({DroppedCount} dropped since start), and further drops until the next summary are counted there, not written",
+                        target.SessionId, target.ApplicationId, droppedSoFar);
+                }
+
                 return;
             }
         }
@@ -191,11 +204,11 @@ public sealed class BackchannelLogoutSender : BackgroundService
             using var timer = new PeriodicTimer(_options.SummaryInterval, _timeProvider);
             while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                foreach (var (applicationId, delivered, refused, failed, dropped) in _counters.Drain())
+                foreach (var (applicationId, delivered, refused, failed, dropped, skipped) in _counters.Drain())
                 {
                     _logger.LogInformation(
-                        "Back-channel logout summary for application {ApplicationId}: {Delivered} delivered, {Refused} refused, {Failed} failed, {Dropped} dropped",
-                        applicationId, delivered, refused, failed, dropped);
+                        "Back-channel logout summary for application {ApplicationId}: {Delivered} delivered, {Refused} refused, {Failed} failed, {Dropped} dropped, {Skipped} skipped (switched off, or the application no longer registered)",
+                        applicationId, delivered, refused, failed, dropped, skipped);
                 }
             }
         }

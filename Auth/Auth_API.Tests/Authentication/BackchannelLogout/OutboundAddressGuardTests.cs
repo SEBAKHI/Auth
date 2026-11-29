@@ -46,6 +46,7 @@ public class OutboundAddressGuardTests
     [InlineData("fec0::1")]
     [InlineData("::127.0.0.1")]            // IPv4-compatible
     [InlineData("100::1")]                 // discard
+    [InlineData("::ffff:0:a9fe:a9fe")]     // the metadata address, IPv4-translated (RFC 6890; review F3)
     public void IsRefused_Always(string address)
     {
         Production.IsAllowed(IPAddress.Parse(address)).Should().BeFalse();
@@ -158,6 +159,8 @@ public class OutboundAddressGuardTests
         handler.MaxConnectionsPerServer.Should().Be(8,
             "applications behind one host share its connections, so the per-application cap of two governs (D-B2-9 (a))");
         handler.MaxConnectionsPerServer.Should().Be(BackchannelLogoutOptions.Default.MaxConcurrentSends);
+        handler.ConnectTimeout.Should().Be(BackchannelLogoutOptions.Default.AttemptTimeout,
+            "the handler's own default is infinite, past the attempt's deadline (review F3)");
         handler.ConnectCallback.Should().NotBeNull();
     }
 

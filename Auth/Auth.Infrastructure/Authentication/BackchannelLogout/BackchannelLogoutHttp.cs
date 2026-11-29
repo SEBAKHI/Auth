@@ -37,6 +37,9 @@ public static class BackchannelLogoutHttp
         // time out its neighbour. The per-application cap of two, in the sender, still bounds
         // what one receiver holds (A-D1).
         MaxConnectionsPerServer = BackchannelLogoutOptions.Default.MaxConcurrentSends,
+        // The handler's own default is infinite: a black-holed receiver would hold the connection
+        // attempt past the attempt's deadline (review F3).
+        ConnectTimeout = BackchannelLogoutOptions.Default.AttemptTimeout,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
         ConnectCallback = guard.ConnectAsync,
     };

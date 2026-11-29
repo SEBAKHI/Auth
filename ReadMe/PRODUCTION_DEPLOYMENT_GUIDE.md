@@ -3900,11 +3900,14 @@ without an `Origin`) refreshes as before. `refresh_expires_in` keeps counting
 
 **Back-channel logout (OI-155 PR B2).** When a person's session in an application ends here (a sign-out,
 a sign-out from every device, an administrator, a password change, a locked or deactivated account, a
-reused refresh token, a forgotten device, the concurrent-session limit, the application's sessions
-ended), the Auth API posts a signed logout token (OpenID Connect Back-Channel Logout 1.0) to the
+reused refresh token, a forgotten device, the concurrent-session limit, an application's sign-in
+policy narrowed), the Auth API posts a signed logout token (OpenID Connect Back-Channel Logout 1.0) to the
 address the application registered, so an application that validates its access tokens itself ends the
 session within about a second instead of at its next refresh. Nothing is sent to an application that has
-no address, so nothing changes at the deploy until an application registers one. Delivery is best effort
+no address, so nothing changes at the deploy until an application registers one. Switching an
+application off or deleting it tells it nothing; a notice already under way may still be sent for a
+few seconds after that, or after its address is cleared, and the same session may be told more than
+once. Delivery is best effort
 and in memory: a restart with notices queued, a full queue, or a receiver down past the retries loses the
 notice, and the application then learns at its next refresh. The decision is
 `docs/adr/0007-backchannel-logout.md`; what an application builds is in the integration guide,
@@ -3927,7 +3930,7 @@ notice, and the application then learns at its next refresh. The decision is
   application's **Back-channel logout URI**). In that order: before the type check, a logout token would
   pass that application's bearer validation.
 * **Rollback:** for one application, clear its address; for every application, switch
-  `BackchannelLogoutEnabled` off in the console (no redeploy; notices already queued are dropped). Full
+  `BackchannelLogoutEnabled` off in the console (no redeploy; notices already queued are skipped). Full
   rollback: the previous API; the column stays, unused.
 * **Check after the deploy (it can fail):** register a test receiver's address on one application; sign
   in to that application and to the console in one browser; sign out of the console. One POST arrives at
@@ -3985,7 +3988,7 @@ notice, and the application then learns at its next refresh. The decision is
   * `BackchannelLogoutEnabled` (OI-155 PR B2) — on by default («الإشعار الخلفي بالخروج (back-channel
     logout)»): logout tokens are posted to the applications that registered an address (see «Back-channel
     logout» above). Read at every send; off is the rollback for every application at once, with no
-    redeploy; queued notices are then dropped. The discovery document lists the feature either way.
+    redeploy; queued notices are then skipped, and the log says so once a minute, not once per sign-out. The discovery document lists the feature either way.
 * **Database:** the DACPAC adds four nullable columns and one procedure parameter. Click **Generate
   Script** and read it before publishing ([Phase 2, Step 3](#step-3--publish)). It must contain only:
   * `ALTER TABLE [dbo].[IdpSessions] ADD [IsPersistent] BIT NULL, [LastActivityAt] DATETIME2 NULL`

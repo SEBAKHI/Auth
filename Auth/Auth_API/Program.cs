@@ -1047,7 +1047,12 @@ builder.Services.AddHttpClient<IExternalAvatarImporter, ExternalAvatarImporter>(
 // registered an address. Best effort, in memory (ADR 0007): the refresh refusal is the backstop.
 // The named client refuses redirects, cookies, decompression and proxies, and checks every
 // address at connect time (loopback only in Development; private networks allowed).
-builder.Services.AddSingleton(Auth.Infrastructure.Authentication.BackchannelLogout.BackchannelLogoutOptions.Default);
+var backchannelLogoutAllowsLoopback = builder.Environment.IsDevelopment();
+builder.Services.AddSingleton(Auth.Infrastructure.Authentication.BackchannelLogout.BackchannelLogoutOptions.Default with
+{
+    // http on a loopback host is sent to, as the guard below allows loopback: Development only.
+    AllowLoopback = backchannelLogoutAllowsLoopback,
+});
 builder.Services.AddSingleton<Auth.Infrastructure.Authentication.BackchannelLogout.BackchannelLogoutCounters>();
 builder.Services.AddSingleton<Auth.Infrastructure.Authentication.BackchannelLogout.BackchannelLogoutQueue>();
 builder.Services.AddSingleton<IBackchannelLogoutQueue>(sp =>
@@ -1055,7 +1060,6 @@ builder.Services.AddSingleton<IBackchannelLogoutQueue>(sp =>
 builder.Services.AddSingleton<Auth.Infrastructure.Authentication.BackchannelLogout.BackchannelLogoutTargetResolver>();
 builder.Services.AddSingleton<Auth.Infrastructure.Authentication.BackchannelLogout.BackchannelLogoutDelivery>();
 builder.Services.AddHostedService<Auth.Infrastructure.Authentication.BackchannelLogout.BackchannelLogoutSender>();
-var backchannelLogoutAllowsLoopback = builder.Environment.IsDevelopment();
 builder.Services.AddHttpClient(Auth.Infrastructure.Authentication.BackchannelLogout.BackchannelLogoutDelivery.HttpClientName, client =>
 {
     // Each attempt carries its own deadline (BackchannelLogoutOptions.AttemptTimeout).

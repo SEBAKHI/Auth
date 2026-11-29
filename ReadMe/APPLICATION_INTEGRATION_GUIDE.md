@@ -642,11 +642,15 @@ your own request: a sign-out in the person's browser (single logout, above), the
 session from their session list, an administrator ending a user's sessions, a password change, a
 sign-out from every device, a locked or deactivated account, a reused refresh token (two parties held
 it, so every session of the person ends, yours included even when it was your token that came back), a
-forgotten device, the concurrent session limit, and your application's sessions ended by a change to
-who may sign in. It does not tell you about an end your application asked for itself (a refused
-refresh, a token you revoked, your own [sign-out from your server](#signing-out-from-your-server-server_end_session_endpoint)),
-which you already know from the answer. It sends nothing for a switched-off or deleted application,
-and nothing when a session merely expires. The discovery document says
+forgotten device, the concurrent session limit, and your application's sessions ended because its
+sign-in policy was narrowed (who may sign in). It does not tell you about an end your application
+asked for itself (a refused refresh, a token revoked at the revocation endpoint, RFC 7009, whoever
+presented it, your own [sign-out from your server](#signing-out-from-your-server-server_end_session_endpoint)),
+which you already know from the answer. Switching your application off or deleting it ends its
+sessions and tells it nothing, and nothing is sent when a session merely expires. A notice already
+under way may still be sent for a few seconds after your application is switched off, deleted or its
+address cleared: AuthSystem reads your registration again before every attempt, through a cache of
+about five seconds. The discovery document says
 `backchannel_logout_supported: true` and `backchannel_logout_session_supported: true`.
 
 **Turning it on, in this order.**
@@ -689,7 +693,9 @@ tokens you keep for each session.
    `sid` is present. Any failure: answer `400`.
 3. Refuse a `jti` you have already seen before its `exp` (keep each for its two minutes).
 4. End your local session (or sessions) whose stored access-token `sid` equals the token's `sid`.
-   Finding none is not an error: the session may already have ended.
+   Finding none is not an error: the session may already have ended. The same `sid` can arrive
+   more than once, each time in a new token (a retry, or a second end of a session already ended,
+   such as a spent authorization code presented again): treat a repeat as done.
 5. Answer `200` (or `204`) with `Cache-Control: no-store`. Never redirect: a `3xx` is a failure.
 
 And everywhere else in your application, refuse a `typ: logout+jwt` token as a bearer token (step 1).

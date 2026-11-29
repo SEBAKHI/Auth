@@ -17,7 +17,8 @@ namespace Auth.Infrastructure.Security;
 /// Refused always: "this network" and the unspecified addresses, link-local (where cloud metadata
 /// services answer, <c>169.254.169.254</c>), carrier-grade NAT, the IETF protocol assignments,
 /// benchmarking and documentation ranges, multicast, the reserved block and broadcast, the
-/// IPv4-compatible and discard IPv6 blocks, NAT64, 6to4 and Teredo. Loopback only when
+/// IPv4-compatible, IPv4-translated (<c>::ffff:0:0:0/96</c>, RFC 6890) and discard IPv6 blocks,
+/// NAT64, 6to4 and Teredo. Loopback only when
 /// <c>allowLoopback</c> (the Development environment). The private ranges (RFC 1918 and
 /// <c>fc00::/7</c>) only when <c>allowPrivateNetworks</c>: an application's backend often lives
 /// on one, so back-channel logout allows them, and the webhooks of S29 will not.
@@ -42,6 +43,7 @@ public sealed class OutboundAddressGuard
         AddressRange.Parse("224.0.0.0/4"),
         AddressRange.Parse("240.0.0.0/4"),
         AddressRange.Parse("::/96"),
+        AddressRange.Parse("::ffff:0:0:0/96"),
         AddressRange.Parse("100::/64"),
         AddressRange.Parse("64:ff9b::/96"),
         AddressRange.Parse("64:ff9b:1::/48"),

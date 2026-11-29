@@ -2471,8 +2471,12 @@ public class RefreshTokenCommandHandlerTests
         var act = () => _handler.Handle(CreateCommand("t0"), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
+        // Both overloads (review F9): an end through either is an end.
         _credentialRevocationMock.Verify(
             s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never());
+        _credentialRevocationMock.Verify(
+            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never());
         _refreshTokenRepositoryMock.Verify(
             r => r.UpdateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never(),

@@ -50,4 +50,11 @@ public sealed record BackchannelLogoutOptions
 
     /// <summary>How often the per-application summary line is written.</summary>
     public TimeSpan SummaryInterval { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Whether this machine may be reached: an <c>http</c> address on a loopback host is sent to
+    /// (review F2), as the connect guard allows loopback. The Development environment only; the
+    /// API sets it from the environment, as it does the guard's.
+    /// </summary>
+    public bool AllowLoopback { get; init; }
 }

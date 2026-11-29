@@ -44,7 +44,10 @@ public enum BackchannelLogoutOutcome
 /// <remarks>
 /// At most <see cref="BackchannelLogoutOptions.MaxConcurrentSends"/> attempts are in flight across
 /// every application: a slot is held for an attempt only, never across the wait before a retry.
-/// The switch is read before every attempt, so turning it off stops retries already planned.
+/// The switch is read before every attempt, so turning it off stops retries already planned; so
+/// is the application's registration (review F1), through the resolver's cache, so clearing the
+/// address or switching the application off stops them too, and an attempt goes to the address
+/// registered now.
 /// </remarks>
 public sealed class BackchannelLogoutDelivery : IDisposable
 {
@@ -53,6 +56,7 @@ public sealed class BackchannelLogoutDelivery : IDisposable
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IJwtTokenService _tokens;
+    private readonly BackchannelLogoutTargetResolver _resolver;
     private readonly IOptionsMonitor<IdentityProviderSettings> _settings;
     private readonly BackchannelLogoutOptions _options;
     private readonly BackchannelLogoutCounters _counters;
@@ -63,6 +67,7 @@ public sealed class BackchannelLogoutDelivery : IDisposable
     public BackchannelLogoutDelivery(
         IHttpClientFactory httpClientFactory,
         IJwtTokenService tokens,
+        BackchannelLogoutTargetResolver resolver,
         IOptionsMonitor<IdentityProviderSettings> settings,
         BackchannelLogoutOptions options,
         BackchannelLogoutCounters counters,
@@ -71,6 +76,7 @@ public sealed class BackchannelLogoutDelivery : IDisposable
     {
         _httpClientFactory = httpClientFactory;
         _tokens = tokens;
+        _resolver = resolver;
         _settings = settings;
         _options = options;
         _counters = counters;
@@ -94,12 +100,32 @@ public sealed class BackchannelLogoutDelivery : IDisposable
         {
             if (!Enabled)
             {
-                _counters.Dropped(target.ApplicationId);
-                _logger.LogInformation(
-                    "Back-channel logout is switched off: the notice for session {SessionId} of application {ApplicationId} is dropped before attempt {Attempt}",
-                    target.SessionId, target.ApplicationId, attempt);
+                // Skipped, not lost: switching off is the rollback (review F5).
+                _counters.Skipped(target.ApplicationId);
+                if (_counters.FirstThisInterval(BackchannelLogoutCounters.Kinds.SwitchedOff, null))
+                {
+                    _logger.LogInformation(
+                        "Back-channel logout is switched off: notices are skipped, from the one for session {SessionId} of application {ApplicationId} before attempt {Attempt}; the summary counts them",
+                        target.SessionId, target.ApplicationId, attempt);
+                }
+
                 return;
             }
+
+            if (await _resolver.CurrentAsync(target, stoppingToken) is not { } current)
+            {
+                _counters.Skipped(target.ApplicationId);
+                if (_counters.FirstThisInterval(BackchannelLogoutCounters.Kinds.NoLongerRegistered, target.ApplicationId))
+                {
+                    _logger.LogInformation(
+                        "Back-channel logout: application {ApplicationId} was switched off, deleted or cleared its address; its notices stop, from the one for session {SessionId} before attempt {Attempt}; the summary counts them",
+                        target.ApplicationId, target.SessionId, attempt);
+                }
+
+                return;
+            }
+
+            target = current;
 
             var (outcome, status) = await AttemptAsync(target, stoppingToken);
             LogAttempt(target, outcome, status, attempt);
