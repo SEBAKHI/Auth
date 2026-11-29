@@ -191,6 +191,7 @@ public sealed class BackchannelLogoutDelivery : IDisposable
     {
         >= 200 and < 300 => BackchannelLogoutOutcome.Delivered,
         >= 300 and < 400 => BackchannelLogoutOutcome.Redirected,
+        403 => BackchannelLogoutOutcome.Forbidden,
         429 => BackchannelLogoutOutcome.Unavailable,
         >= 400 and < 500 => BackchannelLogoutOutcome.Refused,
         _ => BackchannelLogoutOutcome.Unavailable,

@@ -53,5 +53,13 @@ BEGIN
     -- unexpired rows it ended. A second result, so a caller that reads only
     -- the count reads it as before. Expired ones are left out, as from the
     -- count: nothing issued under them can still be accepted.
+    SELECT [SessionId], [ApplicationId]
+    FROM @Revoked
+    WHERE [SessionId] IS NOT NULL
+      AND [ExpiresAt] > @Now
+    UNION
+    SELECT [SessionId], [ApplicationId]
+    FROM @Ended
+    WHERE [ExpiresAt] > @Now;
 END
 GO

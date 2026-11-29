@@ -35,5 +35,6 @@ public static class BackchannelLogoutHttp
         // Two per host, as two per application are in progress at most (A-D1).
         MaxConnectionsPerServer = 2,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        ConnectCallback = guard.ConnectAsync,
     };
 }

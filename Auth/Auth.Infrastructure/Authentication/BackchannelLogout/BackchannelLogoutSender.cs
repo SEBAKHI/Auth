@@ -113,7 +113,7 @@ public sealed class BackchannelLogoutSender : BackgroundService
                 _lanes[target.ApplicationId] = lane;
             }
 
-            if (lane.Running < int.MaxValue)
+            if (lane.Running < _options.MaxConcurrentSendsPerApplication)
             {
                 lane.Running++;
                 start = true;
