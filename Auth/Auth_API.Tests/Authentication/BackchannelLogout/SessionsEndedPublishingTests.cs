@@ -175,6 +175,25 @@ public class SessionsEndedPublishingTests
     }
 
     [Fact]
+    public async Task APasswordChange_WhoseLaterStepFails_StillTellsTheSessionsItEnded()
+    {
+        // The rows end first, whatever follows; a failure after them still reaches the caller.
+        var userId = Guid.NewGuid();
+        var session = TestHelpers.CreateUserSession(userId: userId);
+        _sessions
+            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([session]);
+        _idpSessions
+            .Setup(r => r.RevokeAllForUserExceptAsync(userId, It.IsAny<Auth.Domain.ValueObjects.CredentialHashCandidates?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("database"));
+
+        var revoke = () => _service.RevokeCredentialsAsync(userId, null, null, userId, "Password changed", CancellationToken.None);
+
+        await revoke.Should().ThrowAsync<TimeoutException>("the failure reaches the caller, as before");
+        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(session.Id, session.ApplicationId));
+    }
+
+    [Fact]
     public async Task APasswordChange_SparingTheCallersSession_DoesNotSweep_AndTellsTheRowsItEnded()
     {
         var userId = Guid.NewGuid();
