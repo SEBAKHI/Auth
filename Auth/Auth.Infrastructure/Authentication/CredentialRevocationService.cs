@@ -382,6 +382,9 @@ public class CredentialRevocationService : ICredentialRevocationService
         }
         finally
         {
+        }
+
+        {
             // Told even when a later step failed: the rows above have ended whatever
             // follows, and so have the sweep's sessions once it returned. Never throws.
             await PublishSessionsEndedAsync(
