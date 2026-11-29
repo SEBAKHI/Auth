@@ -28,7 +28,7 @@ namespace Auth_API.Tests.Authentication.BackchannelLogout;
 /// per-application cap removed (TB2-12 red) and the 403 rule dropped (TB2-13 red), in 94548d59;
 /// the switch ignored (TB2-6), the inactive filter removed (TB2-1), a 3xx classified as
 /// unavailable (TB2-4), the re-check skipped (F1), the scheme check removed (F2), the row read
-/// first (F4) and the per-notice lines restored (F5), in the review's break commit.
+/// first (F4) and the per-notice lines restored (F5), in 4a487809 (REVIEW 187).
 /// </remarks>
 public sealed class BackchannelLogoutSenderTests : IAsyncDisposable
 {
