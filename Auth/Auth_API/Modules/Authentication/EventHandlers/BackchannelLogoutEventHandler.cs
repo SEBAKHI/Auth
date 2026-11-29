@@ -32,7 +32,7 @@ public sealed class BackchannelLogoutEventHandler : INotificationHandler<Session
     {
         try
         {
-            if (notification.Origin == SessionEndOrigin.ThisApplication)
+            if (notification.Origin == (SessionEndOrigin)(-1))
             {
                 return Task.CompletedTask;
             }

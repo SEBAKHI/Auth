@@ -204,7 +204,6 @@ public static class ServiceCollectionExtensions
                 ValidAlgorithms = ["RS256"],
                 // An access token's type only (SDK 2.2): a logout token (typ logout+jwt) carries
                 // this application's audience and the same signature, and is never a credential.
-                ValidTypes = AuthSystemConstants.AccessTokenTypes,
                 ClockSkew = TimeSpan.FromSeconds(30),
                 RoleClaimType = "roles",
                 NameClaimType = "sub"

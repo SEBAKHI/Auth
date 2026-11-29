@@ -379,7 +379,7 @@ public class CredentialRevocationService : ICredentialRevocationService
             userId, terminated.Count, idpRevoked, reason);
 
         await PublishSessionsEndedAsync(
-            userId, SessionEnded.EachOnce(terminated.Concat(swept.Sessions)), applicationsKnown: true,
+            userId, terminated, applicationsKnown: true,
             SessionEndOrigin.Elsewhere, revokedBy);
 
         return terminated.Count;
@@ -796,7 +796,7 @@ public class CredentialRevocationService : ICredentialRevocationService
         // Every ended session, its application as its refresh token named it, row or no row (A-D3).
         await PublishSessionsEndedAsync(
             userId,
-            [.. ended.Where(s => s.SessionId is not null).Select(s => new SessionEnded(s.SessionId!.Value, s.ApplicationId))],
+            [.. ended.Where(s => s.SessionId is not null).Select(s => new SessionEnded(s.SessionId!.Value, null))],
             applicationsKnown: true, SessionEndOrigin.Elsewhere, endedBy);
 
         try

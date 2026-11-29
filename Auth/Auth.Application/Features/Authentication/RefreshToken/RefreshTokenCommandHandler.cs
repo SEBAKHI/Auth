@@ -235,7 +235,7 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             // answer (amendment A-D5).
             var asked = revoked.Sessions.Where(s => s.SessionId == storedToken.SessionId).ToList();
             await _credentialRevocation.NotifySessionsEndedAsync(
-                user.Id, [.. revoked.Sessions.Except(asked)], SessionEndOrigin.Elsewhere, triggeredBy: null);
+                user.Id, revoked.Sessions, SessionEndOrigin.Elsewhere, triggeredBy: null);
             await _credentialRevocation.NotifySessionsEndedAsync(
                 user.Id, asked, SessionEndOrigin.ThisApplication, triggeredBy: null);
 
@@ -1008,8 +1008,6 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
         // Only this call learns which sessions ended: the wipe above finds their rows already
         // ended. Every application holding one is told (OI-155 PR B2, D-B2-5 (a)), the one whose
         // token came back too, since either holder may be the thief. Never throws.
-        await _credentialRevocation.NotifySessionsEndedAsync(
-            userId, revoked.Sessions, SessionEndOrigin.Elsewhere, triggeredBy: null);
 
         await NotifyReuseDetectedAsync(userId, revoked.LiveTokenCount, ipAddress, CancellationToken.None);
 

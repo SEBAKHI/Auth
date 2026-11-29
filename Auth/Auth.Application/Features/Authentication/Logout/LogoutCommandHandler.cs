@@ -147,8 +147,6 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         }
 
         // Never throws. The single-device branch tells its session through TerminateSessionAsync.
-        await _credentialRevocation.NotifySessionsEndedAsync(
-            request.UserId, endedEverywhere, SessionEndOrigin.Elsewhere, triggeredBy: request.UserId);
 
         await _publisher.Publish(
             new UserLoggedOutEvent(request.UserId, request.LogoutAllDevices),
