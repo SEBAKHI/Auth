@@ -380,7 +380,7 @@ public class CredentialRevocationService : ICredentialRevocationService
                 "Revoked credentials for user {UserId}: {SessionCount} sessions, {IdpSessionCount} SSO sessions. {Reason}",
                 userId, terminated.Count, idpRevoked, reason);
         }
-        catch (OperationCanceledException)
+        finally
         {
             // Told even when a later step failed: the rows above have ended whatever
             // follows, and so have the sweep's sessions once it returned. Never throws.
