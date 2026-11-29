@@ -640,6 +640,8 @@ session within about a second.
 **When AuthSystem tells you.** Whenever it ends a session of your application that it did not end at
 your own request: a sign-out in the person's browser (single logout, above), the person ending a
 session from their session list, an administrator ending a user's sessions, a password change, a
+sign-out from every device, a locked or deactivated account, a reused refresh token (two parties held
+it, so every session of the person ends, yours included even when it was your token that came back), a
 forgotten device, the concurrent session limit, and your application's sessions ended by a change to
 who may sign in. It does not tell you about an end your application asked for itself (a refused
 refresh, a token you revoked, your own [sign-out from your server](#signing-out-from-your-server-server_end_session_endpoint)),
