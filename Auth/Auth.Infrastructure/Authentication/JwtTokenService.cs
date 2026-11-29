@@ -233,7 +233,7 @@ public class JwtTokenService : IJwtTokenService, IDisposable
             Issuer = _settings.Issuer,
             Audience = audience,
             IssuedAt = now,
-            Expires = now.Add(TimeSpan.FromSeconds(300)),
+            Expires = now.Add(BackchannelLogoutTokens.TokenLifetime),
             Claims = new Dictionary<string, object>
             {
                 [JwtClaimNames.Subject] = subject.ToString(),

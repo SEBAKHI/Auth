@@ -64,7 +64,7 @@ public sealed class BackchannelLogoutTargetResolver
         var applicationId = notice.ApplicationId;
         Registered? registered = null;
 
-        if (applicationId is { } known && userId is not null)
+        if (applicationId is { } known)
         {
             // The registration first: most applications register nothing, and then no row is read.
             registered = await RegisteredAsync(known, cancellationToken);
@@ -151,7 +151,7 @@ public sealed class BackchannelLogoutTargetResolver
 
     private Registered? Judge(BackchannelLogoutRegistration? registration)
     {
-        if (registration is not { BackchannelLogoutUri: { Length: > 0 } address } ||
+        if (registration is not { IsActive: true, BackchannelLogoutUri: { Length: > 0 } address } ||
             !Uri.TryCreate(address, UriKind.Absolute, out var uri))
         {
             return null;
@@ -159,7 +159,7 @@ public sealed class BackchannelLogoutTargetResolver
 
         // The validators allow only these; a row written any other way (a script, a restore, a
         // later writer) is refused here, so a token is never posted in clear.
-        var allowed = uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp ||
+        var allowed = uri.Scheme == Uri.UriSchemeHttps ||
                       (uri.Scheme == Uri.UriSchemeHttp && _options.AllowLoopback && uri.IsLoopback);
         if (!allowed)
         {

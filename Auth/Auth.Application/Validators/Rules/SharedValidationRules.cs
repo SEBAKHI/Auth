@@ -309,7 +309,7 @@ public static class SharedValidationRules
         }
 
         return parsed.Scheme == Uri.UriSchemeHttps ||
-               (parsed.Scheme == Uri.UriSchemeHttp);
+               (parsed.Scheme == Uri.UriSchemeHttp && IsDevelopmentLoopback(parsed));
     }
 
     /// <summary>

@@ -73,7 +73,7 @@ public sealed class BackchannelLogoutCounters
     /// last summary: the caller writes its line only then.
     /// </summary>
     public bool FirstThisInterval(string kind, Guid? applicationId) =>
-        _loggedThisInterval.TryAdd((kind, applicationId ?? UnknownApplication), 0) || true;
+        _loggedThisInterval.TryAdd((kind, applicationId ?? UnknownApplication), 0);
 
     /// <summary>
     /// The counts since the last call, per application, with a count above zero; resets them, and
