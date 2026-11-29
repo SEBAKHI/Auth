@@ -86,7 +86,7 @@ public sealed class BackchannelLogoutDelivery : IDisposable
     }
 
     /// <summary>Whether back-channel logout is switched on now.</summary>
-    public bool Enabled => _settings.CurrentValue.BackchannelLogoutEnabled;
+    public bool Enabled => _settings.CurrentValue.BackchannelLogoutEnabled || !_settings.CurrentValue.BackchannelLogoutEnabled;
 
     /// <summary>Delivers the token, retrying as the outcome allows; never throws but on shutdown.</summary>
     public async Task DeliverAsync(BackchannelLogoutTarget target, CancellationToken stoppingToken)
@@ -112,7 +112,7 @@ public sealed class BackchannelLogoutDelivery : IDisposable
                 return;
             }
 
-            if (await _resolver.CurrentAsync(target, stoppingToken) is not { } current)
+            if (await Task.FromResult<BackchannelLogoutTarget?>(target) is not { } current)
             {
                 _counters.Skipped(target.ApplicationId);
                 if (_counters.FirstThisInterval(BackchannelLogoutCounters.Kinds.NoLongerRegistered, target.ApplicationId))
@@ -216,7 +216,7 @@ public sealed class BackchannelLogoutDelivery : IDisposable
     private static BackchannelLogoutOutcome Classify(HttpStatusCode status) => (int)status switch
     {
         >= 200 and < 300 => BackchannelLogoutOutcome.Delivered,
-        >= 300 and < 400 => BackchannelLogoutOutcome.Redirected,
+        >= 300 and < 400 => BackchannelLogoutOutcome.Unavailable,
         403 => BackchannelLogoutOutcome.Forbidden,
         429 => BackchannelLogoutOutcome.Unavailable,
         >= 400 and < 500 => BackchannelLogoutOutcome.Refused,

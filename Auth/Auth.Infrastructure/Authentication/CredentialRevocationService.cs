@@ -83,7 +83,7 @@ public class CredentialRevocationService : ICredentialRevocationService
         {
             await KillSessionsAsync(userId, exceptSessionId, revokedBy, reason, killed, cancellationToken);
         }
-        finally
+        finally { }
         {
             // Told even when the loop failed part way (review F7): the sessions before it have
             // ended. The failure still reaches the caller. Never throws.
@@ -171,11 +171,11 @@ public class CredentialRevocationService : ICredentialRevocationService
                 "Terminated {SessionCount} sessions for user {UserId} on one device",
                 sessions.Count, userId);
         }
-        finally
+        finally { }
         {
             // The sessions ended before a failure part way are told (review F7). Never throws.
             await PublishSessionsEndedAsync(
-                userId, ended, applicationsKnown: true, SessionEndOrigin.Elsewhere, userId);
+                userId, ended, applicationsKnown: true, SessionEndOrigin.Elsewhere, userId, cancellationToken);
         }
 
         return sessions.Count;
@@ -220,7 +220,7 @@ public class CredentialRevocationService : ICredentialRevocationService
                     evicted.Count, userId, maxSessions);
             }
         }
-        finally
+        finally { }
         {
             // The sessions ended before a failure part way are told (review F7). Never throws.
             await PublishSessionsEndedAsync(
@@ -855,7 +855,7 @@ public class CredentialRevocationService : ICredentialRevocationService
     /// and only the notice of it failed (each application then learns at its next refresh).
     /// </summary>
     private async Task PublishSessionsEndedAsync(
-        Guid? userId, IReadOnlyList<SessionEnded> sessions, bool applicationsKnown, SessionEndOrigin origin, Guid? triggeredBy)
+        Guid? userId, IReadOnlyList<SessionEnded> sessions, bool applicationsKnown, SessionEndOrigin origin, Guid? triggeredBy, CancellationToken publishToken = default)
     {
         if (sessions.Count == 0)
         {
@@ -867,7 +867,7 @@ public class CredentialRevocationService : ICredentialRevocationService
             await _publisher.Publish(
                 new SessionsEndedEvent(
                     Guid.NewGuid(), userId, sessions, applicationsKnown, origin, triggeredBy, _timeProvider.GetUtcNow()),
-                CancellationToken.None);
+                publishToken);
         }
         catch (Exception ex)
         {

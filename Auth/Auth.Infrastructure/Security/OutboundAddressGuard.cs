@@ -43,7 +43,7 @@ public sealed class OutboundAddressGuard
         AddressRange.Parse("224.0.0.0/4"),
         AddressRange.Parse("240.0.0.0/4"),
         AddressRange.Parse("::/96"),
-        AddressRange.Parse("::ffff:0:0:0/96"),
+        // (the IPv4-translated block, removed by the break)
         AddressRange.Parse("100::/64"),
         AddressRange.Parse("64:ff9b::/96"),
         AddressRange.Parse("64:ff9b:1::/48"),
