@@ -32,8 +32,11 @@ public static class BackchannelLogoutHttp
         // No proxy: through one, the guard would check the proxy's address, and the proxy would
         // reach the registered host unchecked.
         UseProxy = false,
-        // Two per host, as two per application are in progress at most (A-D1).
-        MaxConnectionsPerServer = 2,
+        // As many per host as are in flight in all (owner decision D-B2-9 (a)): applications
+        // behind one host share it, so a limit of two let one hanging receiver hold both and
+        // time out its neighbour. The per-application cap of two, in the sender, still bounds
+        // what one receiver holds (A-D1).
+        MaxConnectionsPerServer = BackchannelLogoutOptions.Default.MaxConcurrentSends,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
         ConnectCallback = guard.ConnectAsync,
     };

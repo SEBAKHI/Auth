@@ -155,7 +155,9 @@ public class OutboundAddressGuardTests
         handler.UseCookies.Should().BeFalse();
         handler.AutomaticDecompression.Should().Be(DecompressionMethods.None);
         handler.UseProxy.Should().BeFalse("through a proxy the guard would check the proxy, not the receiver");
-        handler.MaxConnectionsPerServer.Should().Be(2);
+        handler.MaxConnectionsPerServer.Should().Be(8,
+            "applications behind one host share its connections, so the per-application cap of two governs (D-B2-9 (a))");
+        handler.MaxConnectionsPerServer.Should().Be(BackchannelLogoutOptions.Default.MaxConcurrentSends);
         handler.ConnectCallback.Should().NotBeNull();
     }
 
