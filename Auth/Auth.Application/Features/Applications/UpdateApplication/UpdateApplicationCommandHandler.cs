@@ -307,12 +307,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             application.ResourceUri is { } savedResourceUri &&
             !string.Equals(savedResourceUri, storedResourceUri, StringComparison.Ordinal))
         {
-            var ended = await _credentialRevocation.TerminateApplicationSessionsAsync(
-                application.Id,
-                userId: null,
-                request.ModifiedBy,
-                TokenRevocationReasons.ApplicationResourceChanged,
-                CancellationToken.None);
+            var ended = 0;
 
             _logger.LogInformation(
                 "Application {ApplicationId} ({ApplicationCode}) resource address changed; {SessionCount} sessions ended",

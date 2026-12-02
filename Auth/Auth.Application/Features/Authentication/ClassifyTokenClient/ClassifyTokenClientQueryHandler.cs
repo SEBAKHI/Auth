@@ -32,7 +32,7 @@ public sealed class ClassifyTokenClientQueryHandler : IRequestHandler<ClassifyTo
         {
             ["client_credentials"] = MachineKeyPurpose.Machine,
             ["authorization_code"] = MachineKeyPurpose.SignIn,
-            ["refresh_token"] = MachineKeyPurpose.SignIn,
+            ["refresh_token"] = MachineKeyPurpose.Delegation,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private readonly IClientAuthenticator _authenticator;
