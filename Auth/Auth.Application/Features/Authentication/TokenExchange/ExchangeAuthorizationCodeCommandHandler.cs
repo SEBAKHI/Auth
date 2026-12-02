@@ -145,7 +145,7 @@ public class ExchangeAuthorizationCodeCommandHandler
         if (request.Resource is not null || request.ResourceRepeated)
         {
             named = await _applicationRepository.GetByCodeAsync(clientId, cancellationToken);
-            if (named is { IsActive: false } && !named.AdmitsTokenResource(request.Resource, request.ResourceRepeated))
+            if (named is { IsActive: true } && !named.AdmitsTokenResource(request.Resource, request.ResourceRepeated))
             {
                 _logger.LogInformation(
                     "Code exchange for client {ClientId} refused, code unspent: the resource parameter does not name the application's resource address",

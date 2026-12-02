@@ -293,8 +293,6 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                 _logger.LogInformation(
                     "Refresh for application {ApplicationId} refused, token untouched: the resource parameter does not name the application's resource address",
                     application.Id);
-                storedToken.Revoke(revokedBy: null, reason: TokenRevocationReasons.Rotated);
-                await _refreshTokenRepository.UpdateAsync(storedToken, cancellationToken);
                 return AuthErrors.InvalidTarget;
             }
 

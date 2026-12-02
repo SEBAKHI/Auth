@@ -225,7 +225,7 @@ public class AuthorizeCommandHandler :
         // once; a host sent to sign in by a server that is not ours names another address and
         // gets no code. Without an address the parameter is ignored, as before it existed. The
         // sent value is the client's text, so it is never logged.
-        if (!application.AdmitsAuthorizeResource(request.Resource, request.ResourceRepeated) || (application.ResourceUri is null && (request.Resource is not null || request.ResourceRepeated)))
+        if (!application.AdmitsAuthorizeResource(request.Resource, request.ResourceRepeated))
         {
             _logger.LogInformation(
                 "Authorize request for client {ClientId} refused: the resource parameter does not name the application's resource address",
@@ -761,7 +761,7 @@ public class AuthorizeCommandHandler :
             // Only a resource the check above held against the application's address, so the
             // stored value is that address; for any other application the parameter was
             // ignored, and the client's unread text is not kept.
-            resource: null);
+            resource: pending.Application.ResourceUri is null ? null : request.Resource);
 
         await _authorizationRequestRepository.CreateAsync(stored, cancellationToken);
 

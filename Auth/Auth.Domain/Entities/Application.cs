@@ -522,7 +522,7 @@ public class Application : AggregateRoot
     /// <param name="resource">The <c>resource</c> parameter, or null when absent.</param>
     /// <param name="repeated">Whether the request carried the parameter more than once.</param>
     public bool AdmitsAuthorizeResource(string? resource, bool repeated) =>
-        ResourceUri is null || (!repeated && resource is not null);
+        ResourceUri is null || (!repeated && NamesResource(resource));
 
     /// <summary>
     /// Whether a token request (the code or refresh grant) naming <paramref name="resource"/> may
