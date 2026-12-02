@@ -151,6 +151,15 @@ public static class AuthErrors
         code: "Auth.InvalidScope",
         description: "The requested scope is unknown.");
 
+    /// <summary>
+    /// The token request's <c>resource</c> does not name the application's resource address, or
+    /// names more than one (RFC 8707 §2, <c>invalid_target</c>; OI-293 P1). Nothing is spent: the
+    /// code stays unused and the refresh token as it was.
+    /// </summary>
+    public static readonly Error InvalidTarget = Error.Validation(
+        code: "Auth.InvalidTarget",
+        description: "The requested resource is not this application's resource.");
+
     // Request-validation rules (ADR 0001): validators declare these with
     // WithErrorCode, and the validation behavior carries the offending property.
 

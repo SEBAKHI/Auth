@@ -327,6 +327,17 @@
       "pointer": "#/redirectUris"
     },
     {
+      "code": "Application.ResourceUriInUse",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
+      "code": "Application.ResourceUriInvalid",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/resourceUri"
+    },
+    {
       "code": "Application.RestrictedCannotBeEnabledForOrganization",
       "status": 400,
       "source": "catalog",
@@ -493,6 +504,12 @@
       "code": "Auth.InvalidSigningKey",
       "status": 500,
       "source": "catalog"
+    },
+    {
+      "code": "Auth.InvalidTarget",
+      "status": 400,
+      "source": "catalog",
+      "pointer": null
     },
     {
       "code": "Auth.InvalidToken",

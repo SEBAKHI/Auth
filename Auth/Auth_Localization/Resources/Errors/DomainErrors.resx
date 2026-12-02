@@ -839,6 +839,9 @@
   <data name="Auth.InvalidScope" xml:space="preserve">
     <value>The requested scope is unknown.</value>
   </data>
+  <data name="Auth.InvalidTarget" xml:space="preserve">
+    <value>The requested resource is not this application's resource.</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>Only the 'code' response type is supported.</value>
   </data>
@@ -1098,6 +1101,12 @@
   </data>
   <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
     <value>The back-channel logout URI must be an absolute https URL (http allowed for localhost only) of at most 500 printable ASCII characters, without a fragment or user information.</value>
+  </data>
+  <data name="Application.ResourceUriInvalid" xml:space="preserve">
+    <value>The resource URI must be an absolute https URL (http allowed for localhost only) of at most 500 printable ASCII characters, without a fragment or user information.</value>
+  </data>
+  <data name="Application.ResourceUriInUse" xml:space="preserve">
+    <value>Another application already has this resource URI.</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL must not exceed 500 characters.</value>

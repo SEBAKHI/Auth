@@ -2572,4 +2572,97 @@ public class RefreshTokenCommandHandlerTests
         _idpSessionReaderMock.Verify(
             r => r.RecordUseAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never());
     }
+
+    #region The resource the token is for (OI-293 P1, RFC 8707)
+
+    private const string McpResource = "https://mcp.example.test/mcp";
+
+    /// <summary>An application refresh token, for an application whose resource address is <paramref name="resourceUri"/>.</summary>
+    private RefreshTokenEntity ArrangeResourceRefresh(string? resourceUri)
+    {
+        var application = TestHelpers.CreateApplication(code: ShopClientId, isActive: true);
+        application.LoadResourceUri(resourceUri);
+        _applicationRepositoryMock
+            .Setup(r => r.GetByIdAsync(application.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(application);
+
+        var presented = TestHelpers.CreateRefreshToken(
+            applicationId: application.Id,
+            expiresAt: DateTime.UtcNow.AddDays(7),
+            sessionId: Guid.NewGuid());
+        ArrangeRefresh("t0", presented);
+        return presented;
+    }
+
+    public static TheoryData<string, bool> RefusedResources => new()
+    {
+        { "https://evil.example.test/mcp", false },   // another server's address
+        { McpResource + "/", false },                 // a trailing slash is another address
+        { McpResource, true },                        // the address twice
+    };
+
+    [Fact]
+    public void RefusedResources_HasCases() => RefusedResources.Count.Should().BeGreaterThan(0);
+
+    [Theory]
+    [MemberData(nameof(RefusedResources))]
+    public async Task Handle_ApplicationWithAnAddress_AnotherResource_ReturnsInvalidTarget_AndTheTokenIsUntouched(
+        string resource, bool repeated)
+    {
+        var presented = ArrangeResourceRefresh(McpResource);
+
+        var refused = await _handler.Handle(
+            CreateCommand("t0") with { Resource = resource, ResourceRepeated = repeated }, CancellationToken.None);
+
+        refused.IsError.Should().BeTrue();
+        refused.FirstError.Code.Should().Be(AuthErrors.InvalidTarget.Code);
+        presented.IsRevoked.Should().BeFalse("a refused refresh leaves the presented token as it was");
+        VerifyTheTokenWasNeverTouched();
+
+        // The same token then refreshes for a request that names the address.
+        var refreshed = await _handler.Handle(CreateCommand("t0") with { Resource = McpResource }, CancellationToken.None);
+
+        refreshed.IsError.Should().BeFalse(refreshed.IsError ? refreshed.FirstError.Code : "");
+    }
+
+    [Theory]
+    [InlineData(McpResource)]
+    [InlineData(null)]   // D1: the token is already bound to the application
+    public async Task Handle_ApplicationWithAnAddress_ThatAddressOrNone_Refreshes(string? resource)
+    {
+        ArrangeResourceRefresh(McpResource);
+
+        var result = await _handler.Handle(CreateCommand("t0") with { Resource = resource }, CancellationToken.None);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : "");
+    }
+
+    [Theory]
+    [InlineData("https://anything.example.test/", false)]
+    [InlineData("not an address at all", true)]
+    public async Task Handle_ApplicationWithoutAnAddress_IgnoresTheResource(string resource, bool repeated)
+    {
+        ArrangeResourceRefresh(resourceUri: null);
+
+        var result = await _handler.Handle(
+            CreateCommand("t0") with { Resource = resource, ResourceRepeated = repeated }, CancellationToken.None);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : "");
+    }
+
+    [Fact]
+    public async Task Handle_FirstPartyToken_HasNoApplication_AndIgnoresTheResource()
+    {
+        // T6: the platform's own refresh (/auth/refresh) sends none; a resource sent with a
+        // first-party token at the token endpoint names nothing this token is bound to.
+        ArrangeRefresh("t0");
+
+        new RefreshTokenCommand("t0", null, null).Resource.Should().BeNull();
+        var result = await _handler.Handle(
+            CreateCommand("t0") with { Resource = "https://evil.example.test/mcp" }, CancellationToken.None);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : "");
+    }
+
+    #endregion
 }

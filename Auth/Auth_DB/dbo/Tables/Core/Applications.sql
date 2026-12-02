@@ -69,6 +69,13 @@ CREATE TABLE [dbo].[Applications]
     -- (OpenID Connect Back-Channel Logout 1.0, OI-155 PR B2). NULL = the application is not told.
     -- Declared last for the same reason as LogoUrlDark.
     [BackchannelLogoutUri] NVARCHAR(500) NULL,
+    -- The address of the protected resource this application is the client of (RFC 8707
+    -- resource indicator; an MCP server's address, OI-293 P1). When set, authorize accepts a
+    -- sign-in only when the request names exactly this address, and the token endpoint refuses
+    -- another one. NULL = none: the resource parameter is ignored, as before it existed.
+    -- Unique among the applications that have one (UX_Applications_ResourceUri).
+    -- Declared last for the same reason as LogoUrlDark.
+    [ResourceUri] NVARCHAR(500) NULL,
 
     CONSTRAINT [PK_Applications] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Applications_Code] UNIQUE ([Code]),
@@ -101,4 +108,12 @@ GO
 CREATE NONCLUSTERED INDEX [IX_Applications_AccessMode]
 ON [dbo].[Applications] ([AccessMode])
 WHERE [IsDeleted] = 0;
+GO
+
+-- OI-293 P1: one resource address names one application, so a token for it names
+-- its client. Soft-deleted rows included, as for the code: a deleted application's
+-- address is not claimed by another. Backstop of the save's own check.
+CREATE UNIQUE NONCLUSTERED INDEX [UX_Applications_ResourceUri]
+ON [dbo].[Applications] ([ResourceUri])
+WHERE [ResourceUri] IS NOT NULL;
 GO

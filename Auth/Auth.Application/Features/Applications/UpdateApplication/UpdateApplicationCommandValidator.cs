@@ -29,6 +29,9 @@ public class UpdateApplicationCommandValidator : AbstractValidator<UpdateApplica
         RuleFor(x => x.BackchannelLogoutUri!)
             .IsValidBackchannelLogoutUri()
             .When(x => !string.IsNullOrWhiteSpace(x.BackchannelLogoutUri));
+        RuleFor(x => x.ResourceUri!)
+            .IsValidResourceUri()
+            .When(x => !string.IsNullOrWhiteSpace(x.ResourceUri));
         RuleFor(x => x.ContactEmail!).IsValidContactEmail().When(x => x.ContactEmail is not null);
         RuleFor(x => x.SessionTimeoutMinutes).GreaterThan(0).WithErrorCode(ApplicationErrors.SessionTimeoutNotPositive.Code);
         RuleFor(x => x.MaxConcurrentSessions).GreaterThan(0).WithErrorCode(ApplicationErrors.MaxConcurrentSessionsNotPositive.Code);

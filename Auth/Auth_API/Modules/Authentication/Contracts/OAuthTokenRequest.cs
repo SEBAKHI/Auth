@@ -40,4 +40,13 @@ public class OAuthTokenRequest
     /// <summary>client_credentials only (RFC 6749 §4.4.2): the machine scopes asked for, space-delimited.</summary>
     [FromForm(Name = "scope")]
     public string? Scope { get; set; }
+
+    /// <summary>
+    /// authorization_code and refresh_token (RFC 8707 §2.2, OI-293 P1): the protected resource the
+    /// token is for. Optional; when sent for an application that has a resource address, it must
+    /// name exactly that address, once. Ignored for every other application, and by
+    /// client_credentials.
+    /// </summary>
+    [FromForm(Name = "resource")]
+    public string? Resource { get; set; }
 }

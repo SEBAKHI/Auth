@@ -65,4 +65,5 @@ public record CreateApplicationRequest(
     IReadOnlyList<string>? PostLogoutRedirectUris = null,
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
     string? InitiateLoginUri = null,
-    string? BackchannelLogoutUri = null);
+    string? BackchannelLogoutUri = null,
+    string? ResourceUri = null);

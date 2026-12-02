@@ -9719,6 +9719,7 @@ export interface paths {
                     create_organization?: string;
                     ui_locales?: string;
                     ui_theme?: string;
+                    resource?: string;
                 };
                 header?: never;
                 path?: never;
@@ -9830,6 +9831,7 @@ export interface paths {
                         client_assertion_type?: string;
                         client_assertion?: string;
                         scope?: string;
+                        resource?: string;
                     };
                 };
             };
@@ -19956,6 +19958,7 @@ export interface components {
             logoUrlDark?: null | string;
             initiateLoginUri?: null | string;
             backchannelLogoutUri?: null | string;
+            resourceUri?: null | string;
             contactEmail?: null | string;
             isActive?: boolean;
             accessMode?: components["schemas"]["ApplicationAccessMode"];
@@ -20263,6 +20266,7 @@ export interface components {
             confidentialRedirectUris?: null | string[];
             initiateLoginUri?: null | string;
             backchannelLogoutUri?: null | string;
+            resourceUri?: null | string;
         };
         CreateLoginDesignRequest: {
             name: string;
@@ -22442,6 +22446,7 @@ export interface components {
             confidentialRedirectUris?: null | string[];
             initiateLoginUri?: null | string;
             backchannelLogoutUri?: null | string;
+            resourceUri?: null | string;
         };
         UpdateHiddenLanguagesRequest: {
             hiddenLanguages: null | string[];

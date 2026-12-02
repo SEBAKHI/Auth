@@ -134,6 +134,24 @@ public class ExchangeAuthorizationCodeCommandHandler
         }
 
         var clientId = request.ClientId ?? client!.ApplicationCode;
+
+        // The resource the token is for (RFC 8707, OI-293 P1), checked BEFORE the code is spent, so
+        // a refused request leaves it to a correct one. Against the application the request names
+        // (its client_id, or its key's); a code of another application is still refused below, as
+        // it always was. Only when the parameter is present: absent is accepted, since the code is
+        // already bound to an application with one address, and costs no read.
+        if (request.Resource is not null || request.ResourceRepeated)
+        {
+            var named = await _applicationRepository.GetByCodeAsync(clientId, cancellationToken);
+            if (named is { IsActive: true } && !named.AdmitsTokenResource(request.Resource, request.ResourceRepeated))
+            {
+                _logger.LogInformation(
+                    "Code exchange for client {ClientId} refused, code unspent: the resource parameter does not name the application's resource address",
+                    clientId);
+                return AuthErrors.InvalidTarget;
+            }
+        }
+
         var candidates = _credentialHasher.Candidates(CredentialPurpose.AuthorizationCode, request.Code);
         var code = client is null
             ? await _authorizationCodeRepository.ConsumeByCodeHashAsync(candidates, cancellationToken)

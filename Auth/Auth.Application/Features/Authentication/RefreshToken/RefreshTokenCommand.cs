@@ -32,6 +32,13 @@ namespace Auth.Application.Features.Authentication.RefreshToken;
 /// The signed <c>client_assertion</c>. A token bound to its application's key is refused without
 /// it, before anything is revoked, rotated or counted as reuse.
 /// </param>
+/// <param name="Resource">
+/// The RFC 8707 <c>resource</c> sent with the OAuth token endpoint's refresh grant (OI-293 P1), or
+/// null; always null from the first-party refresh endpoint. When present for an application that
+/// has a resource address, it must equal that address, or the refresh is refused with the
+/// presented token neither rotated nor revoked.
+/// </param>
+/// <param name="ResourceRepeated">Whether the request carried <c>resource</c> more than once.</param>
 public record RefreshTokenCommand(
     string RefreshToken,
     string? IpAddress,
@@ -39,4 +46,6 @@ public record RefreshTokenCommand(
     bool ReplayGraceEligible = false,
     string? ClientId = null,
     string? ClientAssertionType = null,
-    string? ClientAssertion = null) : IRequest<ErrorOr<TokenResponse>>;
+    string? ClientAssertion = null,
+    string? Resource = null,
+    bool ResourceRepeated = false) : IRequest<ErrorOr<TokenResponse>>;

@@ -114,6 +114,10 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         // the audit row of the redirect allowlists: a change sends those tokens elsewhere.
         var storedBackchannelLogoutUri = application.BackchannelLogoutUri;
 
+        // The resource address as stored (OI-293 P1), for the same audit row: a change decides
+        // which sign-ins this application accepts.
+        var storedResourceUri = application.ResourceUri;
+
         // Update application. The client resends the composed absolute URL it
         // last read, so the logo is normalized back to its storage key —
         // otherwise the row stores a host-bound URL that breaks the moment the
@@ -175,6 +179,20 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         if (request.BackchannelLogoutUri is not null)
         {
             application.SetBackchannelLogoutUri(request.BackchannelLogoutUri, request.ModifiedBy);
+        }
+
+        // The same rule for the resource address (OI-293 P1): null leaves it, the empty string
+        // removes it. A new address must be no other application's, deleted ones included; the
+        // unique index is this check's backstop. An unchanged one needs no look.
+        if (request.ResourceUri is not null)
+        {
+            application.SetResourceUri(request.ResourceUri, request.ModifiedBy);
+            if (application.ResourceUri is { } resourceUri &&
+                !string.Equals(resourceUri, storedResourceUri, StringComparison.Ordinal) &&
+                await _applicationRepository.IsResourceUriInUseAsync(resourceUri, application.Id, cancellationToken))
+            {
+                return ApplicationErrors.ResourceUriInUse;
+            }
         }
 
         // Same rule for the allowed scopes: null leaves them as they are, so a
@@ -255,7 +273,8 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             RedirectListChange.Between(storedPostLogoutRedirectUris, application.PostLogoutRedirectUris),
             request.ModifiedBy,
             DateTimeOffset.UtcNow,
-            BackchannelLogoutUri: LaunchAddressChange.Between(storedBackchannelLogoutUri, application.BackchannelLogoutUri));
+            BackchannelLogoutUri: LaunchAddressChange.Between(storedBackchannelLogoutUri, application.BackchannelLogoutUri),
+            ResourceUri: LaunchAddressChange.Between(storedResourceUri, application.ResourceUri));
         if (listsChanged.HasChanges)
         {
             await _publisher.Publish(listsChanged, CancellationToken.None);
@@ -287,6 +306,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             LogoUrlDark = _imageUrlComposer.Compose(application.LogoUrlDark),
             InitiateLoginUri = application.InitiateLoginUri,
             BackchannelLogoutUri = application.BackchannelLogoutUri,
+            ResourceUri = application.ResourceUri,
             ContactEmail = application.ContactEmail,
             IsActive = application.IsActive,
             AccessMode = application.AccessMode,

@@ -839,6 +839,9 @@
   <data name="Auth.InvalidScope" xml:space="preserve">
     <value>النطاق (scope) المطلوب غير معروف.</value>
   </data>
+  <data name="Auth.InvalidTarget" xml:space="preserve">
+    <value>المورد (resource) المطلوب ليس مورد هذا التطبيق.</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>نوع الاستجابة المدعوم هو 'code' فقط.</value>
   </data>
@@ -1098,6 +1101,12 @@
   </data>
   <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
     <value>يجب أن يكون رابط إشعار الخروج الخلفي (back-channel logout URI) رابط https مطلقاً (يُسمح بـ http لـ localhost فقط)، لا يتجاوز 500 حرف ASCII قابل للطباعة، بدون جزء fragment وبدون معلومات مستخدم (user information).</value>
+  </data>
+  <data name="Application.ResourceUriInvalid" xml:space="preserve">
+    <value>يجب أن يكون رابط المورد (resource URI) رابط https مطلقاً (يُسمح بـ http لـ localhost فقط)، لا يتجاوز 500 حرف ASCII قابل للطباعة، بدون جزء fragment وبدون معلومات مستخدم (user information).</value>
+  </data>
+  <data name="Application.ResourceUriInUse" xml:space="preserve">
+    <value>رابط المورد (resource URI) هذا مسجَّل لتطبيق آخر.</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>يجب ألا يتجاوز الرابط 500 حرفًا.</value>

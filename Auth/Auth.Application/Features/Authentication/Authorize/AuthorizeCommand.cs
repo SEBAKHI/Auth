@@ -57,6 +57,16 @@ namespace Auth.Application.Features.Authentication.Authorize;
 /// having sent this person to sign in for an application's two-step requirement, read
 /// by the loop guard (S23, AM7 (7-4)).
 /// </param>
+/// <param name="Resource">
+/// The RFC 8707 <c>resource</c> parameter (OI-293 P1): the protected resource the client means
+/// to call, an MCP server's address. Read only for an application that has a resource address,
+/// which it must then equal exactly; ignored for every other application, as before it existed.
+/// </param>
+/// <param name="ResourceRepeated">
+/// Whether the request carried <c>resource</c> more than once. Model binding keeps only the
+/// first value, so the API layer counts them; an application has one address, so a repeated
+/// parameter is refused where the parameter is read.
+/// </param>
 public record AuthorizeCommand(
     string? ResponseType,
     string? ClientId,
@@ -75,7 +85,9 @@ public record AuthorizeCommand(
     string? UserAgent = null,
     string? UiLocales = null,
     string? UiTheme = null,
-    string? AppMfaTicket = null) : IRequest<ErrorOr<AuthorizeResult>>;
+    string? AppMfaTicket = null,
+    string? Resource = null,
+    bool ResourceRepeated = false) : IRequest<ErrorOr<AuthorizeResult>>;
 
 /// <summary>
 /// Where the authorize endpoint should send the browser (always a 302).

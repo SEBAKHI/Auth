@@ -158,6 +158,18 @@ public static class ApplicationErrors
         code: "Application.BackchannelLogoutUriInvalid",
         description: "The back-channel logout URI must be an absolute https URL (http allowed for localhost only) of at most 500 printable ASCII characters, without a fragment or user information.");
 
+    // The application's resource address (OI-293 P1, RFC 8707): the back-channel logout address's
+    // rule, under its own code so the failure names the right field.
+    public static readonly Error ResourceUriInvalid = Error.Validation(
+        code: "Application.ResourceUriInvalid",
+        description: "The resource URI must be an absolute https URL (http allowed for localhost only) of at most 500 printable ASCII characters, without a fragment or user information.");
+
+    // One resource address names one application (OI-293 P1): a token for it then names its
+    // client. A deleted application keeps its address, as it keeps its code.
+    public static readonly Error ResourceUriInUse = Error.Conflict(
+        code: "Application.ResourceUriInUse",
+        description: "Another application already has this resource URI.");
+
     public static readonly Error InitiateLoginUriTooLong = Error.Validation(
         code: "Application.InitiateLoginUriTooLong",
         description: "URL must not exceed 500 characters.");

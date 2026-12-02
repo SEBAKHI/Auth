@@ -299,7 +299,31 @@ public static class SharedValidationRules
     }
 
     /// <summary>The back-channel logout address's whole rule, the length included.</summary>
-    public static bool IsAcceptableBackchannelLogoutUri(string uri)
+    public static bool IsAcceptableBackchannelLogoutUri(string uri) => IsAcceptableServerAddress(uri);
+
+    /// <summary>
+    /// An application's resource address (OI-293 P1; RFC 8707 resource indicator, an MCP server's
+    /// address): the back-channel logout address's rule, under its own code. At most 500
+    /// characters (the column), printable ASCII, absolute, <c>https</c>, or <c>http</c> only on
+    /// <c>localhost</c>, <c>127.0.0.1</c> or <c>[::1]</c> for local development, with no fragment
+    /// (RFC 8707 §2) and no user information. Uniqueness is the command handler's.
+    /// </summary>
+    public static IRuleBuilderOptions<T, string> IsValidResourceUri<T>(
+        this IRuleBuilder<T, string> ruleBuilder)
+    {
+        return ruleBuilder
+            .Must(IsAcceptableResourceUri).WithErrorCode(ApplicationErrors.ResourceUriInvalid.Code);
+    }
+
+    /// <summary>The resource address's whole rule, the length included.</summary>
+    public static bool IsAcceptableResourceUri(string uri) => IsAcceptableServerAddress(uri);
+
+    /// <summary>
+    /// The rule shared by the addresses an administrator registers for an application's own
+    /// server: at most 500 printable ASCII characters, absolute, https (http on a development
+    /// loopback host only), no fragment, no user information.
+    /// </summary>
+    private static bool IsAcceptableServerAddress(string uri)
     {
         var trimmed = uri.Trim();
         if (trimmed.Length is 0 or > 500 || !IsPrintableAscii(trimmed) || trimmed.Contains('#') ||

@@ -837,6 +837,9 @@
   <data name="Auth.InvalidScope" xml:space="preserve">
     <value>درخواست کردہ دائرۂ کار (scope) نامعلوم ہے۔</value>
   </data>
+  <data name="Auth.InvalidTarget" xml:space="preserve">
+    <value>درخواست کردہ وسیلہ (resource) اس ایپلیکیشن کا وسیلہ نہیں ہے۔</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>صرف 'code' رسپانس ٹائپ معاون ہے۔</value>
   </data>
@@ -1096,6 +1099,12 @@
   </data>
   <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
     <value>بیک چینل لاگ آؤٹ (back-channel logout) URI ایک مکمل https URL ہونا چاہیے (http صرف localhost کے لیے)، زیادہ سے زیادہ 500 قابلِ طباعت ASCII حروف کا، بغیر fragment اور بغیر صارف کی معلومات (user information) کے۔</value>
+  </data>
+  <data name="Application.ResourceUriInvalid" xml:space="preserve">
+    <value>وسیلہ (resource) URI ایک مکمل https URL ہونا چاہیے (http صرف localhost کے لیے)، زیادہ سے زیادہ 500 قابلِ طباعت ASCII حروف کا، بغیر fragment اور بغیر صارف کی معلومات (user information) کے۔</value>
+  </data>
+  <data name="Application.ResourceUriInUse" xml:space="preserve">
+    <value>یہ وسیلہ (resource) URI پہلے سے کسی دوسری ایپلیکیشن کا ہے۔</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL ۵۰۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>

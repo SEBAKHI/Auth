@@ -62,6 +62,16 @@ public class Application : AggregateRoot
     public string? BackchannelLogoutUri { get; private set; }
 
     /// <summary>
+    /// Gets the address of the protected resource this application is the client of (RFC 8707
+    /// resource indicator, OI-293 P1), or null when it has none. An MCP server publishes this
+    /// address as its resource (RFC 9728), and a host names it in <c>resource</c> when it signs
+    /// in. When set, sign-in is accepted only for exactly this address
+    /// (<see cref="AdmitsAuthorizeResource"/>, <see cref="AdmitsTokenResource"/>). Only ever an
+    /// administrator's registration, unique among applications.
+    /// </summary>
+    public string? ResourceUri { get; private set; }
+
+    /// <summary>
     /// Gets the contact email for the application.
     /// </summary>
     public string? ContactEmail { get; private set; }
@@ -481,6 +491,52 @@ public class Application : AggregateRoot
         BackchannelLogoutUri = string.IsNullOrWhiteSpace(backchannelLogoutUri) ? null : backchannelLogoutUri.Trim();
         SetModified(modifiedBy);
     }
+
+    /// <summary>
+    /// Hydrates the resource address without touching audit fields. For repository use only.
+    /// </summary>
+    public void LoadResourceUri(string? resourceUri)
+    {
+        ResourceUri = resourceUri;
+    }
+
+    /// <summary>
+    /// Replaces the resource address (OI-293 P1); blank removes it, and the <c>resource</c>
+    /// parameter is ignored again. Its format (an absolute https address, http on a loopback host
+    /// only, no fragment, no user information, printable ASCII, at most 500 characters) is
+    /// enforced by command validation, and its uniqueness by the command handler and an index,
+    /// as for <see cref="SetBackchannelLogoutUri"/>.
+    /// </summary>
+    public void SetResourceUri(string? resourceUri, Guid modifiedBy)
+    {
+        ResourceUri = string.IsNullOrWhiteSpace(resourceUri) ? null : resourceUri.Trim();
+        SetModified(modifiedBy);
+    }
+
+    /// <summary>
+    /// Whether an authorize request naming <paramref name="resource"/> may go on (RFC 8707 §2).
+    /// Without a resource address, always: the parameter is ignored, as before it existed. With
+    /// one, the request must name exactly that address, once: absent, repeated or different is
+    /// refused, and so is a trailing slash or another letter case (ordinal, no normalisation).
+    /// </summary>
+    /// <param name="resource">The <c>resource</c> parameter, or null when absent.</param>
+    /// <param name="repeated">Whether the request carried the parameter more than once.</param>
+    public bool AdmitsAuthorizeResource(string? resource, bool repeated) =>
+        ResourceUri is null || (!repeated && NamesResource(resource));
+
+    /// <summary>
+    /// Whether a token request (the code or refresh grant) naming <paramref name="resource"/> may
+    /// go on. As <see cref="AdmitsAuthorizeResource"/>, except that an absent parameter is
+    /// accepted: the code and the refresh token are already bound to this application, which has
+    /// one address, so requiring the parameter again would protect nothing.
+    /// </summary>
+    /// <param name="resource">The <c>resource</c> parameter, or null when absent.</param>
+    /// <param name="repeated">Whether the request carried the parameter more than once.</param>
+    public bool AdmitsTokenResource(string? resource, bool repeated) =>
+        ResourceUri is null || (!repeated && (resource is null || NamesResource(resource)));
+
+    private bool NamesResource(string? resource) =>
+        string.Equals(resource, ResourceUri, StringComparison.Ordinal);
 
     /// <summary>
     /// Hydrates the allowed scopes from their stored text without touching audit

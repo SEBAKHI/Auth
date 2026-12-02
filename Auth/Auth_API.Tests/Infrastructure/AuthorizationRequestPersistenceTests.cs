@@ -26,7 +26,7 @@ public class AuthorizationRequestPersistenceTests
     private static AuthorizationRequest Request() => AuthorizationRequest.Create(
         "handle-hash", Guid.NewGuid(), "SHOP", "code", "https://shop.example.com/cb", new string('a', 43), "S256",
         "rp state", "login create", 300, "openid email", createOrganization: true, TimeSpan.FromMinutes(60), Now,
-        PresentationHints.From("ar-EG", "dark"));
+        PresentationHints.From("ar-EG", "dark"), resource: "https://mcp.example.com/mcp");
 
     private static object Row(Guid id) => new
     {
@@ -46,7 +46,8 @@ public class AuthorizationRequestPersistenceTests
         CreatedAt = Now,
         ExpiresAt = Now.AddMinutes(60),
         UiLocale = "fa",
-        UiTheme = "light"
+        UiTheme = "light",
+        Resource = "https://mcp.example.com/mcp"
     };
 
     [Fact]
@@ -59,7 +60,7 @@ public class AuthorizationRequestPersistenceTests
 
         var command = db.LastCommand!;
         command.CommandText.Should().Contain("INSERT INTO [dbo].[AuthorizationRequests]");
-        command.Parameters.Should().HaveCount(17);
+        command.Parameters.Should().HaveCount(18);
         command.Parameters["Id"].Should().Be(request.Id);
         command.Parameters["HandleHash"].Should().Be("handle-hash");
         command.Parameters["ApplicationId"].Should().Be(request.ApplicationId);
@@ -77,6 +78,7 @@ public class AuthorizationRequestPersistenceTests
         command.Parameters["ExpiresAt"].Should().Be(Now.AddMinutes(60));
         command.Parameters["UiLocale"].Should().Be("ar", "the resolved language, never the tags as sent");
         command.Parameters["UiTheme"].Should().Be("dark");
+        command.Parameters["Resource"].Should().Be("https://mcp.example.com/mcp", "OI-293 P1: a resume checks it again");
         foreach (var name in command.Parameters.Keys)
         {
             command.CommandText.Should().Contain($"[{name}]").And.Contain($"@{name}");
@@ -190,6 +192,8 @@ public class AuthorizationRequestPersistenceTests
         request.ExpiresAt.Should().Be(Now.AddMinutes(60));
         request.Hints.Language.Should().Be("fa");
         request.Hints.Theme.Should().Be("light");
+        request.Resource.Should().Be("https://mcp.example.com/mcp");
+        command.CommandText.Should().Contain("[Resource]", "OI-293 P1: the resume reads the stored resource back");
     }
 
     [Fact]
@@ -204,6 +208,7 @@ public class AuthorizationRequestPersistenceTests
 
         db.LastCommand!.Parameters["UiLocale"].Should().BeNull();
         db.LastCommand.Parameters["UiTheme"].Should().BeNull();
+        db.LastCommand.Parameters["Resource"].Should().BeNull();
     }
 
     [Fact]
@@ -229,13 +234,15 @@ public class AuthorizationRequestPersistenceTests
             CreatedAt = Now,
             ExpiresAt = Now.AddMinutes(60),
             UiLocale = (string?)null,
-            UiTheme = (string?)null
+            UiTheme = (string?)null,
+            Resource = (string?)null
         });
 
         var request = await Repository(db)
             .GetLiveByHandleHashAsync(FakeCredentialHasher.CandidatesOf(CredentialPurpose.AuthorizationRequestHandle, "handle-hash"), Now, CancellationToken.None);
 
         request!.Hints.Should().BeSameAs(PresentationHints.None);
+        request.Resource.Should().BeNull("a row from before the column, or a request that named none");
     }
 
     [Fact]

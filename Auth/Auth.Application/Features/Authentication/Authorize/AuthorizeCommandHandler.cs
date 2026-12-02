@@ -219,6 +219,21 @@ public class AuthorizeCommandHandler :
             return FinalError(request, prompt, "invalid_scope");
         }
 
+        // The resource the sign-in is for (RFC 8707, OI-293 P1), at the scope check's place and
+        // for its reason: refused before any sign-in page, and only ever to a validated
+        // redirect_uri. An application with a resource address admits exactly that address,
+        // once; a host sent to sign in by a server that is not ours names another address and
+        // gets no code. Without an address the parameter is ignored, as before it existed. The
+        // sent value is the client's text, so it is never logged.
+        if (!application.AdmitsAuthorizeResource(request.Resource, request.ResourceRepeated))
+        {
+            _logger.LogInformation(
+                "Authorize request for client {ClientId} refused: the resource parameter does not name the application's resource address",
+                request.ClientId);
+
+            return FinalError(request, prompt, "invalid_target");
+        }
+
         // create_organization accepts exactly "true": a value this server does
         // not understand is a malformed request, never a silent "no".
         if (request.CreateOrganization is not null &&
@@ -742,7 +757,11 @@ public class AuthorizeCommandHandler :
             createOrganization: request.CreateOrganization is not null,
             _idpSettings.AuthorizationRequestLifetime,
             UtcNow(),
-            pending.Hints);
+            pending.Hints,
+            // Only a resource the check above held against the application's address, so the
+            // stored value is that address; for any other application the parameter was
+            // ignored, and the client's unread text is not kept.
+            resource: pending.Application.ResourceUri is null ? null : request.Resource);
 
         await _authorizationRequestRepository.CreateAsync(stored, cancellationToken);
 
@@ -840,7 +859,9 @@ public class AuthorizeCommandHandler :
         // carries the hints, so the stored request is their only way back.
         stored.Hints.Language,
         stored.Hints.Theme,
-        resume.AppMfaTicket);
+        resume.AppMfaTicket,
+        // Checked again on the resume, against the address the application has now.
+        stored.Resource);
 
     /// <summary>The current time, from the injected clock, as every rule here reads it.</summary>
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;

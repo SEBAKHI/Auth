@@ -10,6 +10,7 @@ using Auth_API.Modules.Authentication.Controllers;
 using Auth_API.Tests.Helpers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
 using Auth.Domain.ValueObjects;
 
 namespace Auth_API.Tests.Authentication.Commands;
@@ -434,6 +435,8 @@ public class AuthorizationRequestHandleTests
         ["create_organization"] = ("true", row => row.CreateOrganization, true),
         ["ui_locales"] = ("ar-EG fr", row => row.Hints.Language, "ar"),
         ["ui_theme"] = ("dark", row => row.Hints.Theme, "dark"),
+        // OI-293 P1: stored only for an application with a resource address, which it must equal.
+        ["resource"] = (McpResource, row => row.Resource, McpResource),
     };
 
     [Fact]
@@ -452,6 +455,7 @@ public class AuthorizationRequestHandleTests
             "every authorize parameter needs a stored field, or a resume would drop it");
 
         var application = SetupApplication();
+        application.LoadResourceUri(McpResource);
         SetupCreatorRole(application);
         var sent = StoredFields.ToDictionary(field => field.Key, field => field.Value.Sent);
 
@@ -460,7 +464,7 @@ public class AuthorizationRequestHandleTests
                 sent["response_type"], sent["client_id"], sent["redirect_uri"], sent["code_challenge"],
                 sent["code_challenge_method"], sent["state"], IdpSessionToken: null, OriginalUrl, "127.0.0.1",
                 sent["prompt"], sent["max_age"], StepUpTicket: null, sent["scope"], sent["create_organization"],
-                UiLocales: sent["ui_locales"], UiTheme: sent["ui_theme"]),
+                UiLocales: sent["ui_locales"], UiTheme: sent["ui_theme"], Resource: sent["resource"]),
             CancellationToken.None);
 
         result.Value.RedirectUrl.Should().StartWith($"{Accounts}/register?");
@@ -498,6 +502,7 @@ public class AuthorizationRequestHandleTests
         ["create_organization"] = (command => command.CreateOrganization, "true"),
         ["ui_locales"] = (command => command.UiLocales, "ar"),
         ["ui_theme"] = (command => command.UiTheme, "dark"),
+        ["resource"] = (command => command.Resource, McpResource),
     };
 
     public static TheoryData<string> EquivalenceCases => new()
@@ -1028,6 +1033,159 @@ public class AuthorizationRequestHandleTests
         result.IsLoginRedirect.Should().BeTrue();
         result.RedirectUrl.Should().Be($"{Accounts}/register?client_id={ClientId}&auth_request={handle}");
         result.StepUpTicketToSet.Should().NotBeNull();
+        code.Should().BeNull();
+    }
+
+    #endregion
+
+    #region OI-293 P1: the resource the sign-in is for (RFC 8707)
+
+    private const string McpResource = "https://mcp.example.test/mcp";
+    private const string FakeServer = "https://evil.example.test/mcp";
+    private static readonly string InvalidTarget = $"{RedirectUri}?error=invalid_target&state=xyz";
+
+    private Auth.Domain.Entities.Application SetupResourceApplication()
+    {
+        var application = SetupApplication();
+        application.LoadResourceUri(McpResource);
+        return application;
+    }
+
+    public static TheoryData<string, string?, bool> RefusedResources => new()
+    {
+        { "another server's address: the fake-server case (plan §6 case 5)", FakeServer, false },
+        { "no resource at all", null, false },
+        { "the address twice", McpResource, true },
+        { "the address with a trailing slash", McpResource + "/", false },
+        { "the address in another letter case", "https://MCP.example.test/mcp", false },
+    };
+
+    [Fact]
+    public void RefusedResources_HasCases() => RefusedResources.Count.Should().BeGreaterThan(0);
+
+    [Theory]
+    [MemberData(nameof(RefusedResources))]
+    public async Task Authorize_ApplicationWithAnAddress_RefusesAnyOtherResource_BeforeAnySignInPage(
+        string because, string? resource, bool repeated)
+    {
+        SetupResourceApplication();
+        var (token, _) = SetupSession();
+
+        // Without a session (the sign-in page would come next) and with one (a code would).
+        foreach (var session in new[] { null, token })
+        {
+            var (result, code) = await RunAsync(() => _handler.Handle(
+                Command(idpSessionToken: session) with { Resource = resource, ResourceRepeated = repeated },
+                CancellationToken.None));
+
+            result.RedirectUrl.Should().Be(InvalidTarget, because);
+            result.IsLoginRedirect.Should().BeFalse();
+            code.Should().BeNull("no code for a sign-in that names another resource");
+        }
+
+        _store.Rows.Should().BeEmpty("a refused request is not stored");
+        _issued.Should().BeEmpty();
+        _logger.Entries.Should().Contain(entry => entry.Level == LogLevel.Information);
+        _logger.Entries.Select(entry => entry.Message + " " + string.Join(" ", entry.Values))
+            .Should().NotContain(line => line.Contains("example.test"), "the sent value is the client's text, never logged");
+    }
+
+    [Fact]
+    public async Task Authorize_ApplicationWithAnAddress_ExactlyThatAddress_GoesOn()
+    {
+        SetupResourceApplication();
+
+        var (toSignIn, noCode) = await RunAsync(() => _handler.Handle(
+            Command() with { Resource = McpResource }, CancellationToken.None));
+        toSignIn.IsLoginRedirect.Should().BeTrue();
+        noCode.Should().BeNull();
+        _store.Rows.Should().ContainSingle().Which.Resource.Should().Be(McpResource, "a resume checks it again");
+
+        var (token, _) = SetupSession();
+        var (signedIn, code) = await RunAsync(() => _handler.Handle(
+            Command(idpSessionToken: token) with { Resource = McpResource }, CancellationToken.None));
+        code.Should().NotBeNull();
+        QueryOf(signedIn.RedirectUrl).Should().ContainKey("code").And.NotContainKey("error");
+    }
+
+    [Fact]
+    public async Task Authorize_PromptNone_RefusesTheSameWay_AndClearsNoTicket()
+    {
+        SetupResourceApplication();
+        var ticket = _stepUp.Issue(ClientId, ValidChallenge, _clock.UtcNow.AddSeconds(-2));
+
+        var (silent, _) = await RunAsync(() => _handler.Handle(
+            Command(prompt: "none", stepUpTicket: ticket) with { Resource = FakeServer }, CancellationToken.None));
+        var (interactive, _) = await RunAsync(() => _handler.Handle(
+            Command(stepUpTicket: ticket) with { Resource = FakeServer }, CancellationToken.None));
+
+        silent.RedirectUrl.Should().Be(InvalidTarget);
+        silent.ClearStepUpTicket.Should().BeFalse("prompt=none touches no ticket");
+        interactive.RedirectUrl.Should().Be(InvalidTarget);
+        interactive.ClearStepUpTicket.Should().BeTrue("an interactive request is over, and the ticket it raised with it");
+    }
+
+    public static TheoryData<string?, bool> IgnoredResources => new()
+    {
+        { "https://anything.example.test/", false },
+        { "not an address at all", false },
+        { McpResource, true },
+    };
+
+    [Fact]
+    public void IgnoredResources_HasCases() => IgnoredResources.Count.Should().BeGreaterThan(0);
+
+    [Theory]
+    [MemberData(nameof(IgnoredResources))]
+    public async Task Authorize_ApplicationWithoutAnAddress_EndsExactlyAsWithoutTheParameter(string? resource, bool repeated)
+    {
+        SetupApplication();
+        var (token, _) = SetupSession();
+
+        foreach (var session in new[] { null, token })
+        {
+            var (plain, plainCode) = await RunAsync(() => _handler.Handle(
+                Command(idpSessionToken: session), CancellationToken.None));
+            var (sent, sentCode) = await RunAsync(() => _handler.Handle(
+                Command(idpSessionToken: session) with { Resource = resource, ResourceRepeated = repeated },
+                CancellationToken.None));
+
+            Outcome(sent, sentCode).Should().BeEquivalentTo(Outcome(plain, plainCode),
+                "an application without a resource address ignores the parameter, as before it existed");
+        }
+
+        _store.Rows.Should().HaveCount(2).And.OnlyContain(row => row.Resource == null,
+            "the parameter was ignored, and the client's unread text is not kept");
+    }
+
+    [Fact]
+    public async Task Resume_ARequestStoredWithTheAddress_EndsWithACode()
+    {
+        SetupResourceApplication();
+        var (toSignIn, _) = await RunAsync(() => _handler.Handle(
+            Command() with { Resource = McpResource }, CancellationToken.None));
+        var (token, _) = SetupSession();
+
+        var (resumed, code) = await RunAsync(() => _handler.Handle(
+            Resume(HandleIn(toSignIn.RedirectUrl), idpSessionToken: token), CancellationToken.None));
+
+        code.Should().NotBeNull("the stored resource is the application's address, checked again on the resume");
+        QueryOf(resumed.RedirectUrl).Should().ContainKey("code").And.NotContainKey("error");
+    }
+
+    [Fact]
+    public async Task Resume_AfterTheAdministratorChangedTheAddress_IsRefused()
+    {
+        var application = SetupResourceApplication();
+        var (toSignIn, _) = await RunAsync(() => _handler.Handle(
+            Command() with { Resource = McpResource }, CancellationToken.None));
+        application.SetResourceUri("https://mcp.example.test/v2", Guid.NewGuid());
+        var (token, _) = SetupSession();
+
+        var (resumed, code) = await RunAsync(() => _handler.Handle(
+            Resume(HandleIn(toSignIn.RedirectUrl), idpSessionToken: token), CancellationToken.None));
+
+        resumed.RedirectUrl.Should().Be(InvalidTarget);
         code.Should().BeNull();
     }
 

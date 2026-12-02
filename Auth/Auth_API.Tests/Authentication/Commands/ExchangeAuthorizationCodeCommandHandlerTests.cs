@@ -877,4 +877,92 @@ public class ExchangeAuthorizationCodeCommandHandlerTests
     }
 
     #endregion
+
+    #region The resource the token is for (OI-293 P1, RFC 8707)
+
+    private const string McpResource = "https://mcp.example.test/mcp";
+
+    private void SetupResourcePath(string? resourceUri = McpResource)
+    {
+        var (application, _, _) = SetupHappyPath(Challenge);
+        application.LoadResourceUri(resourceUri);
+        SetupBuild();
+    }
+
+    private void VerifyConsumed(Times times) =>
+        _authorizationCodeRepositoryMock.Verify(
+            r => r.ConsumeByCodeHashAsync(FakeCredentialHasher.CandidatesOf("code-hash"), It.IsAny<CancellationToken>()), times);
+
+    public static TheoryData<string, bool> RefusedResources => new()
+    {
+        { "https://evil.example.test/mcp", false },   // another server's address
+        { McpResource + "/", false },                 // a trailing slash is another address
+        { McpResource, true },                        // the address twice
+    };
+
+    [Fact]
+    public void RefusedResources_HasCases() => RefusedResources.Count.Should().BeGreaterThan(0);
+
+    [Theory]
+    [MemberData(nameof(RefusedResources))]
+    public async Task Handle_ApplicationWithAnAddress_AnotherResource_ReturnsInvalidTarget_AndTheCodeStaysUnspent(
+        string resource, bool repeated)
+    {
+        SetupResourcePath();
+
+        var refused = await _handler.Handle(
+            CreateCommand() with { Resource = resource, ResourceRepeated = repeated }, CancellationToken.None);
+
+        refused.IsError.Should().BeTrue();
+        refused.FirstError.Code.Should().Be(AuthErrors.InvalidTarget.Code);
+        refused.FirstError.Type.Should().Be(ErrorOr.ErrorType.Validation);
+        VerifyConsumed(Times.Never());
+
+        // The same code is then redeemed by a correct request: the refusal spent nothing.
+        var redeemed = await _handler.Handle(CreateCommand() with { Resource = McpResource }, CancellationToken.None);
+
+        redeemed.IsError.Should().BeFalse(redeemed.IsError ? redeemed.FirstError.Code : "");
+        VerifyConsumed(Times.Once());
+    }
+
+    [Fact]
+    public async Task Handle_ApplicationWithAnAddress_ThatAddress_IssuesTheToken()
+    {
+        SetupResourcePath();
+
+        var result = await _handler.Handle(CreateCommand() with { Resource = McpResource }, CancellationToken.None);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : "");
+        VerifyBuiltWithScope("openid");
+    }
+
+    [Fact]
+    public async Task Handle_ApplicationWithAnAddress_NoResource_IssuesTheToken()
+    {
+        // D1: the code is already bound to the application, which has one address.
+        SetupResourcePath();
+
+        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : "");
+        _applicationRepositoryMock.Verify(
+            r => r.GetByCodeAsync(ClientId, It.IsAny<CancellationToken>()), Times.Once(),
+            "without the parameter the exchange reads nothing more than before");
+    }
+
+    [Theory]
+    [InlineData("https://anything.example.test/", false)]
+    [InlineData("not an address at all", true)]
+    public async Task Handle_ApplicationWithoutAnAddress_IgnoresTheResource(string resource, bool repeated)
+    {
+        SetupResourcePath(resourceUri: null);
+
+        var result = await _handler.Handle(
+            CreateCommand() with { Resource = resource, ResourceRepeated = repeated }, CancellationToken.None);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : "");
+        VerifyBuiltWithScope("openid");
+    }
+
+    #endregion
 }
