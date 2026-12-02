@@ -80,7 +80,10 @@ public sealed class OpenApplicationDelegationCommandHandler
         }
 
         var openable = target.EnsureCanBeOpenedToDelegation();
-        _ = openable;
+        if (openable.IsError)
+        {
+            return openable.Errors;
+        }
 
         var actorCode = await _grants.FindActorCodeAsync(request.ActorApplicationId, cancellationToken);
         if (actorCode is null)

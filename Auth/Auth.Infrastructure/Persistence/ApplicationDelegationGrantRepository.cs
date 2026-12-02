@@ -102,7 +102,7 @@ public class ApplicationDelegationGrantRepository : IApplicationDelegationGrantR
         parameters.Add("TargetApplicationId", grant.TargetApplicationId);
         parameters.Add("ActorApplicationId", grant.ActorApplicationId);
         // DATETIME2, not Dapper's default DATETIME, which rounds to about 3 ms.
-        parameters.Add("CreatedAt", grant.CreatedAt);
+        parameters.Add("CreatedAt", grant.CreatedAt, DbType.DateTime2);
         parameters.Add("CreatedBy", grant.CreatedBy);
 
         try

@@ -60,7 +60,7 @@ public class CreateMachineKeyCommandHandler : IRequestHandler<CreateMachineKeyCo
         // others; the other half, opening an application to it, is applications:update. Both
         // halves stay with one authority, so a holder of apikeys:create alone is refused first,
         // before anything is read or generated.
-        if (request.Purpose == (MachineKeyPurpose)99 && !request.CallerMayUpdateApplications)
+        if (request.Purpose == MachineKeyPurpose.Delegation && !request.CallerMayUpdateApplications)
         {
             _logger.LogWarning(
                 "Refused a delegation key for application {ApplicationId} to {CreatedBy}: the caller lacks {Permission}",
