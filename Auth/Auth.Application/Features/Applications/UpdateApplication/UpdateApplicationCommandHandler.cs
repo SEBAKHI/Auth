@@ -257,28 +257,6 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
                 "Application {ApplicationId} ({ApplicationCode}) restricted to invited users; its tokens and sessions were revoked",
                 application.Id, application.Code);
         }
-        else if (application.ResourceUri is { } savedResourceUri &&
-                 !string.Equals(savedResourceUri, storedResourceUri, StringComparison.Ordinal))
-        {
-            // The resource address was set for the first time or changed (OI-293, deviation 435
-            // option (a)): a sign-in made before it, or under the old one, never named the address
-            // the application now requires, and the token endpoint accepts a refresh without
-            // `resource`, so those sessions would keep refreshing. Every session of the application
-            // ends now, as for the restriction above (which, when it ran, already ended them all).
-            // Clearing the address or saving it unchanged ends nothing. Not on the request's
-            // token: the application is saved.
-            var ended = await _credentialRevocation.TerminateApplicationSessionsAsync(
-                application.Id,
-                userId: null,
-                request.ModifiedBy,
-                TokenRevocationReasons.ApplicationResourceChanged,
-                CancellationToken.None);
-
-            _logger.LogInformation(
-                "Application {ApplicationId} ({ApplicationCode}) resource address changed; {SessionCount} sessions ended",
-                application.Id, application.Code, ended);
-        }
-
         _logger.LogInformation(
             "Application updated: {ApplicationId} ({ApplicationCode}) by {ModifiedBy}",
             application.Id, application.Code, request.ModifiedBy);
@@ -314,6 +292,31 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         if (launchAddressesChanged.HasChanges)
         {
             await _publisher.Publish(launchAddressesChanged, CancellationToken.None);
+        }
+
+        // The resource address was set for the first time or changed (OI-293, deviation 435
+        // option (a)): a sign-in made before it, or under the old one, never named the address the
+        // application now requires, and the token endpoint accepts a refresh without `resource`,
+        // so those sessions would keep refreshing. Every session of the application ends now,
+        // unless the restriction above already ended them all. Clearing the address or saving it
+        // unchanged ends nothing. Last, after the audit rows above, so a failure here cannot lose
+        // the row that records the change; it answers 500 with the address saved, and clearing the
+        // address and setting it again ends the sessions. Not on the request's token: the
+        // application is saved.
+        if (!closingDown &&
+            application.ResourceUri is { } savedResourceUri &&
+            !string.Equals(savedResourceUri, storedResourceUri, StringComparison.Ordinal))
+        {
+            var ended = await _credentialRevocation.TerminateApplicationSessionsAsync(
+                application.Id,
+                userId: null,
+                request.ModifiedBy,
+                TokenRevocationReasons.ApplicationResourceChanged,
+                CancellationToken.None);
+
+            _logger.LogInformation(
+                "Application {ApplicationId} ({ApplicationCode}) resource address changed; {SessionCount} sessions ended",
+                application.Id, application.Code, ended);
         }
 
         return new ApplicationDto

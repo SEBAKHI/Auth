@@ -36,5 +36,12 @@ public interface IApplicationDelegationGrantRepository
     Task<bool> TryRemoveAsync(Guid targetApplicationId, Guid actorApplicationId, CancellationToken cancellationToken);
 
     /// <summary>Whether <paramref name="targetApplicationId"/> is open to <paramref name="actorApplicationId"/>.</summary>
+    /// <remarks>
+    /// The row alone, and nothing else: it does not ask whether the target is active and not
+    /// deleted, whether the target demands a recent sign-in (its re-authentication window, under
+    /// which no actor may act there), or whether the actor is still an actor application. A row
+    /// outlives a soft-deleted target, whose list and switches then answer 404. A caller that
+    /// decides on access checks each of those itself; a row is never enough on its own.
+    /// </remarks>
     Task<bool> ExistsAsync(Guid targetApplicationId, Guid actorApplicationId, CancellationToken cancellationToken);
 }

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -21,6 +21,11 @@ vi.mock("@authsystem/api/client", () => ({
 
 vi.mock("@authsystem/auth/auth-context", () => ({
   useAuth: () => ({ hasPermission }),
+}))
+
+const toastError = vi.fn()
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: (...args: unknown[]) => toastError(...args) },
 }))
 
 import { ApplicationDelegationTab } from "./application-delegation-tab"
@@ -58,6 +63,7 @@ describe("application delegated access", () => {
     del.mockReset()
     hasPermission.mockReset()
     hasPermission.mockReturnValue(true)
+    toastError.mockReset()
     get.mockResolvedValue({ data: actors })
     put.mockResolvedValue({ data: undefined, error: undefined })
     del.mockResolvedValue({ data: undefined, error: undefined })
@@ -92,6 +98,36 @@ describe("application delegated access", () => {
     await waitFor(() => expect(del).toHaveBeenCalledTimes(1))
     expect(del).toHaveBeenCalledWith(PATH, { params: { path: { applicationId: APP_ID, actorId: HELPER } } })
     expect(put).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends one request when a switch is flipped twice before the first answer", async () => {
+    let answer: (value: { data: undefined; error: undefined }) => void = () => {}
+    put.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    renderTab()
+
+    const assistant = await switchFor("Assistant")
+    fireEvent.click(assistant)
+    fireEvent.click(assistant)
+    answer({ data: undefined, error: undefined })
+
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(del).not.toHaveBeenCalled()
+  })
+
+  it("keeps the switches disabled until the list is read again", async () => {
+    const user = userEvent.setup()
+    let reread: (value: { data: typeof actors }) => void = () => {}
+    renderTab()
+
+    const assistant = await switchFor("Assistant")
+    get.mockReturnValue(new Promise((resolve) => (reread = resolve)))
+    await user.click(assistant)
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    expect(await switchFor("Helper")).toBeDisabled()
+
+    reread({ data: actors })
+    await waitFor(async () => expect(await switchFor("Helper")).toBeEnabled())
   })
 
   it("reads the stored state again after a change", async () => {
@@ -170,5 +206,8 @@ describe("application delegated access", () => {
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
     expect(await switchFor("Assistant")).not.toBeChecked()
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    // The 409's own feedback, not an empty toast.
+    expect(String(toastError.mock.calls[0]?.[0] ?? "").trim()).not.toBe("")
   })
 })

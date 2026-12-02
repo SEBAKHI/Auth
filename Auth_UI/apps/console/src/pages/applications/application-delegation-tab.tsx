@@ -96,8 +96,10 @@ export function ApplicationDelegationTab({
     onSettled: () => {
       inFlight.current = false
       // The stored state, whatever this request did: another administrator
-      // may have changed the same switch meanwhile.
-      void queryClient.invalidateQueries({ queryKey: delegationActorsQueryKey(appId) })
+      // may have changed the same switch meanwhile. Returned, so the mutation
+      // stays pending, and the switches disabled, until the list is read again:
+      // no click lands on the state from before the change.
+      return queryClient.invalidateQueries({ queryKey: delegationActorsQueryKey(appId) })
     },
   })
 

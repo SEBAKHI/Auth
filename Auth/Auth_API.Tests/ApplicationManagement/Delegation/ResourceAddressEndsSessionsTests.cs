@@ -24,6 +24,7 @@ public class ResourceAddressEndsSessionsTests
 
     private readonly Mock<IApplicationRepository> _applications = new();
     private readonly Mock<ICredentialRevocationService> _revocation = new();
+    private readonly Mock<MediatR.IPublisher> _publisher = new();
     private readonly Guid _admin = Guid.NewGuid();
     private CancellationToken _revocationToken;
 
@@ -49,6 +50,14 @@ public class ResourceAddressEndsSessionsTests
 
     private async Task UpdateAsync(ApplicationEntity application, string? resourceUri, ApplicationAccessMode? accessMode = null)
     {
+        var result = await HandleAsync(application, resourceUri, accessMode);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
+    }
+
+    private async Task<ErrorOr.ErrorOr<Auth.Application.DTOs.ApplicationDto>> HandleAsync(
+        ApplicationEntity application, string? resourceUri, ApplicationAccessMode? accessMode = null)
+    {
         var permissions = new Mock<IPermissionRepository>();
         var handler = new UpdateApplicationCommandHandler(
             _applications.Object,
@@ -57,16 +66,14 @@ public class ResourceAddressEndsSessionsTests
             new Auth.Application.Common.OrganizationCreatorRoleCheck(new Mock<IRoleRepository>().Object, permissions.Object),
             new Auth.Application.Common.PermissionGrantGuard(permissions.Object),
             ApplicationTestImages.Guard(new Mock<IUploadedImageRepository>()),
-            Mock.Of<MediatR.IPublisher>(),
+            _publisher.Object,
             new Auth.Infrastructure.MediatRDomainEventDispatcher(Mock.Of<MediatR.IPublisher>()),
             new Mock<ILogger<UpdateApplicationCommandHandler>>().Object);
 
         using var cancellation = new CancellationTokenSource();
-        var result = await handler.Handle(
+        return await handler.Handle(
             new UpdateApplicationCommand(application.Id, "MCP", ResourceUri: resourceUri, AccessMode: accessMode) { ModifiedBy = _admin },
             cancellation.Token);
-
-        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
     }
 
     private void EndedEverySession(ApplicationEntity application, string reason)
@@ -153,6 +160,27 @@ public class ResourceAddressEndsSessionsTests
         await UpdateAsync(application, Resource, ApplicationAccessMode.Restricted);
 
         EndedEverySession(application, TokenRevocationReasons.ApplicationAccessRevoked);
+    }
+
+    [Fact]
+    public async Task Update_WhenEndingTheSessionsFails_TheChangeIsAlreadyAudited()
+    {
+        // The save has committed; a failure while ending the sessions answers 500, but the audit
+        // row of the address change is written first, so the change is never unrecorded.
+        var application = Stored(null);
+        _revocation
+            .Setup(c => c.TerminateApplicationSessionsAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database unavailable"));
+
+        var update = () => HandleAsync(application, Resource);
+
+        await update.Should().ThrowAsync<InvalidOperationException>();
+        _publisher.Verify(
+            p => p.Publish(
+                It.Is<Auth.Domain.Events.ApplicationRedirectUrisChangedEvent>(e => e.ResourceUri != null),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
