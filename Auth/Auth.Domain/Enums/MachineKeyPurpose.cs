@@ -18,5 +18,16 @@ public enum MachineKeyPurpose
     /// application (a Backend-for-Frontend): the server proves who it is while it redeems a
     /// person's code and renews that person's tokens.
     /// </summary>
-    SignIn = 2
+    SignIn = 2,
+
+    /// <summary>
+    /// The OAuth token-exchange grant (RFC 8693, OI-293): a server that acts for its own
+    /// signed-in users, each with exactly that person's permissions, in the applications that
+    /// opened themselves to this key's application (the delegation pairs). It is meant for that
+    /// grant alone, so no other grant accepts it; until the grant exists, it authenticates
+    /// nothing. Created only by a caller who may also open applications to it
+    /// (<c>apikeys:create</c> and <c>applications:update</c>), because a key of this purpose
+    /// is half of what lets one application act in another.
+    /// </summary>
+    Delegation = 3
 }

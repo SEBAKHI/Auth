@@ -751,14 +751,57 @@ was sent to sign in by another server, one that names itself as the resource, ge
 4. **The token does not change.** Its `aud` is still your application's code (`client_id`), and it
    carries no `resource` claim: your server checks `aud` as every application does (see
    [The audience rule](#the-audience-rule-read-this-twice)).
-5. **Setting or changing the address ends no session.** A sign-in made before it keeps refreshing until
-   it ends, since a refresh without `resource` is accepted. Set the address before anyone signs in to
-   the application, or end its sessions after a change.
+5. **Setting or changing the address ends every session of the application.** A sign-in made before
+   the address was set, or under the old one, never named the address now required, and a refresh
+   without `resource` is accepted, so those sessions are ended when the application is saved: their
+   refresh tokens are revoked and their access tokens refused, and the people sign in again (the
+   back-channel logout, when registered, tells your server). Clearing the address, or saving it
+   unchanged, ends nothing.
 
 *In code:* `AdmitsAuthorizeResource` and `AdmitsTokenResource` in
 `Auth/Auth.Domain/Entities/Application.cs`; the authorize check in `AuthorizeCommandHandler` (after
 the scope check); the token checks in `ExchangeAuthorizationCodeCommandHandler` (before the code is
-spent) and `RefreshTokenCommandHandler` (before the token is rotated).
+spent) and `RefreshTokenCommandHandler` (before the token is rotated); the sessions ended on a change in
+`UpdateApplicationCommandHandler`.
+
+### Delegated access: one application acting for its users in another
+
+**Delegated access** lets one application, an *actor* such as an MCP server, act for the people signed in
+to it in other applications, each person with exactly their own permissions there. It is built on
+OAuth 2.0 Token Exchange (RFC 8693). **This release has the set-up only: the token-exchange grant itself
+is not part of it**, so nothing can act for anyone yet, whatever is configured.
+
+1. **A delegation key.** The actor application proves who it is with a key of purpose **Delegation**,
+   created on its **Application identity keys** tab like any other key (`purpose: "Delegation"` on
+   `POST …/machine-keys`). Creating one needs both `apikeys:create` and `applications:update`; with the
+   first alone the answer is `403` `Auth.PermissionDenied`, so whoever hands out keys cannot, alone,
+   make an application an actor in others. A delegation key authenticates no other grant: the
+   `authorization_code`, `refresh_token` and `client_credentials` grants and the server sign-out
+   refuse it with `Auth.InvalidClient`.
+2. **Opening an application to it.** Every application starts closed to every actor. On the target
+   application's page, tab **Delegated access**, one switch per actor application (an application that
+   is active and holds an active delegation key) opens it. Opening means: the actor may obtain, for a
+   person signed in to it, a short-lived token for this application carrying that person's own
+   permissions here, and no more.
+3. **Closing** is always possible, whatever happened to the actor (its key revoked, the application
+   switched off or deleted), and applies to every token requested afterwards.
+4. **An application that demands a recent sign-in** (a re-authentication window) cannot be opened while
+   the window is set (`Application.DelegationBlockedByReauthenticationWindow`, 409): a delegated token
+   never proves how recently the person signed in. Setting a window later closes nothing, but no actor
+   can act there while it is set.
+
+| Method and path | Required permission | Success | Notes |
+|---|---|---|---|
+| `GET /api/v1/applications/{applicationId}/delegation-actors` | `applications:read` | 200 | Every actor application other than this one, `{ applicationId, code, name, isOpen, isActor }`, plus every application this one is still open to that can no longer act (`isActor` false), so it can be closed. |
+| `PUT /api/v1/applications/{applicationId}/delegation-actors/{actorId}` | `applications:update` | 204 | Opens; 204 when it was already open. `Application.DelegationActorInvalid` (400) when the actor is this application or is missing, inactive, deleted or without an active delegation key; 409 as in item 4. |
+| `DELETE /api/v1/applications/{applicationId}/delegation-actors/{actorId}` | `applications:update` | 204 | Closes; never refused for an existing application. |
+
+Each opening and closing writes one audit row (`application.delegation.opened`,
+`application.delegation.closed`) naming the target, the actor and the administrator.
+
+*In code:* `Auth/Auth_API/Modules/ApplicationManagement/Controllers/ApplicationDelegationActorsController.cs`,
+`Auth/Auth.Application/Features/Applications/DelegationActors/`, the table
+`Auth/Auth_DB/dbo/Tables/Core/ApplicationDelegationGrants.sql`.
 
 ### Let a user create their organization from your application
 

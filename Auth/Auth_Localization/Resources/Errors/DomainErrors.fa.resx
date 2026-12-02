@@ -451,7 +451,7 @@
     <value>کلید عمومی باید یک کلید EC از نوع P-256 در قالب JWK باشد که پیش‌تر ثبت نشده است: kty، crv، x و y؛ به‌صورت اختیاری kid، use با مقدار "sig"، alg با مقدار "ES256"، ext و key_ops با مقدار ["verify"]؛ بدون هیچ بخش خصوصی و هیچ عضو دیگر.</value>
   </data>
   <data name="MachineKey.PurposeInvalid" xml:space="preserve">
-    <value>هدف کلید باید Machine یا SignIn باشد.</value>
+    <value>هدف کلید باید Machine، SignIn یا Delegation باشد.</value>
   </data>
 
   <!-- ==================== WebhookKey Errors ==================== -->
@@ -1105,6 +1105,12 @@
   </data>
   <data name="Application.ResourceUriInUse" xml:space="preserve">
     <value>این نشانی منبع (resource URI) از قبل برای برنامهٔ دیگری ثبت شده است.</value>
+  </data>
+  <data name="Application.DelegationActorInvalid" xml:space="preserve">
+    <value>برنامهٔ انتخاب‌شده نمی‌تواند در اینجا از طرف کاربران عمل کند: باید برنامهٔ فعال دیگری باشد که یک کلید واگذاری (delegation key) فعال دارد.</value>
+  </data>
+  <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
+    <value>این برنامه ورود اخیر را الزامی می‌کند، بنابراین تا وقتی مدت احراز هویت مجدد (re-authentication window) آن تنظیم شده است، نمی‌توان آن را برای دسترسی واگذارشده (delegated access) باز کرد.</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>آدرس URL نباید بیش از ۵۰۰ کاراکتر باشد.</value>

@@ -451,7 +451,7 @@
     <value>La clé publique doit être une clé EC P-256 au format JWK, pas encore enregistrée : kty, crv, x et y ; en option kid, use "sig", alg "ES256", ext et key_ops ["verify"] ; sans partie privée ni autre membre.</value>
   </data>
   <data name="MachineKey.PurposeInvalid" xml:space="preserve">
-    <value>L'usage de la clé doit être Machine ou SignIn.</value>
+    <value>L'usage de la clé doit être Machine, SignIn ou Delegation.</value>
   </data>
 
   <!-- ==================== WebhookKey Errors ==================== -->
@@ -1105,6 +1105,12 @@
   </data>
   <data name="Application.ResourceUriInUse" xml:space="preserve">
     <value>Une autre application a déjà cet URI de ressource.</value>
+  </data>
+  <data name="Application.DelegationActorInvalid" xml:space="preserve">
+    <value>L'application choisie ne peut pas agir ici pour le compte des utilisateurs : il doit s'agir d'une autre application active qui détient une clé de délégation (delegation key) active.</value>
+  </data>
+  <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
+    <value>Cette application exige une connexion récente : elle ne peut donc pas être ouverte à l'accès délégué (delegated access) tant que sa durée de réauthentification (re-authentication window) est définie.</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>L'URL ne doit pas dépasser 500 caractères.</value>

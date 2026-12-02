@@ -164,6 +164,16 @@ public class DatabaseReadinessHealthCheckTests
             "API ahead of its DACPAC fails every sign-in with 'Invalid column name' while /ready must say why");
     }
 
+    [Fact]
+    public void TheSchemaExpectations_CoverTheDelegationGrantsTable()
+    {
+        DatabaseReadinessHealthCheck.SchemaExpectations.Should().ContainSingle(
+            expectation => expectation.Sql.Contains("OBJECT_ID('dbo.ApplicationDelegationGrants', 'U')")
+                           && expectation.Name == "ApplicationDelegationGrants table",
+            "OI-293 Part 2: the delegated-access list and its switches read and write the table, so an API " +
+            "ahead of its DACPAC fails them with 'Invalid object name' while /ready must say why");
+    }
+
     [Theory]
     [InlineData("TwoFactorAuth", "EmailCodeEnabledAt")]
     [InlineData("TwoFactorAuth", "EmailFailedAttempts")]

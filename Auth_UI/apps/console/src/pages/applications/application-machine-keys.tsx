@@ -61,18 +61,23 @@ type KeySource = "generate" | "upload"
 
 /**
  * What a key authenticates (OI-171): `Machine` for the client-credentials grant,
- * `SignIn` for a server-side application's code exchange and refresh. One
- * purpose per key, chosen at creation.
+ * `SignIn` for a server-side application's code exchange and refresh, and
+ * `Delegation` (OI-293) for a server that acts for the application's signed-in
+ * users in the applications opened to it. One purpose per key, chosen at
+ * creation.
  */
-type KeyPurpose = "Machine" | "SignIn"
+type KeyPurpose = "Machine" | "SignIn" | "Delegation"
 
 /**
  * The purpose as the API answers it. Enums travel as their names, but the
- * generated types call them numbers, so both are read: 2 is `SignIn`, and
- * anything else, a key from before purposes existed included, is `Machine`.
+ * generated types call them numbers, so both are read: 2 is `SignIn`, 3 is
+ * `Delegation`, and anything else, a key from before purposes existed
+ * included, is `Machine`.
  */
 function keyPurpose(value: unknown): KeyPurpose {
-  return value === "SignIn" || value === 2 ? "SignIn" : "Machine"
+  if (value === "SignIn" || value === 2) return "SignIn"
+  if (value === "Delegation" || value === 3) return "Delegation"
+  return "Machine"
 }
 
 /** The purpose for the request body: the name, which the API binds. */
@@ -96,6 +101,9 @@ export function ApplicationMachineKeysTab({ appId }: { appId: string }) {
   const queryClient = useQueryClient()
   const canCreate = hasPermission(PERMISSIONS.apiKeys.create)
   const canRevoke = hasPermission(PERMISSIONS.apiKeys.revoke)
+  // A delegation key also needs the authority that opens applications to it
+  // (OI-293); the server refuses it otherwise, so it is not offered.
+  const canCreateDelegation = hasPermission(PERMISSIONS.applications.update)
 
   const [createOpen, setCreateOpen] = React.useState(false)
   // A new form on every opening: the dialog is re-mounted, never reset.
@@ -132,9 +140,11 @@ export function ApplicationMachineKeysTab({ appId }: { appId: string }) {
   })
 
   const purposeLabel = (purpose: KeyPurpose) =>
-    purpose === "SignIn"
-      ? t("machineKeys.purposeSignIn")
-      : t("machineKeys.purposeMachine")
+    ({
+      Machine: t("machineKeys.purposeMachine"),
+      SignIn: t("machineKeys.purposeSignIn"),
+      Delegation: t("machineKeys.purposeDelegation"),
+    })[purpose]
 
   const columns: ColumnDef<MachineKeyDto, unknown>[] = [
     {
@@ -165,6 +175,7 @@ export function ApplicationMachineKeysTab({ appId }: { appId: string }) {
         filterOptions: [
           { value: "Machine", label: t("machineKeys.purposeMachine") },
           { value: "SignIn", label: t("machineKeys.purposeSignIn") },
+          { value: "Delegation", label: t("machineKeys.purposeDelegation") },
         ],
       },
       cell: ({ row }) => (
@@ -280,6 +291,7 @@ export function ApplicationMachineKeysTab({ appId }: { appId: string }) {
           open={createOpen}
           onOpenChange={setCreateOpen}
           appId={appId}
+          offerDelegation={canCreateDelegation}
           onCreated={setCreated}
         />
       ) : null}
@@ -395,11 +407,14 @@ function MachineKeyCreateDialog({
   open,
   onOpenChange,
   appId,
+  offerDelegation,
   onCreated,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   appId: string
+  /** Whether the caller may create a delegation key (OI-293): applications:update. */
+  offerDelegation: boolean
   onCreated: (created: CreatedMachineKey) => void
 }) {
   const { t } = useTranslation()
@@ -408,7 +423,7 @@ function MachineKeyCreateDialog({
   const schema = z
     .object({
       name: z.string(),
-      purpose: z.enum(["Machine", "SignIn"]),
+      purpose: z.enum(["Machine", "SignIn", "Delegation"]),
       source: z.enum(["generate", "upload"]),
       publicKeyJwk: z.string(),
     })
@@ -521,12 +536,21 @@ function MachineKeyCreateDialog({
                 <ToggleGroupItem value="SignIn">
                   {t("machineKeys.purposeSignIn")}
                 </ToggleGroupItem>
+                {offerDelegation ? (
+                  <ToggleGroupItem value="Delegation">
+                    {t("machineKeys.purposeDelegation")}
+                  </ToggleGroupItem>
+                ) : null}
               </ToggleGroup>
             </FormControl>
             <FormDescription>
-              {purpose === "SignIn"
-                ? t("machineKeys.purposeSignInHint")
-                : t("machineKeys.purposeMachineHint")}
+              {
+                {
+                  Machine: t("machineKeys.purposeMachineHint"),
+                  SignIn: t("machineKeys.purposeSignInHint"),
+                  Delegation: t("machineKeys.purposeDelegationHint"),
+                }[purpose]
+              }
             </FormDescription>
             <FormMessage />
           </FormItem>

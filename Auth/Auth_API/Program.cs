@@ -623,6 +623,8 @@ builder.Services.AddScoped<IApiKeyRepository, ApiKeyRepository>();
 // the client assertions signed with them.
 builder.Services.AddScoped<IApplicationMachineKeyRepository, ApplicationMachineKeyRepository>();
 builder.Services.AddScoped<IClientAssertionJtiStore, ClientAssertionJtiStore>();
+// Delegated access between applications (OI-293): which application is open to which actor.
+builder.Services.AddScoped<IApplicationDelegationGrantRepository, ApplicationDelegationGrantRepository>();
 builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 builder.Services.AddScoped<IUploadedImageRepository, UploadedImageRepository>();
 builder.Services.AddScoped<IPasswordHistoryRepository, PasswordHistoryRepository>();

@@ -108,6 +108,8 @@ export const AUDIT_ACTIONS: readonly AuditActionEntry[] = [
     code: "application.two-factor-requirement-changed",
     actionType: "Application",
   },
+  { code: "application.delegation.opened", actionType: "Application" },
+  { code: "application.delegation.closed", actionType: "Application" },
   {
     code: "organization.ownership_transfer_initiated",
     actionType: "OrganizationManagement",

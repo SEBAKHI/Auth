@@ -34,5 +34,5 @@ public static class MachineKeyErrors
     /// <summary>The key's purpose is neither machine nor sign-in (OI-171).</summary>
     public static readonly Error PurposeInvalid = Error.Validation(
         code: "MachineKey.PurposeInvalid",
-        description: "The key's purpose must be Machine or SignIn.");
+        description: "The key's purpose must be Machine, SignIn or Delegation.");
 }

@@ -196,6 +196,17 @@
       "pointer": "#/confidentialRedirectUris"
     },
     {
+      "code": "Application.DelegationActorInvalid",
+      "status": 400,
+      "source": "catalog",
+      "pointer": null
+    },
+    {
+      "code": "Application.DelegationBlockedByReauthenticationWindow",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
       "code": "Application.DuplicateCode",
       "status": 409,
       "source": "catalog"

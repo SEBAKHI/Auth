@@ -1,0 +1,40 @@
+using Auth.Domain.Entities;
+using Auth.Domain.ReadModels.Access;
+
+namespace Auth.Domain.Interfaces.Repositories;
+
+/// <summary>
+/// The delegation pairs between applications (OI-293, OAuth token exchange): which target
+/// application is open to which actor application.
+/// </summary>
+/// <remarks>
+/// An actor application is one that is active, not deleted, and holds at least one unrevoked key
+/// of purpose <see cref="Enums.MachineKeyPurpose.Delegation"/>; the implementation states that
+/// rule once, in SQL, for <see cref="ListActorsAsync"/> and <see cref="FindActorCodeAsync"/> alike.
+/// </remarks>
+public interface IApplicationDelegationGrantRepository
+{
+    /// <summary>
+    /// Every actor application other than <paramref name="targetApplicationId"/>, each with whether
+    /// the target is open to it, plus every application the target is still open to that is no
+    /// longer an actor application. Ordered by name.
+    /// </summary>
+    Task<IReadOnlyList<DelegationActorRow>> ListActorsAsync(Guid targetApplicationId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The code of <paramref name="actorApplicationId"/> when it is an actor application now;
+    /// null otherwise (missing, inactive, deleted, or holding no unrevoked delegation key).
+    /// </summary>
+    Task<string?> FindActorCodeAsync(Guid actorApplicationId, CancellationToken cancellationToken);
+
+    /// <summary>Stores <paramref name="grant"/> unless the pair is already there.</summary>
+    /// <returns>True when a row was written now; false when the pair was already open.</returns>
+    Task<bool> TryAddAsync(ApplicationDelegationGrant grant, CancellationToken cancellationToken);
+
+    /// <summary>Removes the pair, whatever became of its actor.</summary>
+    /// <returns>True when a row was removed now; false when the pair was not open.</returns>
+    Task<bool> TryRemoveAsync(Guid targetApplicationId, Guid actorApplicationId, CancellationToken cancellationToken);
+
+    /// <summary>Whether <paramref name="targetApplicationId"/> is open to <paramref name="actorApplicationId"/>.</summary>
+    Task<bool> ExistsAsync(Guid targetApplicationId, Guid actorApplicationId, CancellationToken cancellationToken);
+}

@@ -17,7 +17,7 @@ public class MachineKeyDto
     public string? Name { get; set; }
     public string Algorithm { get; set; } = string.Empty;
 
-    /// <summary>What the key authenticates (OI-171): <c>Machine</c> or <c>SignIn</c>, by name.</summary>
+    /// <summary>What the key authenticates (OI-171, OI-293): <c>Machine</c>, <c>SignIn</c> or <c>Delegation</c>, by name.</summary>
     public MachineKeyPurpose Purpose { get; set; } = MachineKeyPurpose.Machine;
 
     public DateTime CreatedAt { get; set; }
@@ -64,7 +64,7 @@ public class CreateMachineKeyResponse
 
     public string Algorithm { get; set; } = string.Empty;
 
-    /// <summary>What the key authenticates (OI-171): <c>Machine</c> or <c>SignIn</c>, by name.</summary>
+    /// <summary>What the key authenticates (OI-171, OI-293): <c>Machine</c>, <c>SignIn</c> or <c>Delegation</c>, by name.</summary>
     public MachineKeyPurpose Purpose { get; set; } = MachineKeyPurpose.Machine;
 
     /// <summary>

@@ -114,6 +114,10 @@ public sealed class DatabaseReadinessHealthCheck : IHealthCheck
             "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'ResourceUri') IS NOT NULL THEN 1 ELSE 0 END"),
         new("AuthorizationRequests.Resource column",
             "SELECT CASE WHEN COL_LENGTH('dbo.AuthorizationRequests', 'Resource') IS NOT NULL THEN 1 ELSE 0 END"),
+        // Delegated access between applications (OI-293): the application page's delegated-access
+        // list and its switches read and write it, so they fail with "Invalid object name" without it.
+        new("ApplicationDelegationGrants table",
+            "SELECT CASE WHEN OBJECT_ID('dbo.ApplicationDelegationGrants', 'U') IS NOT NULL THEN 1 ELSE 0 END"),
         // The platform appearance: the anonymous branding read selects it, so
         // without it every page of both apps loses its branding.
         new("PlatformSettings.Theme column",

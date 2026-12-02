@@ -451,7 +451,7 @@
     <value>عوامی کلید JWK شکل میں ایسی EC P-256 کلید ہونی چاہیے جو پہلے سے درج نہ ہو: kty، crv، x اور y؛ اختیاری طور پر kid، قدر "sig" کے ساتھ use، قدر "ES256" کے ساتھ alg، ext اور قدر ["verify"] کے ساتھ key_ops؛ کوئی نجی حصہ یا دوسرا رکن نہ ہو۔</value>
   </data>
   <data name="MachineKey.PurposeInvalid" xml:space="preserve">
-    <value>کلید کا مقصد Machine یا SignIn ہونا چاہیے۔</value>
+    <value>کلید کا مقصد Machine، SignIn یا Delegation ہونا چاہیے۔</value>
   </data>
 
   <!-- ==================== WebhookKey Errors ==================== -->
@@ -1105,6 +1105,12 @@
   </data>
   <data name="Application.ResourceUriInUse" xml:space="preserve">
     <value>یہ وسیلہ (resource) URI پہلے سے کسی دوسری ایپلیکیشن کا ہے۔</value>
+  </data>
+  <data name="Application.DelegationActorInvalid" xml:space="preserve">
+    <value>منتخب ایپلیکیشن یہاں صارفین کی جانب سے کام نہیں کر سکتی: یہ کوئی دوسری فعال ایپلیکیشن ہونی چاہیے جس کے پاس فعال تفویض کلید (delegation key) ہو۔</value>
+  </data>
+  <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
+    <value>یہ ایپلیکیشن حالیہ سائن اِن کا تقاضا کرتی ہے، اس لیے جب تک اس کی دوبارہ توثیق کی مدت (re-authentication window) مقرر ہے، اسے تفویض شدہ رسائی (delegated access) کے لیے نہیں کھولا جا سکتا۔</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL ۵۰۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>

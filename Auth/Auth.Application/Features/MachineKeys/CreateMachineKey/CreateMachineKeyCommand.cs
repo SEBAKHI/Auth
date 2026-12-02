@@ -17,8 +17,9 @@ namespace Auth.Application.Features.MachineKeys.CreateMachineKey;
 /// </param>
 /// <param name="PublicBaseUrl">The API's public origin, for the token endpoint the answer names.</param>
 /// <param name="Purpose">
-/// What the key authenticates (OI-171): a machine key for <c>client_credentials</c> (the default), or
-/// a sign-in key for a server-side application's <c>authorization_code</c> and <c>refresh_token</c>.
+/// What the key authenticates (OI-171): a machine key for <c>client_credentials</c> (the default), a
+/// sign-in key for a server-side application's <c>authorization_code</c> and <c>refresh_token</c>,
+/// or a delegation key (OI-293) for the OAuth token-exchange grant.
 /// </param>
 public record CreateMachineKeyCommand(
     Guid ApplicationId,
@@ -29,4 +30,13 @@ public record CreateMachineKeyCommand(
 {
     /// <summary>The administrator creating the key.</summary>
     public Guid CreatedBy { get; init; }
+
+    /// <summary>
+    /// Whether the caller's token carries <c>applications:update</c>, the authority that opens
+    /// applications to delegated access (OI-293). Set by the endpoint from the caller's claims,
+    /// never bound from a request body. A <see cref="MachineKeyPurpose.Delegation"/> key needs it
+    /// on top of the endpoint's own <c>apikeys:create</c>, so that whoever may hand out keys
+    /// cannot, alone, make an application an actor in others.
+    /// </summary>
+    public bool CallerMayUpdateApplications { get; init; }
 }

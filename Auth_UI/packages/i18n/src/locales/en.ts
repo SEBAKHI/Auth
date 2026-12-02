@@ -1089,7 +1089,25 @@ export const en = {
     backchannelLogoutUri: "Back-channel logout URI",
     backchannelLogoutUriHint: "Back-channel logout (OpenID Connect Back-Channel Logout) means this server tells the application's server when one of its sessions ends: a sign-out, an administrator ending the sessions, a password change. A signed logout token is posted to this address, so the application can sign the person out at once instead of at its next renewal. Register it only once the application's server checks the token and its API refuses that token as a credential. Leave empty and nothing is sent. https required (http only for localhost).",
     resourceUri: "Resource URI (MCP server address)",
-    resourceUriHint: "The resource URI (RFC 8707 resource indicator) is the address of the one server this application signs people in for, such as an MCP server, written exactly as that server publishes it. When set, a sign-in for this application is accepted only if it names exactly this address; any other address, or none, is refused before the sign-in page. Leave it empty for every ordinary application: nothing changes for them. https required (http only for localhost).",
+    resourceUriHint: "The resource URI (RFC 8707 resource indicator) is the address of the one server this application signs people in for, such as an MCP server, written exactly as that server publishes it. When set, a sign-in for this application is accepted only if it names exactly this address; any other address, or none, is refused before the sign-in page. Leave it empty for every ordinary application: nothing changes for them. https required (http only for localhost). Setting or changing it ends every session of this application: its users sign in again.",
+    delegation: {
+      tab: "Delegated access",
+      subtitle:
+        "Delegated access (OAuth token exchange) lets another application act here for the people signed in to it, each with exactly their own permissions in this application. This application stays closed to every other application until you open it, and closing it applies to every token requested afterwards.",
+      switchLabel: "Let {{name}} act for signed-in users here (OAuth token exchange)",
+      switchHint:
+        "Each person keeps exactly their own permissions in this application; every change or deletion is confirmed by the person first.",
+      notActor:
+        "It can no longer act: it holds no active delegation key, or it was switched off or deleted. You can still close it.",
+      emptyTitle: "No application can act for users yet",
+      emptyDescription:
+        "An application appears here once it holds a delegation key (on its identity keys tab).",
+      windowNotice:
+        "This application demands a recent sign-in (its re-authentication window is set), so it cannot be opened to delegated access: a delegated token never proves how recently the person signed in. Applications already open can still be closed, and none of them can act here while the window is set.",
+      readOnly: "Only someone who may edit applications can change these switches.",
+      opened: "{{name}} can now act for signed-in users here",
+      closed: "{{name}} can no longer act for signed-in users here",
+    },
     logoUrlDark: "Dark-mode logo URL",
     logoUrlDarkHint: "Shown instead of the logo when the visitor uses dark mode. Leave empty to show the same logo in both modes.",
     logoDialogTitle: "Application logo",
@@ -1421,6 +1439,9 @@ export const en = {
       "For a background job or service: obtains machine tokens (client credentials). It cannot complete a person's sign-in.",
     purposeSignInHint:
       "For a server-side web application (Backend-for-Frontend): completes the sign-ins sent to its server-side redirect URIs and renews those people's tokens. It cannot obtain machine tokens.",
+    purposeDelegation: "Delegation",
+    purposeDelegationHint:
+      "For a server that acts for this application's signed-in users, each with exactly their own permissions, in the applications that opened themselves to it (OAuth token exchange). Each application is opened by a separate switch on its own page. It cannot obtain machine tokens or complete a sign-in.",
     newKey: "Generate key",
     createTitle: "New application key",
     createDescription:
@@ -1624,6 +1645,8 @@ export const en = {
       applicationLogoHeightChanged: "Application logo size changed",
       applicationTwoFactorRequirementChanged:
         "Application two-factor requirement changed",
+      applicationDelegationOpened: "Application opened to delegated access",
+      applicationDelegationClosed: "Application closed to delegated access",
       organizationOwnershipTransferInitiated:
         "Organization ownership transfer started",
       organizationOwnershipTransferred: "Organization ownership transferred",
