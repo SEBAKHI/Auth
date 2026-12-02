@@ -1063,6 +1063,37 @@ public class AuthorizeCommandHandlerTests
     }
 
     [Fact]
+    public async Task Authorize_UnknownClientWithAnotherResource_StillReturnsInvalidClientWithoutRedirect()
+    {
+        // OI-293 P1: the resource check never runs before the client is known, so its error
+        // never travels anywhere.
+        var result = await _handler.Handle(
+            CreateCommand() with { Resource = "https://evil.example.test/mcp" }, CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Should().Be(AuthErrors.InvalidClient);
+        VerifyNoCodeIssued();
+    }
+
+    [Fact]
+    public async Task Authorize_UnregisteredRedirectUriWithAnotherResource_StillReturnsInvalidRedirectUriWithoutRedirect()
+    {
+        // OI-293 P1: an application with a resource address, an unregistered redirect_uri and
+        // another server's resource. The redirect_uri is refused first, without a redirect, so
+        // error=invalid_target never travels to an address nobody registered.
+        var application = SetupApplication();
+        application.LoadResourceUri("https://mcp.example.test/mcp");
+
+        var result = await _handler.Handle(
+            CreateCommand(redirectUri: "https://evil.example.test/cb") with { Resource = "https://evil.example.test/mcp" },
+            CancellationToken.None);
+
+        result.IsError.Should().BeTrue("no redirect: the target is not trusted yet");
+        result.FirstError.Should().Be(AuthErrors.InvalidRedirectUri);
+        VerifyNoCodeIssued();
+    }
+
+    [Fact]
     public async Task Handle_BadScopeWithoutSession_FailsBeforeTheLoginPage()
     {
         // Without this order the user would sign in only to be refused on return.

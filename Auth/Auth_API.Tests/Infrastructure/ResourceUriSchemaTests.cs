@@ -23,19 +23,24 @@ public class ResourceUriSchemaTests
     private static string RepositorySource(string file) =>
         File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth.Infrastructure", "Persistence", file));
 
+    // ResourceUri is compared byte for byte (BIN2), as sign-in matches it (ordinal): under the
+    // model's case-insensitive collation the unique index and the save's in-use check would call two
+    // addresses that differ only in letter case the same address, which sign-in tells apart.
+    // Resource is never compared in SQL, so it keeps the model's collation.
     [Theory]
-    [InlineData("Applications", "BackchannelLogoutUri", "ResourceUri")]
-    [InlineData("AuthorizationRequests", "UiTheme", "Resource")]
+    [InlineData("Applications", "BackchannelLogoutUri", "ResourceUri", @"^NVARCHAR\(500\)\s+COLLATE\s+Latin1_General_100_BIN2\s+NULL$")]
+    [InlineData("AuthorizationRequests", "UiTheme", "Resource", @"^NVARCHAR\(500\)\s+NULL$")]
     public void TheColumn_IsLast_AfterThePreviousBatch_AndNullableWithoutADefault(
-        string table, string previousColumn, string column)
+        string table, string previousColumn, string column, string definition)
     {
         var columns = OrganizationCreationSchemaTests.DeclaredColumns(TableSource(table), table);
 
         columns.Should().HaveCountGreaterThan(2);
         columns.Select(c => c.Name).TakeLast(2).Should().Equal([previousColumn, column],
             "it is appended, so the publish does not rebuild the table");
-        columns.Single(c => c.Name == column).Definition.Should().MatchRegex(@"^NVARCHAR\(500\)\s+NULL$",
-            "no NOT NULL that existing rows could not satisfy, no DEFAULT whose constraint a later publish must name");
+        columns.Single(c => c.Name == column).Definition.Should().MatchRegex(definition,
+            "no NOT NULL that existing rows could not satisfy, no DEFAULT whose constraint a later publish must name, " +
+            "and the address in the collation its comparison uses");
     }
 
     [Fact]

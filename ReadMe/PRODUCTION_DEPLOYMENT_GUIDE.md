@@ -4708,7 +4708,8 @@ is then accepted only when the request names exactly that address (`error=invali
 until an administrator sets one. Details for application developers:
 `ReadMe/APPLICATION_INTEGRATION_GUIDE.md`, «Binding the sign-in to one server».
 
-* **The schema:** `Applications.ResourceUri NVARCHAR(500) NULL` and
+* **The schema:** `Applications.ResourceUri NVARCHAR(500) COLLATE Latin1_General_100_BIN2 NULL` (compared
+  byte for byte, as sign-in matches it) and
   `AuthorizationRequests.Resource NVARCHAR(500) NULL`, each appended last, nullable with no default, and
   the filtered unique index `UX_Applications_ResourceUri` (`WHERE [ResourceUri] IS NOT NULL`). The
   generated script must show exactly those three statements, two `ALTER TABLE … ADD` and one

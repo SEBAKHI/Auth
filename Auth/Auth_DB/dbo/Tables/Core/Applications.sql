@@ -74,8 +74,9 @@ CREATE TABLE [dbo].[Applications]
     -- sign-in only when the request names exactly this address, and the token endpoint refuses
     -- another one. NULL = none: the resource parameter is ignored, as before it existed.
     -- Unique among the applications that have one (UX_Applications_ResourceUri).
+    -- Compared byte for byte (BIN2), as the code matches it (ordinal).
     -- Declared last for the same reason as LogoUrlDark.
-    [ResourceUri] NVARCHAR(500) NULL,
+    [ResourceUri] NVARCHAR(500) COLLATE Latin1_General_100_BIN2 NULL,
 
     CONSTRAINT [PK_Applications] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Applications_Code] UNIQUE ([Code]),
