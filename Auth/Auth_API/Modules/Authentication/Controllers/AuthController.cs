@@ -70,6 +70,11 @@ namespace Auth_API.Modules.Authentication.Controllers;
 [Produces("application/json")]
 public class AuthController : ApiController
 {
+    /// <summary>
+    /// The RFC 8707 resource indicator, on authorize and on the token endpoint (OI-293 P1).
+    /// </summary>
+    private const string ResourceParameter = "resource";
+
     private readonly ISender _sender;
     private readonly IdentityProviderSettings _idpSettings;
     private readonly ILogger<AuthController> _logger;
@@ -582,6 +587,7 @@ public class AuthController : ApiController
         [FromQuery(Name = "create_organization")] string? createOrganization,
         [FromQuery(Name = PresentationHintsQuery.UiLocales)] string? uiLocales,
         [FromQuery(Name = PresentationHintsQuery.UiTheme)] string? uiTheme,
+        [FromQuery(Name = ResourceParameter)] string? resource,
         CancellationToken cancellationToken)
     {
         // The legacy returnTo, sent only while AuthorizationRequestHandlesEnabled
@@ -615,7 +621,10 @@ public class AuthController : ApiController
             GetUserAgent(),
             uiLocales,
             uiTheme,
-            AppMfaCookie.Read(Request));
+            AppMfaCookie.Read(Request),
+            resource,
+            // Model binding keeps the first value only; a repeated resource must not pass as one.
+            ResourceRepeated: Request.Query[ResourceParameter].Count > 1);
 
         var result = await _sender.Send(command, cancellationToken);
 
@@ -722,7 +731,9 @@ public class AuthController : ApiController
                     GetUserAgent(),
                     GetDeviceId(),
                     request.ClientAssertionType,
-                    request.ClientAssertion);
+                    request.ClientAssertion,
+                    FormResource(request),
+                    ResourceRepeated: IsResourceRepeated());
 
                 var result = await _sender.Send(command, cancellationToken);
 
@@ -743,7 +754,9 @@ public class AuthController : ApiController
                     GetUserAgent(),
                     ClientId: request.ClientId,
                     ClientAssertionType: request.ClientAssertionType,
-                    ClientAssertion: request.ClientAssertion);
+                    ClientAssertion: request.ClientAssertion,
+                    Resource: FormResource(request),
+                    ResourceRepeated: IsResourceRepeated());
 
                 var result = await _sender.Send(command, cancellationToken);
 
@@ -794,6 +807,22 @@ public class AuthController : ApiController
         Response.Headers.Pragma = "no-cache";
         return result;
     }
+
+    /// <summary>
+    /// Whether the token request's form carried <c>resource</c> more than once: model binding
+    /// keeps the first value only, and a repeated parameter must not pass as one (OI-293 P1).
+    /// </summary>
+    private bool IsResourceRepeated() =>
+        Request.HasFormContentType && Request.Form[ResourceParameter].Count > 1;
+
+    /// <summary>
+    /// The token request's <c>resource</c>: model binding turns <c>resource=</c> into null, which
+    /// would read as "not sent"; present but empty is a value, and never an application's address
+    /// (RFC 8707 §2: an absolute URI). Null only when the form did not carry the parameter.
+    /// </summary>
+    private string? FormResource(OAuthTokenRequest request) =>
+        request.Resource ??
+        (Request.HasFormContentType && Request.Form.ContainsKey(ResourceParameter) ? string.Empty : null);
 
     /// <summary>
     /// OIDC RP-Initiated Logout: where a relying party sends the browser to end

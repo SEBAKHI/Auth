@@ -24,6 +24,11 @@ CREATE TABLE [dbo].[AuthorizationRequests]
     -- keeps writing rows while the schema is ahead of it.
     [UiLocale] NVARCHAR(10) NULL,             -- ui_locales, as one supported language code
     [UiTheme] NVARCHAR(10) NULL,              -- ui_theme: light, dark or system
+    -- The RFC 8707 resource parameter (OI-293 P1), stored only when authorize checked
+    -- it against the application's resource address, so it is that address; a resume
+    -- checks it again. NULL for an application without an address. Last, and
+    -- nullable without a default, for the same reason as UiLocale.
+    [Resource] NVARCHAR(500) NULL,
 
     CONSTRAINT [PK_AuthorizationRequests] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [CK_AuthorizationRequests_UiTheme] CHECK ([UiTheme] IS NULL OR [UiTheme] IN (N'light', N'dark', N'system')),

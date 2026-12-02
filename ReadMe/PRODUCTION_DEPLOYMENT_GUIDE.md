@@ -4700,6 +4700,41 @@ the server against Cloudflare is `Tools/probes/bot-defense-siteverify.mjs`.
 
 ---
 
+## V. A resource address on an application (`resource`, RFC 8707)
+
+An administrator can give an application one resource address (OI-293 P1): sign-in for that application
+is then accepted only when the request names exactly that address (`error=invalid_target` at authorize,
+`Auth.InvalidTarget` at the token endpoint). No application has one at the deploy, so nothing changes
+until an administrator sets one. Details for application developers:
+`ReadMe/APPLICATION_INTEGRATION_GUIDE.md`, «Binding the sign-in to one server».
+
+* **The schema:** `Applications.ResourceUri NVARCHAR(500) COLLATE Latin1_General_100_BIN2 NULL` (compared
+  byte for byte, as sign-in matches it) and
+  `AuthorizationRequests.Resource NVARCHAR(500) NULL`, each appended last, nullable with no default, and
+  the filtered unique index `UX_Applications_ResourceUri` (`WHERE [ResourceUri] IS NOT NULL`). The
+  generated script must show exactly those three statements, two `ALTER TABLE … ADD` and one
+  `CREATE UNIQUE NONCLUSTERED INDEX`, with no `tmp_ms_xx` and no `DROP`.
+* **Order, for each existing deployment: the DACPAC first, then the Auth API, then the console.** The new
+  API reads `ResourceUri` in every application read and writes `Resource` on every sign-in that
+  passes through an accounts page, so an API published before the DACPAC fails every application read with
+  500: every sign-in, both token grants of every application, and the console's application pages.
+  `/ready` reads **Degraded** (on a freshly started API only the database check can) and the API log
+  names "Applications.ResourceUri column" and "AuthorizationRequests.Resource column". If that happens,
+  publish the DACPAC at once; no restart is needed. An older API on the
+  new schema works as before.
+* **Check, on a test application only:** set its **Resource URI** in the console; an authorize without
+  `resource` comes back to the application with `error=invalid_target`; with the exact address it signs
+  in; a token request naming another `resource` gets 400 `Auth.InvalidTarget`. Then clear the field:
+  the application signs in as before.
+* **Setting or changing an address ends no session.** Sign-ins made before it keep refreshing until
+  they end: the refresh grant accepts a request without `resource`. Set the address on an application
+  before anyone signs in to it, or end its sessions after a change.
+
+**Rollback:** clear the application's **Resource URI** (immediate). The previous Auth API can be
+redeployed with the columns in place; it does not read them.
+
+---
+
 **The whole flow:** install the prerequisites → create the files the repository does not ship →
 build the two .NET projects → publish the database and give the seeded admin a password → write
 `appsettings.Production.json` → publish and upload the Auth API → publish and upload the Gateway →

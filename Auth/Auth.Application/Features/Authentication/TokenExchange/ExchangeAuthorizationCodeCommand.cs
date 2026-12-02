@@ -28,6 +28,11 @@ namespace Auth.Application.Features.Authentication.TokenExchange;
 /// key (<c>private_key_jwt</c>, OI-171); null from a public client.
 /// </param>
 /// <param name="ClientAssertion">The signed <c>client_assertion</c>; null from a public client.</param>
+/// <param name="Resource">
+/// The RFC 8707 <c>resource</c> parameter (OI-293 P1), or null. When present for an application
+/// that has a resource address, it must equal that address, or the code is refused unspent.
+/// </param>
+/// <param name="ResourceRepeated">Whether the request carried <c>resource</c> more than once.</param>
 public record ExchangeAuthorizationCodeCommand(
     string? Code,
     string? RedirectUri,
@@ -37,7 +42,9 @@ public record ExchangeAuthorizationCodeCommand(
     string? UserAgent,
     string? DeviceId = null,
     string? ClientAssertionType = null,
-    string? ClientAssertion = null) : IRequest<ErrorOr<OAuthTokenResponse>>;
+    string? ClientAssertion = null,
+    string? Resource = null,
+    bool ResourceRepeated = false) : IRequest<ErrorOr<OAuthTokenResponse>>;
 
 /// <summary>
 /// OAuth 2.0 token endpoint response (RFC 6749 §5.1). Property names are pinned

@@ -837,6 +837,9 @@
   <data name="Auth.InvalidScope" xml:space="preserve">
     <value>请求的范围（scope）未知。</value>
   </data>
+  <data name="Auth.InvalidTarget" xml:space="preserve">
+    <value>请求的资源（resource）不是此应用程序的资源。</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>仅支持 'code' 响应类型。</value>
   </data>
@@ -1096,6 +1099,12 @@
   </data>
   <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
     <value>后台通道注销（back-channel logout）URI 必须是绝对的 https 地址（仅 localhost 允许 http），不超过 500 个可打印 ASCII 字符，且不含片段（fragment）和用户信息。</value>
+  </data>
+  <data name="Application.ResourceUriInvalid" xml:space="preserve">
+    <value>资源（resource）URI 必须是绝对的 https 地址（仅 localhost 允许 http），不超过 500 个可打印 ASCII 字符，且不含片段（fragment）和用户信息。</value>
+  </data>
+  <data name="Application.ResourceUriInUse" xml:space="preserve">
+    <value>另一个应用程序已使用此资源（resource）URI。</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL长度不能超过500个字符。</value>

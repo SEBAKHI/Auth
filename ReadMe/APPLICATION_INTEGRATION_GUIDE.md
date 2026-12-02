@@ -724,6 +724,42 @@ lists the feature.
 delivery), `OutboundAddressGuard` in `Auth/Auth.Infrastructure/Security/`, and `GenerateLogoutToken` in
 `JwtTokenService`; the decision is `docs/adr/0007-backchannel-logout.md`.
 
+### Binding the sign-in to one server: `resource`
+
+An application can be given one **resource address** (RFC 8707 resource indicator): the address of the
+one server its sign-ins are for, such as an MCP server. An MCP host learns that address from the
+server's protected-resource metadata (RFC 9728) and names it in `resource` when it signs a person in.
+An application with a resource address accepts a sign-in only for exactly that address, so a host that
+was sent to sign in by another server, one that names itself as the resource, gets no code.
+
+1. In the console, open the application and set **Resource URI** to the address your server publishes
+   as its `resource`, exactly as it publishes it. In the API it is `resourceUri` on the application
+   (null on an update leaves it, an empty string removes it). It is an absolute `https` URL (`http`
+   only for `localhost`) of at most 500 printable ASCII characters, without a fragment or user
+   information (`Application.ResourceUriInvalid`), and no other application may have it
+   (`Application.ResourceUriInUse`, 409). Leave it empty for every ordinary application: nothing
+   changes for them, and `resource` is ignored as before.
+2. **Authorize.** Send `resource=<the address>` once. A missing `resource`, a repeated one, or any
+   other value sends the browser back to your `redirect_uri` with `error=invalid_target` and your
+   `state`, before any sign-in page. The comparison is exact: a trailing slash or another letter case is
+   another address.
+3. **Token endpoint.** `resource` is optional on the `authorization_code` and `refresh_token`
+   grants, since the code and the refresh token are already bound to your application. When you send
+   it, it must be the same address, once, or the request is refused with `400` and
+   `Auth.InvalidTarget`; an empty `resource=` counts as sent. The code stays unused and the refresh
+   token stays as it was, so a corrected request still works. `client_credentials` does not read it.
+4. **The token does not change.** Its `aud` is still your application's code (`client_id`), and it
+   carries no `resource` claim: your server checks `aud` as every application does (see
+   [The audience rule](#the-audience-rule-read-this-twice)).
+5. **Setting or changing the address ends no session.** A sign-in made before it keeps refreshing until
+   it ends, since a refresh without `resource` is accepted. Set the address before anyone signs in to
+   the application, or end its sessions after a change.
+
+*In code:* `AdmitsAuthorizeResource` and `AdmitsTokenResource` in
+`Auth/Auth.Domain/Entities/Application.cs`; the authorize check in `AuthorizeCommandHandler` (after
+the scope check); the token checks in `ExchangeAuthorizationCodeCommandHandler` (before the code is
+spent) and `RefreshTokenCommandHandler` (before the token is rotated).
+
 ### Let a user create their organization from your application
 
 If your application works with organizations (a company, an institution, a customer), AuthSystem can

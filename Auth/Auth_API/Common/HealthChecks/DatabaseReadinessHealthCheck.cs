@@ -106,6 +106,14 @@ public sealed class DatabaseReadinessHealthCheck : IHealthCheck
             "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'Theme') IS NOT NULL THEN 1 ELSE 0 END"),
         new("Applications.ThemeEnabled column",
             "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'ThemeEnabled') IS NOT NULL THEN 1 ELSE 0 END"),
+        // An application's resource address (OI-293 P1): every application read selects it, and
+        // the pending request of every sign-in through an accounts page writes its resource, so
+        // sign-in, both token grants and the console fail with "Invalid column name" without them.
+        // Each half is named on its own.
+        new("Applications.ResourceUri column",
+            "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'ResourceUri') IS NOT NULL THEN 1 ELSE 0 END"),
+        new("AuthorizationRequests.Resource column",
+            "SELECT CASE WHEN COL_LENGTH('dbo.AuthorizationRequests', 'Resource') IS NOT NULL THEN 1 ELSE 0 END"),
         // The platform appearance: the anonymous branding read selects it, so
         // without it every page of both apps loses its branding.
         new("PlatformSettings.Theme column",

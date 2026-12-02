@@ -29,9 +29,9 @@ public class MachineDirectoryConsentSchemaTests
 
         // Only later batches follow it: the application's appearance (ApplicationAppearanceSchemaTests)
         // the logo height on the sign-in pages (LogoHeightTests), and the back-channel logout address
-        // (BackchannelLogoutSchemaTests).
-        names.Should().HaveCountGreaterThan(6);
-        names.TakeLast(6).Should().Equal(["InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri"],
+        // (BackchannelLogoutSchemaTests), and the resource address (ResourceUriSchemaTests).
+        names.Should().HaveCountGreaterThan(7);
+        names.TakeLast(7).Should().Equal(["InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri", "ResourceUri"],
             "it is appended, so the publish does not rebuild the table");
     }
 

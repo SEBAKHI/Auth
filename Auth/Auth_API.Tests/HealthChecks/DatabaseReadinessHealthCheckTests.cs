@@ -153,6 +153,18 @@ public class DatabaseReadinessHealthCheckTests
     }
 
     [Theory]
+    [InlineData("Applications", "ResourceUri")]
+    [InlineData("AuthorizationRequests", "Resource")]
+    public void TheSchemaExpectations_CoverTheResourceColumns(string table, string column)
+    {
+        DatabaseReadinessHealthCheck.SchemaExpectations.Should().ContainSingle(
+            expectation => expectation.Sql.Contains($"COL_LENGTH('dbo.{table}', '{column}')")
+                           && expectation.Name == $"{table}.{column} column",
+            "OI-293 P1: every application read and every pending sign-in request name the columns, so an " +
+            "API ahead of its DACPAC fails every sign-in with 'Invalid column name' while /ready must say why");
+    }
+
+    [Theory]
     [InlineData("TwoFactorAuth", "EmailCodeEnabledAt")]
     [InlineData("TwoFactorAuth", "EmailFailedAttempts")]
     [InlineData("TwoFactorAuth", "EmailLockedUntil")]

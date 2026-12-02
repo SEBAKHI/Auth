@@ -30,7 +30,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             WHERE [Id] = @Id AND [IsDeleted] = 0",
@@ -71,7 +71,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy],
                 [IsDeleted], [DeletedAt], [DeletedBy]
             FROM [dbo].[Applications]
@@ -100,7 +100,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy],
                 [IsDeleted], [DeletedAt], [DeletedBy]
             FROM [dbo].[Applications]
@@ -120,7 +120,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             WHERE [Code] = @Code AND [IsDeleted] = 0",
@@ -219,7 +219,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             WHERE [IsDeleted] = 0
@@ -237,7 +237,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             WHERE [IsActive] = 1 AND [IsDeleted] = 0
@@ -261,6 +261,30 @@ public class ApplicationRepository : IApplicationRepository
         return count > 0;
     }
 
+    /// <summary>
+    /// The resource-address check (OI-293 P1): served by <c>UX_Applications_ResourceUri</c>, and
+    /// compared under the column's collation, as that index compares.
+    /// </summary>
+    internal const string IsResourceUriInUseSql = @"
+            SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM [dbo].[Applications]
+                WHERE [ResourceUri] = @ResourceUri
+                  AND (@ExceptApplicationId IS NULL OR [Id] <> @ExceptApplicationId)
+            ) THEN 1 ELSE 0 END";
+
+    /// <inheritdoc />
+    public async Task<bool> IsResourceUriInUseAsync(
+        string resourceUri, Guid? exceptApplicationId, CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        // Soft-deleted rows included, as for the code: the index covers them.
+        return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+            IsResourceUriInUseSql,
+            new { ResourceUri = resourceUri, ExceptApplicationId = exceptApplicationId },
+            cancellationToken: cancellationToken));
+    }
+
     /// <inheritdoc />
     public async Task<AppEntity> CreateAsync(AppEntity application, CancellationToken cancellationToken)
     {
@@ -274,12 +298,12 @@ public class ApplicationRepository : IApplicationRepository
             INSERT INTO [dbo].[Applications] (
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             ) VALUES (
                 @Id, @Code, @Name, @Description, @BaseUrl, @LogoUrl, @ContactEmail,
                 @IsActive, @AllowSelfRegistration, @RequireTwoFactor, @RequireEmailVerification,
-                @SessionTimeoutMinutes, @MaxConcurrentSessions, @ReauthenticationMaxAgeMinutes, @AccessMode, @AllowedScopes, @AllowOrganizationCreation, @OrganizationCreatorRoleId, @LogoUrlDark, @InitiateLoginUri, @AllowMachineOrganizationsRead, @Theme, @ThemeEnabled, @LogoHeightPx, @BackchannelLogoutUri,
+                @SessionTimeoutMinutes, @MaxConcurrentSessions, @ReauthenticationMaxAgeMinutes, @AccessMode, @AllowedScopes, @AllowOrganizationCreation, @OrganizationCreatorRoleId, @LogoUrlDark, @InitiateLoginUri, @AllowMachineOrganizationsRead, @Theme, @ThemeEnabled, @LogoHeightPx, @BackchannelLogoutUri, @ResourceUri,
                 @CreatedAt, @CreatedBy, @ModifiedAt, @ModifiedBy
             )",
             new
@@ -293,6 +317,7 @@ public class ApplicationRepository : IApplicationRepository
                 application.LogoUrlDark,
                 application.InitiateLoginUri,
                 application.BackchannelLogoutUri,
+                application.ResourceUri,
                 application.ContactEmail,
                 application.IsActive,
                 application.AllowSelfRegistration,
@@ -345,6 +370,7 @@ public class ApplicationRepository : IApplicationRepository
                 [LogoUrlDark] = @LogoUrlDark,
                 [InitiateLoginUri] = @InitiateLoginUri,
                 [BackchannelLogoutUri] = @BackchannelLogoutUri,
+                [ResourceUri] = @ResourceUri,
                 [ContactEmail] = @ContactEmail,
                 [IsActive] = @IsActive,
                 [AllowSelfRegistration] = @AllowSelfRegistration,
@@ -370,6 +396,7 @@ public class ApplicationRepository : IApplicationRepository
                 application.LogoUrlDark,
                 application.InitiateLoginUri,
                 application.BackchannelLogoutUri,
+                application.ResourceUri,
                 application.ContactEmail,
                 application.IsActive,
                 application.AllowSelfRegistration,
@@ -596,7 +623,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             {whereClause}
@@ -772,6 +799,7 @@ public class ApplicationRepository : IApplicationRepository
         public string? LogoUrlDark { get; init; }
         public string? InitiateLoginUri { get; init; }
         public string? BackchannelLogoutUri { get; init; }
+        public string? ResourceUri { get; init; }
         public string? ContactEmail { get; init; }
         public bool IsActive { get; init; }
         public bool AllowSelfRegistration { get; init; }
@@ -824,6 +852,7 @@ public class ApplicationRepository : IApplicationRepository
             entity.LoadLogoUrlDark(LogoUrlDark);
             entity.LoadInitiateLoginUri(InitiateLoginUri);
             entity.LoadBackchannelLogoutUri(BackchannelLogoutUri);
+            entity.LoadResourceUri(ResourceUri);
             entity.LoadAllowedScopes(AllowedScopes);
             entity.LoadOrganizationCreation(AllowOrganizationCreation, OrganizationCreatorRoleId);
             entity.LoadMachineOrganizationsRead(AllowMachineOrganizationsRead);

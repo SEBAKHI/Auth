@@ -39,7 +39,12 @@ import {
 import { Switch } from "@authsystem/ui/switch"
 import { Textarea } from "@authsystem/ui/textarea"
 import { api } from "@authsystem/api/client"
-import { getErrorMessage } from "@authsystem/api/errors"
+import type { PublishedErrorCode } from "@authsystem/api/error-codes.generated"
+import {
+  getErrorCodes,
+  getErrorMessage,
+  getFieldErrors,
+} from "@authsystem/api/errors"
 import { toNumber, unwrap } from "@authsystem/api/helpers"
 import { accessMode } from "@authsystem/ui/format"
 import type { Schemas } from "@authsystem/api/types"
@@ -340,6 +345,27 @@ function useSessionPresets() {
   }
 }
 
+/** The codes the server answers about the resource address alone (OI-293 P1). */
+const RESOURCE_URI_CODES: ReadonlySet<PublishedErrorCode> = new Set<PublishedErrorCode>([
+  "Application.ResourceUriInvalid",
+  "Application.ResourceUriInUse",
+])
+
+/**
+ * What to show on the resource address field after a failed save, if anything.
+ * Its format and its uniqueness are checked on the server only (OI-293 P1), so
+ * a refusal of it belongs on the field: in the server's own sentence when it is
+ * the only failure, else the generic field copy. Undefined when the field was
+ * not refused.
+ */
+function resourceUriError(error: unknown): string | undefined {
+  const [only, ...others] = getErrorCodes(error)
+  if (only && others.length === 0 && RESOURCE_URI_CODES.has(only)) {
+    return getErrorMessage(error)
+  }
+  return getFieldErrors(error).resourceUri
+}
+
 /** Create dialog — full application configuration. */
 export function ApplicationCreateDialog({
   open,
@@ -362,6 +388,7 @@ export function ApplicationCreateDialog({
     baseUrl: z.string().optional(),
     initiateLoginUri: z.string().optional(),
     backchannelLogoutUri: z.string().optional(),
+    resourceUri: z.string().optional(),
     logoUrl: z.string().optional(),
     logoUrlDark: z.string().optional(),
     contactEmail: z.string().optional(),
@@ -386,6 +413,7 @@ export function ApplicationCreateDialog({
       baseUrl: "",
       initiateLoginUri: "",
       backchannelLogoutUri: "",
+      resourceUri: "",
       logoUrl: "",
       logoUrlDark: "",
       contactEmail: "",
@@ -420,6 +448,7 @@ export function ApplicationCreateDialog({
           baseUrl: emptyToNull(values.baseUrl),
           initiateLoginUri: emptyToNull(values.initiateLoginUri),
           backchannelLogoutUri: emptyToNull(values.backchannelLogoutUri),
+          resourceUri: emptyToNull(values.resourceUri),
           logoUrl: emptyToNull(values.logoUrl),
           logoUrlDark: emptyToNull(values.logoUrlDark),
           contactEmail: emptyToNull(values.contactEmail),
@@ -452,7 +481,13 @@ export function ApplicationCreateDialog({
       toast.success(t("applications.created"))
       onOpenChange(false)
     },
-    onError: (error) => toast.error(getErrorMessage(error)),
+    onError: (error) => {
+      const resourceUri = resourceUriError(error)
+      if (resourceUri) {
+        form.setError("resourceUri", { type: "server", message: resourceUri })
+      }
+      toast.error(getErrorMessage(error))
+    },
   })
 
   return (
@@ -647,6 +682,20 @@ export function ApplicationCreateDialog({
       />
       <FormField
         control={form.control}
+        name="resourceUri"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("applications.resourceUri")}</FormLabel>
+            <FormControl>
+              <Input placeholder="https://mcp.example.com/mcp" dir="ltr" {...field} />
+            </FormControl>
+            <FormDescription>{t("applications.resourceUriHint")}</FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
         name="allowedScopes"
         render={({ field }) => (
           <FormItem>
@@ -808,6 +857,7 @@ export function ApplicationEditDialog({
     baseUrl: z.string().optional(),
     initiateLoginUri: z.string().optional(),
     backchannelLogoutUri: z.string().optional(),
+    resourceUri: z.string().optional(),
     logoUrl: z.string().optional(),
     logoUrlDark: z.string().optional(),
     contactEmail: z.string().optional(),
@@ -843,6 +893,7 @@ export function ApplicationEditDialog({
       baseUrl: "",
       initiateLoginUri: "",
       backchannelLogoutUri: "",
+      resourceUri: "",
       logoUrl: "",
       logoUrlDark: "",
       contactEmail: "",
@@ -957,6 +1008,7 @@ export function ApplicationEditDialog({
       baseUrl: detail.baseUrl ?? "",
       initiateLoginUri: detail.initiateLoginUri ?? "",
       backchannelLogoutUri: detail.backchannelLogoutUri ?? "",
+      resourceUri: detail.resourceUri ?? "",
       logoUrl: detail.logoUrl ?? "",
       logoUrlDark: detail.logoUrlDark ?? "",
       contactEmail: detail.contactEmail ?? "",
@@ -991,6 +1043,9 @@ export function ApplicationEditDialog({
           initiateLoginUri: values.initiateLoginUri?.trim() ?? "",
           // The same rule: "" removes the address, and the application is told nothing more.
           backchannelLogoutUri: values.backchannelLogoutUri?.trim() ?? "",
+          // The same rule for the resource address (OI-293 P1): "" removes it, and sign-in
+          // no longer has to name it.
+          resourceUri: values.resourceUri?.trim() ?? "",
           logoUrl: emptyToNull(values.logoUrl),
           // The API reads null as "leave it" (clients older than the field
           // must not strip it), so an emptied field goes out as "", which
@@ -1034,7 +1089,13 @@ export function ApplicationEditDialog({
       toast.success(t("applications.updated"))
       onOpenChange(false)
     },
-    onError: (error) => toast.error(getErrorMessage(error)),
+    onError: (error) => {
+      const resourceUri = resourceUriError(error)
+      if (resourceUri) {
+        form.setError("resourceUri", { type: "server", message: resourceUri })
+      }
+      toast.error(getErrorMessage(error))
+    },
   })
 
   return (
@@ -1221,6 +1282,20 @@ export function ApplicationEditDialog({
               <Input placeholder="https://app.example.com/backchannel-logout" dir="ltr" {...field} />
             </FormControl>
             <FormDescription>{t("applications.backchannelLogoutUriHint")}</FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="resourceUri"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("applications.resourceUri")}</FormLabel>
+            <FormControl>
+              <Input placeholder="https://mcp.example.com/mcp" dir="ltr" {...field} />
+            </FormControl>
+            <FormDescription>{t("applications.resourceUriHint")}</FormDescription>
             <FormMessage />
           </FormItem>
         )}

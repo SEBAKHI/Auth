@@ -1097,6 +1097,19 @@ export function ApplicationDetailPage() {
                 fullWidth: true,
               },
               {
+                // The resource address sign-in must name (OI-293 P1). Laid
+                // out like the row above; dropped while none is registered.
+                label: t("applications.resourceUri"),
+                value: app.resourceUri ? (
+                  <div className="flex flex-col items-start">
+                    <span dir="ltr" className="max-w-full">
+                      {app.resourceUri}
+                    </span>
+                  </div>
+                ) : null,
+                fullWidth: true,
+              },
+              {
                 // Always shown: openid is every application's, so the row is
                 // never empty, and "openid" alone is the answer that matters
                 // most — the application is granted nothing beyond the user's

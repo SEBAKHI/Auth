@@ -284,6 +284,18 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                 return ApplicationErrors.ApplicationInactive;
             }
 
+            // The resource the token is for (RFC 8707, OI-293 P1): when sent for an application
+            // with a resource address, exactly that address. Before the entitlement check and any
+            // rotation, so a refused refresh leaves the presented token as it was. Absent is
+            // accepted: the token is already bound to this application.
+            if (!application.AdmitsTokenResource(request.Resource, request.ResourceRepeated))
+            {
+                _logger.LogInformation(
+                    "Refresh for application {ApplicationId} refused, token untouched: the resource parameter does not name the application's resource address",
+                    application.Id);
+                return AuthErrors.InvalidTarget;
+            }
+
             // Entitlement is re-checked on every refresh, so withdrawing an
             // invitation takes effect within one access-token lifetime instead
             // of one refresh-token lifetime.

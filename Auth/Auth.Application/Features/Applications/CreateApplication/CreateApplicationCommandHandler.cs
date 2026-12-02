@@ -112,6 +112,18 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             application.SetBackchannelLogoutUri(request.BackchannelLogoutUri, request.CreatedBy);
         }
 
+        // Null or blank registers none (OI-293 P1): the resource parameter is ignored. One address
+        // names one application, deleted ones included; the unique index is this check's backstop.
+        if (!string.IsNullOrWhiteSpace(request.ResourceUri))
+        {
+            application.SetResourceUri(request.ResourceUri, request.CreatedBy);
+            if (await _applicationRepository.IsResourceUriInUseAsync(
+                    application.ResourceUri!, exceptApplicationId: null, cancellationToken))
+            {
+                return ApplicationErrors.ResourceUriInUse;
+            }
+        }
+
         // Null means none: a new application is granted openid only until an
         // administrator allows more.
         if (request.AllowedScopes is not null)
@@ -164,7 +176,8 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             RedirectListChange.Between([], application.PostLogoutRedirectUris),
             request.CreatedBy,
             DateTimeOffset.UtcNow,
-            BackchannelLogoutUri: LaunchAddressChange.Between(null, application.BackchannelLogoutUri));
+            BackchannelLogoutUri: LaunchAddressChange.Between(null, application.BackchannelLogoutUri),
+            ResourceUri: LaunchAddressChange.Between(null, application.ResourceUri));
         if (listsChanged.HasChanges)
         {
             await _publisher.Publish(listsChanged, CancellationToken.None);
@@ -195,6 +208,7 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             LogoUrlDark = _imageUrlComposer.Compose(application.LogoUrlDark),
             InitiateLoginUri = application.InitiateLoginUri,
             BackchannelLogoutUri = application.BackchannelLogoutUri,
+            ResourceUri = application.ResourceUri,
             ContactEmail = application.ContactEmail,
             IsActive = application.IsActive,
             AccessMode = application.AccessMode,

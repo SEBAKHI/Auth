@@ -22,12 +22,12 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
                 [Id], [HandleHash], [ApplicationId], [ClientId], [ResponseType],
                 [RedirectUri], [CodeChallenge], [CodeChallengeMethod], [State], [Prompt],
                 [MaxAge], [Scope], [CreateOrganization], [CreatedAt], [ExpiresAt],
-                [UiLocale], [UiTheme]
+                [UiLocale], [UiTheme], [Resource]
             ) VALUES (
                 @Id, @HandleHash, @ApplicationId, @ClientId, @ResponseType,
                 @RedirectUri, @CodeChallenge, @CodeChallengeMethod, @State, @Prompt,
                 @MaxAge, @Scope, @CreateOrganization, @CreatedAt, @ExpiresAt,
-                @UiLocale, @UiTheme
+                @UiLocale, @UiTheme, @Resource
             )";
 
     /// <summary>
@@ -50,7 +50,7 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
                 [Id], [HandleHash], [ApplicationId], [ClientId], [ResponseType],
                 [RedirectUri], [CodeChallenge], [CodeChallengeMethod], [State], [Prompt],
                 [MaxAge], [Scope], [CreateOrganization], [CreatedAt], [ExpiresAt],
-                [UiLocale], [UiTheme]
+                [UiLocale], [UiTheme], [Resource]
             FROM [dbo].[AuthorizationRequests]
             WHERE [HandleHash] IN @Hashes
               AND [ExpiresAt] > @Now";
@@ -114,7 +114,8 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
             request.CreatedAt,
             request.ExpiresAt,
             UiLocale = request.Hints.Language,
-            UiTheme = request.Hints.Theme
+            UiTheme = request.Hints.Theme,
+            request.Resource
         });
     }
 
@@ -168,6 +169,7 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
         public DateTime ExpiresAt { get; init; }
         public string? UiLocale { get; init; }
         public string? UiTheme { get; init; }
+        public string? Resource { get; init; }
 
         public AuthorizationRequest ToEntity() => new(
             Id,
@@ -189,6 +191,7 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
             // already resolved and reads as itself. A language this build no longer
             // supports reads as English, as authorize would show it; an unknown
             // colour mode reads as none. NULL reads as no hint.
-            PresentationHints.From(UiLocale, UiTheme));
+            PresentationHints.From(UiLocale, UiTheme),
+            Resource);
     }
 }

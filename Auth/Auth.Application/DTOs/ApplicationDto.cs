@@ -30,6 +30,12 @@ public class ApplicationDto
     /// (OpenID Connect Back-Channel Logout 1.0, OI-155 PR B2); null when the application is not told.
     /// </summary>
     public string? BackchannelLogoutUri { get; set; }
+    /// <summary>
+    /// The address of the protected resource the application is the client of (RFC 8707 resource
+    /// indicator, OI-293 P1): sign-in is accepted only when it names exactly this address; null
+    /// when none.
+    /// </summary>
+    public string? ResourceUri { get; set; }
     public string? ContactEmail { get; set; }
 
     /// <summary>

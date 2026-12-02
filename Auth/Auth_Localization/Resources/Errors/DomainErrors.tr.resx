@@ -837,6 +837,9 @@
   <data name="Auth.InvalidScope" xml:space="preserve">
     <value>İstenen kapsam (scope) bilinmiyor.</value>
   </data>
+  <data name="Auth.InvalidTarget" xml:space="preserve">
+    <value>İstenen kaynak (resource) bu uygulamanın kaynağı değil.</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>Yalnızca 'code' yanıt türü desteklenmektedir.</value>
   </data>
@@ -1096,6 +1099,12 @@
   </data>
   <data name="Application.BackchannelLogoutUriInvalid" xml:space="preserve">
     <value>Arka kanal oturum kapatma (back-channel logout) URI'si, en fazla 500 yazdırılabilir ASCII karakterden oluşan, parça (fragment) ve kullanıcı bilgisi içermeyen mutlak bir https URL'si olmalıdır (http yalnızca localhost için).</value>
+  </data>
+  <data name="Application.ResourceUriInvalid" xml:space="preserve">
+    <value>Kaynak (resource) URI'si, en fazla 500 yazdırılabilir ASCII karakterden oluşan, parça (fragment) ve kullanıcı bilgisi içermeyen mutlak bir https URL'si olmalıdır (http yalnızca localhost için).</value>
+  </data>
+  <data name="Application.ResourceUriInUse" xml:space="preserve">
+    <value>Bu kaynak (resource) URI'si zaten başka bir uygulamaya ait.</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL 500 karakteri aşmamalıdır.</value>

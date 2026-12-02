@@ -36,6 +36,11 @@ namespace Auth.Application.Features.Applications.CreateApplication;
 /// (OpenID Connect Back-Channel Logout 1.0, OI-155 PR B2). Null, absent or blank means none:
 /// the application is not told.
 /// </param>
+/// <param name="ResourceUri">
+/// The address of the protected resource the application is the client of (RFC 8707 resource
+/// indicator, OI-293 P1): sign-in is then accepted only when it names exactly this address.
+/// Null, absent or blank means none.
+/// </param>
 public record CreateApplicationCommand(
     string Code,
     string Name,
@@ -58,7 +63,8 @@ public record CreateApplicationCommand(
     IReadOnlyList<string>? PostLogoutRedirectUris = null,
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
     string? InitiateLoginUri = null,
-    string? BackchannelLogoutUri = null) : IRequest<ErrorOr<ApplicationDto>>
+    string? BackchannelLogoutUri = null,
+    string? ResourceUri = null) : IRequest<ErrorOr<ApplicationDto>>
 {
     /// <summary>
     /// The ID of the user creating this application (for audit).

@@ -38,6 +38,10 @@ namespace Auth_API.Modules.ApplicationManagement.Contracts;
 /// OI-155 PR B2) follows the same rule too.
 /// </para>
 /// <para>
+/// <c>ResourceUri</c> (the RFC 8707 resource address sign-in must name, OI-293 P1) follows the
+/// same rule too.
+/// </para>
+/// <para>
 /// <c>RequireTwoFactor</c> and <c>AccessMode</c> are left UNCHANGED when null or absent
 /// (S23, AM11): a body built before the field existed, or by a tool that forgot it, used to
 /// switch the two-step requirement off, or close the application to its invitation list,
@@ -66,4 +70,5 @@ public record UpdateApplicationRequest(
     IReadOnlyList<string>? PostLogoutRedirectUris = null,
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
     string? InitiateLoginUri = null,
-    string? BackchannelLogoutUri = null);
+    string? BackchannelLogoutUri = null,
+    string? ResourceUri = null);

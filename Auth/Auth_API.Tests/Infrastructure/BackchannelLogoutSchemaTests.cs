@@ -24,8 +24,9 @@ public class BackchannelLogoutSchemaTests
     {
         var columns = OrganizationCreationSchemaTests.DeclaredColumns(TableSource(), "Applications");
 
-        columns.Should().HaveCountGreaterThan(2);
-        columns.Select(c => c.Name).TakeLast(2).Should().Equal(["LogoHeightPx", "BackchannelLogoutUri"],
+        // Only a later batch follows it: the resource address (ResourceUriSchemaTests).
+        columns.Should().HaveCountGreaterThan(3);
+        columns.Select(c => c.Name).TakeLast(3).Should().Equal(["LogoHeightPx", "BackchannelLogoutUri", "ResourceUri"],
             "it is appended, so the publish does not rebuild the table");
         columns.Single(c => c.Name == "BackchannelLogoutUri").Definition.Should().MatchRegex(@"^NVARCHAR\(500\)\s+NULL$");
     }

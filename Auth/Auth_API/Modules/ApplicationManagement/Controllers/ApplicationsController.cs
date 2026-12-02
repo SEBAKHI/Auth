@@ -294,7 +294,8 @@ public class ApplicationsController : ApiController
             request.PostLogoutRedirectUris,
             request.ConfidentialRedirectUris,
             request.InitiateLoginUri,
-            request.BackchannelLogoutUri)
+            request.BackchannelLogoutUri,
+            request.ResourceUri)
         {
             CreatedBy = userId
         };
@@ -340,7 +341,8 @@ public class ApplicationsController : ApiController
             request.PostLogoutRedirectUris,
             request.ConfidentialRedirectUris,
             request.InitiateLoginUri,
-            request.BackchannelLogoutUri)
+            request.BackchannelLogoutUri,
+            request.ResourceUri)
         {
             ModifiedBy = userId
         };

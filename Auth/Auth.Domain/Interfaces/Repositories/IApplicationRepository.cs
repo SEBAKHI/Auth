@@ -58,6 +58,16 @@ public interface IApplicationRepository
     Task<bool> ExistsByCodeAsync(string code, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Whether another application already has <paramref name="resourceUri"/> as its resource
+    /// address (OI-293 P1), soft-deleted ones included, as for the code. Compared exactly as
+    /// the unique index compares; one indexed <c>EXISTS</c>.
+    /// </summary>
+    /// <param name="resourceUri">The address, as it would be stored.</param>
+    /// <param name="exceptApplicationId">The application being saved, which may keep its own; null on create.</param>
+    /// <param name="cancellationToken">The request's cancellation token.</param>
+    Task<bool> IsResourceUriInUseAsync(string resourceUri, Guid? exceptApplicationId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Creates a new application.
     /// </summary>
     Task<AppEntity> CreateAsync(AppEntity application, CancellationToken cancellationToken);

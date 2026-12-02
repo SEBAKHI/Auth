@@ -51,6 +51,11 @@ namespace Auth.Application.Features.Applications.UpdateApplication;
 /// that does not send it cannot strip it. The empty string removes it, and the application is
 /// told nothing more.
 /// </param>
+/// <param name="ResourceUri">
+/// The address of the protected resource the application is the client of (RFC 8707 resource
+/// indicator, OI-293 P1). Null leaves it UNCHANGED, like <c>BackchannelLogoutUri</c>; the empty
+/// string removes it, and the <c>resource</c> parameter is ignored again.
+/// </param>
 public record UpdateApplicationCommand(
     Guid Id,
     string Name,
@@ -73,7 +78,8 @@ public record UpdateApplicationCommand(
     IReadOnlyList<string>? PostLogoutRedirectUris = null,
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
     string? InitiateLoginUri = null,
-    string? BackchannelLogoutUri = null) : IRequest<ErrorOr<ApplicationDto>>
+    string? BackchannelLogoutUri = null,
+    string? ResourceUri = null) : IRequest<ErrorOr<ApplicationDto>>
 {
     /// <summary>
     /// The ID of the user modifying this application (for audit).

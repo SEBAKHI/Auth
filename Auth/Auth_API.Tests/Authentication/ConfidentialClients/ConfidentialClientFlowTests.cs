@@ -148,7 +148,7 @@ public sealed class ConfidentialClientFlowTests : IDisposable
 
     private Task<ErrorOr<OAuthTokenResponse>> Exchange(
         string code, string redirectUri, string? assertion, string? clientId = MachineCredentials.ClientId,
-        string verifier = Verifier) =>
+        string verifier = Verifier, string? resource = null) =>
         new ExchangeAuthorizationCodeCommandHandler(
                 _codes, _applications.Object, _access.Object, _users.Object, Mock.Of<IIdpSessionRepository>(), _hashes,
                 _builder, _revocation.Object, Authenticator(),
@@ -157,8 +157,30 @@ public sealed class ConfidentialClientFlowTests : IDisposable
             .Handle(
                 new ExchangeAuthorizationCodeCommand(
                     code, redirectUri, clientId, verifier, "203.0.113.7", "server",
-                    ClientAssertionType: assertion is null ? null : Assertion, ClientAssertion: assertion),
+                    ClientAssertionType: assertion is null ? null : Assertion, ClientAssertion: assertion,
+                    Resource: resource),
                 CancellationToken.None);
+
+    [Fact]
+    public async Task ResourceAddress_AKeyOnlyRedemptionNamingAnotherResource_IsRefusedUnspent_ThenRedeems()
+    {
+        // OI-293 P1: a server that names itself by its key alone (no client_id) is held to its
+        // application's resource address too, and the refusal spends nothing.
+        _application.LoadResourceUri("https://mcp.example.test/mcp");
+        var code = IssueCode(ServerSideUri, serverSide: true);
+
+        var refused = await Exchange(code, ServerSideUri, _signInKey.Assertion(), clientId: null,
+            resource: "https://evil.example.test/mcp");
+
+        refused.IsError.Should().BeTrue();
+        refused.FirstError.Code.Should().Be(AuthErrors.InvalidTarget.Code);
+        _codes.Stored("hash:" + code).IsConsumed.Should().BeFalse("a refusal spends nothing");
+
+        var redeemed = await Exchange(code, ServerSideUri, _signInKey.Assertion(), clientId: null,
+            resource: "https://mcp.example.test/mcp");
+
+        redeemed.IsError.Should().BeFalse(redeemed.IsError ? redeemed.FirstError.Code : null);
+    }
 
     // --- the refresh tokens ---
 

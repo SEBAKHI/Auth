@@ -104,6 +104,13 @@ public class AuthorizationRequest : EntityBase
     /// </summary>
     public PresentationHints Hints { get; private set; } = PresentationHints.None;
 
+    /// <summary>
+    /// Gets the RFC 8707 <c>resource</c> the request named (OI-293 P1), or null. Stored only
+    /// when authorize checked it against the application's resource address, so it is that
+    /// address; a resume checks it again.
+    /// </summary>
+    public string? Resource { get; private set; }
+
     private AuthorizationRequest() : base()
     {
     }
@@ -127,9 +134,11 @@ public class AuthorizationRequest : EntityBase
         bool createOrganization,
         DateTime createdAt,
         DateTime expiresAt,
-        PresentationHints? hints = null) : base(id)
+        PresentationHints? hints = null,
+        string? resource = null) : base(id)
     {
         Hints = hints ?? PresentationHints.None;
+        Resource = resource;
         HandleHash = handleHash;
         ApplicationId = applicationId;
         ClientId = clientId;
@@ -169,7 +178,8 @@ public class AuthorizationRequest : EntityBase
         bool createOrganization,
         TimeSpan lifetime,
         DateTime nowUtc,
-        PresentationHints? hints = null)
+        PresentationHints? hints = null,
+        string? resource = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(handleHash);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
@@ -194,7 +204,8 @@ public class AuthorizationRequest : EntityBase
             CreateOrganization = createOrganization,
             CreatedAt = nowUtc,
             ExpiresAt = nowUtc.Add(lifetime),
-            Hints = hints ?? PresentationHints.None
+            Hints = hints ?? PresentationHints.None,
+            Resource = resource
         };
     }
 
