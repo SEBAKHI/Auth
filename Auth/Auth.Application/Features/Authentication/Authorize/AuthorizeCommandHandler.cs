@@ -164,11 +164,6 @@ public class AuthorizeCommandHandler :
             return AuthErrors.InvalidClient;
         }
 
-        if (!application.AdmitsAuthorizeResource(request.Resource, request.ResourceRepeated))
-        {
-            return ErrorRedirect(request, "invalid_target");
-        }
-
         // Either list admits the address (OI-171): the public one, or the server-side one, whose
         // code only a request authenticated with the application's sign-in key may redeem. An
         // address is never in both (Application.RedirectUriInBothLists at save).
