@@ -28,9 +28,9 @@ public class CredentialHasherSourceGuardTests
         // S24: the challenge a recovery's emailed code is checked against needs a unique
         // fingerprint in TokenHash; its token is never handed to anyone.
         App + "AccountDeletion/Common/AccountDeletionRecoverer.cs:310 Hash TwoFactorChallenge",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:440 Hash AuthorizationCode",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:730 Hash AuthorizationRequestHandle",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:772 Candidates AuthorizationRequestHandle",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:455 Hash AuthorizationCode",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:745 Hash AuthorizationRequestHandle",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:791 Candidates AuthorizationRequestHandle",
         // S24 PR B: the challenges of switching the emailed code on and off are answered
         // by the signed-in account; their TokenHash, like a recovery's, is a unique
         // fingerprint whose token is never handed to anyone. One site opens both.
@@ -49,7 +49,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Logout/LogoutCommandHandler.cs:78 Candidates RefreshToken",
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",
-        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:369 Hash RefreshToken",
+        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:381 Hash RefreshToken",
         App + "Authentication/ResetPassword/ResetPasswordCommandHandler.cs:79 Candidates PasswordReset",
         App + "Authentication/RevokeToken/RevokeTokenCommandHandler.cs:180 Candidates RefreshToken",
         // S24: the anonymous send of an emailed second-factor code, which finds its sign-in
@@ -59,7 +59,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Reauthenticate/ReauthenticateCommandHandler.cs:143 Candidates IdpSession",
         App + "Passkeys/ReauthenticateWithPasskey/ReauthenticateWithPasskeyCommandHandler.cs:118 Candidates IdpSession",
         App + "Authentication/StepUpTwoFactor/StepUpTwoFactorCommandHandler.cs:117 Candidates IdpSession",
-        App + "Authentication/TokenExchange/ExchangeAuthorizationCodeCommandHandler.cs:137 Candidates AuthorizationCode",
+        App + "Authentication/TokenExchange/ExchangeAuthorizationCodeCommandHandler.cs:157 Candidates AuthorizationCode",
         App + "Authentication/VerifyTwoFactorLogin/VerifyTwoFactorLoginCommandHandler.cs:79 Candidates TwoFactorChallenge",
         App + "Organizations/AcceptInvitation/AcceptInvitationCommandHandler.cs:57 Candidates Invitation",
         App + "Organizations/GetInvitationByToken/GetInvitationByTokenQueryHandler.cs:49 Candidates Invitation",

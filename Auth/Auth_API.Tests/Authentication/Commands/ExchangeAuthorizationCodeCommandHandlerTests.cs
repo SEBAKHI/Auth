@@ -934,6 +934,9 @@ public class ExchangeAuthorizationCodeCommandHandlerTests
 
         result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : "");
         VerifyBuiltWithScope("openid");
+        _applicationRepositoryMock.Verify(
+            r => r.GetByCodeAsync(ClientId, It.IsAny<CancellationToken>()), Times.Once(),
+            "the application read before the code is spent is the one the later checks use");
     }
 
     [Fact]

@@ -345,7 +345,6 @@ function useSessionPresets() {
   }
 }
 
-/** Create dialog — full application configuration. */
 /** The codes the server answers about the resource address alone (OI-293 P1). */
 const RESOURCE_URI_CODES: ReadonlySet<PublishedErrorCode> = new Set<PublishedErrorCode>([
   "Application.ResourceUriInvalid",
@@ -367,6 +366,7 @@ function resourceUriError(error: unknown): string | undefined {
   return getFieldErrors(error).resourceUri
 }
 
+/** Create dialog — full application configuration. */
 export function ApplicationCreateDialog({
   open,
   onOpenChange,

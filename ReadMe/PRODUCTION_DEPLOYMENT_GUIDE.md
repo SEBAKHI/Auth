@@ -4715,13 +4715,17 @@ until an administrator sets one. Details for application developers:
   `CREATE UNIQUE NONCLUSTERED INDEX`, with no `tmp_ms_xx` and no `DROP`.
 * **Order, for each existing deployment: the DACPAC first, then the Auth API, then the console.** The new
   API reads `ResourceUri` in every application read and writes `Resource` on every sign-in that
-  passes through an accounts page, so an API published before the DACPAC fails every sign-in with 500. If
-  that happens, publish the DACPAC at once; no restart is needed. An older API on the new schema works as
-  before.
+  passes through an accounts page, so an API published before the DACPAC fails every application read with
+  500: every sign-in, both token grants of every application, and the console's application pages. `/ready`
+  does not report it. If that happens, publish the DACPAC at once; no restart is needed. An older API on the
+  new schema works as before.
 * **Check, on a test application only:** set its **Resource URI** in the console; an authorize without
   `resource` comes back to the application with `error=invalid_target`; with the exact address it signs
   in; a token request naming another `resource` gets 400 `Auth.InvalidTarget`. Then clear the field:
   the application signs in as before.
+* **Setting or changing an address ends no session.** Sign-ins made before it keep refreshing until
+  they end: the refresh grant accepts a request without `resource`. Set the address on an application
+  before anyone signs in to it, or end its sessions after a change.
 
 **Rollback:** clear the application's **Resource URI** (immediate). The previous Auth API can be
 redeployed with the columns in place; it does not read them.

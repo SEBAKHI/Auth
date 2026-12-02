@@ -139,10 +139,12 @@ public class ExchangeAuthorizationCodeCommandHandler
         // a refused request leaves it to a correct one. Against the application the request names
         // (its client_id, or its key's); a code of another application is still refused below, as
         // it always was. Only when the parameter is present: absent is accepted, since the code is
-        // already bound to an application with one address, and costs no read.
+        // already bound to an application with one address, and costs no read. The application read
+        // here is the one the checks below use, so a request with the parameter reads it once.
+        Auth.Domain.Entities.Application? named = null;
         if (request.Resource is not null || request.ResourceRepeated)
         {
-            var named = await _applicationRepository.GetByCodeAsync(clientId, cancellationToken);
+            named = await _applicationRepository.GetByCodeAsync(clientId, cancellationToken);
             if (named is { IsActive: true } && !named.AdmitsTokenResource(request.Resource, request.ResourceRepeated))
             {
                 _logger.LogInformation(
@@ -210,7 +212,7 @@ public class ExchangeAuthorizationCodeCommandHandler
             return AuthErrors.AuthorizationCodeInvalid;
         }
 
-        var application = await _applicationRepository.GetByCodeAsync(clientId, cancellationToken);
+        var application = named ?? await _applicationRepository.GetByCodeAsync(clientId, cancellationToken);
         if (application is null || !application.IsActive || application.Id != code.ApplicationId)
         {
             _logger.LogWarning(

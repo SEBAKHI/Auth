@@ -732,7 +732,7 @@ public class AuthController : ApiController
                     GetDeviceId(),
                     request.ClientAssertionType,
                     request.ClientAssertion,
-                    request.Resource,
+                    FormResource(request),
                     ResourceRepeated: IsResourceRepeated());
 
                 var result = await _sender.Send(command, cancellationToken);
@@ -755,7 +755,7 @@ public class AuthController : ApiController
                     ClientId: request.ClientId,
                     ClientAssertionType: request.ClientAssertionType,
                     ClientAssertion: request.ClientAssertion,
-                    Resource: request.Resource,
+                    Resource: FormResource(request),
                     ResourceRepeated: IsResourceRepeated());
 
                 var result = await _sender.Send(command, cancellationToken);
@@ -814,6 +814,15 @@ public class AuthController : ApiController
     /// </summary>
     private bool IsResourceRepeated() =>
         Request.HasFormContentType && Request.Form[ResourceParameter].Count > 1;
+
+    /// <summary>
+    /// The token request's <c>resource</c>: model binding turns <c>resource=</c> into null, which
+    /// would read as "not sent"; present but empty is a value, and never an application's address
+    /// (RFC 8707 §2: an absolute URI). Null only when the form did not carry the parameter.
+    /// </summary>
+    private string? FormResource(OAuthTokenRequest request) =>
+        request.Resource ??
+        (Request.HasFormContentType && Request.Form.ContainsKey(ResourceParameter) ? string.Empty : null);
 
     /// <summary>
     /// OIDC RP-Initiated Logout: where a relying party sends the browser to end

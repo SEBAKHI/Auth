@@ -746,11 +746,14 @@ was sent to sign in by another server, one that names itself as the resource, ge
 3. **Token endpoint.** `resource` is optional on the `authorization_code` and `refresh_token`
    grants, since the code and the refresh token are already bound to your application. When you send
    it, it must be the same address, once, or the request is refused with `400` and
-   `Auth.InvalidTarget`; the code stays unused and the refresh token stays as it was, so a corrected
-   request still works. `client_credentials` does not read it.
+   `Auth.InvalidTarget`; an empty `resource=` counts as sent. The code stays unused and the refresh
+   token stays as it was, so a corrected request still works. `client_credentials` does not read it.
 4. **The token does not change.** Its `aud` is still your application's code (`client_id`), and it
    carries no `resource` claim: your server checks `aud` as every application does (see
    [The audience rule](#the-audience-rule-read-this-twice)).
+5. **Setting or changing the address ends no session.** A sign-in made before it keeps refreshing until
+   it ends, since a refresh without `resource` is accepted. Set the address before anyone signs in to
+   the application, or end its sessions after a change.
 
 *In code:* `AdmitsAuthorizeResource` and `AdmitsTokenResource` in
 `Auth/Auth.Domain/Entities/Application.cs`; the authorize check in `AuthorizeCommandHandler` (after

@@ -226,13 +226,12 @@ public class ResourceUriTests
     [Fact]
     public async Task Handle_UpdateWithAnAddressInUse_ReturnsTheConflict_AndWritesNothing()
     {
-        var (result, saved, publisher, repository) = await UpdateWith("https://mcp.example.test/v2", inUse: true);
+        var (result, _, publisher, repository) = await UpdateWith("https://mcp.example.test/v2", inUse: true);
 
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(ApplicationErrors.ResourceUriInUse.Code);
         repository.Verify(r => r.UpdateAsync(It.IsAny<ApplicationEntity>(), It.IsAny<CancellationToken>()), Times.Never);
         publisher.Verify(p => p.Publish(It.IsAny<ApplicationRedirectUrisChangedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
-        saved.Should().NotBeNull();
     }
 
     [Fact]

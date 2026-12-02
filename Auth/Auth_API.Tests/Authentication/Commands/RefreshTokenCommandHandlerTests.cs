@@ -2653,11 +2653,10 @@ public class RefreshTokenCommandHandlerTests
     [Fact]
     public async Task Handle_FirstPartyToken_HasNoApplication_AndIgnoresTheResource()
     {
-        // T6: the platform's own refresh (/auth/refresh) sends none; a resource sent with a
-        // first-party token at the token endpoint names nothing this token is bound to.
+        // A resource sent with a first-party token at the token endpoint names nothing this token is
+        // bound to. (That /auth/refresh hands over none: ResourceParameterHandOffTests.)
         ArrangeRefresh("t0");
 
-        new RefreshTokenCommand("t0", null, null).Resource.Should().BeNull();
         var result = await _handler.Handle(
             CreateCommand("t0") with { Resource = "https://evil.example.test/mcp" }, CancellationToken.None);
 
