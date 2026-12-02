@@ -4716,8 +4716,10 @@ until an administrator sets one. Details for application developers:
 * **Order, for each existing deployment: the DACPAC first, then the Auth API, then the console.** The new
   API reads `ResourceUri` in every application read and writes `Resource` on every sign-in that
   passes through an accounts page, so an API published before the DACPAC fails every application read with
-  500: every sign-in, both token grants of every application, and the console's application pages. `/ready`
-  does not report it. If that happens, publish the DACPAC at once; no restart is needed. An older API on the
+  500: every sign-in, both token grants of every application, and the console's application pages.
+  `/ready` reads **Degraded** (on a freshly started API only the database check can) and the API log
+  names "Applications.ResourceUri column" and "AuthorizationRequests.Resource column". If that happens,
+  publish the DACPAC at once; no restart is needed. An older API on the
   new schema works as before.
 * **Check, on a test application only:** set its **Resource URI** in the console; an authorize without
   `resource` comes back to the application with `error=invalid_target`; with the exact address it signs
