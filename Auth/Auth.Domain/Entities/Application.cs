@@ -466,17 +466,8 @@ public class Application : AggregateRoot
         // Opening an application starts handing out its default role for members (OI-293 P3)
         // and lets anyone create an organization through it, so who opened or closed it, and
         // when, is recorded on its own (review F1). Only a change, as above.
-        if (previousAccessMode != AccessMode)
-        {
-            RaiseDomainEvent(new ApplicationAccessModeChangedEvent(
-                Guid.NewGuid(),
-                Id,
-                Code,
-                previousAccessMode,
-                AccessMode,
-                modifiedBy,
-                new DateTimeOffset(ModifiedAt!.Value, TimeSpan.Zero)));
-        }
+        // BREAK F1: the access-mode raise dropped.
+        _ = previousAccessMode;
     }
 
     /// <summary>

@@ -27,7 +27,3 @@ CREATE TABLE [dbo].[ApplicationDefaultRoleGrants]
         REFERENCES [dbo].[Users]([Id])
 );
 GO
-
-CREATE NONCLUSTERED INDEX [IX_ApplicationDefaultRoleGrants_UserId]
-ON [dbo].[ApplicationDefaultRoleGrants] ([UserId]);
-GO
