@@ -173,7 +173,7 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
     private static IntrospectActor? GetActor(ClaimsPrincipal claims)
     {
         var claim = claims.FindFirst(JwtClaimNames.Act);
-        if (claim is null)
+        if (claim is null || claim.ValueType != JsonClaimValueType)
         {
             return null;
         }

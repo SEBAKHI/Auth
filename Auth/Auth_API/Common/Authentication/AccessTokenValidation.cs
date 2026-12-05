@@ -45,7 +45,7 @@ public static class AccessTokenValidation
     /// token is minted with <c>JWT</c>; the two RFC 9068 values are accepted ahead of the change
     /// that starts minting them.
     /// </summary>
-    public static readonly IReadOnlyList<string> AppAccessTokenTypes = ["JWT", "at+jwt", "application/at+jwt", "logout+jwt"];
+    public static readonly IReadOnlyList<string> AppAccessTokenTypes = ["JWT", "at+jwt", "application/at+jwt"];
 
     private static readonly Regex CodeShape = new(
         SharedValidationRules.CodePattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));

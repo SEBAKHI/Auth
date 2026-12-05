@@ -38,7 +38,29 @@ public sealed record TokenExchangeCommand(
     bool AudienceRepeated,
     string? Resource,
     string? Scope,
-    string? IpAddress) : IRequest<ErrorOr<TokenExchangeResponse>>;
+    string? IpAddress) : IRequest<ErrorOr<TokenExchangeResponse>>
+{
+    /// <summary>
+    /// Names the secret members without their values: a request is written into log lines and
+    /// exception messages by name, and a person's live token or a client assertion acts for
+    /// minutes (REVIEW 194 F5).
+    /// </summary>
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder
+            .Append("ClientAssertionType = ").Append(ClientAssertionType)
+            .Append(", ClientAssertion = [redacted], ClientId = ").Append(ClientId)
+            .Append(", SubjectToken = [redacted], SubjectTokenType = ").Append(SubjectTokenType)
+            .Append(", RequestedTokenType = ").Append(RequestedTokenType)
+            .Append(", ActorToken = [redacted], ActorTokenType = ").Append(ActorTokenType)
+            .Append(", Audience = ").Append(Audience)
+            .Append(", AudienceRepeated = ").Append(AudienceRepeated)
+            .Append(", Resource = ").Append(Resource)
+            .Append(", Scope = ").Append(Scope)
+            .Append(", IpAddress = ").Append(IpAddress);
+        return true;
+    }
+}
 
 /// <summary>
 /// The token-exchange answer (RFC 8693 §2.2.1): an access token for the target application and
