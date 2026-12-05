@@ -46,7 +46,7 @@ public class CredentialHasherSourceGuardTests
         // the anonymous request and the two signed-in ones share; same purpose.
         App + "Authentication/Common/PasswordResetLinkIssuer.cs:82 Hash PasswordReset",
         // OI-293: moved down by the revocation check's extraction and the act reader; same call.
-        App + "Authentication/IntrospectToken/IntrospectTokenQueryHandler.cs:194 Candidates RefreshToken",
+        App + "Authentication/IntrospectToken/IntrospectTokenQueryHandler.cs:204 Candidates RefreshToken",
         App + "Authentication/Logout/LogoutCommandHandler.cs:78 Candidates RefreshToken",
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",

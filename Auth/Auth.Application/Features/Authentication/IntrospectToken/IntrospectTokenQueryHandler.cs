@@ -58,6 +58,13 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
 
     private static IntrospectTokenResponse Inactive => new() { Active = false };
 
+    /// <summary>
+    /// The value type the token validator gives a claim whose payload value is a JSON object:
+    /// <c>Microsoft.IdentityModel.JsonWebTokens.JsonClaimValueTypes.Json</c>, a package this
+    /// project does not reference.
+    /// </summary>
+    private const string JsonClaimValueType = "JSON";
+
     public async Task<ErrorOr<IntrospectTokenResponse>> Handle(
         IntrospectTokenQuery request,
         CancellationToken cancellationToken)
@@ -160,15 +167,18 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
     /// <summary>
     /// The token's <c>act</c> claim (RFC 8693 §4.1), when it carries one: a JSON object whose
     /// <c>sub</c> names the acting party. Read from the JSON text the validator keeps for an
-    /// object claim; a value that is not such an object is left out, never guessed.
+    /// object claim, and only for one (its value type); a string, even one holding JSON text, is
+    /// left out, never guessed.
     /// </summary>
     private static IntrospectActor? GetActor(ClaimsPrincipal claims)
     {
-        var value = GetClaimValue(claims, JwtClaimNames.Act);
-        if (string.IsNullOrEmpty(value))
+        var claim = claims.FindFirst(JwtClaimNames.Act);
+        if (claim is null || claim.ValueType != JsonClaimValueType)
         {
             return null;
         }
+
+        var value = claim.Value;
 
         try
         {

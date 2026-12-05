@@ -220,9 +220,13 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         var issued = (await Exchange()).Value;
 
         issued.ExpiresIn.Should().BeInRange(1, (int)TokenExchangeGrant.MaxTokenLifetime.TotalSeconds);
-        var exp = DateTimeOffset.FromUnixTimeSeconds(Payload(issued.AccessToken).GetProperty("exp").GetInt64());
-        exp.Should().BeOnOrBefore(before.Add(TokenExchangeGrant.MaxTokenLifetime).AddSeconds(2));
-        exp.Should().BeAfter(before.AddMinutes(4), "the subject token has fifteen minutes left");
+        var payload = Payload(issued.AccessToken);
+        var exp = payload.GetProperty("exp").GetInt64();
+        // Read from the token itself, not the wall clock: the expiry is fixed before the mint
+        // takes iat, so this holds however slow the runner (REVIEW 194 F3). Without the cap it is
+        // the configured fifteen minutes.
+        (exp - payload.GetProperty("iat").GetInt64()).Should().BeLessThanOrEqualTo((long)TokenExchangeGrant.MaxTokenLifetime.TotalSeconds);
+        DateTimeOffset.FromUnixTimeSeconds(exp).Should().BeAfter(before.AddMinutes(4), "the subject token has fifteen minutes left");
     }
 
     [Fact]
@@ -357,6 +361,17 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     [Fact]
     public async Task Handle_WithAPlatformToken_IsInvalidToken() =>
         IssuedNothing(await Exchange(_tokens.ForPlatform(_user)), AuthErrors.InvalidToken);
+
+    [Fact]
+    public async Task Handle_WithAMachineToken_IsInvalidToken() =>
+        // The actor's own machine token: no person behind it, and the machine audience.
+        IssuedNothing(await Exchange(_tokens.Service.GenerateMachineAccessToken(ActorCode, ["apikeys.validate"])), AuthErrors.InvalidToken);
+
+    [Fact]
+    public async Task Handle_WithABackchannelLogoutToken_IsInvalidToken() =>
+        // Signed by this server for the actor, naming the person and a live session of the actor:
+        // only its type (logout+jwt) tells it from an access token.
+        IssuedNothing(await Exchange(_tokens.Service.GenerateLogoutToken(ActorCode, _user.Id, _session.Id)), AuthErrors.InvalidToken);
 
     [Fact]
     public async Task Handle_WithASubjectTokenJustPastItsExpiry_IsInvalidToken_ThoughTheClockSkewAcceptsIt()
@@ -558,6 +573,24 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
 
         var result = await Handler(saved).Handle(Command(SubjectToken(), audience: platform.Code), CancellationToken.None);
 
+        IssuedNothing(result, AuthErrors.InvalidTarget);
+    }
+
+    [Fact]
+    public async Task Handle_WithAnApplicationHoldingASavedPlatformAudience_NotYetApplied_IsInvalidTarget()
+    {
+        // The running platform audience is the fixture's; a code-shaped one saved for the next
+        // restart is the target's code. Only the saved-audience comparison can refuse it
+        // (REVIEW 194 F1).
+        var target = TestHelpers.CreateApplication(code: "CRM-API");
+        _applications.Setup(r => r.GetByCodeAsync(target.Code, It.IsAny<CancellationToken>())).ReturnsAsync(target);
+        _pairs.Setup(r => r.ExistsAsync(target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _access.Setup(r => r.IsUserEntitledAsync(_user.Id, target.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var saved = new JwtSettings { Issuer = _tokens.Settings.Issuer, Audience = "crm-api" };
+
+        var result = await Handler(saved).Handle(Command(SubjectToken(), audience: target.Code), CancellationToken.None);
+
+        _tokens.Service.PlatformAudience.Should().Be(UserInfoTokens.CodeShapedPlatformAudience, "the running audience is not the target's");
         IssuedNothing(result, AuthErrors.InvalidTarget);
     }
 

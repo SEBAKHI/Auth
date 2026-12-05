@@ -151,7 +151,7 @@ public static class AuthErrors
     /// </summary>
     public static readonly Error UnsupportedTokenType = Error.Validation(
         code: "Auth.UnsupportedTokenType",
-        description: "Only an access token can be exchanged, for an access token, without an actor token.");
+        description: "Only an access token can be exchanged, for an access token, and without an actor token.");
 
     /// <summary>
     /// A machine client asked for a scope outside the machine scopes (RFC 6749 §5.2,

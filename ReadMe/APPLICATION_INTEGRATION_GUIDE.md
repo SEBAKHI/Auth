@@ -830,8 +830,9 @@ grant_type=urn:ietf:params:oauth:grant-type:token-exchange
   ([the grant, for clients that are not .NET](#the-grant-for-clients-that-are-not-net)), signed with
   the **delegation** key; each assertion is used once.
 - `audience` is the target application's code, sent once. `requested_token_type` may be sent, and
-  then must be the access-token type above. `actor_token`, `actor_token_type`, `resource` and `scope`
-  are refused: the acting party is the client that authenticated, and the scope is the subject token's.
+  then must be the access-token type above. A `resource` is refused, even an empty one; a non-empty
+  `actor_token`, `actor_token_type` or `scope` is refused, and an empty one is ignored: the acting
+  party is the client that authenticated, and the scope is the subject token's.
 
 The answer (RFC 8693 §2.2.1), sent with `Cache-Control: no-store`:
 
@@ -869,9 +870,9 @@ Refusals, every one a `400` problem with its `code` unless noted, and none issue
 |---|---|
 | `Auth.InvalidClient` | The client did not authenticate with an active **delegation** key of an active application. Checked first. |
 | `Auth.TokenRequired` | No `subject_token`. |
-| `Auth.UnsupportedTokenType` | `subject_token_type` or `requested_token_type` is not the access-token type, or an actor token was sent. |
+| `Auth.UnsupportedTokenType` | `subject_token_type` or `requested_token_type` is not the access-token type, or a non-empty `actor_token` or `actor_token_type` was sent. |
 | `Auth.InvalidTarget` | No `audience`, a repeated one, or a `resource`; and also when the target does not exist or is inactive, is the actor itself, is not open to the actor, or the person may not use it. One code for all of these, so the answer does not tell which applications exist or are open. |
-| `Auth.InvalidScope` | A `scope` was sent. |
+| `Auth.InvalidScope` | A non-empty `scope` was sent. |
 | `Auth.InvalidToken` | The subject token is not a live access token **of the actor** (one the person's sign-in gave another application is refused), was itself issued by an exchange (no chains), is revoked, or its session in the actor ended or expired; or the person may no longer be issued credentials. |
 | `Application.TwoFactorRequired` (403) | The target requires two-step verification and the person's session in the actor did not prove it, as the target's own sign-in would refuse. |
 | `Auth.ReauthenticationRequired` (403) | The target demands a recent sign-in (a re-authentication window is set): no actor can act there while it is. |

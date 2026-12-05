@@ -80,13 +80,16 @@ public sealed class IntrospectExchangedTokenTests : IDisposable
         JsonSerializer.SerializeToElement(response).TryGetProperty("act", out _).Should().BeFalse("no act is written for a token without one");
     }
 
-    [Fact]
-    public async Task Handle_ATokenWhoseActIsNotAnObject_IsActive_WithNoActorGuessed()
+    [Theory]
+    [InlineData("MCP")]
+    // A string holding JSON text is still a string, not an object (REVIEW 194 F7).
+    [InlineData("{\"sub\":\"MCP\"}")]
+    public async Task Handle_ATokenWhoseActIsNotAnObject_IsActive_WithNoActorGuessed(string act)
     {
         var token = _tokens.Custom(_user.Id, descriptor =>
         {
             descriptor.Audience = TargetCode;
-            descriptor.Claims["act"] = "MCP";
+            descriptor.Claims["act"] = act;
         });
 
         var response = await Introspect(token);
