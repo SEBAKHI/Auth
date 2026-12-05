@@ -55,6 +55,8 @@ public class DelegationConsentPageHandlerTests
 
     public DelegationConsentPageHandlerTests()
     {
+        // One instant for the whole test: the time the agreement is stored is asserted exactly.
+        _clock.Advance(TimeSpan.Zero);
         _keys.MapAll(value => $"hash:{value}");
         _user = TestHelpers.CreateUser(email: "person@example.com");
         _application = TestHelpers.CreateApplication(code: ClientId, name: "Assistant");

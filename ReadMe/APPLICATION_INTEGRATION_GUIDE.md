@@ -828,7 +828,9 @@ either.
 - **The page** says that the program will act in the person's name, with all their permissions, in
   the applications listed (those open to the actor that the person may use), that applications
   opened to it later are included without asking again, and that asking before each change or
-  deletion is the program's duty, which this server does not check. It cannot be framed.
+  deletion is the program's duty, which this server does not check. It cannot be framed, and it
+  answers only the sign-in authorize itself would accept for this request (the application's
+  two-step requirement, its re-authentication window, `max_age`); anything else signs in again.
 - **Allow** keeps the agreement (once; audit action `delegation.consent.granted`, under the person)
   and the request goes on to the code. **Don't allow** ends the request: the program receives
   `error=access_denied`. Nothing withdraws an agreement yet; deleting the account removes it.
