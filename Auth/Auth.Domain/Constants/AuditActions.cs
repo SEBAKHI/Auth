@@ -104,6 +104,14 @@ public static class AuditActions
     /// </summary>
     public const string RegistrationStarted = "registration.started";
 
+    /// <summary>
+    /// An application's server acted for a signed-in person in another application (OI-293,
+    /// OAuth token exchange): the first token of each of the person's sessions in the acting
+    /// application and each target, not every token. Filed under Authentication, beside sign-in:
+    /// it is the person's authority reaching an application they did not sign in to themselves.
+    /// </summary>
+    public const string TokenExchanged = "token.exchanged";
+
     // Authorization
     public const string PermissionGranted = "permission.granted";
     public const string PermissionRevoked = "permission.revoked";
@@ -271,6 +279,7 @@ public static class AuditActions
             [UserLogout] = AuditActionTypes.Authentication,
             [UserLogoutAll] = AuditActionTypes.Authentication,
             [RegistrationStarted] = AuditActionTypes.Authentication,
+            [TokenExchanged] = AuditActionTypes.Authentication,
 
             [PermissionGranted] = AuditActionTypes.Authorization,
             [PermissionRevoked] = AuditActionTypes.Authorization,

@@ -18,15 +18,25 @@ namespace Auth.Application.Features.Authentication.ClassifyTokenClient;
 /// <param name="Assertion">The form's <c>client_assertion</c>.</param>
 /// <param name="ClientId">The form's <c>client_id</c>, when sent.</param>
 /// <param name="IpAddress">The caller's address, for the log.</param>
+/// <param name="Audience">
+/// The form's first <c>audience</c>, read only for the token-exchange grant (OI-293): the target
+/// application whose own budget the exchange counts in, when it is open to the verified actor.
+/// </param>
 public sealed record ClassifyTokenClientQuery(
     string? GrantType,
     string? AssertionType,
     string? Assertion,
     string? ClientId,
-    string? IpAddress) : IRequest<ErrorOr<VerifiedTokenClient>>;
+    string? IpAddress,
+    string? Audience = null) : IRequest<ErrorOr<VerifiedTokenClient>>;
 
 /// <summary>The application a token request verified as, and the assertion it verified with.</summary>
 /// <param name="ApplicationId">The key's application.</param>
 /// <param name="Jti">The assertion's identifier: one assertion counts on the application's budget once.</param>
 /// <param name="ExpiresAtUtc">The assertion's <c>exp</c>, after which it verifies no more.</param>
-public sealed record VerifiedTokenClient(Guid ApplicationId, string Jti, DateTime ExpiresAtUtc);
+/// <param name="DelegationTargetId">
+/// For a token exchange whose audience names an application open to the verified actor: that
+/// application, so the exchange counts on the budget of this pair (OI-293). Null otherwise, and
+/// the request counts on the actor's own budget: an audience nobody opened opens no budget.
+/// </param>
+public sealed record VerifiedTokenClient(Guid ApplicationId, string Jti, DateTime ExpiresAtUtc, Guid? DelegationTargetId = null);

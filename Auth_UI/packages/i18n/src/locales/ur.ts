@@ -1644,6 +1644,7 @@ export const ur: TranslationResources = {
       systemPolicyNotificationSent: "رازداری پالیسی کی اطلاع بھیجی گئی",
       systemRetentionSweep: "ڈیٹا برقراری کی صفائی چلی",
       registrationStarted: "رجسٹریشن شروع ہوئی",
+      tokenExchanged: "کسی دوسری ایپلیکیشن نے صارف کی جانب سے کام کیا (ٹوکن ایکسچینج)",
     },
   },
   auditCatalog: {

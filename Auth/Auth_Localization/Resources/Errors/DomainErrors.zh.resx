@@ -843,6 +843,9 @@
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>仅支持 'code' 响应类型。</value>
   </data>
+  <data name="Auth.UnsupportedTokenType" xml:space="preserve">
+    <value>只能用访问令牌（access token）交换访问令牌，且不得附带参与者令牌（actor token）。</value>
+  </data>
   <data name="Auth.InvalidRedirectUri" xml:space="preserve">
     <value>该 redirect_uri 未在此应用程序中注册。</value>
   </data>

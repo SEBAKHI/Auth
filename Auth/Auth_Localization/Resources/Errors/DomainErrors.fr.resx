@@ -843,6 +843,9 @@
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>Seul le type de réponse 'code' est pris en charge.</value>
   </data>
+  <data name="Auth.UnsupportedTokenType" xml:space="preserve">
+    <value>Seul un jeton d'accès (access token) peut être échangé, contre un jeton d'accès, et sans jeton d'acteur (actor token).</value>
+  </data>
   <data name="Auth.InvalidRedirectUri" xml:space="preserve">
     <value>Le redirect_uri n'est pas enregistré pour cette application.</value>
   </data>

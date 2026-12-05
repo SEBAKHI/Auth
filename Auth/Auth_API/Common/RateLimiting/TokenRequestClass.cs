@@ -48,6 +48,14 @@ public abstract class TokenRequestClass
     /// <summary>Counted on the budget of the application whose key verified the request.</summary>
     public static TokenRequestClass ForApplication(Guid applicationId) => new Application(applicationId);
 
+    /// <summary>
+    /// A token exchange (OI-293) whose audience names an application open to the actor whose
+    /// delegation key verified the request: counted on the budget of that pair, the size of an
+    /// application's, so one busy target never refuses the actor's exchanges for another.
+    /// </summary>
+    public static TokenRequestClass ForDelegation(Guid actorApplicationId, Guid targetApplicationId) =>
+        new Delegation(actorApplicationId, targetApplicationId);
+
     /// <summary>The class marked on this request; <see cref="ByAddress"/> when none was.</summary>
     public static TokenRequestClass Of(HttpContext context) =>
         context.Items.TryGetValue(ItemKey, out var marked) && marked is TokenRequestClass known ? known : ByAddress;
@@ -79,6 +87,16 @@ public abstract class TokenRequestClass
             // "|", never ":": an address key is "v{version}:" followed by whatever address the
             // resolver read, so no address can spell an application's key.
             RateLimitPartition.GetFixedWindowLimiter($"v{settingsVersion}|app|{applicationId:N}", _ => perApplication().Options());
+    }
+
+    private sealed class Delegation(Guid actorApplicationId, Guid targetApplicationId) : TokenRequestClass
+    {
+        public override RateLimitPartition<string> Partition(
+            int settingsVersion, string clientAddress, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
+            // The actor's own key with the target after it: no address spells it ("|", never
+            // ":"), and no application key is a prefix match for a limiter, which compares whole keys.
+            RateLimitPartition.GetFixedWindowLimiter(
+                $"v{settingsVersion}|app|{actorApplicationId:N}|{targetApplicationId:N}", _ => perApplication().Options());
     }
 
     private sealed class RefusedAtOnce : TokenRequestClass

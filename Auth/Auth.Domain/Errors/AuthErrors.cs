@@ -144,6 +144,16 @@ public static class AuthErrors
         description: "The grant_type is not supported by the token endpoint.");
 
     /// <summary>
+    /// A token-exchange request names a token type this server does not exchange, or sends an
+    /// actor token (RFC 8693 §2.2.2, <c>unsupported_token_type</c>; OI-293): only an access token
+    /// is taken as the subject token and issued, and the acting client is the one that
+    /// authenticated, never a second token.
+    /// </summary>
+    public static readonly Error UnsupportedTokenType = Error.Validation(
+        code: "Auth.UnsupportedTokenType",
+        description: "Only an access token can be exchanged, for an access token, without an actor token.");
+
+    /// <summary>
     /// A machine client asked for a scope outside the machine scopes (RFC 6749 §5.2,
     /// <c>invalid_scope</c>). Answered only after the client authenticated.
     /// </summary>

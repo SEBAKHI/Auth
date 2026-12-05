@@ -78,7 +78,8 @@ public class GetDiscoveryDocumentQueryHandlerTests
 
         document.ResponseTypesSupported.Should().BeEquivalentTo("code");
         document.CodeChallengeMethodsSupported.Should().BeEquivalentTo("S256");
-        document.GrantTypesSupported.Should().BeEquivalentTo("authorization_code", "refresh_token", "client_credentials");
+        document.GrantTypesSupported.Should().BeEquivalentTo(
+            "authorization_code", "refresh_token", "client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange");
         document.TokenEndpointAuthMethodsSupported.Should().BeEquivalentTo("none", "private_key_jwt");
         document.SubjectTypesSupported.Should().BeEquivalentTo("public");
 
@@ -146,6 +147,19 @@ public class GetDiscoveryDocumentQueryHandlerTests
 
         document.GrantTypesSupported.Should().Contain("client_credentials");
         document.TokenEndpointAuthMethodsSupported.Should().Equal("none", "private_key_jwt");
+        document.TokenEndpointAuthSigningAlgValuesSupported.Should().Equal("ES256");
+    }
+
+    [Fact]
+    public async Task Handle_AdvertisesTheTokenExchangeGrant()
+    {
+        // OI-293: RFC 8693, for a server acting for its own signed-in users with its delegation
+        // key, authenticated with private_key_jwt like the machine grant.
+        var result = await _handler.Handle(new GetDiscoveryDocumentQuery(BaseUrl), CancellationToken.None);
+        var document = result.Value;
+
+        document.GrantTypesSupported.Should().Contain("urn:ietf:params:oauth:grant-type:token-exchange");
+        document.TokenEndpointAuthMethodsSupported.Should().Contain("private_key_jwt");
         document.TokenEndpointAuthSigningAlgValuesSupported.Should().Equal("ES256");
     }
 

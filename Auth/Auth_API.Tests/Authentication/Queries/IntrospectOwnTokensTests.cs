@@ -1,4 +1,5 @@
 using Auth.Application.DTOs;
+using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Features.Authentication.IntrospectToken;
 using Auth.Application.Features.MachineCredentialChecks;
 using Auth.Application.Interfaces;
@@ -43,7 +44,7 @@ public sealed class IntrospectOwnTokensTests : IDisposable
         _handler = new IntrospectTokenQueryHandler(
             new ApplicationAccessTokenValidator(_tokens.UserInfoParameters),
             _applications.Object,
-            _blacklist.Object,
+            new AccessTokenRevocationCheck(_blacklist.Object),
             _refreshTokens.Object,
             new FakeCredentialHasher(),
             NullLogger<IntrospectTokenQueryHandler>.Instance);

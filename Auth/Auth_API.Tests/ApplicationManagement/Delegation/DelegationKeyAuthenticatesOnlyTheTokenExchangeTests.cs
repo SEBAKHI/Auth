@@ -17,11 +17,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Auth_API.Tests.ApplicationManagement.Delegation;
 
 /// <summary>
-/// OI-293 Part 2, U2: a key of purpose <see cref="MachineKeyPurpose.Delegation"/> exists from this
-/// change on, but no grant accepts it until the token-exchange grant (Part 3). The real
-/// authenticator and verifier, a real ES256 assertion; only the two stores are mocks.
+/// OI-293: a key of purpose <see cref="MachineKeyPurpose.Delegation"/> authenticates the
+/// token-exchange grant (Part 3) and nothing else. The grants that existed before it, the server
+/// sign-out and the rate limiter's classification for them refuse it, as they did when Part 2
+/// made the purpose; the token exchange accepts it and counts it as its application. The real
+/// authenticator and verifier, a real ES256 assertion; only the stores are mocks.
 /// </summary>
-public sealed class DelegationKeyAuthenticatesNothingTests : IDisposable
+public sealed class DelegationKeyAuthenticatesOnlyTheTokenExchangeTests : IDisposable
 {
     private static readonly Guid ApplicationId = Guid.NewGuid();
 
@@ -30,7 +32,7 @@ public sealed class DelegationKeyAuthenticatesNothingTests : IDisposable
     private readonly Mock<IClientAssertionJtiStore> _jtis = new();
     private MachineKeyPurpose _storedPurpose = MachineKeyPurpose.Delegation;
 
-    public DelegationKeyAuthenticatesNothingTests()
+    public DelegationKeyAuthenticatesOnlyTheTokenExchangeTests()
     {
         _keys.Setup(r => r.GetActiveByKidAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string kid, CancellationToken _) => kid == _credentials.Kid
@@ -57,15 +59,40 @@ public sealed class DelegationKeyAuthenticatesNothingTests : IDisposable
     private ClientAssertionRequest Request() => new(
         ClientAuthenticator.JwtBearerAssertionType, _credentials.Assertion(), MachineCredentials.ClientId, "203.0.113.7");
 
+    private ClassifyTokenClientQueryHandler Classifier() =>
+        new(Authenticator(), _jtis.Object, new Mock<IApplicationRepository>().Object, new Mock<IApplicationDelegationGrantRepository>().Object);
+
     /// <summary>
-    /// Every purpose a grant asks for today: <c>authorization_code</c>, <c>refresh_token</c> and the
-    /// server sign-out ask for SignIn, <c>client_credentials</c> for Machine.
+    /// Every purpose the other grants ask for: <c>authorization_code</c>, <c>refresh_token</c> and
+    /// the server sign-out ask for SignIn, <c>client_credentials</c> for Machine.
     /// </summary>
     public static TheoryData<MachineKeyPurpose> GrantPurposes => new() { MachineKeyPurpose.SignIn, MachineKeyPurpose.Machine };
 
+    [Fact]
+    public async Task Authenticate_ADelegationKey_ForTheTokenExchange_Authenticates_AndSpendsItsJti()
+    {
+        var authenticated = await Authenticator().AuthenticateAsync(Request(), MachineKeyPurpose.Delegation, CancellationToken.None);
+
+        authenticated.IsError.Should().BeFalse(authenticated.IsError ? authenticated.FirstError.Code : null);
+        authenticated.Value.ApplicationId.Should().Be(ApplicationId);
+        _jtis.Verify(s => s.TryConsumeAsync(ApplicationId, It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [MemberData(nameof(GrantPurposes))]
-    public async Task Verify_ADelegationKey_ForAnyGrantPurposeOfToday_IsInvalidClient(MachineKeyPurpose required)
+    public async Task Authenticate_ASignInOrMachineKey_ForTheTokenExchange_IsInvalidClient(MachineKeyPurpose stored)
+    {
+        _storedPurpose = stored;
+
+        var authenticated = await Authenticator().AuthenticateAsync(Request(), MachineKeyPurpose.Delegation, CancellationToken.None);
+
+        authenticated.FirstError.Code.Should().Be(AuthErrors.InvalidClient.Code);
+        _jtis.Verify(s => s.TryConsumeAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [MemberData(nameof(GrantPurposes))]
+    public async Task Verify_ADelegationKey_ForAnyOtherGrantPurpose_IsInvalidClient(MachineKeyPurpose required)
     {
         var verified = await Authenticator().VerifyAsync(Request(), required, CancellationToken.None);
 
@@ -75,7 +102,7 @@ public sealed class DelegationKeyAuthenticatesNothingTests : IDisposable
 
     [Theory]
     [MemberData(nameof(GrantPurposes))]
-    public async Task Authenticate_ADelegationKey_ForAnyGrantPurposeOfToday_SpendsNothing(MachineKeyPurpose required)
+    public async Task Authenticate_ADelegationKey_ForAnyOtherGrantPurpose_SpendsNothing(MachineKeyPurpose required)
     {
         var authenticated = await Authenticator().AuthenticateAsync(Request(), required, CancellationToken.None);
 
@@ -100,12 +127,12 @@ public sealed class DelegationKeyAuthenticatesNothingTests : IDisposable
     [InlineData("authorization_code")]
     [InlineData("refresh_token")]
     [InlineData("client_credentials")]
-    public async Task Classify_ADelegationKey_IsNoApplication_SoTheRequestCountsOnItsAddress(string grant)
+    public async Task Classify_ADelegationKey_ForAnyOtherGrant_IsNoApplication_SoTheRequestCountsOnItsAddress(string grant)
     {
         // The limiter counts a request on its application only when the classifier verifies its
-        // assertion for the grant's purpose; a delegation key must not open that budget until the
-        // token-exchange grant maps its own purpose (Part 3).
-        var classified = await new ClassifyTokenClientQueryHandler(Authenticator(), _jtis.Object).Handle(
+        // assertion for the grant's purpose; a delegation key opens that budget for the token
+        // exchange alone.
+        var classified = await Classifier().Handle(
             new ClassifyTokenClientQuery(grant, ClientAuthenticator.JwtBearerAssertionType, _credentials.Assertion(),
                 MachineCredentials.ClientId, "203.0.113.7"),
             CancellationToken.None);
@@ -114,11 +141,23 @@ public sealed class DelegationKeyAuthenticatesNothingTests : IDisposable
     }
 
     [Fact]
+    public async Task Classify_ADelegationKey_ForTheTokenExchange_CountsAsItsApplication()
+    {
+        var classified = await Classifier().Handle(
+            new ClassifyTokenClientQuery(TokenExchangeGrant.GrantType, ClientAuthenticator.JwtBearerAssertionType, _credentials.Assertion(),
+                MachineCredentials.ClientId, "203.0.113.7"),
+            CancellationToken.None);
+
+        classified.IsError.Should().BeFalse(classified.IsError ? classified.FirstError.Code : null);
+        classified.Value.ApplicationId.Should().Be(ApplicationId);
+    }
+
+    [Fact]
     public async Task Classify_TheSameAssertion_WithTheKeyAsASignInKey_CountsAsItsApplication()
     {
         _storedPurpose = MachineKeyPurpose.SignIn;
 
-        var classified = await new ClassifyTokenClientQueryHandler(Authenticator(), _jtis.Object).Handle(
+        var classified = await Classifier().Handle(
             new ClassifyTokenClientQuery("refresh_token", ClientAuthenticator.JwtBearerAssertionType, _credentials.Assertion(),
                 MachineCredentials.ClientId, "203.0.113.7"),
             CancellationToken.None);
@@ -128,11 +167,12 @@ public sealed class DelegationKeyAuthenticatesNothingTests : IDisposable
     }
 
     [Fact]
-    public void NoProductionCode_NamesTheDelegationPurpose_OutsideTheKeyAndPairPlumbing()
+    public void NoProductionCode_NamesTheDelegationPurpose_OutsideTheKeyPlumbingAndTheTokenExchange()
     {
         // A grant, the classifier or the authenticator that started to accept the purpose would
-        // have to name it in code. Comments do not count. Part 3 adds the token-exchange grant and
-        // the classifier to this list, on purpose.
+        // have to name it in code. Comments do not count. Part 3 added the token-exchange grant
+        // and the classifier (its purpose map, and the pair partition only that grant reads) to
+        // this list, on purpose: any other file is a grant accepting a delegation key.
         var naming = ApiSourceScan.ProductionSources()
             .Where(entry => entry.Source
                 .Split('\n')
@@ -145,6 +185,8 @@ public sealed class DelegationKeyAuthenticatesNothingTests : IDisposable
         [
             "CreateMachineKeyCommandHandler.cs",
             "ApplicationDelegationGrantRepository.cs",
+            "TokenExchangeCommandHandler.cs",
+            "ClassifyTokenClientQueryHandler.cs",
         ]);
     }
 }

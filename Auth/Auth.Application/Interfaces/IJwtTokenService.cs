@@ -41,6 +41,15 @@ public interface IJwtTokenService
     /// site passes it, the refresh included, or the claims vanish at the first
     /// refresh.
     /// </param>
+    /// <param name="actor">
+    /// Only the token-exchange grant passes it (RFC 8693 §4.1, OI-293): the code of the
+    /// application whose server acts for the user, written as <c>act</c>, a JSON object whose one
+    /// member is <c>sub</c>. Null writes no <c>act</c>.
+    /// </param>
+    /// <param name="lifetime">
+    /// Only the token-exchange grant passes it: the token's lifetime, in place of the configured
+    /// access-token lifetime. Null uses the configured one.
+    /// </param>
     /// <returns>The JWT access token.</returns>
     string GenerateAccessToken(
         User user,
@@ -51,7 +60,9 @@ public interface IJwtTokenService
         IEnumerable<(Guid OrganizationId, string Code)>? organizationPermissions = null,
         string? audience = null,
         string? scope = null,
-        TokenOrganization? organization = null);
+        TokenOrganization? organization = null,
+        string? actor = null,
+        TimeSpan? lifetime = null);
 
     /// <summary>
     /// Mints a machine access token (OI-128) for the application whose code is

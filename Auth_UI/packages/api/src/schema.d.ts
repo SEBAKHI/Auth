@@ -9831,6 +9831,12 @@ export interface paths {
                         client_assertion_type?: string;
                         client_assertion?: string;
                         scope?: string;
+                        subject_token?: string;
+                        subject_token_type?: string;
+                        requested_token_type?: string;
+                        actor_token?: string;
+                        actor_token_type?: string;
+                        audience?: string;
                         resource?: string;
                     };
                 };
@@ -20896,6 +20902,9 @@ export interface components {
             expiresAt: string;
             targetEmailMasked: string;
         };
+        IntrospectActor: {
+            sub?: string;
+        };
         IntrospectTokenResponse: {
             active?: boolean;
             scope?: null | string;
@@ -20915,6 +20924,7 @@ export interface components {
             email?: null | string;
             roles?: null | string[];
             permissions?: null | string[];
+            act?: null | components["schemas"]["IntrospectActor"];
         };
         InvitationAcceptResultDto: {
             success?: boolean;

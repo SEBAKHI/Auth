@@ -1632,6 +1632,7 @@ export const ar: TranslationResources = {
       systemPolicyNotificationSent: "إرسال إشعار سياسة الخصوصية",
       systemRetentionSweep: "تشغيل كنس الاحتفاظ بالبيانات",
       registrationStarted: "بدء تسجيل حساب",
+      tokenExchanged: "تطبيقٌ آخر تصرّف نيابةً عن المستخدم (تبادل الرموز)",
     },
   },
   auditCatalog: {

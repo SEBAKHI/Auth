@@ -123,6 +123,7 @@ export const PUBLISHED_ERROR_CODES = {
   "Auth.UnsupportedCodeChallengeMethod": "catalog",
   "Auth.UnsupportedGrantType": "catalog",
   "Auth.UnsupportedResponseType": "catalog",
+  "Auth.UnsupportedTokenType": "catalog",
   "BotDefense.TestingKeyInProduction": "#/value",
   "BotDefense.TokenMissing": "#/botToken",
   "BotDefense.TokenRejected": "#/botToken",

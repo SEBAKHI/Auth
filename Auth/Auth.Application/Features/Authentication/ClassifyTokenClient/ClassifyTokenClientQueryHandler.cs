@@ -1,5 +1,7 @@
 using System.Collections.Frozen;
 using Auth.Application.Interfaces;
+using Auth.Application.Validators.Rules;
+using Auth.Domain.Constants;
 using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
@@ -23,25 +25,41 @@ namespace Auth.Application.Features.Authentication.ClassifyTokenClient;
 /// captured one valid assertion could otherwise replay it for its lifetime and spend that
 /// application's budget, refused by the grant every time but counted first.
 /// </para>
+/// <para>
+/// A token exchange (OI-293) counts on the budget of its pair when its first <c>audience</c>
+/// names an application open to the verified actor, so one busy target does not refuse the
+/// actor's exchanges for the others. The pair row alone decides the partition, never whether the
+/// grant answers: an audience nobody opened to the actor counts on the actor's own budget, so a
+/// random audience opens none.
+/// </para>
 /// </remarks>
 public sealed class ClassifyTokenClientQueryHandler : IRequestHandler<ClassifyTokenClientQuery, ErrorOr<VerifiedTokenClient>>
 {
-    /// <summary>The key purpose each grant authenticates with (OI-171, D-171-2 (a)).</summary>
+    /// <summary>The key purpose each grant authenticates with (OI-171, D-171-2 (a); OI-293).</summary>
     private static readonly FrozenDictionary<string, MachineKeyPurpose> PurposeByGrant =
         new Dictionary<string, MachineKeyPurpose>(StringComparer.Ordinal)
         {
             ["client_credentials"] = MachineKeyPurpose.Machine,
             ["authorization_code"] = MachineKeyPurpose.SignIn,
             ["refresh_token"] = MachineKeyPurpose.SignIn,
+            [TokenExchangeGrant.GrantType] = MachineKeyPurpose.Delegation,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private readonly IClientAuthenticator _authenticator;
     private readonly IClientAssertionJtiStore _jtis;
+    private readonly IApplicationRepository _applications;
+    private readonly IApplicationDelegationGrantRepository _pairs;
 
-    public ClassifyTokenClientQueryHandler(IClientAuthenticator authenticator, IClientAssertionJtiStore jtis)
+    public ClassifyTokenClientQueryHandler(
+        IClientAuthenticator authenticator,
+        IClientAssertionJtiStore jtis,
+        IApplicationRepository applications,
+        IApplicationDelegationGrantRepository pairs)
     {
         _authenticator = authenticator;
         _jtis = jtis;
+        _applications = applications;
+        _pairs = pairs;
     }
 
     public async Task<ErrorOr<VerifiedTokenClient>> Handle(ClassifyTokenClientQuery request, CancellationToken cancellationToken)
@@ -66,6 +84,28 @@ public sealed class ClassifyTokenClientQueryHandler : IRequestHandler<ClassifyTo
             return AuthErrors.InvalidClient;
         }
 
-        return new VerifiedTokenClient(client.ApplicationId, client.Jti, client.ExpiresAtUtc);
+        var target = purpose == MachineKeyPurpose.Delegation
+            ? await OpenTargetAsync(request.Audience, client.ApplicationId, cancellationToken)
+            : null;
+        return new VerifiedTokenClient(client.ApplicationId, client.Jti, client.ExpiresAtUtc, target);
+    }
+
+    /// <summary>
+    /// The application <paramref name="audience"/> names when it is open to the actor; null for
+    /// none, a value no code can be, the actor itself, or an application not open to it.
+    /// </summary>
+    private async Task<Guid?> OpenTargetAsync(string? audience, Guid actorApplicationId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(audience) || audience.Length > SharedValidationRules.CodeMaxLength)
+        {
+            return null;
+        }
+
+        var target = await _applications.GetByCodeAsync(audience, cancellationToken);
+        return target is not null
+            && target.Id != actorApplicationId
+            && await _pairs.ExistsAsync(target.Id, actorApplicationId, cancellationToken)
+                ? target.Id
+                : null;
     }
 }

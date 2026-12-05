@@ -72,7 +72,9 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         IEnumerable<(Guid OrganizationId, string Code)>? organizationPermissions = null,
         string? audience = null,
         string? scope = null,
-        TokenOrganization? organization = null)
+        TokenOrganization? organization = null,
+        string? actor = null,
+        TimeSpan? lifetime = null)
     {
         var claims = new List<Claim>
         {
@@ -161,13 +163,14 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims),
-            Claims = AuthenticationClaims(authentication),
+            Claims = PayloadClaims(authentication, actor),
             // Lifetime is read live so a settings change applies to the next
-            // issued token without a restart. Issuer/audience stay on the
+            // issued token without a restart; the token-exchange grant passes its
+            // own, shorter one. Issuer/audience stay on the
             // startup snapshot: validation captured them at boot, and issuing
             // with newer values would break every new token. The key is the
             // key set's current one at this moment (S12).
-            Expires = DateTime.UtcNow.Add((_liveSettings?.CurrentValue ?? _settings).AccessTokenLifetime),
+            Expires = DateTime.UtcNow.Add(lifetime ?? (_liveSettings?.CurrentValue ?? _settings).AccessTokenLifetime),
             NotBefore = DateTime.UtcNow,
             IssuedAt = DateTime.UtcNow,
             Issuer = _settings.Issuer,
@@ -251,6 +254,25 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         // As for the machine token: the JSON handler writes typ from the descriptor, and with
         // default times off exactly iat and exp, no nbf.
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
+    }
+
+    /// <summary>
+    /// The access token's payload members that are not plain strings: <see cref="AuthenticationClaims"/>,
+    /// and <c>act</c> when an actor is named (RFC 8693 §4.1: a JSON object whose <c>sub</c> names
+    /// the acting party; through the payload dictionary, as <c>amr</c>, because a subject
+    /// <see cref="Claim"/> would serialize as a string). Null when there are none.
+    /// </summary>
+    private static Dictionary<string, object>? PayloadClaims(AccessTokenAuthentication authentication, string? actor)
+    {
+        var claims = AuthenticationClaims(authentication);
+        if (string.IsNullOrEmpty(actor))
+        {
+            return claims;
+        }
+
+        claims ??= [];
+        claims[JwtClaimNames.Act] = new Dictionary<string, object> { [JwtClaimNames.Subject] = actor };
+        return claims;
     }
 
     /// <summary>

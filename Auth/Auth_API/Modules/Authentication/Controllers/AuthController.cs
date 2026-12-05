@@ -75,6 +75,9 @@ public class AuthController : ApiController
     /// </summary>
     private const string ResourceParameter = "resource";
 
+    /// <summary>The token-exchange grant's target (RFC 8693 §2.1, OI-293), sent exactly once.</summary>
+    private const string AudienceParameter = "audience";
+
     private readonly ISender _sender;
     private readonly IdentityProviderSettings _idpSettings;
     private readonly ILogger<AuthController> _logger;
@@ -704,7 +707,9 @@ public class AuthController : ApiController
     /// authentication, a server-side application authenticates with its sign-in
     /// key, private_key_jwt, OI-171), the refresh_token grant (the same), and the
     /// client_credentials grant for a machine client authenticated with
-    /// private_key_jwt and its machine key (OI-128). Every answer that carries a
+    /// private_key_jwt and its machine key (OI-128), and the token-exchange grant
+    /// (RFC 8693) for a server acting for its own signed-in users with its delegation
+    /// key, in the applications opened to it (OI-293). Every answer that carries a
     /// token is sent with <c>Cache-Control: no-store</c> (RFC 6749 §5.1). A request whose client
     /// assertion verifies counts on its application's budget, any other on its address's (OI-178).
     /// </summary>
@@ -792,6 +797,34 @@ public class AuthController : ApiController
                     errors => Problem(errors));
             }
 
+            case TokenExchangeGrant.GrantType:
+            {
+                // OAuth token exchange (RFC 8693, OI-293): a server holding a delegation key acts
+                // for a person signed in to its own application, in an application opened to it.
+                // Authenticated like the machine grant, by its signed assertion and single-use
+                // jti; no browser, no cookie, no Origin.
+                var command = new TokenExchangeCommand(
+                    request.ClientAssertionType,
+                    request.ClientAssertion,
+                    request.ClientId,
+                    request.SubjectToken,
+                    request.SubjectTokenType,
+                    request.RequestedTokenType,
+                    request.ActorToken,
+                    request.ActorTokenType,
+                    request.Audience,
+                    AudienceRepeated: IsFormFieldRepeated(AudienceParameter),
+                    Resource: FormResource(request),
+                    request.Scope,
+                    GetClientIpAddress());
+
+                var result = await _sender.Send(command, cancellationToken);
+
+                return result.Match<IActionResult>(
+                    response => NoStore(Ok(response)),
+                    errors => Problem(errors));
+            }
+
             default:
                 return Problem([Auth.Domain.Errors.AuthErrors.UnsupportedGrantType]);
         }
@@ -812,8 +845,14 @@ public class AuthController : ApiController
     /// Whether the token request's form carried <c>resource</c> more than once: model binding
     /// keeps the first value only, and a repeated parameter must not pass as one (OI-293 P1).
     /// </summary>
-    private bool IsResourceRepeated() =>
-        Request.HasFormContentType && Request.Form[ResourceParameter].Count > 1;
+    private bool IsResourceRepeated() => IsFormFieldRepeated(ResourceParameter);
+
+    /// <summary>
+    /// Whether the token request's form carried <paramref name="name"/> more than once: model
+    /// binding keeps the first value only, and a repeated parameter must not pass as one.
+    /// </summary>
+    private bool IsFormFieldRepeated(string name) =>
+        Request.HasFormContentType && Request.Form[name].Count > 1;
 
     /// <summary>
     /// The token request's <c>resource</c>: model binding turns <c>resource=</c> into null, which

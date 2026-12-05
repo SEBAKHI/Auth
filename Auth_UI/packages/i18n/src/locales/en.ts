@@ -1666,6 +1666,7 @@ export const en = {
       systemPolicyNotificationSent: "Privacy policy notice sent",
       systemRetentionSweep: "Data retention sweep ran",
       registrationStarted: "Sign-up started",
+      tokenExchanged: "Another application acted for the user (token exchange)",
     },
   },
   auditCatalog: {

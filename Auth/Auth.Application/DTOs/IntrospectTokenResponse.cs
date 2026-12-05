@@ -110,4 +110,23 @@ public class IntrospectTokenResponse
     [JsonPropertyName("permissions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Permissions { get; set; }
+
+    /// <summary>
+    /// The party acting for the token's subject (RFC 8693 §4.1): present only for a token the
+    /// token-exchange grant issued, naming the application whose server acts for the person
+    /// (OI-293).
+    /// </summary>
+    [JsonPropertyName("act")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IntrospectActor? Act { get; set; }
+}
+
+/// <summary>
+/// An introspected token's <c>act</c> claim (RFC 8693 §4.1).
+/// </summary>
+public class IntrospectActor
+{
+    /// <summary>The acting party: the code of the application whose server acts for the person.</summary>
+    [JsonPropertyName("sub")]
+    public string Sub { get; set; } = string.Empty;
 }

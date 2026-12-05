@@ -6,6 +6,7 @@ using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
 using MediatR;
 using System.Security.Claims;
+using System.Text.Json;
 using AppEntity = Auth.Domain.Entities.Application;
 
 namespace Auth.Application.Features.Authentication.IntrospectToken;
@@ -19,20 +20,22 @@ namespace Auth.Application.Features.Authentication.IntrospectToken;
 /// Active only for an access token issued to the caller (its single audience is the caller's
 /// code, by the userinfo scheme's own validation) that no revocation reaches: the token's
 /// <c>jti</c>, its session, and the person's sign-out of everything, the checks this platform's
-/// own API applies; or for a refresh token of the caller's that is neither revoked nor expired.
+/// own API applies (<see cref="IAccessTokenRevocationCheck"/>, the token-exchange grant's own
+/// check); or for a refresh token of the caller's that is neither revoked nor expired.
 /// Every other token, a platform token included, is <c>{"active": false}</c> (RFC 7662 §2.2), so
 /// the answer tells a caller nothing about tokens that are not its own.
 /// </para>
 /// <para>
 /// The answer for an access token carries what the token itself carries; nothing is read from
-/// the user's row.
+/// the user's row. A token the token-exchange grant issued carries <c>act</c>, the application
+/// acting for the person, and the answer carries it too (RFC 8693 §4.1, OI-293).
 /// </para>
 /// </remarks>
 public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery, ErrorOr<IntrospectTokenResponse>>
 {
     private readonly IApplicationAccessTokenValidator _applicationTokens;
     private readonly IApplicationRepository _applicationRepository;
-    private readonly ITokenBlacklistService _tokenBlacklistService;
+    private readonly IAccessTokenRevocationCheck _revocation;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
     private readonly ICredentialHasher _credentialHasher;
     private readonly ILogger<IntrospectTokenQueryHandler> _logger;
@@ -40,14 +43,14 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
     public IntrospectTokenQueryHandler(
         IApplicationAccessTokenValidator applicationTokens,
         IApplicationRepository applicationRepository,
-        ITokenBlacklistService tokenBlacklistService,
+        IAccessTokenRevocationCheck revocation,
         IRefreshTokenRepository refreshTokenRepository,
         ICredentialHasher credentialHasher,
         ILogger<IntrospectTokenQueryHandler> logger)
     {
         _applicationTokens = applicationTokens;
         _applicationRepository = applicationRepository;
-        _tokenBlacklistService = tokenBlacklistService;
+        _revocation = revocation;
         _refreshTokenRepository = refreshTokenRepository;
         _credentialHasher = credentialHasher;
         _logger = logger;
@@ -113,36 +116,24 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
             return Inactive;
         }
 
-        // Check if blacklisted
+        // The token's jti, its session (a sign-out, a session ended from the list, a single
+        // logout) and the person's sign-out of everything: this platform's own API refuses the
+        // token from that moment, and the application must hear the same, not wait for it to
+        // expire. The token-exchange grant asks the same check.
         var jti = GetClaimValue(claims, JwtClaimNames.JwtId);
-        if (!string.IsNullOrEmpty(jti) && _tokenBlacklistService.IsTokenBlacklisted(jti))
-        {
-            _logger.LogDebug("Token introspection - token is blacklisted: {Jti}", jti);
-            return Inactive;
-        }
-
-        // A terminated session's access tokens (a sign-out, a session ended from the list, a
-        // single logout) are refused by this platform's own API from that moment; the
-        // application must hear the same, not wait for the token to expire.
         var sid = GetClaimValue(claims, JwtClaimNames.Sid);
-        if (!string.IsNullOrEmpty(sid) && _tokenBlacklistService.IsSessionBlacklisted(sid))
-        {
-            _logger.LogDebug("Token introspection - session is revoked: {SessionId}", sid);
-            return Inactive;
-        }
-
-        // Check user-level revocation
         var subClaim = GetClaimValue(claims, JwtClaimNames.Subject);
-        var iatClaim = GetClaimValue(claims, JwtClaimNames.IssuedAt);
-        if (Guid.TryParse(subClaim, out var userId) &&
-            long.TryParse(iatClaim, out var iatUnix))
+        switch (_revocation.Check(claims))
         {
-            var issuedAt = DateTimeOffset.FromUnixTimeSeconds(iatUnix).UtcDateTime;
-            if (_tokenBlacklistService.AreUserTokensBlacklisted(userId, issuedAt))
-            {
-                _logger.LogDebug("Token introspection - user tokens are revoked for user: {UserId}", userId);
+            case AccessTokenRevocation.Token:
+                _logger.LogDebug("Token introspection - token is blacklisted: {Jti}", jti);
                 return Inactive;
-            }
+            case AccessTokenRevocation.Session:
+                _logger.LogDebug("Token introspection - session is revoked: {SessionId}", sid);
+                return Inactive;
+            case AccessTokenRevocation.User:
+                _logger.LogDebug("Token introspection - user tokens are revoked for user: {UserId}", subClaim);
+                return Inactive;
         }
 
         return new IntrospectTokenResponse
@@ -161,8 +152,37 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
             Iat = GetLongClaimValue(claims, JwtClaimNames.IssuedAt),
             Nbf = GetLongClaimValue(claims, "nbf"),
             Roles = claims.FindAll(JwtClaimNames.Roles).Select(c => c.Value).ToList(),
-            Permissions = claims.FindAll(JwtClaimNames.Permissions).Select(c => c.Value).ToList()
+            Permissions = claims.FindAll(JwtClaimNames.Permissions).Select(c => c.Value).ToList(),
+            Act = GetActor(claims)
         };
+    }
+
+    /// <summary>
+    /// The token's <c>act</c> claim (RFC 8693 §4.1), when it carries one: a JSON object whose
+    /// <c>sub</c> names the acting party. Read from the JSON text the validator keeps for an
+    /// object claim; a value that is not such an object is left out, never guessed.
+    /// </summary>
+    private static IntrospectActor? GetActor(ClaimsPrincipal claims)
+    {
+        var value = GetClaimValue(claims, JwtClaimNames.Act);
+        if (string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty(JwtClaimNames.Subject, out var sub)
+                && sub.ValueKind == JsonValueKind.String
+                    ? new IntrospectActor { Sub = sub.GetString()! }
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private async Task<ErrorOr<IntrospectTokenResponse>> IntrospectRefreshTokenAsync(

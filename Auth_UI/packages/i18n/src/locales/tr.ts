@@ -1655,6 +1655,7 @@ export const tr: TranslationResources = {
       systemPolicyNotificationSent: "Gizlilik politikası bildirimi gönderildi",
       systemRetentionSweep: "Veri saklama temizliği çalıştı",
       registrationStarted: "Kayıt başlatıldı",
+      tokenExchanged: "Başka bir uygulama kullanıcı adına işlem yaptı (belirteç değişimi)",
     },
   },
   auditCatalog: {

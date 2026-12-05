@@ -843,6 +843,9 @@
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>فقط نوع پاسخ 'code' پشتیبانی می‌شود.</value>
   </data>
+  <data name="Auth.UnsupportedTokenType" xml:space="preserve">
+    <value>فقط توکن دسترسی (access token) را می‌توان با توکن دسترسی مبادله کرد، و بدون توکن کنشگر (actor token).</value>
+  </data>
   <data name="Auth.InvalidRedirectUri" xml:space="preserve">
     <value>redirect_uri برای این برنامه ثبت نشده است.</value>
   </data>

@@ -16,10 +16,12 @@ public class ClassifyTokenClientQueryHandlerTests
     private static readonly Guid Application = Guid.NewGuid();
     private readonly Mock<IClientAuthenticator> _authenticator = new();
     private readonly Mock<IClientAssertionJtiStore> _jtis = new();
+    private readonly Mock<IApplicationRepository> _applications = new();
+    private readonly Mock<IApplicationDelegationGrantRepository> _pairs = new();
 
-    private Task<ErrorOr<VerifiedTokenClient>> Classify(string? grantType) =>
-        new ClassifyTokenClientQueryHandler(_authenticator.Object, _jtis.Object).Handle(
-            new ClassifyTokenClientQuery(grantType, "type", "assertion", "shop", "203.0.113.7"), CancellationToken.None);
+    private Task<ErrorOr<VerifiedTokenClient>> Classify(string? grantType, string? audience = null) =>
+        new ClassifyTokenClientQueryHandler(_authenticator.Object, _jtis.Object, _applications.Object, _pairs.Object).Handle(
+            new ClassifyTokenClientQuery(grantType, "type", "assertion", "shop", "203.0.113.7", audience), CancellationToken.None);
 
     private void Verifies(MachineKeyPurpose purpose) =>
         _authenticator.Setup(a => a.VerifyAsync(It.IsAny<ClientAssertionRequest>(), purpose, It.IsAny<CancellationToken>()))
@@ -29,6 +31,7 @@ public class ClassifyTokenClientQueryHandlerTests
     [InlineData("authorization_code", MachineKeyPurpose.SignIn)]
     [InlineData("refresh_token", MachineKeyPurpose.SignIn)]
     [InlineData("client_credentials", MachineKeyPurpose.Machine)]
+    [InlineData("urn:ietf:params:oauth:grant-type:token-exchange", MachineKeyPurpose.Delegation)]
     public async Task AVerifiedAssertion_CountsAsItsApplication_WithThePurposeItsGrantRequires(string grant, MachineKeyPurpose purpose)
     {
         Verifies(purpose);
@@ -73,5 +76,88 @@ public class ClassifyTokenClientQueryHandlerTests
         _jtis.Setup(j => j.IsSpentAsync(Application, "jti-1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         (await Classify("refresh_token")).FirstError.Should().Be(AuthErrors.InvalidClient);
+    }
+
+    // ===== OI-293: a token exchange counts on the budget of its pair =====
+
+    private const string TokenExchange = "urn:ietf:params:oauth:grant-type:token-exchange";
+
+    private Auth.Domain.Entities.Application Target(string code, bool open)
+    {
+        var target = Helpers.TestHelpers.CreateApplication(code: code);
+        _applications.Setup(r => r.GetByCodeAsync(code, It.IsAny<CancellationToken>())).ReturnsAsync(target);
+        _pairs.Setup(r => r.ExistsAsync(target.Id, Application, It.IsAny<CancellationToken>())).ReturnsAsync(open);
+        return target;
+    }
+
+    [Fact]
+    public async Task ATokenExchange_WhoseAudienceIsOpenToTheActor_CountsOnThatPair()
+    {
+        Verifies(MachineKeyPurpose.Delegation);
+        var target = Target("CRM", open: true);
+
+        var classified = await Classify(TokenExchange, audience: "CRM");
+
+        classified.Value.ApplicationId.Should().Be(Application);
+        classified.Value.DelegationTargetId.Should().Be(target.Id);
+    }
+
+    [Fact]
+    public async Task ATokenExchange_WhoseAudienceIsNotOpenToTheActor_CountsOnTheActorAlone()
+    {
+        Verifies(MachineKeyPurpose.Delegation);
+        Target("CRM", open: false);
+
+        var classified = await Classify(TokenExchange, audience: "CRM");
+
+        classified.Value.ApplicationId.Should().Be(Application);
+        classified.Value.DelegationTargetId.Should().BeNull("a pair nobody opened opens no budget");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("UNKNOWN")]
+    public async Task ATokenExchange_WithoutAKnownAudience_CountsOnTheActorAlone_AndReadsNoPair(string? audience)
+    {
+        Verifies(MachineKeyPurpose.Delegation);
+
+        var classified = await Classify(TokenExchange, audience);
+
+        classified.Value.DelegationTargetId.Should().BeNull();
+        _pairs.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ATokenExchange_WithAnAudienceLongerThanAnyCode_ReadsNothing()
+    {
+        Verifies(MachineKeyPurpose.Delegation);
+
+        (await Classify(TokenExchange, new string('A', 101))).Value.DelegationTargetId.Should().BeNull();
+        _applications.VerifyNoOtherCalls();
+        _pairs.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ATokenExchange_NamingTheActorItself_CountsOnTheActorAlone()
+    {
+        Verifies(MachineKeyPurpose.Delegation);
+        var self = Helpers.TestHelpers.CreateApplication(id: Application, code: "MCP");
+        _applications.Setup(r => r.GetByCodeAsync("MCP", It.IsAny<CancellationToken>())).ReturnsAsync(self);
+        _pairs.Setup(r => r.ExistsAsync(Application, Application, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        (await Classify(TokenExchange, audience: "MCP")).Value.DelegationTargetId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("authorization_code", MachineKeyPurpose.SignIn)]
+    [InlineData("refresh_token", MachineKeyPurpose.SignIn)]
+    [InlineData("client_credentials", MachineKeyPurpose.Machine)]
+    public async Task AnyOtherGrant_NeverReadsTheAudience(string grant, MachineKeyPurpose purpose)
+    {
+        Verifies(purpose);
+        Target("CRM", open: true);
+
+        (await Classify(grant, audience: "CRM")).Value.DelegationTargetId.Should().BeNull();
+        _pairs.Verify(r => r.ExistsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

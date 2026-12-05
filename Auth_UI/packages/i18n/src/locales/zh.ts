@@ -1592,6 +1592,7 @@ export const zh: TranslationResources = {
       systemPolicyNotificationSent: "发送隐私政策通知",
       systemRetentionSweep: "运行数据保留清理",
       registrationStarted: "注册已开始",
+      tokenExchanged: "另一应用代表用户操作（令牌交换）",
     },
   },
   auditCatalog: {

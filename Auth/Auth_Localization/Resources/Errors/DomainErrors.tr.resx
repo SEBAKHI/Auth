@@ -843,6 +843,9 @@
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>Yalnızca 'code' yanıt türü desteklenmektedir.</value>
   </data>
+  <data name="Auth.UnsupportedTokenType" xml:space="preserve">
+    <value>Yalnızca bir erişim belirteci (access token), bir erişim belirteci karşılığında ve aktör belirteci (actor token) olmadan değiştirilebilir.</value>
+  </data>
   <data name="Auth.InvalidRedirectUri" xml:space="preserve">
     <value>redirect_uri bu uygulama için kayıtlı değil.</value>
   </data>
