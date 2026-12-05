@@ -770,16 +770,19 @@ spent) and `RefreshTokenCommandHandler` (before the token is rotated); the sessi
 
 **Delegated access** lets one application, an *actor* such as an MCP server, act for the people signed in
 to it in other applications, each person with exactly their own permissions there. It is built on
-OAuth 2.0 Token Exchange (RFC 8693). **This release has the set-up only: the token-exchange grant itself
-is not part of it**, so nothing can act for anyone yet, whatever is configured.
+OAuth 2.0 Token Exchange (RFC 8693): the set-up below decides who may act where, and
+[the token-exchange grant](#the-token-exchange-grant) is how the actor's server obtains each token.
+Nothing can act for anyone until an administrator has created a delegation key *and* opened an
+application to it.
 
 1. **A delegation key.** The actor application proves who it is with a key of purpose **Delegation**,
    created on its **Application identity keys** tab like any other key (`purpose: "Delegation"` on
    `POST …/machine-keys`). Creating one needs both `apikeys:create` and `applications:update`; with the
    first alone the answer is `403` `Auth.PermissionDenied`, so whoever hands out keys cannot, alone,
-   make an application an actor in others. A delegation key authenticates no other grant: the
-   `authorization_code`, `refresh_token` and `client_credentials` grants and the server sign-out
-   refuse it with `Auth.InvalidClient`.
+   make an application an actor in others. A delegation key authenticates the token-exchange grant and
+   nothing else: the `authorization_code`, `refresh_token` and `client_credentials` grants and the
+   server sign-out refuse it with `Auth.InvalidClient`, and the token-exchange grant refuses every
+   other key the same way.
 2. **Opening an application to it.** Every application starts closed to every actor. On the target
    application's page, tab **Delegated access**, one switch per actor application (an application that
    is active and holds an active delegation key) opens it. Opening means: the actor may obtain, for a
@@ -804,6 +807,85 @@ Each opening and closing writes one audit row (`application.delegation.opened`,
 *In code:* `Auth/Auth_API/Modules/ApplicationManagement/Controllers/ApplicationDelegationActorsController.cs`,
 `Auth/Auth.Application/Features/Applications/DelegationActors/`, the table
 `Auth/Auth_DB/dbo/Tables/Core/ApplicationDelegationGrants.sql`.
+
+#### The token-exchange grant
+
+The actor's server holds, for a person signed in to the actor, that person's access token for the
+actor (the *subject token*, from the ordinary sign-in). To act in an opened application, it sends
+that token to the token endpoint and gets back a short token for that application:
+
+```http
+POST /api/v1/auth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+&client_assertion=<an assertion signed with the actor's delegation key>
+&subject_token=<the person's access token for the actor>
+&subject_token_type=urn:ietf:params:oauth:token-type:access_token
+&audience=CRM
+```
+
+- The client assertion is built exactly as for the machine grant
+  ([the grant, for clients that are not .NET](#the-grant-for-clients-that-are-not-net)), signed with
+  the **delegation** key; each assertion is used once.
+- `audience` is the target application's code, sent once. `requested_token_type` may be sent, and
+  then must be the access-token type above. A `resource` is refused, even an empty one; a non-empty
+  `actor_token`, `actor_token_type` or `scope` is refused, and an empty one is ignored: the acting
+  party is the client that authenticated, and the scope is the subject token's.
+
+The answer (RFC 8693 §2.2.1), sent with `Cache-Control: no-store`:
+
+```json
+{
+  "access_token": "eyJ…",
+  "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+  "token_type": "Bearer",
+  "expires_in": 300,
+  "scope": "openid profile"
+}
+```
+
+What the issued token is:
+
+| Claim | Value |
+|---|---|
+| `aud` | The target application's code: the target checks it exactly as for its own users' tokens. |
+| `sub` | The person, as in every user token. |
+| `roles`, `permissions`, `org_perm`, `org_id` | The person's own authority **in the target**, exactly what a refresh of their own sign-in to the target would carry. Nothing of their authority in the actor. |
+| `act` | `{"sub": "<the actor's code>"}`: the application acting for the person (RFC 8693 §4.1). A target can tell a delegated call from the person's own by this claim. |
+| `sid` | The person's session **in the actor**: ending that session (a sign-out, a session ended from the list) ends what was exchanged from it. |
+| `scope` | The subject token's scope, narrowed to the scopes the target allows. |
+| `exp` | At most **5 minutes** after issue, and never later than the subject token's own `exp`. |
+
+There is no refresh token and no session in the target: when the token runs out, the actor exchanges
+again, with a subject token that is still alive. An issued token cannot be revoked on its own, so
+closing the application, revoking the delegation key or ending the person's session reaches a token
+already issued within those 5 minutes, and every exchange after it at once. Introspection of an issued
+token answers its `act` too.
+
+Refusals, every one a `400` problem with its `code` unless noted, and none issues anything:
+
+| Code | When |
+|---|---|
+| `Auth.InvalidClient` | The client did not authenticate with an active **delegation** key of an active application. Checked first. |
+| `Auth.TokenRequired` | No `subject_token`. |
+| `Auth.UnsupportedTokenType` | `subject_token_type` or `requested_token_type` is not the access-token type, or a non-empty `actor_token` or `actor_token_type` was sent. |
+| `Auth.InvalidTarget` | No `audience`, a repeated one, or a `resource`; and also when the target does not exist or is inactive, is the actor itself, is not open to the actor, or the person may not use it. One code for all of these, so the answer does not tell which applications exist or are open. |
+| `Auth.InvalidScope` | A non-empty `scope` was sent. |
+| `Auth.InvalidToken` | The subject token is not a live access token **of the actor** (one the person's sign-in gave another application is refused), was itself issued by an exchange (no chains), is revoked, or its session in the actor ended or expired; or the person may no longer be issued credentials. |
+| `Application.TwoFactorRequired` (403) | The target requires two-step verification and the person's session in the actor did not prove it, as the target's own sign-in would refuse. |
+| `Auth.ReauthenticationRequired` (403) | The target demands a recent sign-in (a re-authentication window is set): no actor can act there while it is. |
+
+The token-exchange requests of an actor never count, at the rate limiter, on the budget its own
+application's sign-ins count on: each (actor, target) pair that is open has its own budget, the size of
+an application's, and every exchange whose `audience` names no application open to the actor shares
+one more budget of that size. So a delegation key used without any person's token cannot get the
+actor application's own people refused. The first exchange of each of the
+person's sessions into each target writes one audit row, `token.exchanged`, under the person and the
+target, naming the actor.
+
+*In code:* `Auth/Auth.Application/Features/Authentication/TokenExchange/TokenExchangeCommandHandler.cs`.
 
 ### Let a user create their organization from your application
 

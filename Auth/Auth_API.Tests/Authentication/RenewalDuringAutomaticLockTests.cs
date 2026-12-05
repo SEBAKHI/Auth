@@ -81,6 +81,8 @@ public class RenewalDuringAutomaticLockTests
         // The account bar of linked applications: an account that may no longer renew is shown
         // as signed out, as authorize would treat it.
         "GetAccountBarQueryHandler.cs",
+        // The token-exchange grant (OI-293): a person who may no longer renew is acted for nowhere.
+        "TokenExchangeCommandHandler.cs",
     ];
 
     [Fact]

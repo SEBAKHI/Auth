@@ -83,6 +83,9 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
                     services.AddRouting();
                     services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<ClassifyTokenClientQueryHandler>());
                     services.AddSingleton(_keys.Object);
+                    // The classifier reads them for a token exchange only (OI-293), never here.
+                    services.AddSingleton(new Mock<IApplicationRepository>(MockBehavior.Strict).Object);
+                    services.AddSingleton(new Mock<IApplicationDelegationGrantRepository>(MockBehavior.Strict).Object);
                     services.AddSingleton<IClientAssertionJtiStore>(_jtis);
                     services.AddSingleton<IClientAssertionVerifier>(new ClientAssertionVerifier(TimeProvider.System));
                     services.AddSingleton<Microsoft.Extensions.Options.IOptionsSnapshot<JwtSettings>>(TestHelpers.CreateOptions(new JwtSettings { Issuer = MachineCredentials.Issuer }));

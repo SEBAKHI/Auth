@@ -54,6 +54,36 @@ public interface IJwtTokenService
         TokenOrganization? organization = null);
 
     /// <summary>
+    /// Mints the token-exchange grant's access token (RFC 8693, OI-293): an application access
+    /// token exactly as <see cref="GenerateAccessToken"/> mints one for <paramref name="audience"/>
+    /// (no <c>amr</c> or <c>auth_time</c>), plus <c>act</c>, a JSON object whose one member
+    /// <c>sub</c> is <paramref name="actor"/> (RFC 8693 §4.1), and expiring at
+    /// <paramref name="expiresAtUtc"/> rather than after the configured lifetime.
+    /// </summary>
+    /// <param name="user">The person the token acts for.</param>
+    /// <param name="claims">The person's authority in <paramref name="audience"/>, from <see cref="ITokenClaimsResolver"/>.</param>
+    /// <param name="sessionId">The person's session in the acting application, written as <c>sid</c>.</param>
+    /// <param name="audience">The target application's code.</param>
+    /// <param name="scope">The granted scopes, space-delimited.</param>
+    /// <param name="actor">The acting application's code.</param>
+    /// <param name="expiresAtUtc">The token's <c>exp</c>; after now.</param>
+    string GenerateDelegatedAccessToken(
+        User user,
+        TokenClaims claims,
+        Guid sessionId,
+        string audience,
+        string scope,
+        string actor,
+        DateTime expiresAtUtc);
+
+    /// <summary>
+    /// The audience of the platform's own tokens as this service mints them, which is the value
+    /// the platform scheme validates them with: the startup value, whatever a saved setting not
+    /// yet applied says.
+    /// </summary>
+    string PlatformAudience { get; }
+
+    /// <summary>
     /// Mints a machine access token (OI-128) for the application whose code is
     /// <paramref name="clientId"/>: header <c>typ: at+jwt</c> (RFC 9068), RS256 under the same
     /// signing key as every other access token, and only the claims <c>iss</c>, <c>sub</c> and

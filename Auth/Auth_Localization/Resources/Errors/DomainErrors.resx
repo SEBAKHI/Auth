@@ -845,6 +845,9 @@
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>Only the 'code' response type is supported.</value>
   </data>
+  <data name="Auth.UnsupportedTokenType" xml:space="preserve">
+    <value>Only an access token can be exchanged, for an access token, and without an actor token.</value>
+  </data>
   <data name="Auth.InvalidRedirectUri" xml:space="preserve">
     <value>The redirect_uri is not registered for this application.</value>
   </data>

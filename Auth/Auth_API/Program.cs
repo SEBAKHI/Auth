@@ -1106,6 +1106,9 @@ builder.Services.AddScoped<Auth.Application.Features.Users.ResetUserTwoFactor.Tw
 // Scopes a token's roles and permissions to the application it is minted for,
 // on both the mint and the refresh path.
 builder.Services.AddScoped<ITokenClaimsResolver, TokenClaimsResolver>();
+// Whether a revocation reaches an access token (its jti, its session, the person's sign-out of
+// everything): one check for introspection and the token-exchange grant (OI-293).
+builder.Services.AddScoped<IAccessTokenRevocationCheck, AccessTokenRevocationCheck>();
 // Whether a platform administrator's token carries platform authority:
 // TwoFactor:EnforceForPlatformAdmins, read at every mint (sign-in and refresh),
 // so it is hot. The one decision both mint sites call.
@@ -1234,6 +1237,10 @@ builder.Services.AddSingleton(_ => new TokenAssertionFailureBudget(
 // Each verified client assertion counts on its application's budget once (OI-178);
 // a copy counts on its address.
 builder.Services.AddSingleton<TokenAssertionSightings>();
+
+// The token-exchange grant's audit keeps the first exchange of each session into each
+// application (OI-293); this process remembers which pairs it already audited.
+builder.Services.AddSingleton<Auth_API.Modules.AuditLog.TokenExchangeAuditRecord>();
 
 // S13 (BD6, RL1 "bot-fallback"): while the bot check cannot run, a sign-in, a code start or a
 // reset request goes on this many times per address and window. A policy with no endpoint: the

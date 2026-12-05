@@ -845,6 +845,9 @@
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>نوع الاستجابة المدعوم هو 'code' فقط.</value>
   </data>
+  <data name="Auth.UnsupportedTokenType" xml:space="preserve">
+    <value>لا يُبادَل إلا رمز وصول (access token)، برمز وصول، ومن دون رمز فاعل (actor token).</value>
+  </data>
   <data name="Auth.InvalidRedirectUri" xml:space="preserve">
     <value>عنوان إعادة التوجيه (redirect_uri) غير مسجّل لهذا التطبيق.</value>
   </data>

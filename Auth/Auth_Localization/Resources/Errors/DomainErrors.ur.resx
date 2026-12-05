@@ -843,6 +843,9 @@
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>صرف 'code' رسپانس ٹائپ معاون ہے۔</value>
   </data>
+  <data name="Auth.UnsupportedTokenType" xml:space="preserve">
+    <value>صرف ایکسیس ٹوکن (access token) کا تبادلہ ایکسیس ٹوکن سے ہو سکتا ہے، اور ایکٹر ٹوکن (actor token) کے بغیر۔</value>
+  </data>
   <data name="Auth.InvalidRedirectUri" xml:space="preserve">
     <value>redirect_uri اس ایپلیکیشن کے لیے رجسٹرڈ نہیں ہے۔</value>
   </data>

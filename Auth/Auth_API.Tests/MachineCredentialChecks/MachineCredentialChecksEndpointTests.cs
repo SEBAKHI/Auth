@@ -8,6 +8,7 @@ using Asp.Versioning;
 using Auth.Application.Behaviors;
 using Auth.Application.Configuration;
 using Auth.Application.Features.ApiKeys.ValidateApiKey;
+using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
@@ -111,6 +112,8 @@ public sealed class MachineCredentialChecksEndpointTests : IAsyncLifetime
                     services.AddSingleton(_refreshTokens.Object);
                     services.AddSingleton(_hasher.Object);
                     services.AddSingleton(_blacklist.Object);
+                    // Introspection asks the one revocation check (OI-293), over the same store.
+                    services.AddScoped<IAccessTokenRevocationCheck, AccessTokenRevocationCheck>();
                     services.AddSingleton(_users.Object);
                     services.AddSingleton<ICredentialHasher>(_credentialHasher);
                     services.AddRateLimiter(options => options.AddPolicy(ApplicationReadClassificationMiddleware.CredentialCheckPolicyName,

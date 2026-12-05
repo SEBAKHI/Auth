@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Features.Authentication.IntrospectToken;
 using Auth.Application.Features.MachineCredentialChecks;
 using Auth.Domain.Constants;
@@ -42,7 +43,7 @@ public sealed class IntrospectTokenQueryHandlerHorizonTests : IDisposable
         _handler = new IntrospectTokenQueryHandler(
             new ApplicationAccessTokenValidator(_tokens.UserInfoParameters),
             _applications.Object,
-            _blacklist,
+            new AccessTokenRevocationCheck(_blacklist),
             new Mock<IRefreshTokenRepository>().Object,
             new FakeCredentialHasher(),
             NullLogger<IntrospectTokenQueryHandler>.Instance);

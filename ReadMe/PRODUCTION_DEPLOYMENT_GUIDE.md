@@ -4736,12 +4736,21 @@ redeployed with the columns in place; it does not read them.
 
 ---
 
-## W. Delegated access between applications (OI-293 Part 2)
+## W. Delegated access between applications (OI-293 Parts 2 and 3)
 
 The set-up of delegated access (OAuth token exchange, RFC 8693): a key purpose **Delegation**, and one
-table of pairs saying which application is open to which actor application. The token-exchange grant
-is not part of this release, so nothing can act for anyone yet. Details for application developers:
-`ReadMe/APPLICATION_INTEGRATION_GUIDE.md`, «Delegated access».
+table of pairs saying which application is open to which actor application (Part 2); then the
+token-exchange grant itself (Part 3). Details for application developers:
+`ReadMe/APPLICATION_INTEGRATION_GUIDE.md`, «Delegated access» and «The token-exchange grant».
+
+* **The token-exchange grant (Part 3): the Auth API, then the console.** No DACPAC, no setting, no
+  gateway change. Deploy the Auth API after Part 2's DACPAC is in place (its table is what the grant
+  reads), then the console, which carries one audit label: until it is deployed, `token.exchanged`
+  rows show their raw code and are missing from the audit log's action filter. Discovery then lists
+  `urn:ietf:params:oauth:grant-type:token-exchange`. Nothing changes until an application holds a
+  delegation key and another application is opened to it; to stop every exchange at once, revoke the
+  delegation keys (or close the switches): the next exchange is refused, and a token already issued
+  ends within 5 minutes.
 
 * **The schema:** one new table, `ApplicationDelegationGrants` (`TargetApplicationId`,
   `ActorApplicationId`, `CreatedAt`, `CreatedBy`; primary key on the pair; two foreign keys to

@@ -1681,6 +1681,7 @@ export const fr: TranslationResources = {
         "Avis de politique de confidentialité envoyé",
       systemRetentionSweep: "Balayage de conservation des données exécuté",
       registrationStarted: "Inscription commencée",
+      tokenExchanged: "Une autre application a agi pour l'utilisateur (échange de jetons)",
     },
   },
   auditCatalog: {

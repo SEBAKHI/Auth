@@ -71,7 +71,7 @@ public class GetDiscoveryDocumentQueryHandler
                 JwtClaimNames.Picture, JwtClaimNames.EmailVerified, JwtClaimNames.PhoneNumber,
                 JwtClaimNames.PhoneNumberVerified
             ],
-            GrantTypesSupported = ["authorization_code", "refresh_token", "client_credentials"],
+            GrantTypesSupported = ["authorization_code", "refresh_token", "client_credentials", TokenExchangeGrant.GrantType],
             CodeChallengeMethodsSupported = ["S256"],
             // "create": OIDC Initiating User Registration 1.0 — registration
             // instead of sign-in when the browser has no session.

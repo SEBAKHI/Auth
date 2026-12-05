@@ -10,7 +10,10 @@ namespace Auth_API.Common.Middleware;
 /// <summary>
 /// Decides, before the rate limiter, which budget a token request counts in (OI-178): its
 /// application's, when the request carries a client assertion that verifies; its address's
-/// otherwise. Runs only on endpoints marked <see cref="ClassifiesTokenClientAttribute"/>.
+/// otherwise. A token exchange never counts on its application's own budget (OI-293): on its
+/// pair's when its first <c>audience</c> names an application open to the verified actor,
+/// otherwise on the actor's one budget of exchanges nobody opened. Runs only on endpoints marked
+/// <see cref="ClassifiesTokenClientAttribute"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -107,7 +110,8 @@ public sealed class TokenClientClassificationMiddleware
         try
         {
             var verified = await sender.Send(
-                new ClassifyTokenClientQuery(Field("grant_type"), assertionType, assertion, Field("client_id"), ClientIpResolver.Resolve(context)),
+                new ClassifyTokenClientQuery(
+                    Field("grant_type"), assertionType, assertion, Field("client_id"), ClientIpResolver.Resolve(context), Field("audience")),
                 context.RequestAborted);
             if (verified.IsError)
             {
@@ -121,7 +125,9 @@ public sealed class TokenClientClassificationMiddleware
             }
 
             reachedApplication = true;
-            return TokenRequestClass.ForApplication(client.ApplicationId);
+            return client.IsDelegation
+                ? TokenRequestClass.ForDelegation(client.ApplicationId, client.DelegationTargetId)
+                : TokenRequestClass.ForApplication(client.ApplicationId);
         }
         finally
         {

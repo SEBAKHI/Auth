@@ -1640,6 +1640,7 @@ export const fa: TranslationResources = {
       systemPolicyNotificationSent: "ارسال اطلاعیهٔ سیاست حریم خصوصی",
       systemRetentionSweep: "اجرای پاک‌سازی نگهداشت داده",
       registrationStarted: "ثبت‌نام آغاز شد",
+      tokenExchanged: "برنامهٔ دیگری از طرف کاربر عمل کرد (تبادل توکن)",
     },
   },
   auditCatalog: {

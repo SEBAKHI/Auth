@@ -205,4 +205,11 @@ public static class JwtClaimNames
     /// <see cref="BackchannelLogoutTokens.EventType"/> (OpenID Connect Back-Channel Logout 1.0 §2.4).
     /// </summary>
     public const string Events = "events";
+
+    /// <summary>
+    /// Actor: the party acting for the token's subject, a JSON object whose <c>sub</c> names it
+    /// (RFC 8693 §4.1). Only a token the token-exchange grant issued carries it, naming the
+    /// application whose server acts for the person (OI-293).
+    /// </summary>
+    public const string Act = "act";
 }

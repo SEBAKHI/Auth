@@ -644,6 +644,12 @@
       "pointer": null
     },
     {
+      "code": "Auth.UnsupportedTokenType",
+      "status": 400,
+      "source": "catalog",
+      "pointer": null
+    },
+    {
       "code": "BotDefense.TestingKeyInProduction",
       "status": 400,
       "source": "catalog",

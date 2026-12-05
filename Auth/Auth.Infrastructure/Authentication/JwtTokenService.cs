@@ -63,6 +63,9 @@ public class JwtTokenService : IJwtTokenService, IDisposable
     public ISigningKeyMaterial SigningKeys { get; }
 
     /// <inheritdoc />
+    public string PlatformAudience => _settings.Audience;
+
+    /// <inheritdoc />
     public string GenerateAccessToken(
         User user,
         IEnumerable<string> permissions,
@@ -72,7 +75,50 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         IEnumerable<(Guid OrganizationId, string Code)>? organizationPermissions = null,
         string? audience = null,
         string? scope = null,
-        TokenOrganization? organization = null)
+        TokenOrganization? organization = null) =>
+        // Lifetime is read live so a settings change applies to the next issued token without a
+        // restart.
+        MintAccessToken(
+            user, permissions, roles, authentication, sessionId, organizationPermissions, audience, scope, organization,
+            actor: null,
+            expiresAtUtc: DateTime.UtcNow.Add((_liveSettings?.CurrentValue ?? _settings).AccessTokenLifetime));
+
+    /// <inheritdoc />
+    public string GenerateDelegatedAccessToken(
+        User user,
+        TokenClaims claims,
+        Guid sessionId,
+        string audience,
+        string scope,
+        string actor,
+        DateTime expiresAtUtc)
+    {
+        ArgumentNullException.ThrowIfNull(claims);
+        ArgumentException.ThrowIfNullOrWhiteSpace(audience);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+
+        return MintAccessToken(
+            user, claims.Permissions, claims.RoleCodes, AccessTokenAuthentication.Unrecorded, sessionId,
+            claims.OrganizationPermissions, audience, scope, claims.Organization, actor, expiresAtUtc);
+    }
+
+    /// <summary>
+    /// The one mint of every user access token: <see cref="GenerateAccessToken"/> and
+    /// <see cref="GenerateDelegatedAccessToken"/> differ only in <paramref name="actor"/> and in
+    /// where <paramref name="expiresAtUtc"/> comes from.
+    /// </summary>
+    private string MintAccessToken(
+        User user,
+        IEnumerable<string> permissions,
+        IEnumerable<string> roles,
+        AccessTokenAuthentication authentication,
+        Guid? sessionId,
+        IEnumerable<(Guid OrganizationId, string Code)>? organizationPermissions,
+        string? audience,
+        string? scope,
+        TokenOrganization? organization,
+        string? actor,
+        DateTime expiresAtUtc)
     {
         var claims = new List<Claim>
         {
@@ -161,13 +207,11 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims),
-            Claims = AuthenticationClaims(authentication),
-            // Lifetime is read live so a settings change applies to the next
-            // issued token without a restart. Issuer/audience stay on the
-            // startup snapshot: validation captured them at boot, and issuing
-            // with newer values would break every new token. The key is the
-            // key set's current one at this moment (S12).
-            Expires = DateTime.UtcNow.Add((_liveSettings?.CurrentValue ?? _settings).AccessTokenLifetime),
+            Claims = PayloadClaims(authentication, actor),
+            // Issuer/audience stay on the startup snapshot: validation captured
+            // them at boot, and issuing with newer values would break every new
+            // token. The key is the key set's current one at this moment (S12).
+            Expires = expiresAtUtc,
             NotBefore = DateTime.UtcNow,
             IssuedAt = DateTime.UtcNow,
             Issuer = _settings.Issuer,
@@ -251,6 +295,25 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         // As for the machine token: the JSON handler writes typ from the descriptor, and with
         // default times off exactly iat and exp, no nbf.
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
+    }
+
+    /// <summary>
+    /// The access token's payload members that are not plain strings: <see cref="AuthenticationClaims"/>,
+    /// and <c>act</c> when an actor is named (RFC 8693 §4.1: a JSON object whose <c>sub</c> names
+    /// the acting party; through the payload dictionary, as <c>amr</c>, because a subject
+    /// <see cref="Claim"/> would serialize as a string). Null when there are none.
+    /// </summary>
+    private static Dictionary<string, object>? PayloadClaims(AccessTokenAuthentication authentication, string? actor)
+    {
+        var claims = AuthenticationClaims(authentication);
+        if (string.IsNullOrEmpty(actor))
+        {
+            return claims;
+        }
+
+        claims ??= [];
+        claims[JwtClaimNames.Act] = new Dictionary<string, object> { [JwtClaimNames.Subject] = actor };
+        return claims;
     }
 
     /// <summary>
