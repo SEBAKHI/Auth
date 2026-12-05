@@ -177,14 +177,25 @@ function Consent({
         {stateQuery.isPending ? (
           <Skeleton className="h-40 w-full" />
         ) : stateQuery.isError || !state ? (
-          // Broken, or refused by policy: say which, and keep the way back to the program.
+          // Broken, or refused by policy: say which, offer to ask again (a passing failure, such as
+          // a dropped connection, needs no reload by hand), and keep the way back to the program.
           <>
             <Alert variant="destructive">
               <AlertDescription>
                 {getErrorFeedback(stateQuery.error).description}
               </AlertDescription>
             </Alert>
-            {refuseButton}
+            <div className="flex flex-col gap-2">
+              <Button
+                className="w-full"
+                disabled={pending !== null || stateQuery.isFetching}
+                onClick={() => void stateQuery.refetch()}
+              >
+                {stateQuery.isFetching ? <Spinner data-icon="inline-start" /> : null}
+                {t("common.retry")}
+              </Button>
+              {refuseButton}
+            </div>
           </>
         ) : (
           <>

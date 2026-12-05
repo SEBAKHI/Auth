@@ -19,6 +19,8 @@ public class DelegationConsentDomainTests
     [InlineData("http://127.0.0.1/cb", "http://127.0.0.1")]
     [InlineData("http://[::1]:8080/cb", "http://[::1]:8080")]
     [InlineData("https://user:secret@app.example.com/cb", "https://app.example.com")]
+    // REVIEW 196 F7: an internationalized host stays in its ASCII (punycode) form, as registered.
+    [InlineData("https://xn--bcher-kva.example/cb", "https://xn--bcher-kva.example")]
     public void TryFrom_KeepsSchemeHostAndANonDefaultPort_InLowerCase(string redirectUri, string expected)
     {
         RedirectOrigin.TryFrom(redirectUri, out var origin).Should().BeTrue();

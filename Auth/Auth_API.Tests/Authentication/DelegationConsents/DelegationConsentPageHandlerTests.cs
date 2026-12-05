@@ -60,6 +60,7 @@ public class DelegationConsentPageHandlerTests
         _keys.MapAll(value => $"hash:{value}");
         _user = TestHelpers.CreateUser(email: "person@example.com");
         _application = TestHelpers.CreateApplication(code: ClientId, name: "Assistant");
+        _application.LoadRedirectUris([RedirectUri]);
         // Signed in five minutes ago: well inside the browser session's idle limit (30 minutes by
         // default), so the session is live and every "sign in first" below is the rule's answer.
         _session = SessionCreatedAt(_clock.UtcNow.AddMinutes(-5));
@@ -269,8 +270,10 @@ public class DelegationConsentPageHandlerTests
     }
 
     [Fact]
-    public async Task ASignInOlderThanTheRequestsMaxAge_AnswersSignIn()
+    public async Task ASignInOlderThanTheRequestsMaxAge_MayStillAgree()
     {
+        // Whoever starts a request chooses max_age, so it guards nothing here; authorize applies it
+        // again on the resume, before any code (REVIEW 196 F2).
         var stored = AuthorizationRequest.Create(
             _keys.Of(_handle), _application.Id, ClientId, "code", RedirectUri, new string('a', 43), "S256",
             "xyz", null, maxAge: 60, "openid", createOrganization: false, TimeSpan.FromMinutes(10), _clock.UtcNow.AddMinutes(-1));
@@ -278,8 +281,27 @@ public class DelegationConsentPageHandlerTests
             .Setup(r => r.GetLiveByHandleHashAsync(It.IsAny<CredentialHashCandidates>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
 
+        (await BothAnswer()).Should().Be((false, false));
+        _written.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ForARequestWhoseRedirectUriIsNoLongerRegistered_BothAnswerSignIn_AndNothingIsWritten()
+    {
+        // An administrator removed the address after the request was stored (REVIEW 196 F3).
+        _application.LoadRedirectUris(["https://other.example.com/cb"]);
+
         (await BothAnswer()).Should().Be((true, true));
         NothingWritten();
+    }
+
+    [Fact]
+    public async Task ARequestThroughAServerSideRedirectUri_IsStillRegistered()
+    {
+        _application.LoadRedirectUris([]);
+        _application.LoadConfidentialRedirectUris([RedirectUri]);
+
+        (await BothAnswer()).Should().Be((false, false));
     }
 
     [Fact]

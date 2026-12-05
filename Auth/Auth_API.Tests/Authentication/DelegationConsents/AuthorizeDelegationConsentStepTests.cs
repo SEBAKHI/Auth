@@ -256,6 +256,41 @@ public class AuthorizeDelegationConsentStepTests
     }
 
     [Fact]
+    public async Task TheConsentStep_ComesAfterTheApplicationsFreshnessDemand()
+    {
+        // REVIEW 196 F4: a session older than the application's window signs in again before
+        // anything about delegation is read (the consent store is strict: a read fails this test).
+        IsAnActor();
+        _application.LoadReauthenticationMaxAge(1);
+        _clock.Advance(TimeSpan.FromMinutes(2));
+
+        var result = await Handler().Handle(Command(), CancellationToken.None);
+
+        PathOf(result.Value.RedirectUrl).Should().Be($"{Accounts}/login");
+        _grants.Verify(r => r.FindActorCodeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _issued.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AResumeWhoseSessionIsOlderThanTheStoredMaxAge_SignsInAgain_EvenWithTheAgreement()
+    {
+        // REVIEW 196 F2: the consent page does not apply the request's max_age; authorize does, on
+        // the resume, before any code.
+        IsAnActor();
+        AgreedThrough("https://app.example.com");
+        var handle = RandomNumberGenerator.GetHexString(64, lowercase: true);
+        _store.Rows.Add(AuthorizationRequest.Create(
+            _keys.Of(handle), _application.Id, ClientId, "code", RedirectUri, Challenge, "S256",
+            "xyz", null, maxAge: 60, "openid", createOrganization: false, TimeSpan.FromMinutes(10), _clock.UtcNow));
+        _clock.Advance(TimeSpan.FromMinutes(2));
+
+        var resumed = await Handler().Handle(Resume(handle), CancellationToken.None);
+
+        PathOf(resumed.Value.RedirectUrl).Should().Be($"{Accounts}/login");
+        _issued.Should().BeEmpty("the session is older than the request's max_age");
+    }
+
+    [Fact]
     public async Task AfterAgreeing_TheResumeOfTheSameHandle_IssuesTheCode()
     {
         IsAnActor();

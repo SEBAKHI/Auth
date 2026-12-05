@@ -4800,7 +4800,10 @@ removes nothing. Every person who already received the role keeps it until it is
 one by one (Users page, the person's roles): IAM has no bulk removal. They are the `role.assigned`
 audit rows assigned by the system account for that application, and that application's rows in
 `ApplicationDefaultRoleGrants`. The previous Auth API can be redeployed with the column, the table and
-its index in place; it never reads them.
+its index in place; it never reads them. Before running it, empty the table
+(`DELETE FROM [dbo].[ApplicationDefaultRoleGrants]`): its account deletion does not know the table,
+and a remaining row blocks deleting that person. The roles already given stay; only the record of the
+handout goes, so a person may receive the default role again after the next upgrade.
 
 ---
 
@@ -4835,8 +4838,11 @@ page `/delegation-consent`, and the token exchange refuses a person who never ag
   at the exchange with `Auth.DelegationConsentRequired` until they sign in again and agree.
 
 **Rollback:** revoke the application's delegation keys: it then asks nothing and can exchange nothing.
-The previous Auth API, accounts app and console can be redeployed with the table in place; they never
-read it. Agreements already given stay in the table until the person's account is deleted.
+Revoke every delegation key **before** redeploying a previous Auth API: a previous API has no consent
+step and acts for people without asking. Before running a previous Auth API, also empty the table
+(`DELETE FROM [dbo].[DelegationConsents]`): its account deletion does not know the table, and a
+remaining row blocks deleting that person. People are asked again after the next upgrade. The previous
+accounts app and console can be redeployed with the table in place; they never read it.
 
 ---
 

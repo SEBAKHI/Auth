@@ -30,13 +30,16 @@ public sealed record DelegationConsentSubject(User User, AppEntity Application, 
 /// Bound to the running request (plan §6 case 10): a well-formed handle of a live request of this
 /// client is required, without the organization step's leniency
 /// (<see cref="PendingRequestHandleRule.Required"/>). Then everything authorize checked before it
-/// sent the person here: the application is active; the session meets its demands (its two-step
-/// requirement under <c>Enforce</c>, its re-authentication window and the request's
-/// <c>max_age</c>), before its admission is read, so a stolen one-factor or stale cookie learns
-/// nothing and writes nothing (D-T3 A); it admits the person; it acts for its users. The page, its
-/// targets and the fact that the application acts for its users are shown only to a person it
-/// admits. Any refusal is the page's 401, whose sign-in path brings the same request back to
-/// authorize, which decides again.
+/// sent the person here: the application is active and still registers the request's redirect
+/// URI; the session meets the application's demands (its two-step requirement under
+/// <c>Enforce</c>, its re-authentication window), before its admission is read, so a stolen
+/// one-factor or stale cookie learns nothing and writes nothing (D-T3 A); it admits the person; it
+/// acts for its users. The request's own <c>max_age</c> is not applied here: whoever starts a
+/// request chooses it, so it protects nothing on this page, and authorize applies it again on the
+/// resume before any code, while a small one would send an honest reader back to sign in on every
+/// click. The page, its targets and the fact that the application acts for its users are shown only
+/// to a person it admits. Any refusal is the page's 401, whose sign-in path brings the same request
+/// back to authorize, which decides again.
 /// </remarks>
 public class DelegationConsentPage
 {
@@ -99,6 +102,18 @@ public class DelegationConsentPage
             return null;
         }
 
+        // A request stored before an administrator removed its address stays live for its lifetime;
+        // authorize refuses it on the resume, and the page agrees to nothing for it either: a row
+        // has no withdrawal, and would apply silently if the address came back.
+        if (!application.IsRedirectUriAllowed(stored.RedirectUri) &&
+            !application.IsConfidentialRedirectUriAllowed(stored.RedirectUri))
+        {
+            _logger.LogInformation(
+                "{Step} for client {ClientId} refused: pending request {AuthorizationRequestId} names a redirect URI the application no longer registers",
+                Step, clientId, stored.Id);
+            return null;
+        }
+
         // The application's demands on the session, before its admission is read, as authorize
         // applies them before the consent step (D-T3 A). Under Monitor the two steps only log, there.
         var secondStep = await _applicationMfaPolicy.EvaluateAsync(
@@ -113,10 +128,10 @@ public class DelegationConsentPage
         }
 
         if (SessionFreshness.IsTooOld(
-                step.Session.CreatedAt, _clock.GetUtcNow().UtcDateTime, application.ReauthenticationMaxAgeMinutes, stored.MaxAge))
+                step.Session.CreatedAt, _clock.GetUtcNow().UtcDateTime, application.ReauthenticationMaxAgeMinutes, maxAgeSeconds: null))
         {
             _logger.LogInformation(
-                "{Step} for client {ClientId} refused: the sign-in of user {UserId} is older than the application or the request allows",
+                "{Step} for client {ClientId} refused: the sign-in of user {UserId} is older than the application's re-authentication window",
                 Step, clientId, user.Id);
             return null;
         }

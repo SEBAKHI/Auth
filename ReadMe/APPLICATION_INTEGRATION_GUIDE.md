@@ -829,10 +829,13 @@ either.
   the applications listed (those open to the actor that the person may use), that applications
   opened to it later are included without asking again, and that asking before each change or
   deletion is the program's duty, which this server does not check. It cannot be framed, and it
-  answers only the sign-in authorize itself would accept for this request (the application's
-  two-step requirement, its re-authentication window, `max_age`); anything else signs in again.
+  answers only a sign-in that meets the application's own demands (its two-step requirement, its
+  re-authentication window) for a redirect URI the application still registers; anything else
+  signs in again. The request's `max_age` is applied by authorize when the request resumes,
+  before the code.
 - **Allow** keeps the agreement (once; audit action `delegation.consent.granted`, under the person)
-  and the request goes on to the code. **Don't allow** ends the request: the program receives
+  and the request goes on (to the organization step when the application asks for one, then to
+  the code). **Don't allow** ends the request: the program receives
   `error=access_denied`. Nothing withdraws an agreement yet; deleting the account removes it.
 - **People signed in before the application held a delegation key** never saw the page. Nobody is
   signed out when a key is created: the token exchange refuses such a person with

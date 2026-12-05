@@ -249,6 +249,24 @@ describe("the consent page", () => {
     expect(screen.queryByRole("button", { name: "Allow" })).toBeNull()
   })
 
+  it("after a passing failure, Retry asks again and the page then shows the program", async () => {
+    // REVIEW 196 F6: no reload by hand.
+    let calls = 0
+    get.mockImplementation((path: string) => {
+      if (path !== "/api/v1/Auth/delegation-consent") return new Promise(() => {})
+      calls += 1
+      return calls === 1 ? refused(500, "Http.Unexpected") : ok(STATE)
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole("button", { name: "Retry" }))
+
+    expect(await screen.findByTestId("program-origin")).toHaveTextContent("https://chat.example.com")
+    expect(calls).toBe(2)
+    expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled()
+  })
+
   it.each([
     ["no request at all", ""],
     ["a legacy authorize address", `?returnTo=${encodeURIComponent(`${API_BASE_URL}/api/v1/auth/authorize?client_id=MCP`)}`],
