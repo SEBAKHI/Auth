@@ -920,6 +920,7 @@ builder.Services.AddScoped<Auth.Application.Common.PlatformGrantFactorGuard>();
 builder.Services.AddScoped<Auth.Application.Common.ApplicationRoleUsabilityCheck>();
 builder.Services.AddScoped<Auth.Application.Common.OrganizationCreatorRoleCheck>();
 // The default role for new members (OI-293 P3): both grants that let a person enter an application call it.
+builder.Services.AddScoped<Auth.Application.Interfaces.IDefaultMemberRoleGranter, Auth.Application.Common.DefaultMemberRoleGranter>();
 builder.Services.AddScoped<Auth.Application.Features.Organizations.OrganizationSetup.OrganizationSetupSession>();
 builder.Services.AddScoped<Auth.Application.Features.AccountDeletion.Common.DeletionOtpService>();
 // Step-up confirmation behind every destructive secret operation.

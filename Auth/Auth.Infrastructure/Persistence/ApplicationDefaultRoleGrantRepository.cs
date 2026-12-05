@@ -41,9 +41,7 @@ public class ApplicationDefaultRoleGrantRepository : IApplicationDefaultRoleGran
             BEGIN
                 INSERT INTO [dbo].[ApplicationDefaultRoleGrants] ([ApplicationId], [UserId], [RoleId], [GrantedAt])
                 VALUES (@ApplicationId, @UserId, @RoleId, @Now);
-            END
-            ELSE
-            BEGIN
+
                 IF EXISTS (
                     SELECT 1 FROM [dbo].[UserRoles] WITH (UPDLOCK, HOLDLOCK)
                     WHERE [UserId] = @UserId
