@@ -50,7 +50,7 @@ public class OrganizationCreationSettingsTests
         new Mock<ICredentialRevocationService>().Object,
         Mock.Of<IAuthorizationCodeRepository>(),
         ApplicationTestImages.Composer(),
-        new OrganizationCreatorRoleCheck(_roles.Object, _permissions.Object),
+        new ApplicationRoleUsabilityCheck(_roles.Object, _permissions.Object),
         new PermissionGrantGuard(_permissions.Object),
         ApplicationTestImages.Guard(new Mock<IUploadedImageRepository>()),
         Mock.Of<MediatR.IPublisher>(),

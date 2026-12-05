@@ -25,7 +25,7 @@ public class UserRoleWritersGuardTests
     /// <c>\bUserRole</c> leaves out <c>OrganizationUserRole</c>, a different table.
     /// </summary>
     private static readonly Regex RoleWrite = new(
-        @"\bUserRole\.Create\s*\(|\.\s*AssignToUserAsync\s*\(|\.\s*AssignRoleAsync\s*\(");
+        @"\bUserRole\.Create\s*\(|\.\s*AssignToUserAsync\s*\(|\.\s*AssignRoleAsync\s*\(|\.\s*GrantOnceAsync\s*\(");
 
     /// <summary>
     /// A statement that inserts, updates or merges rows of [dbo].[UserRoles], the
@@ -46,12 +46,16 @@ public class UserRoleWritersGuardTests
             "POST users/{id}/roles: PermissionGrantGuard (no amplification) and PlatformGrantFactorGuard run before the write (pinned below)"),
         ["GrantApplicationAccessCommandHandler.cs"] = (2,
             "the invitation's role is scoped to its own application, a non-nullable id, so it never writes platform scope (pinned below)"),
+        ["DefaultMemberRoleGranter.cs"] = (1,
+            "OI-293 P3: the application's own default role, checked usable at use and guarded against the saver at save, always scoped to the application (pinned below)"),
     };
 
     private static readonly Dictionary<string, (int Statements, string Reason)> RoleRowStatements = new()
     {
         ["RoleRepository.cs"] = (2, "AssignToUserAsync's update-or-insert: what the two writers above call"),
         ["UserRepository.cs"] = (1, "AssignRoleAsync: no production caller; a new caller fails the writer list above"),
+        ["ApplicationDefaultRoleGrantRepository.cs"] = (2,
+            "GrantOnceAsync's re-activate-or-insert, always at @ApplicationId: what the default role's grant above calls"),
     };
 
     private static Dictionary<string, int> CountPerFile(Regex pattern) =>
@@ -105,6 +109,23 @@ public class UserRoleWritersGuardTests
                 .Min();
             firstCall.Should().BeLessThan(write, $"{guard} decides before the role is written");
         }
+    }
+
+    [Fact]
+    public void DefaultMemberRole_ChecksTheRoleBeforeItWrites_AndWritesAtItsApplicationOnly()
+    {
+        var granter = Source("DefaultMemberRoleGranter.cs");
+        var check = granter.IndexOf("_roleUsability.GetUsableRoleAsync(application.Id, roleId", StringComparison.Ordinal);
+        var write = granter.IndexOf(".GrantOnceAsync(", StringComparison.Ordinal);
+
+        check.Should().BePositive("the role is re-checked at use: this application's, active, carrying a permission");
+        write.Should().BeGreaterThan(check, "the check decides before the role is written");
+        Regex.IsMatch(granter[write..], @"^\.GrantOnceAsync\(\s*application\.Id,\s*userId,\s*roleId,\s*WellKnownUserIds\.System,")
+            .Should().BeTrue("the role is written at the application the person enters, by the system account");
+
+        var repository = Source("ApplicationDefaultRoleGrantRepository.cs");
+        Regex.Matches(repository, @"\bINSERT\s+INTO\s+\[dbo\]\.\[UserRoles\][^;]*VALUES\s*\(\s*@UserId,\s*@RoleId,\s*@ApplicationId,").Count
+            .Should().Be(1, "the inserted row is scoped to the application, never NULL (platform)");
     }
 
     [Fact]

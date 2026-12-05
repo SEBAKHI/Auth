@@ -144,6 +144,12 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             return ApplicationErrors.OrganizationCreatorRoleInvalid;
         }
 
+        // The default role for members (OI-293 P3) likewise: none of the application's roles exists yet.
+        if (request.DefaultMemberRoleId is Guid defaultRoleId && defaultRoleId != Guid.Empty)
+        {
+            return ApplicationErrors.DefaultMemberRoleInvalid;
+        }
+
         // Last before the write, so a request refused above claims nothing.
         // Each slot is claimed on its own: a new upload key must be the actor's.
         foreach (var incoming in new[] { request.LogoUrl, request.LogoUrlDark })
@@ -226,6 +232,7 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             // application's roles, and none exists before the application does.
             AllowOrganizationCreation = application.AllowOrganizationCreation,
             OrganizationCreatorRoleId = application.OrganizationCreatorRoleId,
+            DefaultMemberRoleId = application.DefaultMemberRoleId,
             ThemeEnabled = application.ThemeEnabled,
             Theme = PlatformThemeDto.FromOrNull(application.Theme),
             LogoHeightPx = application.LogoHeight?.Px,

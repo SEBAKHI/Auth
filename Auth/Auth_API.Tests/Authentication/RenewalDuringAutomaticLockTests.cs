@@ -123,7 +123,7 @@ public class RenewalDuringAutomaticLockTests
         users.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
         var session = new OrganizationSetupSession(
             TestIdpSessions.Reader(sessions, keys), keys, users.Object, new Mock<IApplicationRepository>().Object,
-            new OrganizationCreatorRoleCheck(new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object),
+            new OrganizationCreatorRoleCheck(new ApplicationRoleUsabilityCheck(new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
             new Mock<IAuthorizationRequestRepository>().Object,
             TestHelpers.CreateOptions(new IdentityProviderSettings()),
             TimeProvider.System,

@@ -39,7 +39,7 @@ public class RestrictedApplicationGuardTests
         _credentialRevocationMock.Object,
         Mock.Of<IAuthorizationCodeRepository>(),
         ApplicationTestImages.Composer(),
-        new Auth.Application.Common.OrganizationCreatorRoleCheck(
+        new Auth.Application.Common.ApplicationRoleUsabilityCheck(
             new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object),
         new Auth.Application.Common.PermissionGrantGuard(new Mock<IPermissionRepository>().Object),
         ApplicationTestImages.Guard(new Mock<IUploadedImageRepository>()),

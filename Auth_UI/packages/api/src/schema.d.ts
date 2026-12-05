@@ -20200,6 +20200,8 @@ export interface components {
             allowOrganizationCreation?: boolean;
             /** Format: uuid */
             organizationCreatorRoleId?: null | string;
+            /** Format: uuid */
+            defaultMemberRoleId?: null | string;
             themeEnabled?: boolean;
             theme?: null | components["schemas"]["PlatformThemeDto"];
             /** Format: int32 */
@@ -20489,6 +20491,8 @@ export interface components {
             initiateLoginUri?: null | string;
             backchannelLogoutUri?: null | string;
             resourceUri?: null | string;
+            /** Format: uuid */
+            defaultMemberRoleId?: null | string;
         };
         CreateLoginDesignRequest: {
             name: string;
@@ -22681,6 +22685,8 @@ export interface components {
             initiateLoginUri?: null | string;
             backchannelLogoutUri?: null | string;
             resourceUri?: null | string;
+            /** Format: uuid */
+            defaultMemberRoleId?: null | string;
         };
         UpdateHiddenLanguagesRequest: {
             hiddenLanguages: null | string[];

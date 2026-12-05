@@ -259,6 +259,7 @@ export const ar: TranslationResources = {
     oldValues: "القيم القديمة",
     organization: "المنظمة",
     organizationCreatorRoleId: "دور المُنشئ",
+    defaultMemberRoleId: "الدور الافتراضي للأعضاء",
     organizationId: "معرّف المنظمة",
     organizationIsActive: "المنظمة نشطة",
     organizationLogoUrl: "شعار المنظمة",
@@ -1130,6 +1131,11 @@ export const ar: TranslationResources = {
     organizationCreatorRoleHint:
       "دورٌ من أدوار هذا التطبيق يناله المستخدم في المنظمة التي يُنشئها. يجب أن يكون نشطًا ويحمل صلاحية واحدة على الأقل، وأن تملك أنت كلّ صلاحية يحملها.",
     organizationCreatorRolePlaceholder: "اختر دورًا",
+    defaultMemberRole: "الدور الافتراضي للأعضاء",
+    defaultMemberRoleHint:
+      "يحصل كل شخص على هذا الدور مرّة واحدة، في المرّة التالية التي يدخل فيها هذا التطبيق وهو مفتوح للجميع، ومنهم من استخدمه من قبل. ومن حصل عليه مرّة، فإزالته عنه تبقيه مُزالًا، وتغيير الدور الافتراضي لاحقًا لا يصل إلا إلى من لم يحصل على دور بعد. ويحصل عليه كل من يستطيع إنشاء حساب، ومنهم الغرباء، فاختر دورًا محدود الصلاحيات. ويجب أن يكون نشطًا ويحمل صلاحية واحدة على الأقل، وأن تملك أنت كل صلاحية يحملها.",
+    defaultMemberRoleHintRestricted:
+      "يُمنح فقط ما دام هذا التطبيق مفتوحًا للجميع: عندها يحصل عليه كل شخص مرّة واحدة في دخوله التالي. يمكنك اختياره الآن قبل فتح التطبيق. ويجب أن يكون نشطًا ويحمل صلاحية واحدة على الأقل، وأن تملك أنت كل صلاحية يحملها. ويجب أن يملكها كذلك من يفتح التطبيق للجميع.",
     roles: "الأدوار",
     permissions: "الصلاحيات",
     deleteTitle: "حذف التطبيق",
@@ -1615,6 +1621,8 @@ export const ar: TranslationResources = {
         "تغيير اشتراط المصادقة الثنائية لتطبيق",
       applicationDelegationOpened: "فُتح التطبيق للوصول المفوَّض",
       applicationDelegationClosed: "أُغلق التطبيق أمام الوصول المفوَّض",
+      applicationDefaultMemberRoleChanged:
+        "تغيّر الدور الافتراضي لأعضاء التطبيق",
       organizationOwnershipTransferInitiated: "بدء نقل ملكية مؤسسة",
       organizationOwnershipTransferred: "نقل ملكية مؤسسة",
       organizationProvisionedForApplication: "إعداد مؤسسة من تطبيق",

@@ -339,7 +339,7 @@ public class UpdateApplicationCommandHandlerTests
             _credentialRevocationMock.Object,
             Mock.Of<IAuthorizationCodeRepository>(),
             ApplicationTestImages.Composer(),
-            new Auth.Application.Common.OrganizationCreatorRoleCheck(
+            new Auth.Application.Common.ApplicationRoleUsabilityCheck(
                 _roleRepositoryMock.Object, _permissionRepositoryMock.Object),
             new Auth.Application.Common.PermissionGrantGuard(_permissionRepositoryMock.Object),
             ApplicationTestImages.Guard(_uploadedImagesMock),

@@ -42,6 +42,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     private readonly Mock<IApplicationRepository> _applications = new();
     private readonly Mock<IApplicationDelegationGrantRepository> _pairs = new();
     private readonly Mock<IApplicationAccessRepository> _access = new();
+    private readonly Mock<IDefaultMemberRoleGranter> _defaultMemberRole = new();
     private readonly Mock<ITokenClaimsResolver> _claims = new();
     private readonly Mock<IPublisher> _publisher = new();
     private readonly CollectingLogger _log = new();
@@ -92,6 +93,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _applications.Object,
         _pairs.Object,
         _access.Object,
+        _defaultMemberRole.Object,
         _claims.Object,
         _tokens.Service,
         _publisher.Object,
@@ -147,6 +149,8 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _claims.Verify(r => r.ResolveAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never,
             "a refusal resolves no authority");
         _published.Should().BeEmpty("a refusal issues nothing, so nothing is audited");
+        _defaultMemberRole.Verify(g => g.GrantOnEntryAsync(It.IsAny<AppEntity>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
+            "OI-293 P3: a refused entry gives no default role, whichever step refused it");
     }
 
     private static JsonElement Payload(string token)
@@ -678,6 +682,41 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _pairs.Setup(r => r.ExistsAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         IssuedNothing(await Exchange(), AuthErrors.InvalidTarget);
+    }
+
+    // ===== OI-293 P3: the person enters the target =====
+
+    [Fact]
+    public async Task Handle_WhenAdmitted_GivesTheTargetsDefaultRole_AfterStep13_AndBeforeTheAuthorityIsRead()
+    {
+        var calls = new List<string>();
+        _access.Setup(r => r.IsUserEntitledAsync(_user.Id, _target.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("entitled"))
+            .ReturnsAsync(true);
+        _defaultMemberRole.Setup(g => g.GrantOnEntryAsync(_target, _user.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("grant"))
+            .Returns(Task.CompletedTask);
+        _claims.Setup(r => r.ResolveAsync(_user.Id, _target.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("resolve"))
+            .ReturnsAsync(new TokenClaims(["crm-agent"], ["crm:contacts:read"], [], null));
+
+        var result = await Exchange();
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
+        _defaultMemberRole.Verify(g => g.GrantOnEntryAsync(_target, _user.Id, It.IsAny<CancellationToken>()), Times.Once,
+            "the target, never the actor: the person enters the target");
+        calls.Should().Equal(["entitled", "grant", "resolve"], "the issued token already carries the role");
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheTargetRequiresTwoStepsUnderMonitor_StillGivesTheRole_AsTheTokenIsIssued()
+    {
+        _idp.ApplicationMfaEnforcement = nameof(ApplicationMfaEnforcementMode.Monitor);
+        Demand(_target, twoSteps: true);
+
+        (await Exchange()).IsError.Should().BeFalse();
+
+        _defaultMemberRole.Verify(g => g.GrantOnEntryAsync(_target, _user.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>Collects every formatted log line, to prove what is never written.</summary>

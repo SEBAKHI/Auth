@@ -20,7 +20,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
     private readonly ICredentialRevocationService _credentialRevocation;
     private readonly IAuthorizationCodeRepository _authorizationCodes;
     private readonly IImageUrlComposer _imageUrlComposer;
-    private readonly OrganizationCreatorRoleCheck _creatorRoleCheck;
+    private readonly ApplicationRoleUsabilityCheck _roleUsability;
     private readonly PermissionGrantGuard _grantGuard;
     private readonly ImageReferenceGuard _imageReferenceGuard;
     private readonly IPublisher _publisher;
@@ -32,7 +32,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         ICredentialRevocationService credentialRevocation,
         IAuthorizationCodeRepository authorizationCodes,
         IImageUrlComposer imageUrlComposer,
-        OrganizationCreatorRoleCheck creatorRoleCheck,
+        ApplicationRoleUsabilityCheck roleUsability,
         PermissionGrantGuard grantGuard,
         ImageReferenceGuard imageReferenceGuard,
         IPublisher publisher,
@@ -43,7 +43,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         _credentialRevocation = credentialRevocation;
         _authorizationCodes = authorizationCodes;
         _imageUrlComposer = imageUrlComposer;
-        _creatorRoleCheck = creatorRoleCheck;
+        _roleUsability = roleUsability;
         _grantGuard = grantGuard;
         _imageReferenceGuard = imageReferenceGuard;
         _publisher = publisher;
@@ -116,6 +116,10 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         // Where this server posts the application's logout tokens, as stored (OI-155 PR B2), for
         // the audit row of the redirect allowlists: a change sends those tokens elsewhere.
         var storedBackchannelLogoutUri = application.BackchannelLogoutUri;
+
+        // The role a person entering now receives (OI-293 P3), read BEFORE Update overwrites the
+        // access mode: opening the application turns a stored default role on.
+        var storedDefaultRoleForEntry = application.DefaultMemberRoleForEntry;
 
         // The resource address as stored (OI-293 P1), for the same audit row: a change decides
         // which sign-ins this application accepts.
@@ -215,6 +219,13 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         if (organizationCreation.IsError)
         {
             return organizationCreation.Errors;
+        }
+
+        var defaultMemberRole = await ApplyDefaultMemberRoleAsync(
+            application, request, storedDefaultRoleForEntry, cancellationToken);
+        if (defaultMemberRole.IsError)
+        {
+            return defaultMemberRole.Errors;
         }
 
         // Last before the write, so a request refused above claims nothing.
@@ -356,6 +367,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             AllowedScopes = [.. application.AllowedScopes.OptionalNames],
             AllowOrganizationCreation = application.AllowOrganizationCreation,
             OrganizationCreatorRoleId = application.OrganizationCreatorRoleId,
+            DefaultMemberRoleId = application.DefaultMemberRoleId,
             ThemeEnabled = application.ThemeEnabled,
             Theme = PlatformThemeDto.FromOrNull(application.Theme),
             LogoHeightPx = application.LogoHeight?.Px,
@@ -402,7 +414,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
 
         if (allow)
         {
-            var codes = await _creatorRoleCheck.GetUsableCodesAsync(application.Id, roleId, cancellationToken);
+            var codes = await _roleUsability.GetUsableCodesAsync(application.Id, roleId, cancellationToken);
             if (codes is null)
             {
                 return ApplicationErrors.OrganizationCreatorRoleInvalid;
@@ -419,5 +431,98 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         }
 
         return application.SetOrganizationCreation(allow, roleId, request.ModifiedBy);
+    }
+
+    /// <summary>
+    /// Applies the default role for new members (OI-293 P3). Null leaves it as it is, because the
+    /// logo upload re-sends the whole body without it; the empty GUID clears it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Checked only when the value changes, so renaming an application that already names a role
+    /// does not re-test the administrator saving the rename. A role being set must be this
+    /// application's, active and non-empty, and the administrator must hold every permission it
+    /// carries: every person entering the application while it is open to everyone receives it
+    /// with no guard of its own, so this save is where the authority for every later grant is
+    /// checked, as for the organization creator role. Not offered at creation: an application has
+    /// no roles of its own when it is created.
+    /// </para>
+    /// <para>
+    /// Opening a restricted application to everyone turns a role named earlier on, with the value
+    /// unchanged (REVIEW F7): whoever opens it, or changes the role given, must hold every
+    /// permission of the role given from then on, or an administrator who may edit applications
+    /// but not grant that role could open the application and enter it to receive the role. A
+    /// role not usable now gives nothing, so opening with one is not refused.
+    /// </para>
+    /// </remarks>
+    private async Task<ErrorOr<Success>> ApplyDefaultMemberRoleAsync(
+        Auth.Domain.Entities.Application application,
+        UpdateApplicationCommand request,
+        Guid? storedRoleForEntry,
+        CancellationToken cancellationToken)
+    {
+        var checkedRole = false;
+        if (request.DefaultMemberRoleId is Guid requested)
+        {
+            Guid? roleId = requested == Guid.Empty ? null : requested;
+            if (roleId != application.DefaultMemberRoleId)
+            {
+                if (roleId is Guid role)
+                {
+                    var codes = await _roleUsability.GetUsableCodesAsync(application.Id, role, cancellationToken);
+                    if (codes is null)
+                    {
+                        return ApplicationErrors.DefaultMemberRoleInvalid;
+                    }
+
+                    var canGrant = await EnsureCanGrantDefaultRoleAsync(application, role, codes, request.ModifiedBy, cancellationToken);
+                    if (canGrant.IsError)
+                    {
+                        return canGrant.Errors;
+                    }
+
+                    checkedRole = true;
+                }
+
+                application.SetDefaultMemberRole(roleId, request.ModifiedBy);
+            }
+        }
+
+        // The role given from now on, after the access mode and the role above: opening the
+        // application, or naming another role while it is open, is checked against this saver.
+        if (!checkedRole &&
+            application.DefaultMemberRoleForEntry is Guid given &&
+            given != storedRoleForEntry)
+        {
+            var codes = await _roleUsability.GetUsableCodesAsync(application.Id, given, cancellationToken);
+            if (codes is not null)
+            {
+                var canGrant = await EnsureCanGrantDefaultRoleAsync(application, given, codes, request.ModifiedBy, cancellationToken);
+                if (canGrant.IsError)
+                {
+                    return canGrant.Errors;
+                }
+            }
+        }
+
+        return Result.Success;
+    }
+
+    private async Task<ErrorOr<Success>> EnsureCanGrantDefaultRoleAsync(
+        Auth.Domain.Entities.Application application,
+        Guid roleId,
+        IReadOnlyList<string> codes,
+        Guid modifiedBy,
+        CancellationToken cancellationToken)
+    {
+        var canGrant = await _grantGuard.EnsureCanGrantAsync(modifiedBy, codes, cancellationToken);
+        if (canGrant.IsError)
+        {
+            _logger.LogWarning(
+                "Blocked default role {RoleId} for application {ApplicationId}: actor {ModifiedBy} does not hold every permission the role carries",
+                roleId, application.Id, modifiedBy);
+        }
+
+        return canGrant;
     }
 }

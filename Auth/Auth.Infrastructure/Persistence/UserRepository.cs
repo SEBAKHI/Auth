@@ -624,6 +624,11 @@ public class UserRepository : IUserRepository
             -- themselves are spent credentials with no evidentiary value.
             DELETE FROM [dbo].[SecretOperationChallenges] WHERE [RequestedBy] = @Id;
 
+            -- Who received an application's default role (OI-293 P3): before the role rows, the
+            -- order the grant takes them in. Behind the table's existence, as for the passkeys above.
+            IF OBJECT_ID(N'[dbo].[ApplicationDefaultRoleGrants]', N'U') IS NOT NULL
+                DELETE FROM [dbo].[ApplicationDefaultRoleGrants] WHERE [UserId] = @Id;
+
             -- Platform-level assignments
             DELETE FROM [dbo].[UserRoles] WHERE [UserId] = @Id;
             DELETE FROM [dbo].[UserPermissions] WHERE [UserId] = @Id;

@@ -71,6 +71,7 @@ public sealed class TokenExchangeCommandHandler
     private readonly IApplicationRepository _applications;
     private readonly IApplicationDelegationGrantRepository _pairs;
     private readonly IApplicationAccessRepository _access;
+    private readonly IDefaultMemberRoleGranter _defaultMemberRole;
     private readonly ITokenClaimsResolver _claims;
     private readonly IJwtTokenService _tokens;
     private readonly IPublisher _publisher;
@@ -88,6 +89,7 @@ public sealed class TokenExchangeCommandHandler
         IApplicationRepository applications,
         IApplicationDelegationGrantRepository pairs,
         IApplicationAccessRepository access,
+        IDefaultMemberRoleGranter defaultMemberRole,
         ITokenClaimsResolver claims,
         IJwtTokenService tokens,
         IPublisher publisher,
@@ -104,6 +106,7 @@ public sealed class TokenExchangeCommandHandler
         _applications = applications;
         _pairs = pairs;
         _access = access;
+        _defaultMemberRole = defaultMemberRole;
         _claims = claims;
         _tokens = tokens;
         _publisher = publisher;
@@ -156,6 +159,12 @@ public sealed class TokenExchangeCommandHandler
         {
             return demandRefusal;
         }
+
+        // The person enters the target here (OI-293 P3): after the target's own refusals, before
+        // their authority in it is read, so the token already carries the default role. Never
+        // fails the exchange. A subject token that runs out during the reads below still refuses
+        // after it: the person is entitled, and receives the role at their next entry anyway.
+        await _defaultMemberRole.GrantOnEntryAsync(target.Value, user.Id, cancellationToken);
 
         // Steps 14 and 15: the person's own authority in the target, the subject token's scope
         // narrowed to the target's, and the actor named in act.

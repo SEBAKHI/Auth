@@ -42,6 +42,13 @@ namespace Auth_API.Modules.ApplicationManagement.Contracts;
 /// same rule too.
 /// </para>
 /// <para>
+/// <c>DefaultMemberRoleId</c> (the role every person receives once when they enter the application
+/// while it is open to everyone, OI-293 P3) is left UNCHANGED when null or absent; the empty GUID
+/// clears it. Setting it needs an active role of this application that carries at least one
+/// permission (<c>Application.DefaultMemberRoleInvalid</c>), every one of which the caller holds.
+/// A change is audited (<c>application.default_member_role.changed</c>).
+/// </para>
+/// <para>
 /// <c>RequireTwoFactor</c> and <c>AccessMode</c> are left UNCHANGED when null or absent
 /// (S23, AM11): a body built before the field existed, or by a tool that forgot it, used to
 /// switch the two-step requirement off, or close the application to its invitation list,
@@ -71,4 +78,5 @@ public record UpdateApplicationRequest(
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
     string? InitiateLoginUri = null,
     string? BackchannelLogoutUri = null,
-    string? ResourceUri = null);
+    string? ResourceUri = null,
+    Guid? DefaultMemberRoleId = null);

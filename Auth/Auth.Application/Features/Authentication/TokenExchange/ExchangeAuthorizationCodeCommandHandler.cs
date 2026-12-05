@@ -68,6 +68,7 @@ public class ExchangeAuthorizationCodeCommandHandler
     private readonly ILoginResponseBuilder _loginResponseBuilder;
     private readonly ICredentialRevocationService _credentialRevocation;
     private readonly IClientAuthenticator _clientAuthenticator;
+    private readonly IDefaultMemberRoleGranter _defaultMemberRole;
     private readonly IdentityProviderSettings _idpSettings;
     private readonly ILogger<ExchangeAuthorizationCodeCommandHandler> _logger;
 
@@ -81,6 +82,7 @@ public class ExchangeAuthorizationCodeCommandHandler
         ILoginResponseBuilder loginResponseBuilder,
         ICredentialRevocationService credentialRevocation,
         IClientAuthenticator clientAuthenticator,
+        IDefaultMemberRoleGranter defaultMemberRole,
         IOptionsSnapshot<IdentityProviderSettings> idpSettings,
         ILogger<ExchangeAuthorizationCodeCommandHandler> logger)
     {
@@ -93,6 +95,7 @@ public class ExchangeAuthorizationCodeCommandHandler
         _loginResponseBuilder = loginResponseBuilder;
         _credentialRevocation = credentialRevocation;
         _clientAuthenticator = clientAuthenticator;
+        _defaultMemberRole = defaultMemberRole;
         _idpSettings = idpSettings.Value;
         _logger = logger;
     }
@@ -295,6 +298,14 @@ public class ExchangeAuthorizationCodeCommandHandler
                 "{EventCode}: client {ClientId} requires two-step verification; the code of user {UserId} would be refused at {Path}",
                 AppMfaSignalCodes.WouldRequire, clientId, user.Id, "exchange");
         }
+
+        // The person enters the application here (OI-293 P3): after every refusal that decides
+        // whether they may (entitlement, the IdP session, the two-step requirement), and before the
+        // token's claims are read, so the token below already carries the default role. Never
+        // fails the exchange. The session limit inside the build, and a sign-out that lands while
+        // it writes the session, still refuse after it: the person is entitled, and receives the
+        // role at their next entry anyway.
+        await _defaultMemberRole.GrantOnEntryAsync(application, user.Id, cancellationToken);
 
         // No browser is on this call, so no IdP session cookie is minted here —
         // the user's SSO session was already established at interactive login.

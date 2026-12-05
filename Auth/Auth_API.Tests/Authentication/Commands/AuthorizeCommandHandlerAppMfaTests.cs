@@ -85,8 +85,8 @@ public class AuthorizeCommandHandlerAppMfaTests
             _tickets,
             TestAppMfa.Policy(_factors.Object),
             new Mock<IOrganizationRepository>().Object,
-            new Auth.Application.Common.OrganizationCreatorRoleCheck(
-                new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object),
+            new Auth.Application.Common.OrganizationCreatorRoleCheck(new Auth.Application.Common.ApplicationRoleUsabilityCheck(
+                new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
             TestHelpers.CreateOptions(_settings),
             _clock,
             _log);

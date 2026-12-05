@@ -59,7 +59,7 @@ public class ApplicationLaunchAddressAuditTests
                     new Mock<ICredentialRevocationService>().Object,
                     Mock.Of<IAuthorizationCodeRepository>(),
                     ApplicationTestImages.Composer(),
-                    new Auth.Application.Common.OrganizationCreatorRoleCheck(new Mock<IRoleRepository>().Object, permissions.Object),
+                    new Auth.Application.Common.ApplicationRoleUsabilityCheck(new Mock<IRoleRepository>().Object, permissions.Object),
                     new Auth.Application.Common.PermissionGrantGuard(permissions.Object),
                     ApplicationTestImages.Guard(new Mock<IUploadedImageRepository>()),
                     Publisher.Object,

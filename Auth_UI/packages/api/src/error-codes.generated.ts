@@ -43,6 +43,7 @@ export const PUBLISHED_ERROR_CODES = {
   "Application.CodeTooShort": "catalog",
   "Application.ConfidentialRedirectUriInvalid": "#/confidentialRedirectUris",
   "Application.ConfidentialRedirectUrisTooMany": "#/confidentialRedirectUris",
+  "Application.DefaultMemberRoleInvalid": "#/defaultMemberRoleId",
   "Application.DelegationActorInvalid": "catalog",
   "Application.DelegationBlockedByReauthenticationWindow": "catalog",
   "Application.DuplicateCode": "catalog",

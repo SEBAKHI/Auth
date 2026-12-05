@@ -99,6 +99,28 @@ public class UserHardDeleteSqlTests
         account.Should().BeGreaterThan(passkeys).And.BeGreaterThan(challenges);
     }
 
+    /// <summary>
+    /// OI-293 P3 (T8): who received an application's default role is found by the scan, and purged
+    /// behind the table's existence, before the person's role rows (the order the grant takes them
+    /// in) and before the account row.
+    /// </summary>
+    [Fact]
+    public void TheDefaultRoleGrants_AreFoundByTheScan_AndPurgedBehindTheirExistence_BeforeTheRoles()
+    {
+        ForeignKeysReferencingUsers().Should().Contain(("ApplicationDefaultRoleGrants", "UserId"));
+
+        var purgeSql = Regex.Replace(HardDeleteSql(), @"\s+", " ");
+        var grants = purgeSql.IndexOf(
+            "IF OBJECT_ID(N'[dbo].[ApplicationDefaultRoleGrants]', N'U') IS NOT NULL DELETE FROM [dbo].[ApplicationDefaultRoleGrants] WHERE [UserId] = @Id;",
+            StringComparison.Ordinal);
+        var roles = purgeSql.IndexOf("DELETE FROM [dbo].[UserRoles] WHERE [UserId] = @Id;", StringComparison.Ordinal);
+        var account = purgeSql.IndexOf("DELETE FROM [dbo].[Users] WHERE [Id] = @Id", StringComparison.Ordinal);
+
+        grants.Should().BePositive();
+        roles.Should().BeGreaterThan(grants);
+        account.Should().BeGreaterThan(grants);
+    }
+
     [Fact]
     public void OrganizationsOwnership_IsResolvedByTheSharedGuard()
     {
