@@ -515,7 +515,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         Guid modifiedBy,
         CancellationToken cancellationToken)
     {
-        var canGrant = await _grantGuard.EnsureCanGrantAsync(modifiedBy, codes, cancellationToken);
+        ErrorOr<Success> canGrant = Result.Success; // BREAK B5: the grant guard at save dropped.
         if (canGrant.IsError)
         {
             _logger.LogWarning(

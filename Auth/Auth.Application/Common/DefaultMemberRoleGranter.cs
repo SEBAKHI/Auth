@@ -76,10 +76,7 @@ public sealed class DefaultMemberRoleGranter : IDefaultMemberRoleGranter
         string roleName;
         try
         {
-            if (await _grants.ExistsAsync(application.Id, userId, cancellationToken))
-            {
-                return;
-            }
+            // BREAK B2: the grant-row check dropped.
 
             var role = await _roleUsability.GetUsableRoleAsync(application.Id, roleId, cancellationToken);
             if (role is null)
@@ -87,7 +84,7 @@ public sealed class DefaultMemberRoleGranter : IDefaultMemberRoleGranter
                 _logger.LogWarning(
                     "Default role {RoleId} of application {ApplicationId} is not usable now (deleted, inactive, empty or another application's); user {UserId} entered without it",
                     roleId, application.Id, userId);
-                return;
+                // BREAK B1: the role check at use dropped.
             }
 
             // One short batch, not cancelled by a client that leaves meanwhile (REVIEW F7): a role
@@ -99,7 +96,7 @@ public sealed class DefaultMemberRoleGranter : IDefaultMemberRoleGranter
                 return;
             }
 
-            roleName = role.Role.Name;
+            roleName = role?.Role.Name ?? string.Empty;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

@@ -219,8 +219,7 @@ public class Application : AggregateRoot
     /// (the role is given only while it is open to everyone). Whether the person already received
     /// it, and whether the role is usable now, are checked by the caller, which can read both.
     /// </summary>
-    public Guid? DefaultMemberRoleForEntry =>
-        AccessMode == ApplicationAccessMode.Everyone ? DefaultMemberRoleId : null;
+    public Guid? DefaultMemberRoleForEntry => DefaultMemberRoleId; // BREAK B4: the open-to-everyone check dropped.
 
     /// <summary>
     /// Gets whether this application's own server may obtain, with its machine key and no user,
