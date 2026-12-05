@@ -83,7 +83,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
 
     public void Dispose() => _tokens.Dispose();
 
-    private TokenExchangeCommandHandler Handler() => new(
+    private TokenExchangeCommandHandler Handler(JwtSettings? savedJwtSettings = null) => new(
         _authenticator.Object,
         new ApplicationAccessTokenValidator(_tokens.UserInfoParameters),
         new AccessTokenRevocationCheck(_blacklist.Object),
@@ -96,16 +96,30 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _tokens.Service,
         _publisher.Object,
         TestHelpers.CreateOptions(_idp),
-        TestHelpers.CreateOptions(_tokens.Settings),
+        TestHelpers.CreateOptions(savedJwtSettings ?? _tokens.Settings),
         TimeProvider.System,
         _log);
 
     /// <summary>The person's access token for the actor, as the code exchange mints it.</summary>
-    private string SubjectToken(
-        string audience = ActorCode, Guid? sessionId = null, string? scope = "openid profile email", string? actor = null, TimeSpan? lifetime = null) =>
+    private string SubjectToken(string audience = ActorCode, Guid? sessionId = null, string? scope = "openid profile email") =>
         _tokens.Service.GenerateAccessToken(
             _user, ["mcp:use"], ["mcp-user"], AccessTokenAuthentication.Unrecorded,
-            sessionId: sessionId ?? _session.Id, audience: audience, scope: scope, actor: actor, lifetime: lifetime);
+            sessionId: sessionId ?? _session.Id, audience: audience, scope: scope);
+
+    /// <summary>A token an earlier exchange issued, for the actor this time: it names an actor in act.</summary>
+    private string ExchangedSubjectToken() =>
+        _tokens.Service.GenerateDelegatedAccessToken(
+            _user, new TokenClaims(["mcp-user"], ["mcp:use"], [], null), _session.Id, ActorCode, "openid", "OTHER",
+            DateTime.UtcNow.AddMinutes(5));
+
+    /// <summary>A subject token of the actor with only <paramref name="left"/> to live.</summary>
+    private string SubjectTokenEndingIn(TimeSpan left) =>
+        _tokens.Custom(_user.Id, descriptor =>
+        {
+            descriptor.Audience = ActorCode;
+            descriptor.Expires = DateTime.UtcNow.Add(left);
+            descriptor.Claims["sid"] = _session.Id.ToString();
+        });
 
     private static TokenExchangeCommand Command(
         string? subjectToken,
@@ -214,9 +228,12 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     [Fact]
     public async Task Handle_WithASubjectTokenEndingSooner_IssuesATokenThatEndsNoLaterThanIt()
     {
-        var subjectToken = SubjectToken(lifetime: TimeSpan.FromSeconds(90));
+        var subjectToken = SubjectTokenEndingIn(TimeSpan.FromSeconds(90));
 
-        var issued = (await Exchange(subjectToken)).Value;
+        var result = await Exchange(subjectToken);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
+        var issued = result.Value;
 
         var subjectExpiry = Payload(subjectToken).GetProperty("exp").GetInt64();
         Payload(issued.AccessToken).GetProperty("exp").GetInt64().Should().BeLessThanOrEqualTo(subjectExpiry);
@@ -379,8 +396,9 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
 
     [Fact]
     public async Task Handle_WithAnExchangedTokenAsTheSubject_IsInvalidToken() =>
-        // Plan §6 case 8: no chain. A token issued by an exchange names its actor in act.
-        IssuedNothing(await Exchange(SubjectToken(actor: "OTHER")), AuthErrors.InvalidToken);
+        // Plan §6 case 8: no chain. A token issued by an exchange names its actor in act; this
+        // one is the actor's, of a live session of the actor's, so only act refuses it.
+        IssuedNothing(await Exchange(ExchangedSubjectToken()), AuthErrors.InvalidToken);
 
     [Fact]
     public async Task Handle_WithARevokedSubjectToken_IsInvalidToken()
@@ -505,9 +523,13 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     [Fact]
     public async Task Handle_WithTheActorAsItsOwnTarget_IsInvalidTarget()
     {
+        // Open to itself and the person entitled to it, so only the actor check can refuse it.
         _pairs.Setup(r => r.ExistsAsync(_actor.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _access.Setup(r => r.IsUserEntitledAsync(_user.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         IssuedNothing(await Exchange(Command(SubjectToken(), audience: ActorCode)), AuthErrors.InvalidTarget);
+        _pairs.Verify(r => r.ExistsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
+            "the actor is refused as its own target before any pair is read");
     }
 
     [Fact]
@@ -521,6 +543,22 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _access.Setup(r => r.IsUserEntitledAsync(_user.Id, platform.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         IssuedNothing(await Exchange(Command(SubjectToken(), audience: platform.Code)), AuthErrors.InvalidTarget);
+    }
+
+    [Fact]
+    public async Task Handle_WithAnApplicationHoldingTheRunningPlatformAudience_WhileANewOneIsSaved_IsInvalidTarget()
+    {
+        // A saved platform audience applies at the next restart: until then the platform still
+        // validates, and the token service still mints, with the running one.
+        var platform = TestHelpers.CreateApplication(code: UserInfoTokens.CodeShapedPlatformAudience.ToUpperInvariant());
+        _applications.Setup(r => r.GetByCodeAsync(platform.Code, It.IsAny<CancellationToken>())).ReturnsAsync(platform);
+        _pairs.Setup(r => r.ExistsAsync(platform.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _access.Setup(r => r.IsUserEntitledAsync(_user.Id, platform.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var saved = new JwtSettings { Issuer = _tokens.Settings.Issuer, Audience = "renamed-api" };
+
+        var result = await Handler(saved).Handle(Command(SubjectToken(), audience: platform.Code), CancellationToken.None);
+
+        IssuedNothing(result, AuthErrors.InvalidTarget);
     }
 
     [Fact]

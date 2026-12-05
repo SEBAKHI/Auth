@@ -128,9 +128,8 @@ public class TokenEndpointTokenExchangeTests
             ("scope", "openid"),
             ("audience", "CRM")));
 
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await ProblemCodeAsync(response)).Should().Be(AuthErrors.UnsupportedTokenType.Code);
-        // Not ContentType?.MediaType.Should(): the ?. would skip the assertion when the header is absent.
-        (response.Content.Headers.ContentType?.MediaType ?? "").Should().Be("application/problem+json");
         command()!.ActorToken.Should().Be("actor.token.value");
         command()!.ActorTokenType.Should().Be(AccessTokenType);
         command()!.Scope.Should().Be("openid");

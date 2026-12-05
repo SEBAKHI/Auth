@@ -60,6 +60,9 @@ public sealed class TokenExchangeCommandHandler
     private static readonly Regex CodeShape = new(
         SharedValidationRules.CodePattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
+    /// <summary>The least an issued token may live: under it, nothing is issued.</summary>
+    private static readonly TimeSpan MinimumLifetime = TimeSpan.FromSeconds(1);
+
     private readonly IClientAuthenticator _authenticator;
     private readonly IApplicationAccessTokenValidator _subjectTokens;
     private readonly IAccessTokenRevocationCheck _revocation;
@@ -139,7 +142,7 @@ public sealed class TokenExchangeCommandHandler
             return subject.Errors;
         }
 
-        var (claims, session, user, lifetime) = subject.Value;
+        var (claims, session, user, subjectExpiresAt) = subject.Value;
 
         // Steps 10 to 12: the target, its opening to the actor, the person's access to it.
         var target = await TargetAsync(request, actor, user, cancellationToken);
@@ -160,18 +163,27 @@ public sealed class TokenExchangeCommandHandler
         var scope = ScopeSet.FromStored(claims.FindFirst(JwtClaimNames.Scope)?.Value)
             .Intersect(target.Value.AllowedScopes)
             .Value;
-        var accessToken = _tokens.GenerateAccessToken(
+
+        // The expiry is fixed once, now, after every read: the earlier of the subject token's and
+        // five minutes from now, so the issued token never outlives the one it came from however
+        // long the reads took, and expires_in is measured from the same instant.
+        var now = _clock.GetUtcNow();
+        var expiresAt = subjectExpiresAt < now + TokenExchangeGrant.MaxTokenLifetime
+            ? subjectExpiresAt
+            : now + TokenExchangeGrant.MaxTokenLifetime;
+        if (expiresAt - now < MinimumLifetime)
+        {
+            return Refuse(AuthErrors.InvalidToken, "the subject token ran out during the exchange", actor, request, target.Value.Id);
+        }
+
+        var accessToken = _tokens.GenerateDelegatedAccessToken(
             user,
-            resolved.Permissions,
-            resolved.RoleCodes,
-            AccessTokenAuthentication.Unrecorded,
+            resolved,
             session.Id,
-            resolved.OrganizationPermissions,
             target.Value.Code,
             scope,
-            resolved.Organization,
-            actor: actor.ApplicationCode,
-            lifetime: lifetime);
+            actor.ApplicationCode,
+            expiresAt.UtcDateTime);
 
         _logger.LogInformation(
             "Token exchanged: application {ActorApplicationId} acts for user {UserId} (session {SessionId}) in application {TargetApplicationId}",
@@ -196,7 +208,7 @@ public sealed class TokenExchangeCommandHandler
         return new TokenExchangeResponse
         {
             AccessToken = accessToken,
-            ExpiresIn = (int)Math.Floor(lifetime.TotalSeconds),
+            ExpiresIn = (int)Math.Floor((expiresAt - now).TotalSeconds),
             Scope = scope
         };
     }
@@ -231,10 +243,10 @@ public sealed class TokenExchangeCommandHandler
     }
 
     /// <summary>
-    /// Steps 4 to 9: the subject token's claims, its session row, the person, and how long the
-    /// issued token may live; or <c>Auth.InvalidToken</c>.
+    /// Steps 4 to 9: the subject token's claims, its session row, the person, and when the subject
+    /// token expires; or <c>Auth.InvalidToken</c>.
     /// </summary>
-    private async Task<ErrorOr<(ClaimsPrincipal Claims, UserSession Session, User User, TimeSpan Lifetime)>> SubjectAsync(
+    private async Task<ErrorOr<(ClaimsPrincipal Claims, UserSession Session, User User, DateTimeOffset ExpiresAt)>> SubjectAsync(
         TokenExchangeCommand request,
         AuthenticatedClient actor,
         CancellationToken cancellationToken)
@@ -247,8 +259,8 @@ public sealed class TokenExchangeCommandHandler
         }
 
         var claims = validated.Value;
-        var lifetime = IssuableLifetime(claims);
-        if (lifetime is null)
+        var expiresAt = TimeLeftIn(claims);
+        if (expiresAt is null)
         {
             return Refuse(AuthErrors.InvalidToken, "the subject token has no time left", actor, request);
         }
@@ -297,24 +309,23 @@ public sealed class TokenExchangeCommandHandler
             return Refuse(AuthErrors.InvalidToken, "the person may not be issued credentials", actor, request);
         }
 
-        return (claims, session, user, lifetime.Value);
+        return (claims, session, user, expiresAt.Value);
     }
 
     /// <summary>
-    /// The issued token's lifetime: <see cref="TokenExchangeGrant.MaxTokenLifetime"/>, cut to what
-    /// the subject token has left. Null when that is under a second: the validator's clock skew
-    /// accepts a token just past its expiry, and nothing is issued from one.
+    /// The subject token's <c>exp</c>, or null when it has less than <see cref="MinimumLifetime"/>
+    /// left: the validator's clock skew accepts a token just past its expiry, and nothing is issued
+    /// from one.
     /// </summary>
-    private TimeSpan? IssuableLifetime(ClaimsPrincipal claims)
+    private DateTimeOffset? TimeLeftIn(ClaimsPrincipal claims)
     {
         if (!long.TryParse(claims.FindFirst(JwtClaimNames.Expiration)?.Value, out var expiresAtUnix))
         {
             return null;
         }
 
-        var left = DateTimeOffset.FromUnixTimeSeconds(expiresAtUnix) - _clock.GetUtcNow();
-        var lifetime = left < TokenExchangeGrant.MaxTokenLifetime ? left : TokenExchangeGrant.MaxTokenLifetime;
-        return lifetime >= TimeSpan.FromSeconds(1) ? lifetime : null;
+        var expiresAt = DateTimeOffset.FromUnixTimeSeconds(expiresAtUnix);
+        return expiresAt - _clock.GetUtcNow() >= MinimumLifetime ? expiresAt : null;
     }
 
     /// <summary>
@@ -343,8 +354,11 @@ public sealed class TokenExchangeCommandHandler
         }
 
         // Never a token the platform's own API, or a machine endpoint, would take: a deployment
-        // may set a code-shaped platform audience, and an application may hold that code.
-        if (string.Equals(target.Code, _jwtSettings.Audience, StringComparison.OrdinalIgnoreCase)
+        // may set a code-shaped platform audience, and an application may hold that code. Both
+        // the audience the platform validates now (the startup value, which the token service
+        // mints with) and a saved one that a restart will apply.
+        if (string.Equals(target.Code, _tokens.PlatformAudience, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(target.Code, _jwtSettings.Audience, StringComparison.OrdinalIgnoreCase)
             || string.Equals(target.Code, MachineClients.Audience, StringComparison.OrdinalIgnoreCase))
         {
             return Refuse(AuthErrors.InvalidTarget, "the audience is the platform's or the machine audience", actor, request, target.Id);

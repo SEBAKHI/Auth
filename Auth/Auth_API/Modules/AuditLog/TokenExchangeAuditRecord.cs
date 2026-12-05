@@ -12,7 +12,8 @@ namespace Auth_API.Modules.AuditLog;
 /// In process memory, bounded in size and age (OI-293 P2b, D3). Losing an entry, by a restart, a
 /// second API instance or its age, only writes one more audit row. A full record audits anyway:
 /// it never drops a first exchange to make room. Each entry is about 64 bytes, so the bound holds
-/// the record to a few megabytes.
+/// the record to a few megabytes; exchanges adding pairs at the same instant may pass it by as
+/// many entries as there are of them.
 /// </remarks>
 public sealed class TokenExchangeAuditRecord
 {
@@ -24,9 +25,14 @@ public sealed class TokenExchangeAuditRecord
 
     private const int SweepEvery = 1024;
 
+    /// <summary>While full, how often at most the record looks for aged entries to drop.</summary>
+    private static readonly TimeSpan FullSweepInterval = TimeSpan.FromMinutes(1);
+
     private readonly ConcurrentDictionary<(Guid SessionId, Guid TargetApplicationId), DateTimeOffset> _audited = new();
     private readonly TimeProvider _clock;
+    private int _count;
     private int _recorded;
+    private long _lastFullSweepTicks;
 
     public TokenExchangeAuditRecord(TimeProvider clock)
     {
@@ -48,30 +54,63 @@ public sealed class TokenExchangeAuditRecord
             return now - auditedAt >= KeptFor && _audited.TryUpdate(key, now, auditedAt);
         }
 
-        if (Interlocked.Increment(ref _recorded) % SweepEvery == 0 || _audited.Count >= MaxEntries)
+        if (Interlocked.Increment(ref _recorded) % SweepEvery == 0)
         {
             Sweep(now);
         }
 
-        // Full: audit anyway and remember nothing. Otherwise the exchange that records the pair
-        // audits it.
-        return _audited.Count >= MaxEntries || _audited.TryAdd(key, now);
+        if (Volatile.Read(ref _count) >= MaxEntries && !SweepWhileFull(now))
+        {
+            // Full, and nothing aged out: audit anyway and remember nothing.
+            return true;
+        }
+
+        // The exchange that records the pair audits it.
+        if (!_audited.TryAdd(key, now))
+        {
+            return false;
+        }
+
+        Interlocked.Increment(ref _count);
+        return true;
     }
 
     /// <summary>
     /// Forgets the pair, so its next exchange is audited: the audit row of this one was not
     /// written.
     /// </summary>
-    public void Forget(Guid sessionId, Guid targetApplicationId) =>
-        _audited.TryRemove((sessionId, targetApplicationId), out _);
+    public void Forget(Guid sessionId, Guid targetApplicationId)
+    {
+        if (_audited.TryRemove((sessionId, targetApplicationId), out _))
+        {
+            Interlocked.Decrement(ref _count);
+        }
+    }
+
+    /// <summary>
+    /// While full, drops the aged entries at most once per <see cref="FullSweepInterval"/>, so a
+    /// full record does not walk every entry on every new pair. True when there is room after it.
+    /// </summary>
+    private bool SweepWhileFull(DateTimeOffset now)
+    {
+        var last = Interlocked.Read(ref _lastFullSweepTicks);
+        if (now.UtcTicks - last >= FullSweepInterval.Ticks
+            && Interlocked.CompareExchange(ref _lastFullSweepTicks, now.UtcTicks, last) == last)
+        {
+            Sweep(now);
+        }
+
+        return Volatile.Read(ref _count) < MaxEntries;
+    }
 
     private void Sweep(DateTimeOffset now)
     {
         foreach (var (key, auditedAt) in _audited)
         {
-            if (now - auditedAt >= KeptFor)
+            // Only the entry as read: one renewed meanwhile stays.
+            if (now - auditedAt >= KeptFor && _audited.TryRemove(new KeyValuePair<(Guid, Guid), DateTimeOffset>(key, auditedAt)))
             {
-                _audited.TryRemove(key, out _);
+                Interlocked.Decrement(ref _count);
             }
         }
     }

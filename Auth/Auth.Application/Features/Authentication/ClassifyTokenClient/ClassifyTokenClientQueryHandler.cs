@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Text.RegularExpressions;
 using Auth.Application.Interfaces;
 using Auth.Application.Validators.Rules;
 using Auth.Domain.Constants;
@@ -44,6 +45,9 @@ public sealed class ClassifyTokenClientQueryHandler : IRequestHandler<ClassifyTo
             ["refresh_token"] = MachineKeyPurpose.SignIn,
             [TokenExchangeGrant.GrantType] = MachineKeyPurpose.Delegation,
         }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static readonly Regex CodeShape = new(
+        SharedValidationRules.CodePattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     private readonly IClientAuthenticator _authenticator;
     private readonly IClientAssertionJtiStore _jtis;
@@ -96,7 +100,10 @@ public sealed class ClassifyTokenClientQueryHandler : IRequestHandler<ClassifyTo
     /// </summary>
     private async Task<Guid?> OpenTargetAsync(string? audience, Guid actorApplicationId, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(audience) || audience.Length > SharedValidationRules.CodeMaxLength)
+        // A value no code can be is read nowhere, as the grant refuses it before any read.
+        if (string.IsNullOrEmpty(audience)
+            || audience.Length > SharedValidationRules.CodeMaxLength
+            || !CodeShape.IsMatch(audience))
         {
             return null;
         }

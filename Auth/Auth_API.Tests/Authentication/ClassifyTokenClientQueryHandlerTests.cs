@@ -127,12 +127,15 @@ public class ClassifyTokenClientQueryHandlerTests
         _pairs.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public async Task ATokenExchange_WithAnAudienceLongerThanAnyCode_ReadsNothing()
+    public static TheoryData<string> AudiencesNoCodeCanBe => new() { new string('A', 101), "urn:authsystem:machine", "https://crm.example.com" };
+
+    [Theory]
+    [MemberData(nameof(AudiencesNoCodeCanBe))]
+    public async Task ATokenExchange_WithAnAudienceNoCodeCanBe_ReadsNothing(string audience)
     {
         Verifies(MachineKeyPurpose.Delegation);
 
-        (await Classify(TokenExchange, new string('A', 101))).Value.DelegationTargetId.Should().BeNull();
+        (await Classify(TokenExchange, audience)).Value.DelegationTargetId.Should().BeNull();
         _applications.VerifyNoOtherCalls();
         _pairs.VerifyNoOtherCalls();
     }

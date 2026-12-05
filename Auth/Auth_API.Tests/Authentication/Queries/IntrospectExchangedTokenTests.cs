@@ -44,9 +44,13 @@ public sealed class IntrospectExchangedTokenTests : IDisposable
 
     public void Dispose() => _tokens.Dispose();
 
-    private string Token(string? actor) => _tokens.Service.GenerateAccessToken(
-        _user, ["crm:contacts:read"], ["crm-agent"], AccessTokenAuthentication.Unrecorded,
-        sessionId: Guid.NewGuid(), audience: TargetCode, scope: "openid", actor: actor);
+    private string Token(string? actor) => actor is null
+        ? _tokens.Service.GenerateAccessToken(
+            _user, ["crm:contacts:read"], ["crm-agent"], AccessTokenAuthentication.Unrecorded,
+            sessionId: Guid.NewGuid(), audience: TargetCode, scope: "openid")
+        : _tokens.Service.GenerateDelegatedAccessToken(
+            _user, new TokenClaims(["crm-agent"], ["crm:contacts:read"], [], null), Guid.NewGuid(), TargetCode, "openid", actor,
+            DateTime.UtcNow.AddMinutes(5));
 
     private async Task<IntrospectTokenResponse> Introspect(string token) =>
         (await _handler.Handle(

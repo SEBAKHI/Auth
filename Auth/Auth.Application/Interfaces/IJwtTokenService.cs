@@ -41,15 +41,6 @@ public interface IJwtTokenService
     /// site passes it, the refresh included, or the claims vanish at the first
     /// refresh.
     /// </param>
-    /// <param name="actor">
-    /// Only the token-exchange grant passes it (RFC 8693 §4.1, OI-293): the code of the
-    /// application whose server acts for the user, written as <c>act</c>, a JSON object whose one
-    /// member is <c>sub</c>. Null writes no <c>act</c>.
-    /// </param>
-    /// <param name="lifetime">
-    /// Only the token-exchange grant passes it: the token's lifetime, in place of the configured
-    /// access-token lifetime. Null uses the configured one.
-    /// </param>
     /// <returns>The JWT access token.</returns>
     string GenerateAccessToken(
         User user,
@@ -60,9 +51,37 @@ public interface IJwtTokenService
         IEnumerable<(Guid OrganizationId, string Code)>? organizationPermissions = null,
         string? audience = null,
         string? scope = null,
-        TokenOrganization? organization = null,
-        string? actor = null,
-        TimeSpan? lifetime = null);
+        TokenOrganization? organization = null);
+
+    /// <summary>
+    /// Mints the token-exchange grant's access token (RFC 8693, OI-293): an application access
+    /// token exactly as <see cref="GenerateAccessToken"/> mints one for <paramref name="audience"/>
+    /// (no <c>amr</c> or <c>auth_time</c>), plus <c>act</c>, a JSON object whose one member
+    /// <c>sub</c> is <paramref name="actor"/> (RFC 8693 §4.1), and expiring at
+    /// <paramref name="expiresAtUtc"/> rather than after the configured lifetime.
+    /// </summary>
+    /// <param name="user">The person the token acts for.</param>
+    /// <param name="claims">The person's authority in <paramref name="audience"/>, from <see cref="ITokenClaimsResolver"/>.</param>
+    /// <param name="sessionId">The person's session in the acting application, written as <c>sid</c>.</param>
+    /// <param name="audience">The target application's code.</param>
+    /// <param name="scope">The granted scopes, space-delimited.</param>
+    /// <param name="actor">The acting application's code.</param>
+    /// <param name="expiresAtUtc">The token's <c>exp</c>; after now.</param>
+    string GenerateDelegatedAccessToken(
+        User user,
+        TokenClaims claims,
+        Guid sessionId,
+        string audience,
+        string scope,
+        string actor,
+        DateTime expiresAtUtc);
+
+    /// <summary>
+    /// The audience of the platform's own tokens as this service mints them, which is the value
+    /// the platform scheme validates them with: the startup value, whatever a saved setting not
+    /// yet applied says.
+    /// </summary>
+    string PlatformAudience { get; }
 
     /// <summary>
     /// Mints a machine access token (OI-128) for the application whose code is
