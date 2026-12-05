@@ -284,9 +284,6 @@ public class ExchangeAuthorizationCodeCommandHandler
         // The application's two-step requirement (S23, AM5), after the entitlement and the
         // session check. The code is spent either way: the client starts a new authorize,
         // which sends the person to sign in with their second step.
-        // BREAK B3: the grant before the two-step gate.
-        await _defaultMemberRole.GrantOnEntryAsync(application, user.Id, cancellationToken);
-
         if (!application.AdmitsSessionThatProved(methods))
         {
             if (_idpSettings.ApplicationMfaEnforcementInForce == ApplicationMfaEnforcementMode.Enforce)
@@ -308,6 +305,7 @@ public class ExchangeAuthorizationCodeCommandHandler
         // fails the exchange. The session limit inside the build, and a sign-out that lands while
         // it writes the session, still refuse after it: the person is entitled, and receives the
         // role at their next entry anyway.
+        await _defaultMemberRole.GrantOnEntryAsync(application, user.Id, cancellationToken);
 
         // No browser is on this call, so no IdP session cookie is minted here —
         // the user's SSO session was already established at interactive login.
