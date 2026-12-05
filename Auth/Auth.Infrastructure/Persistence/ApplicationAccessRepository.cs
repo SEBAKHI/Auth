@@ -24,7 +24,7 @@ public class ApplicationAccessRepository : IApplicationAccessRepository
     /// invitation for that user. Parameters: <c>@UserId</c>, <c>@Everyone</c>,
     /// and the application row aliased <c>a</c> in the enclosing query.
     /// </summary>
-    private const string EntitlementPredicateSql = @"
+    internal const string EntitlementPredicateSql = @"
         a.[IsDeleted] = 0
         AND a.[IsActive] = 1
         AND (

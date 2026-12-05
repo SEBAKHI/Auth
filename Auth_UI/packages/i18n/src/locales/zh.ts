@@ -662,6 +662,18 @@ export const zh: TranslationResources = {
     goToOrganizations: "前往我的组织",
     createOrganizationConfirmEmail:
       "请先确认您的邮箱地址：只有已确认的地址才能通过 {{app}} 创建组织。系统会向该地址发送验证码，确认后您将回到此处。",
+    delegationConsentTitle: "允许委托访问？",
+    delegationConsentIntro: "委托访问是指某个程序在其他应用中以您的名义操作。此地址上的程序正通过 {{app}} 请求委托访问：",
+    delegationConsentApplications: "如果您允许，它将以您的名义、凭您的全部权限在以下应用中操作：",
+    delegationConsentNoApplications: "目前尚无为您向它开放的应用。",
+    delegationConsentLater: "日后向它开放的应用也包括在内，不会再次询问您。",
+    delegationConsentAskFirst: "它应在每次修改或删除前先询问您；本服务器不检查它是否这样做。",
+    delegationConsentSignedInAs: "已登录为 {{email}}",
+    delegationConsentAllow: "允许",
+    delegationConsentAllowing: "正在允许…",
+    delegationConsentDeny: "不允许",
+    delegationConsentNoReturn: "没有程序在等待您的答复。",
+    delegationConsentGoToAccount: "前往我的账户",
     registerCompleteTitle: "设置您的账户",
     registerCompleteSubtitle: "您的地址已确认。请选择姓名和密码。",
     changeEmail: "更改电子邮件",
@@ -1054,13 +1066,16 @@ export const zh: TranslationResources = {
     backchannelLogoutUriHint: "后台通道注销（OpenID Connect Back-Channel Logout）指本服务器在应用的某个会话结束时通知该应用的服务器：用户退出登录、管理员结束其会话、或密码被修改。签名的注销令牌会发送到此地址，应用即可立即让该用户退出，而不必等到下一次续期。只有在应用服务器会校验该令牌、且其 API 拒绝把该令牌当作凭据时才登记此地址。留空则不发送任何内容。必须使用 https（仅 localhost 允许 http）。",
     resourceUri: "资源 URI（MCP 服务器地址）",
     resourceUriHint: "资源 URI（RFC 8707 资源指示符）是本应用为其登录用户的唯一服务器的地址，例如一个 MCP 服务器，须与该服务器公布的地址完全一致。设置后，只有请求中指明的正是此地址时，才接受登录本应用；任何其他地址或未指明地址，都会在登录页面之前被拒绝。普通应用请留空：对它们没有任何变化。必须使用 https（仅 localhost 允许 http）。设置或更改它会结束本应用的所有会话：其用户需要重新登录。",
+    resourceUriConfirmTitle: "为 {{name}} 保存新的资源 URI？",
+    resourceUriConfirmBody: "保存后将结束此应用的所有会话：所有已登录的人都必须重新登录，之后每次登录都必须准确指明此地址。",
+    resourceUriConfirmAction: "保存并结束会话",
     delegation: {
       tab: "委托访问",
       subtitle:
         "委托访问（OAuth token exchange）允许另一个应用在此代表登录到该应用的人员进行操作，每个人都严格使用自己在本应用中的权限。在您开放之前，本应用对其他所有应用保持关闭；关闭对之后请求的每个令牌生效。",
       switchLabel: "允许 {{name}} 在此代表已登录用户操作（OAuth token exchange）",
       switchHint:
-        "每个人在本应用中严格保留自己的权限。在修改或删除之前询问本人，是代其操作的应用的职责；本服务器不会检查这一点。",
+        "每个人在本应用中严格保留自己的权限。在修改或删除之前询问本人，是代其操作的应用的职责；本服务器不会检查这一点。开放后会立即覆盖所有已允许该代理应用代表其操作的人；不会再次询问他们。",
       notActor:
         "它已无法操作：它没有有效的委托密钥，或已被停用或删除。您仍然可以关闭它。",
       emptyTitle: "暂无可代表用户操作的应用",
@@ -1391,7 +1406,7 @@ export const zh: TranslationResources = {
       "用于服务器端 Web 应用（Backend-for-Frontend）：完成发送到其服务器端重定向 URI 的登录，并续期这些用户的令牌。不能获取机器令牌。",
     purposeDelegation: "委托",
     purposeDelegationHint:
-      "用于代表本应用的已登录用户、在向其开放的应用中操作的服务器，每个人都严格使用自己的权限（OAuth token exchange）。每个应用都通过其自身页面上的单独开关开放。它无法获取机器令牌，也无法完成登录。",
+      "用于代表本应用的已登录用户、在向其开放的应用中操作的服务器，每个人都严格使用自己的权限（OAuth token exchange）。每个应用都通过其自身页面上的单独开关开放。它无法获取机器令牌，也无法完成登录。每个人首次通过它登录时会在同意页面上表示同意；在密钥创建之前已登录的人，在重新登录并同意之前不会被代表操作。不会让任何人退出登录。",
     newKey: "生成密钥",
     createTitle: "新建应用密钥",
     createDescription: "在此生成密钥对，或登记您的团队所创建密钥对的公钥部分。",
@@ -1601,6 +1616,7 @@ export const zh: TranslationResources = {
       systemRetentionSweep: "运行数据保留清理",
       registrationStarted: "注册已开始",
       tokenExchanged: "另一应用代表用户操作（令牌交换）",
+      delegationConsentGranted: "用户已允许某个应用代表其操作（委托访问）",
     },
   },
   auditCatalog: {

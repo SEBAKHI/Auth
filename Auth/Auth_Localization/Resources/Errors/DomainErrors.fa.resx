@@ -843,6 +843,9 @@
   <data name="Auth.InvalidTarget" xml:space="preserve">
     <value>منبع (resource) درخواست‌شده منبع این برنامه نیست.</value>
   </data>
+  <data name="Auth.DelegationConsentRequired" xml:space="preserve">
+    <value>این شخص موافقت نکرده است که این برنامه از طرف او عمل کند. باید دوباره وارد آن شود و موافقت کند.</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>فقط نوع پاسخ 'code' پشتیبانی می‌شود.</value>
   </data>

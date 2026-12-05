@@ -626,6 +626,9 @@ builder.Services.AddScoped<IClientAssertionJtiStore, ClientAssertionJtiStore>();
 // Delegated access between applications (OI-293): which application is open to which actor.
 builder.Services.AddScoped<IApplicationDelegationGrantRepository, ApplicationDelegationGrantRepository>();
 builder.Services.AddScoped<IApplicationDefaultRoleGrantRepository, ApplicationDefaultRoleGrantRepository>();
+// People's agreements that an application may act for them (OI-293 P5): authorize, the consent
+// page and the token exchange read them.
+builder.Services.AddScoped<IDelegationConsentRepository, DelegationConsentRepository>();
 builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 builder.Services.AddScoped<IUploadedImageRepository, UploadedImageRepository>();
 builder.Services.AddScoped<IPasswordHistoryRepository, PasswordHistoryRepository>();
@@ -922,6 +925,11 @@ builder.Services.AddScoped<Auth.Application.Common.OrganizationCreatorRoleCheck>
 // The default role for new members (OI-293 P3): both grants that let a person enter an application call it.
 builder.Services.AddScoped<Auth.Application.Interfaces.IDefaultMemberRoleGranter, Auth.Application.Common.DefaultMemberRoleGranter>();
 builder.Services.AddScoped<Auth.Application.Features.Organizations.OrganizationSetup.OrganizationSetupSession>();
+// The consent page (OI-293 P5): whether a sign-in needs the person's agreement (authorize, at every
+// sign-in), and what binds the page's two endpoints to the running sign-in request.
+builder.Services.AddScoped<Auth.Application.Features.Authentication.DelegationConsents.DelegationConsentCheck>();
+builder.Services.AddScoped<Auth.Application.Features.Authentication.Authorize.PendingAuthorizationSignIn>();
+builder.Services.AddScoped<Auth.Application.Features.Authentication.DelegationConsents.DelegationConsentPage>();
 builder.Services.AddScoped<Auth.Application.Features.AccountDeletion.Common.DeletionOtpService>();
 // Step-up confirmation behind every destructive secret operation.
 builder.Services.AddScoped<Auth.Application.Features.Secrets.Common.SecretOperationChallengeService>();

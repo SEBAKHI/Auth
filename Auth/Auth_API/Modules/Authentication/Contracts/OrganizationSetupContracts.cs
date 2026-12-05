@@ -20,3 +20,15 @@ public record SetUpOrganizationRequest
 
 /// <summary>The organization now set up for the application.</summary>
 public record SetUpOrganizationResponse(Guid OrganizationId);
+
+/// <summary>
+/// The consent page's Agree (OI-293 P5): the running sign-in request, by <c>clientId</c> and the
+/// handle <c>authRequest</c>, and nothing else. The person, the application and the program
+/// address come from the single sign-on session and the stored request.
+/// </summary>
+public record GrantDelegationConsentRequest
+{
+    public string? ClientId { get; init; }
+
+    public string? AuthRequest { get; init; }
+}

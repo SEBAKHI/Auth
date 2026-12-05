@@ -4804,6 +4804,42 @@ its index in place; it never reads them.
 
 ---
 
+## Y. The consent page for delegated access (OI-293 Part 5)
+
+Before an application that holds a delegation key gets its first code for a person through a given
+program (the origin of the request's registered redirect URI), the person is asked on the accounts
+page `/delegation-consent`, and the token exchange refuses a person who never agreed
+(`Auth.DelegationConsentRequired`). Details for application developers:
+`ReadMe/APPLICATION_INTEGRATION_GUIDE.md`, «The consent page».
+
+* **The schema:** one new table, `DelegationConsents` (`UserId`, `ApplicationId`, `RedirectOrigin`
+  `NVARCHAR(300)` with a binary collation, `GrantedAt`; primary key on the three; two foreign keys, to
+  `Users` and `Applications`). The generated script must show only that one `CREATE TABLE` with its
+  primary key and two foreign keys: no table rebuild, no change to `Applications`.
+* **Order, for each existing deployment: the DACPAC first, then the Auth API, then the accounts app,
+  then the console.** Every sign-in to an application that holds a delegation key reads the table, the
+  page writes it, and every token exchange reads it; an Auth API ahead of its DACPAC fails them with
+  "Invalid object name", and `/ready` names "DelegationConsents table". The accounts app carries the
+  page: an Auth API ahead of it sends people to a page the old accounts app does not have. The console
+  carries one audit label (`delegation.consent.granted` shows its raw code until it is deployed) and a
+  confirmation before saving a new or changed resource URI.
+* **Nothing changes at the deploy for an application without a delegation key.** For one that holds a
+  key, nobody is signed out: each person is asked at their next sign-in, and until they agree the token
+  exchange refuses them.
+* **Check, on a test deployment, with an application that holds a delegation key and one opened to it:**
+  sign in through a registered address, and the page names that address and lists the opened
+  application; Allow, and the sign-in completes; sign in again, and nothing is asked; sign in through a
+  second registered address, and the page asks again; a `prompt=none` request without an agreement
+  returns `error=consent_required`; the page's response carries `frame-ancestors 'none'`; Don't allow,
+  and the program receives `error=access_denied`; a person signed in before the key existed is refused
+  at the exchange with `Auth.DelegationConsentRequired` until they sign in again and agree.
+
+**Rollback:** revoke the application's delegation keys: it then asks nothing and can exchange nothing.
+The previous Auth API, accounts app and console can be redeployed with the table in place; they never
+read it. Agreements already given stay in the table until the person's account is deleted.
+
+---
+
 **The whole flow:** install the prerequisites → create the files the repository does not ship →
 build the two .NET projects → publish the database and give the seeded admin a password → write
 `appsettings.Production.json` → publish and upload the Auth API → publish and upload the Gateway →

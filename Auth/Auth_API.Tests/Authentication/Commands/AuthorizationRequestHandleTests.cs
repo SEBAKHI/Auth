@@ -92,6 +92,7 @@ public class AuthorizationRequestHandleTests
             TestAppMfa.Policy(),
             _organizations.Object,
             new Auth.Application.Common.OrganizationCreatorRoleCheck(new Auth.Application.Common.ApplicationRoleUsabilityCheck(_roles.Object, _permissions.Object)),
+            TestDelegationConsent.NotRequired(),
             TestHelpers.CreateOptions(_settings),
             _clock,
             _logger);

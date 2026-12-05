@@ -845,6 +845,9 @@
   <data name="Auth.InvalidTarget" xml:space="preserve">
     <value>المورد (resource) المطلوب ليس مورد هذا التطبيق.</value>
   </data>
+  <data name="Auth.DelegationConsentRequired" xml:space="preserve">
+    <value>لم يوافق هذا الشخص على أن يعمل هذا التطبيق نيابةً عنه. عليه أن يسجّل الدخول إليه من جديد ويوافق.</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>نوع الاستجابة المدعوم هو 'code' فقط.</value>
   </data>

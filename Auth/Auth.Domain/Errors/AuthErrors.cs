@@ -170,6 +170,16 @@ public static class AuthErrors
         code: "Auth.InvalidTarget",
         description: "The requested resource is not this application's resource.");
 
+    /// <summary>
+    /// The token-exchange grant (OI-293 P5): the person behind the subject token never agreed, on
+    /// the consent page, that the acting application may act for them. They must sign in to it
+    /// again and agree. Answered after the person's own checks and before any read of the target,
+    /// so it says nothing about which applications exist or are open.
+    /// </summary>
+    public static readonly Error DelegationConsentRequired = Error.Validation(
+        code: "Auth.DelegationConsentRequired",
+        description: "The person has not agreed that this application acts for them. They must sign in to it again and agree.");
+
     // Request-validation rules (ADR 0001): validators declare these with
     // WithErrorCode, and the validation behavior carries the offending property.
 

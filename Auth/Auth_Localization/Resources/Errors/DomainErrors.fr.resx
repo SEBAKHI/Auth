@@ -843,6 +843,9 @@
   <data name="Auth.InvalidTarget" xml:space="preserve">
     <value>La ressource (resource) demandée n'est pas celle de cette application.</value>
   </data>
+  <data name="Auth.DelegationConsentRequired" xml:space="preserve">
+    <value>Cette personne n'a pas accepté que cette application agisse en son nom. Elle doit s'y reconnecter et accepter.</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>Seul le type de réponse 'code' est pris en charge.</value>
   </data>

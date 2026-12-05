@@ -171,6 +171,17 @@ export const router = createBrowserRouter([
       (m) => m.CreateOrganizationPage
     ),
   },
+  // Top-level for the same reason (OI-293 P5): authorize sends here a person who
+  // holds a single sign-on session, before an application that acts for its users
+  // in other applications gets its first code for this program. The page guards
+  // itself the same way, and a lost session goes to /login with the same request.
+  {
+    path: "/delegation-consent",
+    lazy: lazyRoute(
+      () => import("./pages/delegation-consent"),
+      (m) => m.DelegationConsentPage
+    ),
+  },
   // Top-level on purpose: the user holds a 2FA challenge but no tokens yet,
   // so the page belongs under neither RequireAnonymous nor RequireAuth.
   {

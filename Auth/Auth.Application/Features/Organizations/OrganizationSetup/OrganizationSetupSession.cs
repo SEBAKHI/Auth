@@ -8,7 +8,6 @@ using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Auth.Domain.Enums;
 
 namespace Auth.Application.Features.Organizations.OrganizationSetup;
 
@@ -17,37 +16,24 @@ namespace Auth.Application.Features.Organizations.OrganizationSetup;
 /// the user is, by the single sign-on session, and which application asked.
 /// </summary>
 /// <remarks>
-/// The IdP session cookie, not the accounts app's bearer token, on purpose: the
-/// authorize endpoint trusts only that cookie, so reading it here makes these
-/// endpoints act for exactly the user authorize will issue the code to. The two
-/// sessions have different lifetimes and may belong to different accounts.
-/// <para>
-/// The step obeys the rules the authorize endpoint applies to a fresh sign-in
-/// (OI-150). When the page names its stored request and that request demanded
-/// one (<c>prompt=login</c>), only a sign-in made after the request was stored,
-/// and no older than <see cref="IdentityProviderSettings.StepUpFinishWindow"/>,
-/// answers. A well-formed handle that names no live request of this application
-/// (expired, missing, or another application's) answers nothing either. In both
-/// cases the page's existing 401 path signs the person in again for the same
-/// request, so a page left open, or brought back with the Back button, does not
-/// list or create anything for the person who left it. A request without
-/// <c>login</c> keeps plain single sign-on. Without a handle (the handle switch
-/// off, a page older than this rule, or a handle removed from the address) or
-/// with a malformed one, the step answers as before; that gap closes with the
+/// The session and the request it serves are checked by <see cref="PendingAuthorizationSignIn"/>,
+/// the one rule every accounts step inside an authorize request obeys (OI-150; the consent page of
+/// OI-293 P5 is the other step): the IdP session cookie, not the accounts app's bearer token, a
+/// well-formed handle of a live request of this application, and for <c>prompt=login</c> a sign-in
+/// after the request and within the finish window. A request without <c>login</c> keeps plain single
+/// sign-on. This step keeps that rule's leniency for a page without a usable handle
+/// (<see cref="PendingRequestHandleRule.MayBeAbsent"/>): the handle switch off, a page older than
+/// the rule, or a handle removed from the address answers as before; that gap closes with the
 /// legacy shape (SUNSET(OI-145)) and the IdP session lifetime.
-/// </para>
 /// </remarks>
 public class OrganizationSetupSession
 {
+    private const string Step = "Organization step";
+
+    private readonly PendingAuthorizationSignIn _signIn;
     private readonly IIdpSessionReader _idpSessionReader;
-    private readonly ICredentialHasher _credentialHasher;
-    private readonly IUserRepository _userRepository;
     private readonly IApplicationRepository _applicationRepository;
     private readonly OrganizationCreatorRoleCheck _creatorRoleCheck;
-    private readonly IAuthorizationRequestRepository _authorizationRequestRepository;
-    private readonly IdentityProviderSettings _idpSettings;
-    private readonly TimeProvider _timeProvider;
-    private readonly ILogger<OrganizationSetupSession> _logger;
 
     public OrganizationSetupSession(
         IIdpSessionReader idpSessionReader,
@@ -60,15 +46,14 @@ public class OrganizationSetupSession
         TimeProvider timeProvider,
         ILogger<OrganizationSetupSession> logger)
     {
+        // The shared rule, built from what this step already takes, so its log lines keep this
+        // step's category and every caller of this constructor stays as it was.
+        _signIn = new PendingAuthorizationSignIn(
+            idpSessionReader, credentialHasher, userRepository, authorizationRequestRepository,
+            idpSettings, timeProvider, logger);
         _idpSessionReader = idpSessionReader;
-        _credentialHasher = credentialHasher;
-        _userRepository = userRepository;
         _applicationRepository = applicationRepository;
         _creatorRoleCheck = creatorRoleCheck;
-        _authorizationRequestRepository = authorizationRequestRepository;
-        _idpSettings = idpSettings.Value;
-        _timeProvider = timeProvider;
-        _logger = logger;
     }
 
     /// <summary>
@@ -110,21 +95,11 @@ public class OrganizationSetupSession
         IdpSessionReadMode mode,
         CancellationToken cancellationToken)
     {
-        var session = await _idpSessionReader.FindLiveAsync(idpSessionToken, mode, cancellationToken);
-        if (session is null)
-        {
-            return null;
-        }
+        var step = await _signIn.ResolveAsync(
+            idpSessionToken, clientId, authorizationRequestHandle,
+            PendingRequestHandleRule.MayBeAbsent, mode, Step, cancellationToken);
 
-        var user = await _userRepository.GetByIdAsync(session.UserId, cancellationToken);
-        if (user is null || !user.CanRenewCredentials())
-        {
-            return null;
-        }
-
-        return await StillAnswersTheRequestAsync(session, clientId, authorizationRequestHandle, cancellationToken)
-            ? new OrganizationSetupSignIn(user, session.Id)
-            : null;
+        return step is null ? null : new OrganizationSetupSignIn(step.User, step.IdpSessionId);
     }
 
     /// <summary>
@@ -135,54 +110,6 @@ public class OrganizationSetupSession
     /// <returns>False when the session ended since it was read: no session.</returns>
     public Task<bool> RecordUseAsync(OrganizationSetupSignIn signIn, CancellationToken cancellationToken) =>
         _idpSessionReader.RecordUseAsync(signIn.IdpSessionId, cancellationToken);
-
-    /// <summary>
-    /// Whether <paramref name="session"/> still answers the stored request the page
-    /// names. Always without a usable handle (absent or malformed); never when a
-    /// well-formed handle names no live request of this application; and for a
-    /// request that demanded a fresh sign-in, only when the session was minted
-    /// after the request was stored and within the finish window, the two rules
-    /// the authorize endpoint applies to that demand.
-    /// </summary>
-    private async Task<bool> StillAnswersTheRequestAsync(
-        IdpSession session, string? clientId, string? handle, CancellationToken cancellationToken)
-    {
-        if (!AuthorizationRequestHandle.IsWellFormed(handle))
-        {
-            return true;
-        }
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var stored = await _authorizationRequestRepository.GetLiveByHandleHashAsync(
-            _credentialHasher.Candidates(CredentialPurpose.AuthorizationRequestHandle, handle), now, cancellationToken);
-
-        if (stored is null || !stored.IsLive(now) || !stored.IsFor(clientId))
-        {
-            // The page outlived its request (or the address was edited): its resume
-            // ends on "sign-in request expired" anyway, so nothing is lost by asking
-            // to sign in, and nothing is listed for whoever is at the keyboard.
-            _logger.LogInformation(
-                "Organization step for client {ClientId} refused: the handle names no live request of this application",
-                clientId);
-            return false;
-        }
-
-        if (!PromptValues.TryParse(stored.Prompt, out var prompt) || !prompt.Login)
-        {
-            return true;
-        }
-
-        if (session.CreatedAt >= stored.CreatedAt &&
-            _idpSettings.IsWithinStepUpFinishWindow(session.CreatedAt, now))
-        {
-            return true;
-        }
-
-        _logger.LogInformation(
-            "Organization step for client {ClientId} refused: no sign-in after pending request {AuthorizationRequestId} within the finish window",
-            clientId, stored.Id);
-        return false;
-    }
 
     /// <summary>
     /// The application and its creator role, when the application offers

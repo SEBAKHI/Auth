@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Auth.Application.Common;
 using Auth.Application.Configuration;
 using Auth.Application.Features.Authentication.Common;
+using Auth.Application.Features.Authentication.DelegationConsents;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
@@ -64,6 +65,7 @@ public class AuthorizeCommandHandler :
     private readonly IApplicationMfaPolicy _applicationMfaPolicy;
     private readonly IOrganizationRepository _organizationRepository;
     private readonly OrganizationCreatorRoleCheck _creatorRoleCheck;
+    private readonly DelegationConsentCheck _delegationConsent;
     private readonly IdentityProviderSettings _idpSettings;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AuthorizeCommandHandler> _logger;
@@ -82,6 +84,7 @@ public class AuthorizeCommandHandler :
         IApplicationMfaPolicy applicationMfaPolicy,
         IOrganizationRepository organizationRepository,
         OrganizationCreatorRoleCheck creatorRoleCheck,
+        DelegationConsentCheck delegationConsent,
         IOptionsSnapshot<IdentityProviderSettings> idpSettings,
         TimeProvider timeProvider,
         ILogger<AuthorizeCommandHandler> logger)
@@ -99,13 +102,14 @@ public class AuthorizeCommandHandler :
         _applicationMfaPolicy = applicationMfaPolicy;
         _organizationRepository = organizationRepository;
         _creatorRoleCheck = creatorRoleCheck;
+        _delegationConsent = delegationConsent;
         _idpSettings = idpSettings.Value;
         _timeProvider = timeProvider;
         _logger = logger;
     }
 
     public Task<ErrorOr<AuthorizeResult>> Handle(AuthorizeCommand request, CancellationToken cancellationToken)
-        => AuthorizeAsync(request, resumedHandle: null, cancellationToken);
+        => AuthorizeAsync(request, resumedHandle: null, denyConsent: false, cancellationToken);
 
     /// <summary>
     /// Resumes a stored request: the accounts page is done, and the browser comes
@@ -135,7 +139,7 @@ public class AuthorizeCommandHandler :
             await _authorizationRequestRepository.ClearCreateOrganizationAsync(stored.Id, cancellationToken);
         }
 
-        return await AuthorizeAsync(FromStored(stored, request), request.Handle, cancellationToken);
+        return await AuthorizeAsync(FromStored(stored, request), request.Handle, request.DenyConsent, cancellationToken);
     }
 
     /// <summary>
@@ -146,9 +150,13 @@ public class AuthorizeCommandHandler :
     /// The handle of the stored request being resumed, or null for a fresh one.
     /// A resume that ends on an accounts page again carries the same handle.
     /// </param>
+    /// <param name="denyConsent">
+    /// The consent page's "No" (OI-293 P5): a resume that ends the request at the consent step.
+    /// Always false for a fresh request.
+    /// </param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     private async Task<ErrorOr<AuthorizeResult>> AuthorizeAsync(
-        AuthorizeCommand request, string? resumedHandle, CancellationToken cancellationToken)
+        AuthorizeCommand request, string? resumedHandle, bool denyConsent, CancellationToken cancellationToken)
     {
         // --- Hard failures: no redirect target may be trusted yet ---
 
@@ -399,6 +407,18 @@ public class AuthorizeCommandHandler :
             return FinalError(request, prompt, "access_denied");
         }
 
+        // --- Delegation consent: an application that acts for its users elsewhere (OI-293 P5) ---
+        // After entitlement, so the page, its applications and the fact that this application acts
+        // for its users are shown only to someone it admits; before the organization step, so
+        // nothing is set up before the person agrees. Kept per program address: the origin of this
+        // request's redirect URI, validated above or stored, never anything a page sends.
+        var consentRedirect = await DelegationConsentStepAsync(
+            request, prompt, pending, application, user.Id, denyConsent, cancellationToken);
+        if (consentRedirect is not null)
+        {
+            return consentRedirect;
+        }
+
         // --- Organization: the application asked that the user have one ---
         // After entitlement, so the creation page is shown only to someone the
         // application admits. "Set up" is the repository's one definition, the
@@ -489,6 +509,72 @@ public class AuthorizeCommandHandler :
             // interactive request is over too: the tickets it raised go (AM7 (7-1)).
             ClearStepUpTicket = stepUp.TicketSpent || (interactive && RaisedStepUpTicket(request)),
             ClearAppMfaTicket = interactive && RaisedAppMfaTicket(request)
+        };
+    }
+
+    /// <summary>
+    /// The consent step (OI-293 P5, owner decisions Q4 (a), Q8 (a)): null to go on, else the
+    /// redirect that ends or pauses the request. An application that acts for nobody elsewhere is
+    /// passed after one read. For one that does: the consent page's "No" ends the request with
+    /// <c>access_denied</c>; a redirect URI with no origin that can be kept ends it the same way,
+    /// never cut short to fit; the person's agreement for this application through this request's
+    /// program address lets it go on, nothing written; without one, <c>prompt=none</c> gets
+    /// <c>consent_required</c> (OpenID Connect Core §3.1.2.6) and any other request goes to the
+    /// consent page with a stored handle, whatever the handle switch says.
+    /// </summary>
+    private async Task<AuthorizeResult?> DelegationConsentStepAsync(
+        AuthorizeCommand request,
+        PromptValues prompt,
+        PendingContext pending,
+        Auth.Domain.Entities.Application application,
+        Guid userId,
+        bool denyConsent,
+        CancellationToken cancellationToken)
+    {
+        var status = await _delegationConsent.EvaluateAsync(
+            application.Id, userId, request.RedirectUri!, cancellationToken);
+
+        if (status == DelegationConsentStatus.NotRequired)
+        {
+            return null;
+        }
+
+        if (denyConsent)
+        {
+            _logger.LogInformation(
+                "User {UserId} refused that client {ClientId} acts for them; the request ends with access_denied",
+                userId, request.ClientId);
+
+            return FinalError(request, prompt, "access_denied");
+        }
+
+        if (status == DelegationConsentStatus.OriginUnusable)
+        {
+            _logger.LogWarning(
+                "Authorize request for client {ClientId} refused: its redirect URI has no origin a consent can be kept for",
+                request.ClientId);
+
+            return FinalError(request, prompt, "access_denied");
+        }
+
+        if (status == DelegationConsentStatus.Given)
+        {
+            return null;
+        }
+
+        if (prompt.None)
+        {
+            return ErrorRedirect(request, "consent_required");
+        }
+
+        _logger.LogInformation(
+            "User {UserId} has not agreed that client {ClientId} acts for them through this address; sending them to the consent page",
+            userId, request.ClientId);
+
+        return new AuthorizeResult
+        {
+            RedirectUrl = await AccountsRedirectAsync(
+                "delegation-consent", request, pending, cancellationToken, handleRequired: true)
         };
     }
 
@@ -651,8 +737,8 @@ public class AuthorizeCommandHandler :
     }
 
     /// <summary>
-    /// An accounts page (<c>login</c>, <c>register</c> or
-    /// <c>create-organization</c>) that sends the browser back here when it is
+    /// An accounts page (<c>login</c>, <c>register</c>, <c>create-organization</c> or
+    /// <c>delegation-consent</c>) that sends the browser back here when it is
     /// done: <c>?client_id={code}&amp;auth_request={handle}</c>, with the request
     /// stored under the handle, or, with handles switched off, the full authorize
     /// URL as <c>returnTo</c>.
@@ -680,12 +766,17 @@ public class AuthorizeCommandHandler :
     /// in either shape, never stored with the request. The resume decides again from the
     /// session.
     /// </param>
+    /// <param name="handleRequired">
+    /// The page has no legacy shape and binds its answer to the stored request (the consent
+    /// page, OI-293 P5): the request is stored under a handle whatever the handle switch says.
+    /// </param>
     private async Task<string> AccountsRedirectAsync(
         string page,
         AuthorizeCommand request,
         PendingContext pending,
         CancellationToken cancellationToken,
-        SignInReason? reason = null)
+        SignInReason? reason = null,
+        bool handleRequired = false)
     {
         var accountsBase = _idpSettings.AccountsBaseUrl.TrimEnd('/');
 
@@ -695,7 +786,7 @@ public class AuthorizeCommandHandler :
         var handle = pending.ResumedHandle;
         if (handle is null)
         {
-            if (!_idpSettings.AuthorizationRequestHandlesEnabled)
+            if (!_idpSettings.AuthorizationRequestHandlesEnabled && !handleRequired)
             {
                 return PresentationHintsQuery.AppendTo(
                     WithReason($"{accountsBase}/{page}?returnTo={Uri.EscapeDataString(request.OriginalRequestUrl)}", reason),

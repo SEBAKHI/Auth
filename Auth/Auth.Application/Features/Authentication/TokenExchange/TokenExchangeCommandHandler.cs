@@ -37,6 +37,10 @@ namespace Auth.Application.Features.Authentication.TokenExchange;
 /// validation), issued to the actor, never itself exchanged (no <c>act</c>: no chain), reached
 /// by no revocation, of a session of the actor's that is still active, of a person who may still
 /// be issued credentials (<c>Auth.InvalidToken</c>).</item>
+/// <item>The person agreed, on the consent page, that the actor acts for them, through any of its
+/// program addresses (<c>Auth.DelegationConsentRequired</c>, OI-293 P5, owner decision Q10 (2)): a
+/// session does not record the address it was signed in through. Before any read of the target,
+/// so the answer says nothing about which applications exist or are open.</item>
 /// <item>The target exists, is active, is not the actor, is neither the platform audience nor the
 /// machine audience; it is open to the actor; the person is entitled to it. One code for the
 /// three (<c>Auth.InvalidTarget</c>), so the answer tells nobody which applications exist, which
@@ -70,6 +74,7 @@ public sealed class TokenExchangeCommandHandler
     private readonly IUserRepository _users;
     private readonly IApplicationRepository _applications;
     private readonly IApplicationDelegationGrantRepository _pairs;
+    private readonly IDelegationConsentRepository _consents;
     private readonly IApplicationAccessRepository _access;
     private readonly IDefaultMemberRoleGranter _defaultMemberRole;
     private readonly ITokenClaimsResolver _claims;
@@ -88,6 +93,7 @@ public sealed class TokenExchangeCommandHandler
         IUserRepository users,
         IApplicationRepository applications,
         IApplicationDelegationGrantRepository pairs,
+        IDelegationConsentRepository consents,
         IApplicationAccessRepository access,
         IDefaultMemberRoleGranter defaultMemberRole,
         ITokenClaimsResolver claims,
@@ -105,6 +111,7 @@ public sealed class TokenExchangeCommandHandler
         _users = users;
         _applications = applications;
         _pairs = pairs;
+        _consents = consents;
         _access = access;
         _defaultMemberRole = defaultMemberRole;
         _claims = claims;
@@ -146,6 +153,20 @@ public sealed class TokenExchangeCommandHandler
         }
 
         var (claims, session, user, subjectExpiresAt) = subject.Value;
+
+        // After step 9, before step 10: the person agreed that the actor acts for them (OI-293 P5).
+        // A person signed in before the application held a delegation key never saw the consent
+        // page: they are not acted for, and nobody is signed out, until they sign in to the actor
+        // again and agree (owner decision Q10 (2)). Any program address of the actor counts, since
+        // a session does not record the one it was signed in through. No target is read first, so
+        // the answer tells nothing about applications.
+        if (!await _consents.ExistsForAnyOriginAsync(user.Id, actor.ApplicationId, cancellationToken))
+        {
+            _logger.LogInformation(
+                "Token exchange refused ({Code}): user {UserId} has not agreed that application {ActorApplicationId} acts for them",
+                AuthErrors.DelegationConsentRequired.Code, user.Id, actor.ApplicationId);
+            return AuthErrors.DelegationConsentRequired;
+        }
 
         // Steps 10 to 12: the target, its opening to the actor, the person's access to it.
         var target = await TargetAsync(request, actor, user, cancellationToken);

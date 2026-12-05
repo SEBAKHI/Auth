@@ -629,6 +629,11 @@ public class UserRepository : IUserRepository
             IF OBJECT_ID(N'[dbo].[ApplicationDefaultRoleGrants]', N'U') IS NOT NULL
                 DELETE FROM [dbo].[ApplicationDefaultRoleGrants] WHERE [UserId] = @Id;
 
+            -- The person's agreements that an application may act for them (OI-293 P5). Behind
+            -- the table's existence, as for the passkeys above.
+            IF OBJECT_ID(N'[dbo].[DelegationConsents]', N'U') IS NOT NULL
+                DELETE FROM [dbo].[DelegationConsents] WHERE [UserId] = @Id;
+
             -- Platform-level assignments
             DELETE FROM [dbo].[UserRoles] WHERE [UserId] = @Id;
             DELETE FROM [dbo].[UserPermissions] WHERE [UserId] = @Id;

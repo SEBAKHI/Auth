@@ -843,6 +843,9 @@
   <data name="Auth.InvalidTarget" xml:space="preserve">
     <value>درخواست کردہ وسیلہ (resource) اس ایپلیکیشن کا وسیلہ نہیں ہے۔</value>
   </data>
+  <data name="Auth.DelegationConsentRequired" xml:space="preserve">
+    <value>اس شخص نے یہ اجازت نہیں دی کہ یہ ایپلیکیشن اس کی طرف سے کام کرے۔ اسے دوبارہ اس میں سائن ان کر کے اجازت دینی ہوگی۔</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>صرف 'code' رسپانس ٹائپ معاون ہے۔</value>
   </data>

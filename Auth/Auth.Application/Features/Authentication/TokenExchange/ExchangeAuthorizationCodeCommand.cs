@@ -74,4 +74,13 @@ public record OAuthTokenResponse
     /// </summary>
     [JsonPropertyName("scope")]
     public string? Scope { get; init; }
+
+    /// <summary>
+    /// The token-exchange grant's <c>issued_token_type</c> (RFC 8693 §2.2.1), so the token
+    /// endpoint's documented answer names it (OI-293). Never set by the other grants, and left out
+    /// of their answers when null. The exchange's answer carries no refresh token.
+    /// </summary>
+    [JsonPropertyName("issued_token_type")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IssuedTokenType { get; init; }
 }

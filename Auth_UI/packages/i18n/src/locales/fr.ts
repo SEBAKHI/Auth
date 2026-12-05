@@ -685,6 +685,18 @@ export const fr: TranslationResources = {
     goToOrganizations: "Aller à mes organisations",
     createOrganizationConfirmEmail:
       "Confirmez d'abord votre adresse e-mail : une organisation ne peut être créée via {{app}} que pour une adresse confirmée. Un code y est envoyé, puis vous revenez ici.",
+    delegationConsentTitle: "Autoriser l'accès délégué ?",
+    delegationConsentIntro: "L'accès délégué signifie qu'un programme agit en votre nom dans d'autres applications. Le programme à cette adresse le demande, via {{app}} :",
+    delegationConsentApplications: "Si vous l'autorisez, il agit en votre nom, avec toutes vos permissions, dans ces applications :",
+    delegationConsentNoApplications: "Aucune application ne lui est encore ouverte pour vous.",
+    delegationConsentLater: "Les applications qui lui seront ouvertes plus tard sont incluses sans vous redemander.",
+    delegationConsentAskFirst: "Il doit vous demander avant chaque modification ou suppression qu'il fait ; ce serveur ne vérifie pas qu'il le fait.",
+    delegationConsentSignedInAs: "Connecté en tant que {{email}}",
+    delegationConsentAllow: "Autoriser",
+    delegationConsentAllowing: "Autorisation…",
+    delegationConsentDeny: "Ne pas autoriser",
+    delegationConsentNoReturn: "Aucun programme n'attend votre réponse.",
+    delegationConsentGoToAccount: "Aller à mon compte",
     registerCompleteTitle: "Configurez votre compte",
     registerCompleteSubtitle: "Votre adresse est confirmée. Choisissez un nom et un mot de passe.",
     changeEmail: "Changer d'adresse e-mail",
@@ -1105,13 +1117,16 @@ export const fr: TranslationResources = {
     backchannelLogoutUriHint: "La déconnexion back-channel (OpenID Connect Back-Channel Logout) signifie que ce serveur prévient le serveur de l'application quand l'une de ses sessions prend fin : une déconnexion, un administrateur qui met fin aux sessions, un changement de mot de passe. Un jeton de déconnexion signé est envoyé à cette adresse, et l'application peut déconnecter la personne immédiatement au lieu d'attendre son prochain renouvellement. Ne l'enregistrez qu'une fois que le serveur de l'application vérifie le jeton et que son API refuse ce jeton comme justificatif. Laissé vide, rien n'est envoyé. https obligatoire (http uniquement pour localhost).",
     resourceUri: "URI de ressource (adresse du serveur MCP)",
     resourceUriHint: "L'URI de ressource (indicateur de ressource RFC 8707) est l'adresse du seul serveur pour lequel cette application connecte les personnes, par exemple un serveur MCP, écrite exactement comme ce serveur la publie. Lorsqu'il est défini, une connexion à cette application n'est acceptée que si elle nomme exactement cette adresse ; toute autre adresse, ou aucune, est refusée avant la page de connexion. Laissez-le vide pour toute application ordinaire : rien ne change pour elles. https obligatoire (http uniquement pour localhost). Le définir ou le modifier met fin à toutes les sessions de cette application : ses utilisateurs se reconnectent.",
+    resourceUriConfirmTitle: "Enregistrer un nouvel URI de ressource pour {{name}} ?",
+    resourceUriConfirmBody: "L'enregistrer met fin à toutes les sessions de cette application : chaque personne connectée doit se reconnecter, et chaque connexion doit ensuite nommer exactement cette adresse.",
+    resourceUriConfirmAction: "Enregistrer et mettre fin aux sessions",
     delegation: {
       tab: "Accès délégué",
       subtitle:
         "L’accès délégué (OAuth token exchange) permet à une autre application d’agir ici pour les personnes qui y sont connectées, chacune avec exactement ses propres permissions dans cette application. Cette application reste fermée à toute autre application jusqu’à ce que vous l’ouvriez, et la fermeture s’applique à tout jeton demandé ensuite.",
       switchLabel: "Permettre à {{name}} d’agir ici pour les utilisateurs connectés (OAuth token exchange)",
       switchHint:
-        "Chaque personne garde exactement ses propres permissions dans cette application. Demander à la personne avant une modification ou une suppression incombe à l’application qui agit pour elle ; ce serveur ne le vérifie pas.",
+        "Chaque personne garde exactement ses propres permissions dans cette application. Demander à la personne avant une modification ou une suppression incombe à l’application qui agit pour elle ; ce serveur ne le vérifie pas. L'ouvrir atteint aussitôt chaque personne qui a déjà autorisé l'application qui agit à agir pour elle ; elle n'est pas redemandée.",
       notActor:
         "Elle ne peut plus agir : elle n’a plus de clé de délégation active, ou elle a été désactivée ou supprimée. Vous pouvez toujours la fermer.",
       emptyTitle: "Aucune application ne peut encore agir pour les utilisateurs",
@@ -1467,7 +1482,7 @@ export const fr: TranslationResources = {
       "Pour une application web côté serveur (Backend-for-Frontend) : finalise les connexions envoyées à ses URI de redirection côté serveur et renouvelle les jetons de ces personnes. Elle ne peut pas obtenir de jetons machine.",
     purposeDelegation: "Délégation",
     purposeDelegationHint:
-      "Pour un serveur qui agit pour les utilisateurs connectés à cette application, chacun avec exactement ses propres permissions, dans les applications qui se sont ouvertes à elle (OAuth token exchange). Chaque application s’ouvre par un interrupteur distinct sur sa propre page. Elle ne peut ni obtenir de jetons machine ni terminer une connexion.",
+      "Pour un serveur qui agit pour les utilisateurs connectés à cette application, chacun avec exactement ses propres permissions, dans les applications qui se sont ouvertes à elle (OAuth token exchange). Chaque application s’ouvre par un interrupteur distinct sur sa propre page. Elle ne peut ni obtenir de jetons machine ni terminer une connexion. Chaque personne donne son accord sur une page de consentement la première fois qu'elle se connecte par elle ; une personne connectée avant que la clé existe n'est pas représentée tant qu'elle ne s'est pas reconnectée et n'a pas donné son accord. Personne n'est déconnecté.",
     newKey: "Générer une clé",
     createTitle: "Nouvelle clé d'application",
     createDescription:
@@ -1692,6 +1707,7 @@ export const fr: TranslationResources = {
       systemRetentionSweep: "Balayage de conservation des données exécuté",
       registrationStarted: "Inscription commencée",
       tokenExchanged: "Une autre application a agi pour l'utilisateur (échange de jetons)",
+      delegationConsentGranted: "L'utilisateur a autorisé une application à agir pour lui (accès délégué)",
     },
   },
   auditCatalog: {

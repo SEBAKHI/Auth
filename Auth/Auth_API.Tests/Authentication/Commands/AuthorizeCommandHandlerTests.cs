@@ -81,6 +81,7 @@ public class AuthorizeCommandHandlerTests
             _organizationRepositoryMock.Object,
             new Auth.Application.Common.OrganizationCreatorRoleCheck(new Auth.Application.Common.ApplicationRoleUsabilityCheck(
                 _roleRepositoryMock.Object, _permissionRepositoryMock.Object)),
+            TestDelegationConsent.NotRequired(),
             TestHelpers.CreateOptions(_idpSettings),
             _clock,
             new Mock<ILogger<AuthorizeCommandHandler>>().Object);
