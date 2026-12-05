@@ -314,7 +314,8 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             // `resource` just before the save would otherwise still redeem in its remaining
             // minute, since the exchange accepts an absent `resource`, and start a session after
             // the sweep below has passed. Redeemed codes stay, so a replay is still recognised.
-            var discarded = 0;
+            var discarded = await _authorizationCodes.DeleteUnredeemedForApplicationAsync(
+                application.Id, CancellationToken.None);
 
             var ended = await _credentialRevocation.TerminateApplicationSessionsAsync(
                 application.Id,
