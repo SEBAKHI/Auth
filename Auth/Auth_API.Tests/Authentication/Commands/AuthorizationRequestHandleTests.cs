@@ -91,7 +91,7 @@ public class AuthorizationRequestHandleTests
             TestAppMfa.Tickets(),
             TestAppMfa.Policy(),
             _organizations.Object,
-            new Auth.Application.Common.OrganizationCreatorRoleCheck(_roles.Object, _permissions.Object),
+            new Auth.Application.Common.OrganizationCreatorRoleCheck(new Auth.Application.Common.ApplicationRoleUsabilityCheck(_roles.Object, _permissions.Object)),
             TestHelpers.CreateOptions(_settings),
             _clock,
             _logger);

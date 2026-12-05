@@ -151,7 +151,7 @@ public sealed class ConfidentialClientFlowTests : IDisposable
         string verifier = Verifier, string? resource = null) =>
         new ExchangeAuthorizationCodeCommandHandler(
                 _codes, _applications.Object, _access.Object, _users.Object, Mock.Of<IIdpSessionRepository>(), _hashes,
-                _builder, _revocation.Object, Authenticator(),
+                _builder, _revocation.Object, Authenticator(), Mock.Of<Auth.Application.Interfaces.IDefaultMemberRoleGranter>(),
                 TestAppMfa.Settings(),
                 NullLogger<ExchangeAuthorizationCodeCommandHandler>.Instance)
             .Handle(

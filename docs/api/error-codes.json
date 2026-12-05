@@ -196,6 +196,12 @@
       "pointer": "#/confidentialRedirectUris"
     },
     {
+      "code": "Application.DefaultMemberRoleInvalid",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/defaultMemberRoleId"
+    },
+    {
       "code": "Application.DelegationActorInvalid",
       "status": 400,
       "source": "catalog",

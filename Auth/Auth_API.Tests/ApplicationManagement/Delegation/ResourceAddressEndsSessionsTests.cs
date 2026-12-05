@@ -79,7 +79,7 @@ public class ResourceAddressEndsSessionsTests
             _revocation.Object,
             _codes.Object,
             ApplicationTestImages.Composer(),
-            new Auth.Application.Common.OrganizationCreatorRoleCheck(new Mock<IRoleRepository>().Object, permissions.Object),
+            new Auth.Application.Common.ApplicationRoleUsabilityCheck(new Mock<IRoleRepository>().Object, permissions.Object),
             new Auth.Application.Common.PermissionGrantGuard(permissions.Object),
             ApplicationTestImages.Guard(new Mock<IUploadedImageRepository>()),
             _publisher.Object,

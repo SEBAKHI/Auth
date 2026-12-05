@@ -193,6 +193,9 @@
   <data name="Application.OrganizationCreatorRoleInvalid" xml:space="preserve">
     <value>تنظیم بنانے کے لیے تخلیق کار کا کردار درکار ہے: اس ایپلیکیشن کا ایک فعال کردار جس میں کم از کم ایک اجازت ہو۔</value>
   </data>
+  <data name="Application.DefaultMemberRoleInvalid" xml:space="preserve">
+    <value>اراکین کے لیے طے شدہ کردار اس ایپلیکیشن کا ایک فعال کردار ہونا چاہیے جس میں کم از کم ایک اجازت ہو۔</value>
+  </data>
   <data name="Organization.CannotDeleteWithMembers" xml:space="preserve">
     <value>ایسی تنظیم کو حذف نہیں کیا جا سکتا جس میں ابھی ممبران موجود ہوں۔ پہلے تمام ممبران کو ہٹائیں۔</value>
   </data>

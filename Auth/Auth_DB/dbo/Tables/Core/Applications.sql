@@ -77,6 +77,12 @@ CREATE TABLE [dbo].[Applications]
     -- Compared byte for byte (BIN2), as the code matches it (ordinal).
     -- Declared last for the same reason as LogoUrlDark.
     [ResourceUri] NVARCHAR(500) COLLATE Latin1_General_100_BIN2 NULL,
+    -- The role of this application every person receives once, scoped to it, when they enter
+    -- it while it is open to everyone (OI-293 P3); NULL = none, the default. Deliberately NOT a
+    -- foreign key, for the reason given for OrganizationCreatorRoleId: a role is hard-deleted,
+    -- and the role is re-checked every time it is given. Who received it is recorded in
+    -- ApplicationDefaultRoleGrants. Declared last for the same reason as LogoUrlDark.
+    [DefaultMemberRoleId] UNIQUEIDENTIFIER NULL,
 
     CONSTRAINT [PK_Applications] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Applications_Code] UNIQUE ([Code]),

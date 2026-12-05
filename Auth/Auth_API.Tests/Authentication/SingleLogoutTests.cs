@@ -959,7 +959,7 @@ public class SingleLogoutTests
             });
         var exchange = new ExchangeAuthorizationCodeCommandHandler(
             codes.Object, applications.Object, access.Object, users.Object, _idpSessions, _keys,
-            builder.Object, Revocation(), Mock.Of<IClientAuthenticator>(),
+            builder.Object, Revocation(), Mock.Of<IClientAuthenticator>(), Mock.Of<Auth.Application.Interfaces.IDefaultMemberRoleGranter>(),
             TestAppMfa.Settings(),
             NullLogger<ExchangeAuthorizationCodeCommandHandler>.Instance);
 

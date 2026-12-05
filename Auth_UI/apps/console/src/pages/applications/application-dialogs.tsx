@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import * as React from "react"
-import { useForm } from "react-hook-form"
+import { useForm, useWatch } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -49,18 +49,18 @@ import { toNumber, unwrap } from "@authsystem/api/helpers"
 import { accessMode } from "@authsystem/ui/format"
 import type { Schemas } from "@authsystem/api/types"
 
-/** The creator-role select's "no role" item (a Select item needs a value). */
-const NO_CREATOR_ROLE = "__none__"
+/** The role selects' "no role" item (a Select item needs a value). */
+const NO_ROLE = "__none__"
 
 /**
- * What the update contract reads as "clear the creator role": null there means
+ * What the update contract reads as "clear the role": null there means
  * "leave it unchanged", for clients that do not send the field at all.
  */
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000"
 
 /** The "no role" item, and "" (what a reset Select reports), both mean none. */
-function creatorRoleOrNull(value: string): string | null {
-  return value === "" || value === NO_CREATOR_ROLE ? null : value
+function roleOrNull(value: string): string | null {
+  return value === "" || value === NO_ROLE ? null : value
 }
 
 /**
@@ -75,7 +75,7 @@ function organizationCreationBody(
     | { allowOrganizationCreation?: boolean; organizationCreatorRoleId?: string | null }
     | undefined
 ): { allowOrganizationCreation: boolean | null; organizationCreatorRoleId: string | null } {
-  const role = creatorRoleOrNull(values.organizationCreatorRoleId)
+  const role = roleOrNull(values.organizationCreatorRoleId)
   const unchanged =
     values.allowOrganizationCreation === (stored?.allowOrganizationCreation ?? false) &&
     role === (stored?.organizationCreatorRoleId ?? null)
@@ -86,6 +86,22 @@ function organizationCreationBody(
         allowOrganizationCreation: values.allowOrganizationCreation,
         organizationCreatorRoleId: role ?? EMPTY_GUID,
       }
+}
+
+/**
+ * The default role for new members in the update body (OI-293 P3). Null when it
+ * did not change from what the dialog loaded, which the API reads as "unchanged":
+ * saving a rename then never re-checks a role the administrator did not touch.
+ * "No role" is the empty id, which clears it.
+ */
+function defaultMemberRoleBody(
+  value: string,
+  stored: string | null | undefined
+): { defaultMemberRoleId: string | null } {
+  const role = roleOrNull(value)
+  return role === (stored ?? null)
+    ? { defaultMemberRoleId: null }
+    : { defaultMemberRoleId: role ?? EMPTY_GUID }
 }
 
 function emptyToNull(value: string | undefined): string | null {
@@ -872,10 +888,11 @@ export function ApplicationEditDialog({
     allowedScopes: z.array(z.string()),
     allowOrganizationCreation: z.boolean(),
     organizationCreatorRoleId: z.string(),
+    defaultMemberRoleId: z.string(),
   }).superRefine((values, ctx) => {
     // The server refuses it too (Application.OrganizationCreatorRoleInvalid);
     // saying so at the field saves a round trip and names the control.
-    if (values.allowOrganizationCreation && creatorRoleOrNull(values.organizationCreatorRoleId) === null) {
+    if (values.allowOrganizationCreation && roleOrNull(values.organizationCreatorRoleId) === null) {
       ctx.addIssue({
         code: "custom",
         path: ["organizationCreatorRoleId"],
@@ -907,9 +924,13 @@ export function ApplicationEditDialog({
       reauthMaxAgeMinutes: "",
       allowedScopes: [],
       allowOrganizationCreation: false,
-      organizationCreatorRoleId: NO_CREATOR_ROLE,
+      organizationCreatorRoleId: NO_ROLE,
+      defaultMemberRoleId: NO_ROLE,
     },
   })
+  // The default role's hint says when it is given, which depends on the mode chosen above it.
+  const openToEveryone =
+    useWatch({ control: form.control, name: "accessMode" }) === "Everyone"
 
   // This application's roles, for the creator role. Same key as the access
   // dialog and the detail page's roles tab, so it is usually a cache hit.
@@ -970,22 +991,33 @@ export function ApplicationEditDialog({
 
   // Active roles, plus the stored one whatever its state: a Select whose value
   // matches no item reports "" as a change, which would silently replace the
-  // stored role. An inactive or deleted one is shown as such, and the server
-  // refuses to keep creation on with it.
-  const storedCreatorRoleId = detail?.organizationCreatorRoleId ?? null
-  const creatorRoles = (rolesQuery.data ?? [])
-    .filter((role) => role.isActive || role.id === storedCreatorRoleId)
-    .map((role) => ({
-      id: role.id as string,
-      name: role.isActive ? role.name : `${role.name} (${t("common.inactive")})`,
-    }))
-  if (
-    storedCreatorRoleId &&
-    rolesQuery.data &&
-    !creatorRoles.some((role) => role.id === storedCreatorRoleId)
-  ) {
-    creatorRoles.push({ id: storedCreatorRoleId, name: t("common.unknown") })
+  // stored role. An inactive or deleted one is shown as such: the server
+  // refuses to keep creation on with it, and gives nobody a default role that
+  // is not usable.
+  const selectableRoles = (storedRoleId: string | null) => {
+    const roles = (rolesQuery.data ?? [])
+      .filter((role) => role.isActive || role.id === storedRoleId)
+      .map((role) => ({
+        id: role.id as string,
+        name: role.isActive
+          ? role.name
+          : `${role.name} (${t("common.inactive")})`,
+      }))
+    if (
+      storedRoleId &&
+      rolesQuery.data &&
+      !roles.some((role) => role.id === storedRoleId)
+    ) {
+      roles.push({ id: storedRoleId, name: t("common.unknown") })
+    }
+    return roles
   }
+  const creatorRoles = selectableRoles(
+    detail?.organizationCreatorRoleId ?? null
+  )
+  const defaultMemberRoles = selectableRoles(
+    detail?.defaultMemberRoleId ?? null
+  )
 
   // Seeded once per opening: a background refetch must not overwrite edits in
   // progress. And only once the roles are here too: the creator-role Select
@@ -1026,7 +1058,8 @@ export function ApplicationEditDialog({
       allowedScopes: detail.allowedScopes ?? [],
       allowOrganizationCreation: detail.allowOrganizationCreation ?? false,
       organizationCreatorRoleId:
-        detail.organizationCreatorRoleId ?? NO_CREATOR_ROLE,
+        detail.organizationCreatorRoleId ?? NO_ROLE,
+      defaultMemberRoleId: detail.defaultMemberRoleId ?? NO_ROLE,
     })
   }, [open, detail, rolesLoaded, form])
 
@@ -1080,6 +1113,11 @@ export function ApplicationEditDialog({
           // rename must not re-submit, and so re-check, settings it never
           // touched. "No role" is the empty id, which clears it.
           ...organizationCreationBody(values, detail),
+          // The same rule for the default role for new members (OI-293 P3).
+          ...defaultMemberRoleBody(
+            values.defaultMemberRoleId,
+            detail?.defaultMemberRoleId
+          ),
         },
       })
       if (error) throw error
@@ -1377,7 +1415,7 @@ export function ApplicationEditDialog({
                 that item has registered reports "" back, which would clear
                 the stored role. Created with the value, it does not. */}
             <Select
-              key={field.value === NO_CREATOR_ROLE ? "no-role" : "role"}
+              key={field.value === NO_ROLE ? "no-role" : "role"}
               value={field.value}
               onValueChange={field.onChange}
             >
@@ -1392,7 +1430,7 @@ export function ApplicationEditDialog({
               </FormControl>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value={NO_CREATOR_ROLE}>
+                  <SelectItem value={NO_ROLE}>
                     {t("common.none")}
                   </SelectItem>
                   {creatorRoles.map((role) => (
@@ -1405,6 +1443,47 @@ export function ApplicationEditDialog({
             </Select>
             <FormDescription>
               {t("applications.organizationCreatorRoleHint")}
+            </FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      {/* The default role for new members (OI-293 P3): in the edit dialog only,
+          for the same reason as the creator role. Usable while the application
+          is restricted too, so it can be prepared before the application opens;
+          the hint then says it is given only while it is open to everyone. */}
+      <FormField
+        control={form.control}
+        name="defaultMemberRoleId"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("applications.defaultMemberRole")}</FormLabel>
+            {/* Remounted when the seed replaces "no role", as the creator role is. */}
+            <Select
+              key={field.value === NO_ROLE ? "no-role" : "role"}
+              value={field.value}
+              onValueChange={field.onChange}
+            >
+              <FormControl>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+              </FormControl>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value={NO_ROLE}>{t("common.none")}</SelectItem>
+                  {defaultMemberRoles.map((role) => (
+                    <SelectItem key={role.id} value={role.id}>
+                      {role.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <FormDescription>
+              {openToEveryone
+                ? t("applications.defaultMemberRoleHint")
+                : t("applications.defaultMemberRoleHintRestricted")}
             </FormDescription>
             <FormMessage />
           </FormItem>

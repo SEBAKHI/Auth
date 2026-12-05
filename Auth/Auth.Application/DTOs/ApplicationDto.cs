@@ -110,6 +110,12 @@ public class ApplicationDto
     public Guid? OrganizationCreatorRoleId { get; set; }
 
     /// <summary>
+    /// The role of this application every person receives once when they enter it while it is
+    /// open to everyone (OI-293 P3); null when none is named.
+    /// </summary>
+    public Guid? DefaultMemberRoleId { get; set; }
+
+    /// <summary>
     /// Whether <see cref="Theme"/> replaces the platform's appearance on the accounts pages this
     /// application sends people to. Changed through the dedicated appearance endpoint, never
     /// through an update.

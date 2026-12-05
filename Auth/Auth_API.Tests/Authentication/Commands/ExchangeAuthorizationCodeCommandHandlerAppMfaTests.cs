@@ -70,7 +70,7 @@ public class ExchangeAuthorizationCodeCommandHandlerAppMfaTests
 
         _handler = new ExchangeAuthorizationCodeCommandHandler(
             _codes.Object, _applications.Object, _access.Object, _users.Object, _idpSessions.Object, _hashes,
-            _builder.Object, new Mock<ICredentialRevocationService>().Object, Mock.Of<IClientAuthenticator>(),
+            _builder.Object, new Mock<ICredentialRevocationService>().Object, Mock.Of<IClientAuthenticator>(), Mock.Of<Auth.Application.Interfaces.IDefaultMemberRoleGranter>(),
             TestHelpers.CreateOptions(_settings), _log);
     }
 

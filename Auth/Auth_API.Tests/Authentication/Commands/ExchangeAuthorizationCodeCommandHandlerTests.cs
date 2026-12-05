@@ -55,7 +55,7 @@ public class ExchangeAuthorizationCodeCommandHandlerTests
             _refreshTokenKeyServiceMock,
             _loginResponseBuilderMock.Object,
             _credentialRevocationMock.Object,
-            Mock.Of<IClientAuthenticator>(),
+            Mock.Of<IClientAuthenticator>(), Mock.Of<Auth.Application.Interfaces.IDefaultMemberRoleGranter>(),
             TestAppMfa.Settings(),
             new Mock<ILogger<ExchangeAuthorizationCodeCommandHandler>>().Object);
     }

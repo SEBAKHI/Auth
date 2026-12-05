@@ -205,6 +205,24 @@ public class Application : AggregateRoot
     public Guid? OrganizationCreatorRoleId { get; private set; }
 
     /// <summary>
+    /// Gets the role of this application every person receives once, scoped to it, when they
+    /// enter it while it is open to everyone (OI-293 P3), or null for none (the default). Like
+    /// <see cref="OrganizationCreatorRoleId"/> it is not a foreign key: checked when an
+    /// administrator saves it and again at every entry, so a role deleted, deactivated or emptied
+    /// afterwards is given to nobody.
+    /// </summary>
+    public Guid? DefaultMemberRoleId { get; private set; }
+
+    /// <summary>
+    /// Gets the role a person entering this application now is to receive, or null when there is
+    /// none to give: no default role is named, or the application admits its invited users only
+    /// (the role is given only while it is open to everyone). Whether the person already received
+    /// it, and whether the role is usable now, are checked by the caller, which can read both.
+    /// </summary>
+    public Guid? DefaultMemberRoleForEntry =>
+        AccessMode == ApplicationAccessMode.Everyone ? DefaultMemberRoleId : null;
+
+    /// <summary>
     /// Gets whether this application's own server may obtain, with its machine key and no user,
     /// the machine scope <see cref="Constants.MachineClients.Scopes.OrganizationsReadAll"/>: reading
     /// the directory of every organization that enabled the application (OI-202). On by default
@@ -421,6 +439,7 @@ public class Application : AggregateRoot
         LogoUrl = logoUrl;
         LogoUrlDark = logoUrlDark;
         ContactEmail = contactEmail;
+        var previousAccessMode = AccessMode;
         AccessMode = accessMode;
         AllowSelfRegistration = allowSelfRegistration;
         var twoFactorRequirementChanged = RequireTwoFactor != requireTwoFactor;
@@ -440,6 +459,21 @@ public class Application : AggregateRoot
                 Id,
                 Code,
                 RequireTwoFactor,
+                modifiedBy,
+                new DateTimeOffset(ModifiedAt!.Value, TimeSpan.Zero)));
+        }
+
+        // Opening an application starts handing out its default role for members (OI-293 P3)
+        // and lets anyone create an organization through it, so who opened or closed it, and
+        // when, is recorded on its own (review F1). Only a change, as above.
+        if (previousAccessMode != AccessMode)
+        {
+            RaiseDomainEvent(new ApplicationAccessModeChangedEvent(
+                Guid.NewGuid(),
+                Id,
+                Code,
+                previousAccessMode,
+                AccessMode,
                 modifiedBy,
                 new DateTimeOffset(ModifiedAt!.Value, TimeSpan.Zero)));
         }
@@ -614,6 +648,44 @@ public class Application : AggregateRoot
         OrganizationCreatorRoleId = roleId;
         SetModified(modifiedBy);
         return Result.Success;
+    }
+
+    /// <summary>
+    /// Hydrates the default role for new members without touching audit fields. For repository
+    /// use only.
+    /// </summary>
+    public void LoadDefaultMemberRole(Guid? roleId)
+    {
+        DefaultMemberRoleId = roleId;
+    }
+
+    /// <summary>
+    /// Names the default role for new members, or clears it with null or <see cref="Guid.Empty"/>.
+    /// Whether the role is usable (this application's, active, carrying permissions the saving
+    /// administrator holds) is checked by the caller, which can read roles. A change raises
+    /// <see cref="ApplicationDefaultMemberRoleChangedEvent"/>; saving the value it already has
+    /// changes and records nothing.
+    /// </summary>
+    public void SetDefaultMemberRole(Guid? roleId, Guid modifiedBy)
+    {
+        var role = roleId == Guid.Empty ? null : roleId;
+        if (role == DefaultMemberRoleId)
+        {
+            return;
+        }
+
+        var previous = DefaultMemberRoleId;
+        DefaultMemberRoleId = role;
+        SetModified(modifiedBy);
+
+        RaiseDomainEvent(new ApplicationDefaultMemberRoleChangedEvent(
+            Guid.NewGuid(),
+            Id,
+            Code,
+            previous,
+            role,
+            modifiedBy,
+            new DateTimeOffset(ModifiedAt!.Value, TimeSpan.Zero)));
     }
 
     /// <summary>

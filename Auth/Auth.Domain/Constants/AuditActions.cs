@@ -242,6 +242,8 @@ public static class AuditActions
     public const string ApplicationTwoFactorRequirementChanged = "application.two-factor-requirement-changed";
     public const string ApplicationDelegationOpened = "application.delegation.opened";
     public const string ApplicationDelegationClosed = "application.delegation.closed";
+    public const string ApplicationDefaultMemberRoleChanged = "application.default_member_role.changed";
+    public const string ApplicationAccessModeChanged = "application.access_mode.changed";
 
     // OrganizationManagement
     public const string OrganizationOwnershipTransferInitiated = "organization.ownership_transfer_initiated";
@@ -352,6 +354,8 @@ public static class AuditActions
             [ApplicationTwoFactorRequirementChanged] = AuditActionTypes.Application,
             [ApplicationDelegationOpened] = AuditActionTypes.Application,
             [ApplicationDelegationClosed] = AuditActionTypes.Application,
+            [ApplicationDefaultMemberRoleChanged] = AuditActionTypes.Application,
+            [ApplicationAccessModeChanged] = AuditActionTypes.Application,
 
             [OrganizationOwnershipTransferInitiated] = AuditActionTypes.OrganizationManagement,
             [OrganizationOwnershipTransferred] = AuditActionTypes.OrganizationManagement,

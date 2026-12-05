@@ -209,6 +209,10 @@ public static class ApplicationErrors
         code: "Application.OrganizationCreatorRoleInvalid",
         description: "Organization creation needs a creator role: an active role of this application that carries at least one permission.");
 
+    public static readonly Error DefaultMemberRoleInvalid = Error.Validation(
+        code: "Application.DefaultMemberRoleInvalid",
+        description: "The default role for members must be an active role of this application that carries at least one permission.");
+
     public static readonly Error RedirectUriInvalid = Error.Validation(
         code: "Application.RedirectUriInvalid",
         description: "Each redirect URI must be an absolute https URL (http allowed for localhost only) without a fragment, up to 500 characters, in printable ASCII without spaces (percent-encode other characters).");

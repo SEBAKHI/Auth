@@ -37,6 +37,10 @@ namespace Auth_API.Modules.ApplicationManagement.Contracts;
 /// <c>Application.OrganizationCreatorRoleInvalid</c>. Switch it on with an update.
 /// </para>
 /// <para>
+/// <c>DefaultMemberRoleId</c> (OI-293 P3) stays unset at creation for the same reason: a role id is
+/// refused with <c>Application.DefaultMemberRoleInvalid</c>. Name it with an update.
+/// </para>
+/// <para>
 /// <c>InitiateLoginUri</c> is the address in the application that starts its own
 /// sign-in, where an invitee is sent after accepting an invitation that gave them
 /// one of its roles: absolute https (http on localhost only), no fragment, no user
@@ -66,4 +70,5 @@ public record CreateApplicationRequest(
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
     string? InitiateLoginUri = null,
     string? BackchannelLogoutUri = null,
-    string? ResourceUri = null);
+    string? ResourceUri = null,
+    Guid? DefaultMemberRoleId = null);

@@ -28,7 +28,7 @@ public class BrandingSchemaTests
     private static readonly Dictionary<string, string[]> LaterBatchColumns = new()
     {
         // OI-202: MachineDirectoryConsentSchemaTests. The application's appearance: ApplicationAppearanceSchemaTests.
-        ["Applications"] = ["InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri", "ResourceUri"],
+        ["Applications"] = ["InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri", "ResourceUri", "DefaultMemberRoleId"],
         // The logo height on the sign-in pages: LogoHeightTests. The platform's fonts: PlatformFontsTests.
         // The hidden languages and, after them, the sign-in panel switch: HiddenLanguagesTests.
         ["PlatformSettings"] = ["LogoHeightPx", "HeadingFontKey", "HeadingFontName", "BodyFontKey", "BodyFontName", "HiddenLanguages", "LoginPanelShown"],

@@ -75,7 +75,7 @@ public class OrganizationSetupHandlerTests
 
     private OrganizationSetupSession Session() => new(
         TestIdpSessions.Reader(_idpSessions, _keys, _idpSettings, _clock), _keys, _users.Object, _applications.Object,
-        new OrganizationCreatorRoleCheck(_roles.Object, _permissions.Object),
+        new OrganizationCreatorRoleCheck(new ApplicationRoleUsabilityCheck(_roles.Object, _permissions.Object)),
         _authorizationRequests.Object, TestHelpers.CreateOptions(_idpSettings), _clock,
         new Mock<ILogger<OrganizationSetupSession>>().Object);
 

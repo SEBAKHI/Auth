@@ -887,6 +887,47 @@ target, naming the actor.
 
 *In code:* `Auth/Auth.Application/Features/Authentication/TokenExchange/TokenExchangeCommandHandler.cs`.
 
+### The default role for members of an open application
+
+An application open to everyone (Access mode **Everyone**) admits anyone who has an AuthSystem account,
+but on its own a person who signs up holds **no role** in it, so their tokens for it carry none of its
+permissions. A platform administrator can name one of the application's own roles as its **default role
+for members**, on the application's Edit dialog. Off (none) for every application until someone sets it.
+
+- **Who receives it.** Each person, **once**, the next time they enter the application while it is open
+  to everyone: through the authorization code exchange (the person's sign-in to your application), or
+  through [the token-exchange grant](#the-token-exchange-grant) (an actor obtaining a token for them in
+  your application). People who used the application before the role was named receive it too, at
+  their next entry; nothing is back-filled. The token issued by that entry already carries the role.
+  A refresh never gives it, and an application admitting invited users only gives it to nobody.
+- **Once means once.** AuthSystem records that the person received the application's default role. Once a
+  person has received it, an administrator who removes the role from them is not undone at their
+  next entry, and a later change of the default role reaches only the people who never received the
+  earlier one. A person who already holds the role keeps their assignment as it was.
+- **Which role.** One of this application's own roles, active and carrying at least one permission;
+  the administrator who saves it must hold every permission it carries
+  (`Application.DefaultMemberRoleInvalid`, 400, otherwise; or `Permission.CannotGrantHigher`, 403).
+  Opening a restricted application that already names a role is checked the same way, against the
+  administrator who opens it, since that is when the role starts being given. It is checked again at
+  every entry: a role deleted, deactivated or emptied since gives nothing until
+  it is repaired, and then reaches the people it skipped.
+- **Choose a small role.** Anyone who can create an account receives it in your application, strangers
+  included.
+- **Audit.** A change of the setting writes `application.default_member_role.changed` (the role before
+  and after, and the administrator); opening the application to everyone, or restricting it again,
+  writes `application.access_mode.changed` (the mode before and after, and the administrator), since
+  opening is when the role starts being given; each grant writes `role.assigned` with the system
+  account as the one who assigned it.
+- **Turning it off removes nothing.** Setting the default role back to none stops new grants only;
+  everyone who received the role keeps it until it is removed from them one by one.
+
+On the update contract: `defaultMemberRoleId` on `PUT /api/v1/Applications/{id}`; null or absent
+leaves it as it is, the empty GUID clears it. Not offered at creation: a new application has no roles of
+its own yet.
+
+*In code:* `Auth/Auth.Application/Common/DefaultMemberRoleGranter.cs`, the table
+`Auth/Auth_DB/dbo/Tables/Core/ApplicationDefaultRoleGrants.sql`.
+
 ### Let a user create their organization from your application
 
 If your application works with organizations (a company, an institution, a customer), AuthSystem can

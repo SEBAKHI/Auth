@@ -112,6 +112,11 @@ export const AUDIT_ACTIONS: readonly AuditActionEntry[] = [
   { code: "application.delegation.opened", actionType: "Application" },
   { code: "application.delegation.closed", actionType: "Application" },
   {
+    code: "application.default_member_role.changed",
+    actionType: "Application",
+  },
+  { code: "application.access_mode.changed", actionType: "Application" },
+  {
     code: "organization.ownership_transfer_initiated",
     actionType: "OrganizationManagement",
   },

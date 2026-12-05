@@ -115,8 +115,9 @@ public class LogoHeightTests
         // Columns later batches appended after this one (the platform's fonts: PlatformFontsTests;
         // the hidden languages: HiddenLanguagesTests; the sign-in panel switch; the application's
         // back-channel logout address: BackchannelLogoutSchemaTests; the application's resource
-        // address: ResourceUriSchemaTests).
-        var later = table == "PlatformSettings" ? 6 : 2;
+        // address: ResourceUriSchemaTests; the application's default role for new members:
+        // DefaultMemberRoleSchemaTests).
+        var later = table == "PlatformSettings" ? 6 : 3;
 
         columns.Should().NotBeEmpty();
         var column = columns[^(1 + later)];

@@ -262,6 +262,7 @@ export const en = {
     oldValues: "Old values",
     organization: "Organization",
     organizationCreatorRoleId: "Creator role",
+    defaultMemberRoleId: "Default role for members",
     organizationId: "Organization id",
     organizationIsActive: "Organization active",
     organizationLogoUrl: "Organization logo",
@@ -1146,6 +1147,11 @@ export const en = {
     organizationCreatorRoleHint:
       "The role of this application a user receives in the organization they create. It must be active and carry at least one permission, and you must hold every permission it carries.",
     organizationCreatorRolePlaceholder: "Choose a role",
+    defaultMemberRole: "Default role for members",
+    defaultMemberRoleHint:
+      "Each person receives this role once, the next time they enter this application while it is open to everyone, including people who used it before. Once someone has received it, removing it from them keeps it removed, and changing the default role later reaches only people who have not received one yet. Anyone who can create an account receives it, strangers included, so choose a small role. It must be active and carry at least one permission, and you must hold every permission it carries.",
+    defaultMemberRoleHintRestricted:
+      "Given only while this application is open to everyone: each person then receives it once, the next time they enter. You can choose it now, before opening the application. It must be active and carry at least one permission, and you must hold every permission it carries. Whoever opens the application to everyone must hold them too.",
     roles: "Roles",
     permissions: "Permissions",
     deleteTitle: "Delete application",
@@ -1647,6 +1653,10 @@ export const en = {
         "Application two-factor requirement changed",
       applicationDelegationOpened: "Application opened to delegated access",
       applicationDelegationClosed: "Application closed to delegated access",
+      applicationDefaultMemberRoleChanged:
+        "Application default member role changed",
+      applicationAccessModeChanged:
+        "Who can sign in to the application changed",
       organizationOwnershipTransferInitiated:
         "Organization ownership transfer started",
       organizationOwnershipTransferred: "Organization ownership transferred",

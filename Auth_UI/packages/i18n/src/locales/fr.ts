@@ -261,6 +261,7 @@ export const fr: TranslationResources = {
     oldValues: "Anciennes valeurs",
     organization: "Organisation",
     organizationCreatorRoleId: "Rôle de créateur",
+    defaultMemberRoleId: "Rôle par défaut des membres",
     organizationId: "ID de l'organisation",
     organizationIsActive: "Organisation active",
     organizationLogoUrl: "Logo de l'organisation",
@@ -1163,6 +1164,11 @@ export const fr: TranslationResources = {
     organizationCreatorRoleHint:
       "Le rôle de cette application que reçoit l'utilisateur dans l'organisation qu'il crée. Il doit être actif et porter au moins une permission, et vous devez détenir chacune de ses permissions.",
     organizationCreatorRolePlaceholder: "Choisissez un rôle",
+    defaultMemberRole: "Rôle par défaut des membres",
+    defaultMemberRoleHint:
+      "Chaque personne reçoit ce rôle une seule fois, la prochaine fois qu’elle entre dans cette application tant qu’elle est ouverte à tous, y compris celles qui l’utilisaient déjà. Une fois qu’une personne l’a reçu, le lui retirer le laisse retiré, et changer le rôle par défaut plus tard n’atteint que les personnes qui n’en ont encore reçu aucun. Toute personne qui peut créer un compte le reçoit, inconnus compris : choisissez un rôle restreint. Il doit être actif et porter au moins une permission, et vous devez détenir chacune de ses permissions.",
+    defaultMemberRoleHintRestricted:
+      "Attribué seulement tant que cette application est ouverte à tous : chaque personne le reçoit alors une fois, à sa prochaine entrée. Vous pouvez le choisir dès maintenant, avant d’ouvrir l’application. Il doit être actif et porter au moins une permission, et vous devez détenir chacune de ses permissions. La personne qui ouvre l’application à tous doit aussi les détenir.",
     roles: "Rôles",
     permissions: "Permissions",
     deleteTitle: "Supprimer l'application",
@@ -1660,6 +1666,10 @@ export const fr: TranslationResources = {
         "Exigence d’authentification à deux facteurs d’une application modifiée",
       applicationDelegationOpened: "Application ouverte à l’accès délégué",
       applicationDelegationClosed: "Application fermée à l’accès délégué",
+      applicationDefaultMemberRoleChanged:
+        "Rôle par défaut des membres de l’application modifié",
+      applicationAccessModeChanged:
+        "Qui peut se connecter à l’application a changé",
       organizationOwnershipTransferInitiated:
         "Transfert de propriété d'organisation lancé",
       organizationOwnershipTransferred: "Propriété d'organisation transférée",
