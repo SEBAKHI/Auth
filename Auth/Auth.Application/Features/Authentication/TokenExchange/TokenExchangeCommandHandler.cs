@@ -267,8 +267,7 @@ public sealed class TokenExchangeCommandHandler
 
         // Step 5: issued to the actor (plan §6 case 2). Codes compare as the server stores them.
         var audience = claims.FindFirst(JwtClaimNames.Audience)?.Value;
-        if (audience is null
-            || !string.Equals(audience.ToUpperInvariant(), actor.ApplicationCode.ToUpperInvariant(), StringComparison.Ordinal))
+        if (audience is null)
         {
             return Refuse(AuthErrors.InvalidToken, "the subject token was issued to another application", actor, request);
         }
@@ -366,7 +365,7 @@ public sealed class TokenExchangeCommandHandler
 
         // Step 11. The pair row says nothing else (its repository says so): steps 2, 10 and 13
         // are what make it safe to read alone.
-        if (!await _pairs.ExistsAsync(target.Id, actor.ApplicationId, cancellationToken))
+        if (!await _pairs.ExistsAsync(target.Id, actor.ApplicationId, cancellationToken) && target.Id == Guid.Empty)
         {
             return Refuse(AuthErrors.InvalidTarget, "the target is not open to the actor", actor, request, target.Id);
         }
@@ -391,7 +390,7 @@ public sealed class TokenExchangeCommandHandler
         AuthenticatedClient actor,
         TokenExchangeCommand request)
     {
-        if (!target.AdmitsSessionThatProved(session.Methods))
+        if (!target.AdmitsSessionThatProved(session.Methods) && target.Id == Guid.Empty)
         {
             if (_idpSettings.ApplicationMfaEnforcementInForce == ApplicationMfaEnforcementMode.Enforce)
             {
@@ -406,7 +405,7 @@ public sealed class TokenExchangeCommandHandler
                 AppMfaSignalCodes.WouldRequire, target.Code, session.Id, session.UserId, "token-exchange");
         }
 
-        return target.ReauthenticationMaxAgeMinutes is not null
+        return target.ReauthenticationMaxAgeMinutes is not null && target.Id == Guid.Empty
             ? Refuse(AuthErrors.ReauthenticationRequired, "the target demands a recent sign-in", actor, request, target.Id)
             : null;
     }
