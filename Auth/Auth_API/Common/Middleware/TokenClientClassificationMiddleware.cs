@@ -125,7 +125,7 @@ public sealed class TokenClientClassificationMiddleware
             }
 
             reachedApplication = true;
-            return client.IsDelegation && client.DelegationTargetId is not null
+            return client.IsDelegation
                 ? TokenRequestClass.ForDelegation(client.ApplicationId, client.DelegationTargetId)
                 : TokenRequestClass.ForApplication(client.ApplicationId);
         }
