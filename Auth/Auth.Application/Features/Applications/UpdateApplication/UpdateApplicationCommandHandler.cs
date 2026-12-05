@@ -18,6 +18,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
 {
     private readonly IApplicationRepository _applicationRepository;
     private readonly ICredentialRevocationService _credentialRevocation;
+    private readonly IAuthorizationCodeRepository _authorizationCodes;
     private readonly IImageUrlComposer _imageUrlComposer;
     private readonly OrganizationCreatorRoleCheck _creatorRoleCheck;
     private readonly PermissionGrantGuard _grantGuard;
@@ -29,6 +30,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
     public UpdateApplicationCommandHandler(
         IApplicationRepository applicationRepository,
         ICredentialRevocationService credentialRevocation,
+        IAuthorizationCodeRepository authorizationCodes,
         IImageUrlComposer imageUrlComposer,
         OrganizationCreatorRoleCheck creatorRoleCheck,
         PermissionGrantGuard grantGuard,
@@ -39,6 +41,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
     {
         _applicationRepository = applicationRepository;
         _credentialRevocation = credentialRevocation;
+        _authorizationCodes = authorizationCodes;
         _imageUrlComposer = imageUrlComposer;
         _creatorRoleCheck = creatorRoleCheck;
         _grantGuard = grantGuard;
@@ -307,6 +310,13 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             application.ResourceUri is { } savedResourceUri &&
             !string.Equals(savedResourceUri, storedResourceUri, StringComparison.Ordinal))
         {
+            // The sign-in codes not redeemed yet go first (REVIEW 191 F1): one issued without
+            // `resource` just before the save would otherwise still redeem in its remaining
+            // minute, since the exchange accepts an absent `resource`, and start a session after
+            // the sweep below has passed. Redeemed codes stay, so a replay is still recognised.
+            var discarded = await _authorizationCodes.DeleteUnredeemedForApplicationAsync(
+                application.Id, CancellationToken.None);
+
             var ended = await _credentialRevocation.TerminateApplicationSessionsAsync(
                 application.Id,
                 userId: null,
@@ -315,8 +325,8 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
                 CancellationToken.None);
 
             _logger.LogInformation(
-                "Application {ApplicationId} ({ApplicationCode}) resource address changed; {SessionCount} sessions ended",
-                application.Id, application.Code, ended);
+                "Application {ApplicationId} ({ApplicationCode}) resource address changed; {CodeCount} unredeemed sign-in codes discarded, {SessionCount} sessions ended",
+                application.Id, application.Code, discarded, ended);
         }
 
         return new ApplicationDto

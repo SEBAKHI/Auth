@@ -55,6 +55,9 @@ internal sealed class InMemoryAuthorizationCodes : IAuthorizationCodeRepository
     public Task<int> CleanupExpiredAsync(DateTime olderThanUtc, int batchSize, CancellationToken cancellationToken) =>
         throw new NotSupportedException("Not part of the OI-171 flows.");
 
+    public Task<int> DeleteUnredeemedForApplicationAsync(Guid applicationId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Not part of the OI-171 flows.");
+
     private AuthorizationCode? Consume(string codeHash, Func<AuthorizationCode, bool> mayConsume, bool markServerSide = false)
     {
         if (!_rows.TryGetValue(codeHash, out var row) || row.IsConsumed || !mayConsume(row))

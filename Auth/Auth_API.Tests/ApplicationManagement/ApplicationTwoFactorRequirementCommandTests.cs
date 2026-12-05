@@ -72,6 +72,7 @@ public class ApplicationTwoFactorRequirementCommandTests
             return new UpdateApplicationCommandHandler(
                     Repository.Object,
                     new Mock<ICredentialRevocationService>().Object,
+                    Mock.Of<IAuthorizationCodeRepository>(),
                     ApplicationTestImages.Composer(),
                     new Auth.Application.Common.OrganizationCreatorRoleCheck(new Mock<IRoleRepository>().Object, permissions.Object),
                     new Auth.Application.Common.PermissionGrantGuard(permissions.Object),

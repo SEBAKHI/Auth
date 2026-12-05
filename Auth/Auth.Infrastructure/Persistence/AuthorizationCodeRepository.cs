@@ -19,6 +19,14 @@ public class AuthorizationCodeRepository : IAuthorizationCodeRepository
     private const int UserAgentMaxLength = 500;
     private const int DeviceIdMaxLength = 64;
 
+    /// <summary>
+    /// The application's codes not redeemed yet (OI-293). Redeemed rows stay, so a replayed code
+    /// is still recognised as a replay.
+    /// </summary>
+    internal const string DeleteUnredeemedForApplication = @"
+        DELETE FROM [dbo].[AuthorizationCodes]
+        WHERE [ApplicationId] = @ApplicationId AND [ConsumedAt] IS NULL";
+
     public AuthorizationCodeRepository(IDbConnectionFactory connectionFactory)
     {
         _connectionFactory = connectionFactory;
@@ -151,6 +159,17 @@ public class AuthorizationCodeRepository : IAuthorizationCodeRepository
             new { OlderThan = olderThanUtc, BatchSize = batchSize });
 
         return deleted;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteUnredeemedForApplicationAsync(Guid applicationId, CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        return await connection.ExecuteAsync(new CommandDefinition(
+            DeleteUnredeemedForApplication,
+            new { ApplicationId = applicationId },
+            cancellationToken: cancellationToken));
     }
 
     /// <inheritdoc />

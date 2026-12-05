@@ -4726,9 +4726,10 @@ until an administrator sets one. Details for application developers:
   `resource` comes back to the application with `error=invalid_target`; with the exact address it signs
   in; a token request naming another `resource` gets 400 `Auth.InvalidTarget`. Then clear the field:
   the application signs in as before.
-* **Setting or changing an address ends every session of that application** (OI-293 Part 2): sign-ins
-  made before it would otherwise keep refreshing, since the refresh grant accepts a request without
-  `resource`. Its users sign in again. Clearing the address, or saving it unchanged, ends nothing.
+* **Setting or changing an address ends every session of that application** (OI-293 Part 2), and its
+  unredeemed sign-in codes are discarded: sign-ins made before it would otherwise keep refreshing,
+  since the refresh grant accepts a request without `resource`, and a code issued just before it could
+  still start one. Its users sign in again. Clearing the address, or saving it unchanged, ends nothing.
 
 **Rollback:** clear the application's **Resource URI** (immediate). The previous Auth API can be
 redeployed with the columns in place; it does not read them.

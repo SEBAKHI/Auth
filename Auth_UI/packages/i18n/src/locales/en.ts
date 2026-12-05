@@ -1096,7 +1096,7 @@ export const en = {
         "Delegated access (OAuth token exchange) lets another application act here for the people signed in to it, each with exactly their own permissions in this application. This application stays closed to every other application until you open it, and closing it applies to every token requested afterwards.",
       switchLabel: "Let {{name}} act for signed-in users here (OAuth token exchange)",
       switchHint:
-        "Each person keeps exactly their own permissions in this application; every change or deletion is confirmed by the person first.",
+        "Each person keeps exactly their own permissions in this application. Asking the person before a change or deletion is the acting application's duty; this server does not check it.",
       notActor:
         "It can no longer act: it holds no active delegation key, or it was switched off or deleted. You can still close it.",
       emptyTitle: "No application can act for users yet",

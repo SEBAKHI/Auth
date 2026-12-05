@@ -755,7 +755,9 @@ was sent to sign in by another server, one that names itself as the resource, ge
    the address was set, or under the old one, never named the address now required, and a refresh
    without `resource` is accepted, so those sessions are ended when the application is saved: their
    refresh tokens are revoked and their access tokens refused, and the people sign in again (the
-   back-channel logout, when registered, tells your server). Clearing the address, or saving it
+   back-channel logout, when registered, tells your server). The application's sign-in codes not yet
+   redeemed are discarded too, so a code issued just before the change cannot start a session after
+   it; such a code is then refused like any unknown code. Clearing the address, or saving it
    unchanged, ends nothing.
 
 *In code:* `AdmitsAuthorizeResource` and `AdmitsTokenResource` in

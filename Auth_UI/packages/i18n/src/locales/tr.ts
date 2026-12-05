@@ -1094,7 +1094,7 @@ export const tr: TranslationResources = {
         "Devredilmiş erişim (OAuth token exchange), başka bir uygulamanın kendisinde oturum açmış kişiler adına burada, her biri bu uygulamadaki tam olarak kendi izinleriyle işlem yapmasını sağlar. Siz açana kadar bu uygulama diğer tüm uygulamalara kapalı kalır; kapatma, sonrasında istenen her belirteç için geçerlidir.",
       switchLabel: "{{name}} burada oturum açmış kullanıcılar adına işlem yapabilsin (OAuth token exchange)",
       switchHint:
-        "Her kişi bu uygulamada tam olarak kendi izinlerini korur; her değişiklik veya silme önce kişinin kendisi tarafından onaylanır.",
+        "Her kişi bu uygulamada tam olarak kendi izinlerini korur. Bir değişiklik veya silmeden önce kişiye sormak, onun adına işlem yapan uygulamanın görevidir; bu sunucu bunu denetlemez.",
       notActor:
         "Artık işlem yapamaz: etkin bir yetki devri anahtarı yok ya da kapatıldı veya silindi. Yine de kapatabilirsiniz.",
       emptyTitle: "Henüz kullanıcılar adına işlem yapabilen bir uygulama yok",

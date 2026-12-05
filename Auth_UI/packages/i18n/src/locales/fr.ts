@@ -1110,7 +1110,7 @@ export const fr: TranslationResources = {
         "L’accès délégué (OAuth token exchange) permet à une autre application d’agir ici pour les personnes qui y sont connectées, chacune avec exactement ses propres permissions dans cette application. Cette application reste fermée à toute autre application jusqu’à ce que vous l’ouvriez, et la fermeture s’applique à tout jeton demandé ensuite.",
       switchLabel: "Permettre à {{name}} d’agir ici pour les utilisateurs connectés (OAuth token exchange)",
       switchHint:
-        "Chaque personne garde exactement ses propres permissions dans cette application ; toute modification ou suppression est d’abord confirmée par la personne.",
+        "Chaque personne garde exactement ses propres permissions dans cette application. Demander à la personne avant une modification ou une suppression incombe à l’application qui agit pour elle ; ce serveur ne le vérifie pas.",
       notActor:
         "Elle ne peut plus agir : elle n’a plus de clé de délégation active, ou elle a été désactivée ou supprimée. Vous pouvez toujours la fermer.",
       emptyTitle: "Aucune application ne peut encore agir pour les utilisateurs",

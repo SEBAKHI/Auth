@@ -25,16 +25,31 @@ public class ResourceAddressEndsSessionsTests
     private readonly Mock<IApplicationRepository> _applications = new();
     private readonly Mock<ICredentialRevocationService> _revocation = new();
     private readonly Mock<MediatR.IPublisher> _publisher = new();
+    private readonly Mock<IAuthorizationCodeRepository> _codes = new();
     private readonly Guid _admin = Guid.NewGuid();
+    private readonly List<string> _calls = [];
     private CancellationToken _revocationToken;
+    private CancellationToken _codesToken;
 
     public ResourceAddressEndsSessionsTests()
     {
         _revocation
             .Setup(c => c.TerminateApplicationSessionsAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Callback((Guid _, Guid? _, Guid? _, string _, CancellationToken ct) => _revocationToken = ct)
+            .Callback((Guid _, Guid? _, Guid? _, string _, CancellationToken ct) =>
+            {
+                _revocationToken = ct;
+                _calls.Add("end sessions");
+            })
             .ReturnsAsync(3);
+        _codes
+            .Setup(c => c.DeleteUnredeemedForApplicationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid _, CancellationToken ct) =>
+            {
+                _codesToken = ct;
+                _calls.Add("discard codes");
+            })
+            .ReturnsAsync(2);
     }
 
     private ApplicationEntity Stored(string? resourceUri, ApplicationAccessMode accessMode = ApplicationAccessMode.Everyone)
@@ -62,6 +77,7 @@ public class ResourceAddressEndsSessionsTests
         var handler = new UpdateApplicationCommandHandler(
             _applications.Object,
             _revocation.Object,
+            _codes.Object,
             ApplicationTestImages.Composer(),
             new Auth.Application.Common.OrganizationCreatorRoleCheck(new Mock<IRoleRepository>().Object, permissions.Object),
             new Auth.Application.Common.PermissionGrantGuard(permissions.Object),
@@ -83,6 +99,28 @@ public class ResourceAddressEndsSessionsTests
             Times.Once);
         _revocation.VerifyNoOtherCalls();
         _revocationToken.CanBeCanceled.Should().BeFalse("the application is saved; the client cannot cancel the revocation");
+
+        if (reason == TokenRevocationReasons.ApplicationResourceChanged)
+        {
+            // REVIEW 191 F1: the unredeemed sign-in codes go first, so none issued before the save
+            // can start a session after the sweep has passed.
+            _codes.Verify(c => c.DeleteUnredeemedForApplicationAsync(application.Id, It.IsAny<CancellationToken>()), Times.Once);
+            _calls.Should().Equal("discard codes", "end sessions");
+            _codesToken.CanBeCanceled.Should().BeFalse("the application is saved; the client cannot cancel the discard");
+        }
+        else
+        {
+            _calls.Should().Equal("end sessions");
+        }
+
+        _codes.VerifyNoOtherCalls();
+    }
+
+    private void TouchedNothing()
+    {
+        _revocation.VerifyNoOtherCalls();
+        _codes.VerifyNoOtherCalls();
+        _calls.Should().BeEmpty();
     }
 
     [Fact]
@@ -125,7 +163,7 @@ public class ResourceAddressEndsSessionsTests
         await UpdateAsync(application, "");
 
         application.ResourceUri.Should().BeNull();
-        _revocation.VerifyNoOtherCalls();
+        TouchedNothing();
     }
 
     [Fact]
@@ -135,7 +173,7 @@ public class ResourceAddressEndsSessionsTests
 
         await UpdateAsync(application, Resource);
 
-        _revocation.VerifyNoOtherCalls();
+        TouchedNothing();
     }
 
     [Fact]
@@ -147,7 +185,7 @@ public class ResourceAddressEndsSessionsTests
         await UpdateAsync(application, resourceUri: null);
 
         application.ResourceUri.Should().Be(Resource);
-        _revocation.VerifyNoOtherCalls();
+        TouchedNothing();
     }
 
     [Fact]
