@@ -1668,6 +1668,8 @@ export const fr: TranslationResources = {
       applicationDelegationClosed: "Application fermée à l’accès délégué",
       applicationDefaultMemberRoleChanged:
         "Rôle par défaut des membres de l’application modifié",
+      applicationAccessModeChanged:
+        "Qui peut se connecter à l’application a changé",
       organizationOwnershipTransferInitiated:
         "Transfert de propriété d'organisation lancé",
       organizationOwnershipTransferred: "Propriété d'organisation transférée",

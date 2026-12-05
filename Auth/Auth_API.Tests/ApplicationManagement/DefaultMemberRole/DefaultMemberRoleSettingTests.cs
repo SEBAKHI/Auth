@@ -30,6 +30,8 @@ public class DefaultMemberRoleSettingTests
     private readonly Mock<IPermissionRepository> _permissions = new();
     private readonly Mock<IPublisher> _publisher = new();
     private readonly List<ApplicationDefaultMemberRoleChangedEvent> _changes = [];
+    private readonly List<ApplicationAccessModeChangedEvent> _modeChanges = [];
+    private readonly List<string> _order = [];
     private readonly Guid _admin = Guid.NewGuid();
     private readonly ApplicationEntity _application;
     private readonly Guid _roleId = Guid.NewGuid();
@@ -45,6 +47,12 @@ public class DefaultMemberRoleSettingTests
                 if (notification is ApplicationDefaultMemberRoleChangedEvent change)
                 {
                     _changes.Add(change);
+                }
+
+                if (notification is ApplicationAccessModeChangedEvent modeChange)
+                {
+                    _order.Add("publish access mode");
+                    _modeChanges.Add(modeChange);
                 }
             })
             .Returns(Task.CompletedTask);
@@ -257,6 +265,7 @@ public class DefaultMemberRoleSettingTests
         result.IsError.Should().BeTrue("opening is how the role starts being given");
         result.FirstError.Code.Should().Be(PermissionErrors.CannotGrantHigherPermission.Code);
         VerifyNotSaved();
+        _modeChanges.Should().BeEmpty("a refused opening opened nothing");
     }
 
     [Fact]
@@ -271,6 +280,25 @@ public class DefaultMemberRoleSettingTests
         _application.DefaultMemberRoleForEntry.Should().Be(_roleId);
         _permissions.Verify(r => r.GetUserEffectivePermissionsAsync(_admin, It.IsAny<CancellationToken>()), Times.Once);
         _changes.Should().BeEmpty("the role itself did not change");
+    }
+
+    [Fact]
+    public async Task OpeningTheApplication_IsAudited_NamingTheOpener_AfterTheSave()
+    {
+        // Review F1: opening is the switch that starts the handout, so who opened it is on record.
+        Restrict(_application);
+        _application.LoadDefaultMemberRole(_roleId);
+        _applications.Setup(r => r.UpdateAsync(It.IsAny<ApplicationEntity>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _order.Add("save")).Returns(Task.CompletedTask);
+
+        var result = await Handler().Handle(Open(), CancellationToken.None);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
+        var opened = _modeChanges.Should().ContainSingle().Subject;
+        opened.PreviousAccessMode.Should().Be(ApplicationAccessMode.Restricted);
+        opened.AccessMode.Should().Be(ApplicationAccessMode.Everyone);
+        opened.TriggeredBy.Should().Be(_admin);
+        _order.Should().Equal("save", "publish access mode");
     }
 
     [Fact]

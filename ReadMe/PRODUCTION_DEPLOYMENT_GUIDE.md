@@ -4776,24 +4776,31 @@ open to everyone receives once. Details for application developers:
 * **The schema:** one new column, `Applications.DefaultMemberRoleId` (`UNIQUEIDENTIFIER NULL`, last, no
   default, no foreign key), and one new table, `ApplicationDefaultRoleGrants` (`ApplicationId`,
   `UserId`, `RoleId`, `GrantedAt`; primary key on the application and the person; two foreign keys,
-  to `Applications` and `Users`). The generated script must show only
+  to `Applications` and `Users`; one index, `IX_ApplicationDefaultRoleGrants_UserId`, for a person's
+  purge). The generated script must show only
   `ALTER TABLE [dbo].[Applications] ADD [DefaultMemberRoleId] UNIQUEIDENTIFIER NULL`, that one
-  `CREATE TABLE` with its primary key, and its two foreign keys: no table rebuild.
+  `CREATE TABLE` with its primary key, its one `CREATE NONCLUSTERED INDEX`, and its two foreign keys:
+  no table rebuild.
 * **Order, for each existing deployment: the DACPAC first, then the Auth API, then the console.** Every
   application read selects the new column, so an Auth API ahead of its DACPAC fails every sign-in with
   "Invalid column name", and `/ready` names "Applications.DefaultMemberRoleId column" and
-  "ApplicationDefaultRoleGrants table". The console carries the picker and one audit label; until it is
-  deployed, `application.default_member_role.changed` rows show their raw code.
+  "ApplicationDefaultRoleGrants table". The console carries the picker and two audit labels; until it
+  is deployed, `application.default_member_role.changed` and `application.access_mode.changed` rows
+  show their raw code.
 * **Nothing changes at the deploy:** no application names a default role until an administrator sets
   one. Which application gets which role is each deployment's own decision.
 * **Check, on a test application open to everyone:** set a small role as its default role; sign in to
   it with a new account, and the role is on that person (Users page, the person's roles); remove it,
-  sign out and in again, and it does not come back; the audit log shows the setting change and
-  `role.assigned` by the system account.
+  sign out and in again, and it does not come back; the audit log shows the setting change, who opened
+  the application to everyone and when (`application.access_mode.changed`), and `role.assigned` by
+  the system account.
 
-**Rollback:** set the application's default role back to **None** (immediate: nobody receives it after
-that; people who received it keep it until it is removed from them). The previous Auth API can be
-redeployed with the column and the table in place; it never reads them.
+**Rollback:** set the application's default role back to **None**. That stops new grants at once; it
+removes nothing. Every person who already received the role keeps it until it is removed from them,
+one by one (Users page, the person's roles): IAM has no bulk removal. They are the `role.assigned`
+audit rows assigned by the system account for that application, and that application's rows in
+`ApplicationDefaultRoleGrants`. The previous Auth API can be redeployed with the column, the table and
+its index in place; it never reads them.
 
 ---
 

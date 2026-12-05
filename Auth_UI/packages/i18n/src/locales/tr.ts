@@ -1645,6 +1645,8 @@ export const tr: TranslationResources = {
       applicationDelegationClosed: "Uygulama devredilmiş erişime kapatıldı",
       applicationDefaultMemberRoleChanged:
         "Uygulamanın üyeler için varsayılan rolü değiştirildi",
+      applicationAccessModeChanged:
+        "Uygulamaya kimlerin giriş yapabileceği değiştirildi",
       organizationOwnershipTransferInitiated:
         "Organizasyon sahipliği devri başlatıldı",
       organizationOwnershipTransferred: "Organizasyon sahipliği devredildi",

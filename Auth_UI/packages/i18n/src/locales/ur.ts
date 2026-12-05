@@ -1634,6 +1634,8 @@ export const ur: TranslationResources = {
       applicationDelegationClosed: "ایپلیکیشن تفویض شدہ رسائی کے لیے بند کی گئی",
       applicationDefaultMemberRoleChanged:
         "ایپلیکیشن کے اراکین کا طے شدہ کردار تبدیل ہوا",
+      applicationAccessModeChanged:
+        "ایپلیکیشن میں کون داخل ہو سکتا ہے، یہ تبدیل ہوا",
       organizationOwnershipTransferInitiated:
         "تنظیم کی ملکیت کی منتقلی شروع ہوئی",
       organizationOwnershipTransferred: "تنظیم کی ملکیت منتقل ہوئی",

@@ -1655,6 +1655,8 @@ export const en = {
       applicationDelegationClosed: "Application closed to delegated access",
       applicationDefaultMemberRoleChanged:
         "Application default member role changed",
+      applicationAccessModeChanged:
+        "Who can sign in to the application changed",
       organizationOwnershipTransferInitiated:
         "Organization ownership transfer started",
       organizationOwnershipTransferred: "Organization ownership transferred",

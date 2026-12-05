@@ -53,7 +53,9 @@ namespace Auth_API.Modules.ApplicationManagement.Contracts;
 /// (S23, AM11): a body built before the field existed, or by a tool that forgot it, used to
 /// switch the two-step requirement off, or close the application to its invitation list,
 /// without a trace. A change of <c>RequireTwoFactor</c> is audited
-/// (<c>application.two-factor-requirement-changed</c>).
+/// (<c>application.two-factor-requirement-changed</c>), and so is a change of <c>AccessMode</c>
+/// (<c>application.access_mode.changed</c>): opening the application starts handing out its
+/// default role for members.
 /// </para>
 /// </summary>
 public record UpdateApplicationRequest(

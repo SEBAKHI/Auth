@@ -914,8 +914,12 @@ for members**, on the application's Edit dialog. Off (none) for every applicatio
 - **Choose a small role.** Anyone who can create an account receives it in your application, strangers
   included.
 - **Audit.** A change of the setting writes `application.default_member_role.changed` (the role before
-  and after, and the administrator); each grant writes `role.assigned` with the system account as the
-  one who assigned it.
+  and after, and the administrator); opening the application to everyone, or restricting it again,
+  writes `application.access_mode.changed` (the mode before and after, and the administrator), since
+  opening is when the role starts being given; each grant writes `role.assigned` with the system
+  account as the one who assigned it.
+- **Turning it off removes nothing.** Setting the default role back to none stops new grants only;
+  everyone who received the role keeps it until it is removed from them one by one.
 
 On the update contract: `defaultMemberRoleId` on `PUT /api/v1/Applications/{id}`; null or absent
 leaves it as it is, the empty GUID clears it. Not offered at creation: a new application has no roles of

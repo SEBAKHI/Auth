@@ -66,7 +66,18 @@ public class DefaultMemberRoleSchemaTests
         sql.Should().NotContain("CASCADE");
         sql.Should().NotContain("CHECK");
         sql.Should().NotContain("DEFAULT", "no unnamed default: every constraint is named, and there is none to name");
-        sql.Should().NotContain("INDEX", "one table, its key and its two foreign keys: nothing more in this change");
+    }
+
+    [Fact]
+    public void TheTable_HasOneIndex_OnUserId_ForThePurge()
+    {
+        // Owner's (b) for deviation 440 (2), review F5: the key leads with ApplicationId, so a
+        // person's purge, and the foreign key's check when their Users row goes, would read every row.
+        var sql = Collapse(WithoutComments(TableSource("ApplicationDefaultRoleGrants")));
+
+        sql.Should().Contain(
+            "CREATE NONCLUSTERED INDEX [IX_ApplicationDefaultRoleGrants_UserId] ON [dbo].[ApplicationDefaultRoleGrants] ([UserId]);");
+        Regex.Matches(sql, "CREATE (UNIQUE )?(NON)?CLUSTERED INDEX").Count.Should().Be(1, "the key and this index: nothing more");
     }
 
     [Fact]

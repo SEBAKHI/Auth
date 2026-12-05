@@ -73,6 +73,17 @@ public class ApplicationDefaultRoleGrantRepositorySqlTests
     }
 
     [Fact]
+    public void TheRoleBlock_SitsInTheBranchThatInsertedTheRow_NotInAnElseOfIt()
+    {
+        // Review F2: the order of fragments alone also fits a batch that closes the row's branch
+        // after its insert and puts the role block in an ELSE: every first entry would then write
+        // the row and no role, and the row would stop every later attempt. Nothing else pins it:
+        // the granter tests mock this repository, and no database test runs the batch.
+        At("VALUES (@ApplicationId, @UserId, @RoleId, @Now); IF EXISTS ( SELECT 1 FROM [dbo].[UserRoles]");
+        Regex.Matches(Batch, @"\bELSE\b").Count.Should().Be(1, "the one ELSE is the role check's: held, or write the role");
+    }
+
+    [Fact]
     public void TheRole_IsAlwaysScopedToTheApplication_NeverToThePlatform()
     {
         Regex.Matches(Batch, @"INSERT INTO \[dbo\]\.\[UserRoles\]").Count.Should().Be(1);

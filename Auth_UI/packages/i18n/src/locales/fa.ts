@@ -1630,6 +1630,8 @@ export const fa: TranslationResources = {
       applicationDelegationOpened: "برنامه برای دسترسی واگذارشده باز شد",
       applicationDelegationClosed: "برنامه برای دسترسی واگذارشده بسته شد",
       applicationDefaultMemberRoleChanged: "نقش پیش‌فرض اعضای برنامه تغییر کرد",
+      applicationAccessModeChanged:
+        "اینکه چه کسی می‌تواند وارد برنامه شود تغییر کرد",
       organizationOwnershipTransferInitiated: "آغاز انتقال مالکیت سازمان",
       organizationOwnershipTransferred: "انتقال مالکیت سازمان",
       organizationProvisionedForApplication: "راه‌اندازی سازمان از یک برنامه",

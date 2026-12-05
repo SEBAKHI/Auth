@@ -1623,6 +1623,7 @@ export const ar: TranslationResources = {
       applicationDelegationClosed: "أُغلق التطبيق أمام الوصول المفوَّض",
       applicationDefaultMemberRoleChanged:
         "تغيّر الدور الافتراضي لأعضاء التطبيق",
+      applicationAccessModeChanged: "تغيّر من يستطيع الدخول إلى التطبيق",
       organizationOwnershipTransferInitiated: "بدء نقل ملكية مؤسسة",
       organizationOwnershipTransferred: "نقل ملكية مؤسسة",
       organizationProvisionedForApplication: "إعداد مؤسسة من تطبيق",
