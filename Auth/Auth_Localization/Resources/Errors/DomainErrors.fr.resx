@@ -193,6 +193,9 @@
   <data name="Application.OrganizationCreatorRoleInvalid" xml:space="preserve">
     <value>La création d'organisations exige un rôle de créateur : un rôle actif de cette application qui porte au moins une permission.</value>
   </data>
+  <data name="Application.DefaultMemberRoleInvalid" xml:space="preserve">
+    <value>Le rôle par défaut des nouveaux membres doit être un rôle actif de cette application qui porte au moins une permission.</value>
+  </data>
   <data name="Organization.CannotDeleteWithMembers" xml:space="preserve">
     <value>Impossible de supprimer une organisation qui a encore des membres. Supprimez d'abord tous les membres.</value>
   </data>

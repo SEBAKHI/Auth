@@ -342,7 +342,8 @@ public class ApplicationsController : ApiController
             request.ConfidentialRedirectUris,
             request.InitiateLoginUri,
             request.BackchannelLogoutUri,
-            request.ResourceUri)
+            request.ResourceUri,
+            request.DefaultMemberRoleId)
         {
             ModifiedBy = userId
         };

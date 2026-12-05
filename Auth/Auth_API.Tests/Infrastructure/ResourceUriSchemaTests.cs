@@ -23,6 +23,16 @@ public class ResourceUriSchemaTests
     private static string RepositorySource(string file) =>
         File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth.Infrastructure", "Persistence", file));
 
+    /// <summary>
+    /// Columns a LATER batch appended after this one, in their order: the default role for new
+    /// members (DefaultMemberRoleSchemaTests). Only these may follow it.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> LaterBatchColumns = new()
+    {
+        ["Applications"] = ["DefaultMemberRoleId"],
+        ["AuthorizationRequests"] = [],
+    };
+
     // ResourceUri is compared byte for byte (BIN2), as sign-in matches it (ordinal): under the
     // model's case-insensitive collation the unique index and the save's in-use check would call two
     // addresses that differ only in letter case the same address, which sign-in tells apart.
@@ -35,8 +45,9 @@ public class ResourceUriSchemaTests
     {
         var columns = OrganizationCreationSchemaTests.DeclaredColumns(TableSource(table), table);
 
-        columns.Should().HaveCountGreaterThan(2);
-        columns.Select(c => c.Name).TakeLast(2).Should().Equal([previousColumn, column],
+        var later = LaterBatchColumns[table];
+        columns.Should().HaveCountGreaterThan(2 + later.Length);
+        columns.Select(c => c.Name).TakeLast(2 + later.Length).Should().Equal([previousColumn, column, .. later],
             "it is appended, so the publish does not rebuild the table");
         columns.Single(c => c.Name == column).Definition.Should().MatchRegex(definition,
             "no NOT NULL that existing rows could not satisfy, no DEFAULT whose constraint a later publish must name, " +

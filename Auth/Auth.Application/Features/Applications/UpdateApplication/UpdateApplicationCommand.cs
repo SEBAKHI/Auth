@@ -56,6 +56,11 @@ namespace Auth.Application.Features.Applications.UpdateApplication;
 /// indicator, OI-293 P1). Null leaves it UNCHANGED, like <c>BackchannelLogoutUri</c>; the empty
 /// string removes it, and the <c>resource</c> parameter is ignored again.
 /// </param>
+/// <param name="DefaultMemberRoleId">
+/// The role of this application every person receives once when they enter it while it is open
+/// to everyone (OI-293 P3). Null leaves it UNCHANGED, like <c>OrganizationCreatorRoleId</c> (the
+/// logo upload re-sends the body without it); the empty GUID clears it.
+/// </param>
 public record UpdateApplicationCommand(
     Guid Id,
     string Name,
@@ -79,7 +84,8 @@ public record UpdateApplicationCommand(
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
     string? InitiateLoginUri = null,
     string? BackchannelLogoutUri = null,
-    string? ResourceUri = null) : IRequest<ErrorOr<ApplicationDto>>
+    string? ResourceUri = null,
+    Guid? DefaultMemberRoleId = null) : IRequest<ErrorOr<ApplicationDto>>
 {
     /// <summary>
     /// The ID of the user modifying this application (for audit).

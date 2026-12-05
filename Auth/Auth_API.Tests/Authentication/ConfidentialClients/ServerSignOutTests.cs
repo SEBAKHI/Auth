@@ -202,8 +202,8 @@ public sealed class ServerSignOutTests : IDisposable
         _applications.Object, _access.Object, Reader(), _codes,
         new Mock<IAuthorizationRequestRepository>(MockBehavior.Strict).Object, _users.Object, _jwt.Object, _hashes,
         new StepUpTicketService(_hashes), TestAppMfa.Tickets(), TestAppMfa.Policy(), new Mock<IOrganizationRepository>().Object,
-        new Auth.Application.Common.OrganizationCreatorRoleCheck(
-            new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object),
+        new Auth.Application.Common.OrganizationCreatorRoleCheck(new Auth.Application.Common.ApplicationRoleUsabilityCheck(
+            new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
         TestHelpers.CreateOptions(_idpSettings), TimeProvider.System, NullLogger<AuthorizeCommandHandler>.Instance);
 
     private ServerSignOutCommandHandler SignOutHandler(
@@ -236,7 +236,7 @@ public sealed class ServerSignOutTests : IDisposable
 
         var exchanged = await new ExchangeAuthorizationCodeCommandHandler(
                 _codes, _applications.Object, _access.Object, _users.Object, _idpSessionRepository.Object, _hashes, Builder(),
-                new Mock<ICredentialRevocationService>().Object, Authenticator(),
+                new Mock<ICredentialRevocationService>().Object, Authenticator(), Mock.Of<Auth.Application.Interfaces.IDefaultMemberRoleGranter>(),
                 TestAppMfa.Settings(),
                 NullLogger<ExchangeAuthorizationCodeCommandHandler>.Instance)
             .Handle(new ExchangeAuthorizationCodeCommand(

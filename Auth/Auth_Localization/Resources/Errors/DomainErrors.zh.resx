@@ -193,6 +193,9 @@
   <data name="Application.OrganizationCreatorRoleInvalid" xml:space="preserve">
     <value>创建组织需要创建者角色：该应用中至少带有一个权限的有效角色。</value>
   </data>
+  <data name="Application.DefaultMemberRoleInvalid" xml:space="preserve">
+    <value>新成员的默认角色必须是该应用中至少带有一个权限的有效角色。</value>
+  </data>
   <data name="Organization.CannotDeleteWithMembers" xml:space="preserve">
     <value>无法删除仍有成员的组织，请先移除所有成员。</value>
   </data>

@@ -4767,6 +4767,36 @@ with the table in place; it never reads it.
 
 ---
 
+## X. The default role for members of an open application (OI-293 Part 4)
+
+An administrator may name one of an application's own roles that each person entering it while it is
+open to everyone receives once. Details for application developers:
+`ReadMe/APPLICATION_INTEGRATION_GUIDE.md`, «The default role for members of an open application».
+
+* **The schema:** one new column, `Applications.DefaultMemberRoleId` (`UNIQUEIDENTIFIER NULL`, last, no
+  default, no foreign key), and one new table, `ApplicationDefaultRoleGrants` (`ApplicationId`,
+  `UserId`, `RoleId`, `GrantedAt`; primary key on the application and the person; two foreign keys,
+  to `Applications` and `Users`). The generated script must show only
+  `ALTER TABLE [dbo].[Applications] ADD [DefaultMemberRoleId] UNIQUEIDENTIFIER NULL`, that one
+  `CREATE TABLE` with its primary key, and its two foreign keys: no table rebuild.
+* **Order, for each existing deployment: the DACPAC first, then the Auth API, then the console.** Every
+  application read selects the new column, so an Auth API ahead of its DACPAC fails every sign-in with
+  "Invalid column name", and `/ready` names "Applications.DefaultMemberRoleId column" and
+  "ApplicationDefaultRoleGrants table". The console carries the picker and one audit label; until it is
+  deployed, `application.default_member_role.changed` rows show their raw code.
+* **Nothing changes at the deploy:** no application names a default role until an administrator sets
+  one. Which application gets which role is each deployment's own decision.
+* **Check, on a test application open to everyone:** set a small role as its default role; sign in to
+  it with a new account, and the role is on that person (Users page, the person's roles); remove it,
+  sign out and in again, and it does not come back; the audit log shows the setting change and
+  `role.assigned` by the system account.
+
+**Rollback:** set the application's default role back to **None** (immediate: nobody receives it after
+that; people who received it keep it until it is removed from them). The previous Auth API can be
+redeployed with the column and the table in place; it never reads them.
+
+---
+
 **The whole flow:** install the prerequisites → create the files the repository does not ship →
 build the two .NET projects → publish the database and give the seeded admin a password → write
 `appsettings.Production.json` → publish and upload the Auth API → publish and upload the Gateway →

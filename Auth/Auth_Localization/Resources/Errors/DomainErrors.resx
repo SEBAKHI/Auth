@@ -193,6 +193,9 @@
   <data name="Application.OrganizationCreatorRoleInvalid" xml:space="preserve">
     <value>Organization creation needs a creator role: an active role of this application that carries at least one permission.</value>
   </data>
+  <data name="Application.DefaultMemberRoleInvalid" xml:space="preserve">
+    <value>The default role for new members must be an active role of this application that carries at least one permission.</value>
+  </data>
   <data name="Organization.CannotDeleteWithMembers" xml:space="preserve">
     <value>Cannot delete an organization that still has members. Remove all members first.</value>
   </data>

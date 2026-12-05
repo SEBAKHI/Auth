@@ -73,6 +73,7 @@ public class GetApplicationByIdQueryHandler : IRequestHandler<GetApplicationById
             AllowedScopes = [.. application.AllowedScopes.OptionalNames],
             AllowOrganizationCreation = application.AllowOrganizationCreation,
             OrganizationCreatorRoleId = application.OrganizationCreatorRoleId,
+            DefaultMemberRoleId = application.DefaultMemberRoleId,
             ThemeEnabled = application.ThemeEnabled,
             Theme = PlatformThemeDto.FromOrNull(application.Theme),
             LogoHeightPx = application.LogoHeight?.Px,

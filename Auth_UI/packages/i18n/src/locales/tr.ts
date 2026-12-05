@@ -261,6 +261,7 @@ export const tr: TranslationResources = {
     oldValues: "Eski değerler",
     organization: "Organizasyon",
     organizationCreatorRoleId: "Oluşturucu rolü",
+    defaultMemberRoleId: "Üyeler için varsayılan rol",
     organizationId: "Organizasyon kimliği",
     organizationIsActive: "Organizasyon aktif",
     organizationLogoUrl: "Organizasyon logosu",
@@ -1146,6 +1147,11 @@ export const tr: TranslationResources = {
     organizationCreatorRoleHint:
       "Kullanıcının oluşturduğu organizasyonda aldığı, bu uygulamaya ait rol. Etkin olmalı ve en az bir izin taşımalıdır; taşıdığı her izne sizin de sahip olmanız gerekir.",
     organizationCreatorRolePlaceholder: "Bir rol seçin",
+    defaultMemberRole: "Üyeler için varsayılan rol",
+    defaultMemberRoleHint:
+      "Herkes bu rolü bir kez alır: bu uygulama herkese açıkken uygulamaya bir sonraki girişinde, daha önce kullananlar da dahil. Birinden kaldırdığınızda kaldırılmış kalır. Hesap oluşturabilen herkes, yabancılar dahil, bu rolü alır; bu yüzden küçük bir rol seçin. Rol etkin olmalı ve en az bir izin taşımalı, taşıdığı her izne de sizin sahip olmanız gerekir.",
+    defaultMemberRoleHintRestricted:
+      "Yalnızca bu uygulama herkese açıkken verilir: o zaman herkes bir sonraki girişinde bir kez alır. Uygulamayı açmadan önce şimdiden seçebilirsiniz. Rol etkin olmalı ve en az bir izin taşımalı, taşıdığı her izne de sizin sahip olmanız gerekir.",
     roles: "Roller",
     permissions: "İzinler",
     deleteTitle: "Uygulamayı sil",
@@ -1637,6 +1643,8 @@ export const tr: TranslationResources = {
         "Uygulama iki faktörlü zorunluluğu değiştirildi",
       applicationDelegationOpened: "Uygulama devredilmiş erişime açıldı",
       applicationDelegationClosed: "Uygulama devredilmiş erişime kapatıldı",
+      applicationDefaultMemberRoleChanged:
+        "Uygulamanın üyeler için varsayılan rolü değiştirildi",
       organizationOwnershipTransferInitiated:
         "Organizasyon sahipliği devri başlatıldı",
       organizationOwnershipTransferred: "Organizasyon sahipliği devredildi",

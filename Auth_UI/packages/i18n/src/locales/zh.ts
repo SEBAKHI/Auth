@@ -258,6 +258,7 @@ export const zh: TranslationResources = {
     oldValues: "旧值",
     organization: "组织",
     organizationCreatorRoleId: "创建者角色",
+    defaultMemberRoleId: "成员默认角色",
     organizationId: "组织 ID",
     organizationIsActive: "组织活跃",
     organizationLogoUrl: "组织徽标",
@@ -1106,6 +1107,11 @@ export const zh: TranslationResources = {
     organizationCreatorRoleHint:
       "用户在其创建的组织中获得的此应用角色。该角色必须处于活动状态且至少包含一项权限，并且您必须拥有它包含的每一项权限。",
     organizationCreatorRolePlaceholder: "选择角色",
+    defaultMemberRole: "成员默认角色",
+    defaultMemberRoleHint:
+      "在本应用对所有人开放期间，每个人下次进入本应用时都会获得一次该角色，包括以前使用过的人。从某人处移除后，它将保持移除状态。任何能创建账户的人（包括陌生人）都会获得该角色，因此请选择权限较小的角色。该角色必须处于启用状态并至少带有一个权限，且你必须拥有它的每个权限。",
+    defaultMemberRoleHintRestricted:
+      "仅在本应用对所有人开放期间授予：届时每个人下次进入时获得一次。你可以在开放应用之前先选好。该角色必须处于启用状态并至少带有一个权限，且你必须拥有它的每个权限。",
     roles: "角色",
     permissions: "权限",
     deleteTitle: "删除应用",
@@ -1576,6 +1582,7 @@ export const zh: TranslationResources = {
       applicationTwoFactorRequirementChanged: "应用双因素要求已更改",
       applicationDelegationOpened: "应用已开放委托访问",
       applicationDelegationClosed: "应用已关闭委托访问",
+      applicationDefaultMemberRoleChanged: "应用的成员默认角色已更改",
       organizationOwnershipTransferInitiated: "发起组织所有权转移",
       organizationOwnershipTransferred: "转移组织所有权",
       organizationProvisionedForApplication: "从应用设置组织",

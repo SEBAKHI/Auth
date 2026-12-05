@@ -118,6 +118,14 @@ public sealed class DatabaseReadinessHealthCheck : IHealthCheck
         // list and its switches read and write it, so they fail with "Invalid object name" without it.
         new("ApplicationDelegationGrants table",
             "SELECT CASE WHEN OBJECT_ID('dbo.ApplicationDelegationGrants', 'U') IS NOT NULL THEN 1 ELSE 0 END"),
+        // The default role for new members (OI-293 P3): every application read selects the column,
+        // so sign-in, both token grants and the console fail with "Invalid column name" without it;
+        // and both grants read the table at every entry into an application that names a role.
+        // Each half is named on its own.
+        new("Applications.DefaultMemberRoleId column",
+            "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'DefaultMemberRoleId') IS NOT NULL THEN 1 ELSE 0 END"),
+        new("ApplicationDefaultRoleGrants table",
+            "SELECT CASE WHEN OBJECT_ID('dbo.ApplicationDefaultRoleGrants', 'U') IS NOT NULL THEN 1 ELSE 0 END"),
         // The platform appearance: the anonymous branding read selects it, so
         // without it every page of both apps loses its branding.
         new("PlatformSettings.Theme column",

@@ -260,6 +260,7 @@ export const fa: TranslationResources = {
     oldValues: "مقادیر قدیمی",
     organization: "سازمان",
     organizationCreatorRoleId: "نقش سازنده",
+    defaultMemberRoleId: "نقش پیش‌فرض اعضا",
     organizationId: "شناسه سازمان",
     organizationIsActive: "سازمان فعال",
     organizationLogoUrl: "لوگوی سازمان",
@@ -1134,6 +1135,11 @@ export const fa: TranslationResources = {
     organizationCreatorRoleHint:
       "نقشی از این برنامه که کاربر در سازمانی که می‌سازد دریافت می‌کند. باید فعال باشد و دست‌کم یک مجوز داشته باشد، و شما باید همهٔ مجوزهای آن را داشته باشید.",
     organizationCreatorRolePlaceholder: "یک نقش انتخاب کنید",
+    defaultMemberRole: "نقش پیش‌فرض اعضا",
+    defaultMemberRoleHint:
+      "هر فرد این نقش را یک بار دریافت می‌کند، دفعهٔ بعد که وارد این برنامه شود در حالی که برنامه برای همه باز است، از جمله کسانی که پیش‌تر از آن استفاده کرده‌اند. اگر آن را از کسی بگیرید، گرفته‌شده می‌ماند. هر کسی که بتواند حساب بسازد، از جمله افراد ناشناس، آن را دریافت می‌کند؛ پس نقشی محدود انتخاب کنید. نقش باید فعال باشد و دست‌کم یک مجوز داشته باشد، و شما باید همهٔ مجوزهای آن را داشته باشید.",
+    defaultMemberRoleHintRestricted:
+      "فقط تا زمانی داده می‌شود که این برنامه برای همه باز است: آنگاه هر فرد در ورود بعدی خود یک بار آن را دریافت می‌کند. می‌توانید آن را همین حالا، پیش از باز کردن برنامه، انتخاب کنید. نقش باید فعال باشد و دست‌کم یک مجوز داشته باشد، و شما باید همهٔ مجوزهای آن را داشته باشید.",
     roles: "نقش‌ها",
     permissions: "مجوزها",
     deleteTitle: "حذف برنامه",
@@ -1623,6 +1629,7 @@ export const fa: TranslationResources = {
         "تغییر الزام احراز هویت دو مرحله‌ای برنامه",
       applicationDelegationOpened: "برنامه برای دسترسی واگذارشده باز شد",
       applicationDelegationClosed: "برنامه برای دسترسی واگذارشده بسته شد",
+      applicationDefaultMemberRoleChanged: "نقش پیش‌فرض اعضای برنامه تغییر کرد",
       organizationOwnershipTransferInitiated: "آغاز انتقال مالکیت سازمان",
       organizationOwnershipTransferred: "انتقال مالکیت سازمان",
       organizationProvisionedForApplication: "راه‌اندازی سازمان از یک برنامه",

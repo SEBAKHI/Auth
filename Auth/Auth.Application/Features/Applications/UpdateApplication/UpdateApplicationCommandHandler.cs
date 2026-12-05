@@ -20,7 +20,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
     private readonly ICredentialRevocationService _credentialRevocation;
     private readonly IAuthorizationCodeRepository _authorizationCodes;
     private readonly IImageUrlComposer _imageUrlComposer;
-    private readonly OrganizationCreatorRoleCheck _creatorRoleCheck;
+    private readonly ApplicationRoleUsabilityCheck _roleUsability;
     private readonly PermissionGrantGuard _grantGuard;
     private readonly ImageReferenceGuard _imageReferenceGuard;
     private readonly IPublisher _publisher;
@@ -32,7 +32,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         ICredentialRevocationService credentialRevocation,
         IAuthorizationCodeRepository authorizationCodes,
         IImageUrlComposer imageUrlComposer,
-        OrganizationCreatorRoleCheck creatorRoleCheck,
+        ApplicationRoleUsabilityCheck roleUsability,
         PermissionGrantGuard grantGuard,
         ImageReferenceGuard imageReferenceGuard,
         IPublisher publisher,
@@ -43,7 +43,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         _credentialRevocation = credentialRevocation;
         _authorizationCodes = authorizationCodes;
         _imageUrlComposer = imageUrlComposer;
-        _creatorRoleCheck = creatorRoleCheck;
+        _roleUsability = roleUsability;
         _grantGuard = grantGuard;
         _imageReferenceGuard = imageReferenceGuard;
         _publisher = publisher;
@@ -217,6 +217,12 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             return organizationCreation.Errors;
         }
 
+        var defaultMemberRole = await ApplyDefaultMemberRoleAsync(application, request, cancellationToken);
+        if (defaultMemberRole.IsError)
+        {
+            return defaultMemberRole.Errors;
+        }
+
         // Last before the write, so a request refused above claims nothing.
         // Each slot is checked against its own stored value: an unchanged slot
         // needs no claim, a new upload key must be the actor's.
@@ -356,6 +362,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             AllowedScopes = [.. application.AllowedScopes.OptionalNames],
             AllowOrganizationCreation = application.AllowOrganizationCreation,
             OrganizationCreatorRoleId = application.OrganizationCreatorRoleId,
+            DefaultMemberRoleId = application.DefaultMemberRoleId,
             ThemeEnabled = application.ThemeEnabled,
             Theme = PlatformThemeDto.FromOrNull(application.Theme),
             LogoHeightPx = application.LogoHeight?.Px,
@@ -402,7 +409,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
 
         if (allow)
         {
-            var codes = await _creatorRoleCheck.GetUsableCodesAsync(application.Id, roleId, cancellationToken);
+            var codes = await _roleUsability.GetUsableCodesAsync(application.Id, roleId, cancellationToken);
             if (codes is null)
             {
                 return ApplicationErrors.OrganizationCreatorRoleInvalid;
@@ -419,5 +426,56 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         }
 
         return application.SetOrganizationCreation(allow, roleId, request.ModifiedBy);
+    }
+
+    /// <summary>
+    /// Applies the default role for new members (OI-293 P3). Null leaves it as it is, because the
+    /// logo upload re-sends the whole body without it; the empty GUID clears it.
+    /// </summary>
+    /// <remarks>
+    /// Checked only when the value changes, so renaming an application that already names a role
+    /// does not re-test the administrator saving the rename. A role being set must be this
+    /// application's, active and non-empty, and the administrator must hold every permission it
+    /// carries: every person entering the application while it is open to everyone receives it
+    /// with no guard of its own, so this save is where the authority for every later grant is
+    /// checked, as for the organization creator role. Not offered at creation: an application has
+    /// no roles of its own when it is created.
+    /// </remarks>
+    private async Task<ErrorOr<Success>> ApplyDefaultMemberRoleAsync(
+        Auth.Domain.Entities.Application application,
+        UpdateApplicationCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (request.DefaultMemberRoleId is not Guid requested)
+        {
+            return Result.Success;
+        }
+
+        Guid? roleId = requested == Guid.Empty ? null : requested;
+        if (roleId == application.DefaultMemberRoleId)
+        {
+            return Result.Success;
+        }
+
+        if (roleId is not null)
+        {
+            var codes = await _roleUsability.GetUsableCodesAsync(application.Id, roleId, cancellationToken);
+            if (codes is null)
+            {
+                return ApplicationErrors.DefaultMemberRoleInvalid;
+            }
+
+            var canGrant = await _grantGuard.EnsureCanGrantAsync(request.ModifiedBy, codes, cancellationToken);
+            if (canGrant.IsError)
+            {
+                _logger.LogWarning(
+                    "Blocked default role {RoleId} for application {ApplicationId}: actor {ModifiedBy} does not hold every permission the role carries",
+                    roleId, application.Id, request.ModifiedBy);
+                return canGrant.Errors;
+            }
+        }
+
+        application.SetDefaultMemberRole(roleId, request.ModifiedBy);
+        return Result.Success;
     }
 }

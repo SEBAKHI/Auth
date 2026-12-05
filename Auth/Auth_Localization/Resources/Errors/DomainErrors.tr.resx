@@ -193,6 +193,9 @@
   <data name="Application.OrganizationCreatorRoleInvalid" xml:space="preserve">
     <value>Kuruluş oluşturma bir oluşturucu rolü gerektirir: bu uygulamanın en az bir izin taşıyan etkin bir rolü.</value>
   </data>
+  <data name="Application.DefaultMemberRoleInvalid" xml:space="preserve">
+    <value>Yeni üyeler için varsayılan rol, bu uygulamanın en az bir izin taşıyan etkin bir rolü olmalıdır.</value>
+  </data>
   <data name="Organization.CannotDeleteWithMembers" xml:space="preserve">
     <value>Hâlâ üyeleri olan bir kuruluş silinemez. Önce tüm üyeleri kaldırın.</value>
   </data>
