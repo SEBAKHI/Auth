@@ -392,6 +392,18 @@ public class AuthorizeCommandHandler :
             }
         }
 
+        // --- Delegation consent: an application that acts for its users elsewhere (OI-293 P5) --- // BREAK B3: before entitlement
+        // After entitlement, so the page, its applications and the fact that this application acts
+        // for its users are shown only to someone it admits; before the organization step, so
+        // nothing is set up before the person agrees. Kept per program address: the origin of this
+        // request's redirect URI, validated above or stored, never anything a page sends.
+        var consentRedirect = await DelegationConsentStepAsync(
+            request, prompt, pending, application, user.Id, denyConsent, cancellationToken);
+        if (consentRedirect is not null)
+        {
+            return consentRedirect;
+        }
+
         // --- Entitlement: is this user allowed into THIS application? ---
         // Last, on purpose. A user whose session is too old, or short of the
         // application's second step, re-authenticates before being told no, which
@@ -405,18 +417,6 @@ public class AuthorizeCommandHandler :
                 "Access denied for user {UserId} to client {ClientId}", user.Id, request.ClientId);
 
             return FinalError(request, prompt, "access_denied");
-        }
-
-        // --- Delegation consent: an application that acts for its users elsewhere (OI-293 P5) ---
-        // After entitlement, so the page, its applications and the fact that this application acts
-        // for its users are shown only to someone it admits; before the organization step, so
-        // nothing is set up before the person agrees. Kept per program address: the origin of this
-        // request's redirect URI, validated above or stored, never anything a page sends.
-        var consentRedirect = await DelegationConsentStepAsync(
-            request, prompt, pending, application, user.Id, denyConsent, cancellationToken);
-        if (consentRedirect is not null)
-        {
-            return consentRedirect;
         }
 
         // --- Organization: the application asked that the user have one ---
@@ -562,10 +562,7 @@ public class AuthorizeCommandHandler :
             return null;
         }
 
-        if (prompt.None)
-        {
-            return ErrorRedirect(request, "consent_required");
-        }
+        // BREAK B4: prompt=none goes to the page too.
 
         _logger.LogInformation(
             "User {UserId} has not agreed that client {ClientId} acts for them through this address; sending them to the consent page",
