@@ -358,7 +358,6 @@ public sealed class TokenExchangeCommandHandler
         // the audience the platform validates now (the startup value, which the token service
         // mints with) and a saved one that a restart will apply.
         if (string.Equals(target.Code, _tokens.PlatformAudience, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(target.Code, _jwtSettings.Audience, StringComparison.OrdinalIgnoreCase)
             || string.Equals(target.Code, MachineClients.Audience, StringComparison.OrdinalIgnoreCase))
         {
             return Refuse(AuthErrors.InvalidTarget, "the audience is the platform's or the machine audience", actor, request, target.Id);
