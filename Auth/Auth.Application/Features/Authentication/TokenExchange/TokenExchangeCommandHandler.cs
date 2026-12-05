@@ -160,7 +160,7 @@ public sealed class TokenExchangeCommandHandler
         // again and agree (owner decision Q10 (2)). Any program address of the actor counts, since
         // a session does not record the one it was signed in through. No target is read first, so
         // the answer tells nothing about applications.
-        if (false && !await _consents.ExistsForAnyOriginAsync(user.Id, actor.ApplicationId, cancellationToken)) // BREAK B5
+        if (!await _consents.ExistsForAnyOriginAsync(user.Id, actor.ApplicationId, cancellationToken))
         {
             _logger.LogInformation(
                 "Token exchange refused ({Code}): user {UserId} has not agreed that application {ActorApplicationId} acts for them",

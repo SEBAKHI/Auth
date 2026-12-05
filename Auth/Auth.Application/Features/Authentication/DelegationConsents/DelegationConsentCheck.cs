@@ -64,7 +64,7 @@ public class DelegationConsentCheck
             return DelegationConsentStatus.OriginUnusable;
         }
 
-        return await _consents.ExistsForAnyOriginAsync(userId, applicationId, cancellationToken) // BREAK B1
+        return await _consents.ExistsAsync(userId, applicationId, origin, cancellationToken)
             ? DelegationConsentStatus.Given
             : DelegationConsentStatus.Missing;
     }

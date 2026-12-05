@@ -138,7 +138,7 @@ public class PendingAuthorizationSignIn
 
         if (!AuthorizationRequestHandle.IsWellFormed(handle))
         {
-            if (rule == PendingRequestHandleRule.Required && false) // BREAK B2
+            if (rule == PendingRequestHandleRule.Required)
             {
                 _logger.LogInformation(
                     "{Step} for client {ClientId} refused: no well-formed handle of a pending request", step, clientId);
