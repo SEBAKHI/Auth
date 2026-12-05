@@ -103,7 +103,7 @@ public class DelegationConsentPage
         // applies them before the consent step (D-T3 A). Under Monitor the two steps only log, there.
         var secondStep = await _applicationMfaPolicy.EvaluateAsync(
             application.RequireTwoFactor, user.Id, step.Session.Methods, cancellationToken);
-        if (false && secondStep != ApplicationMfaRequirement.None && // BREAK B6
+        if (secondStep != ApplicationMfaRequirement.None &&
             _idpSettings.ApplicationMfaEnforcementInForce == ApplicationMfaEnforcementMode.Enforce)
         {
             _logger.LogInformation(
@@ -112,7 +112,7 @@ public class DelegationConsentPage
             return null;
         }
 
-        if (false && SessionFreshness.IsTooOld( // BREAK B7
+        if (SessionFreshness.IsTooOld(
                 step.Session.CreatedAt, _clock.GetUtcNow().UtcDateTime, application.ReauthenticationMaxAgeMinutes, stored.MaxAge))
         {
             _logger.LogInformation(
