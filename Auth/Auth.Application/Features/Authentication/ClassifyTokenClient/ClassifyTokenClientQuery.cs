@@ -36,7 +36,17 @@ public sealed record ClassifyTokenClientQuery(
 /// <param name="ExpiresAtUtc">The assertion's <c>exp</c>, after which it verifies no more.</param>
 /// <param name="DelegationTargetId">
 /// For a token exchange whose audience names an application open to the verified actor: that
-/// application, so the exchange counts on the budget of this pair (OI-293). Null otherwise, and
-/// the request counts on the actor's own budget: an audience nobody opened opens no budget.
+/// application, so the exchange counts on the budget of this pair (OI-293). Null otherwise.
 /// </param>
-public sealed record VerifiedTokenClient(Guid ApplicationId, string Jti, DateTime ExpiresAtUtc, Guid? DelegationTargetId = null);
+/// <param name="IsDelegation">
+/// True for a token exchange, which never counts on its application's own budget: on its pair's
+/// when the audience is open to it, otherwise on the actor's one budget of exchanges nobody opened
+/// (owner decision 2026-12-05). So a delegation key alone cannot spend the budget the
+/// application's own sign-ins count on.
+/// </param>
+public sealed record VerifiedTokenClient(
+    Guid ApplicationId,
+    string Jti,
+    DateTime ExpiresAtUtc,
+    Guid? DelegationTargetId = null,
+    bool IsDelegation = false);

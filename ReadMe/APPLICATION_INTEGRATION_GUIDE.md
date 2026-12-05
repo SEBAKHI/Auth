@@ -876,9 +876,11 @@ Refusals, every one a `400` problem with its `code` unless noted, and none issue
 | `Application.TwoFactorRequired` (403) | The target requires two-step verification and the person's session in the actor did not prove it, as the target's own sign-in would refuse. |
 | `Auth.ReauthenticationRequired` (403) | The target demands a recent sign-in (a re-authentication window is set): no actor can act there while it is. |
 
-The token-exchange requests of an actor count, at the rate limiter, on the budget of each
-(actor, target) pair that is open, the size of an application's budget; an `audience` that names no
-application open to the actor counts on the actor's own budget. The first exchange of each of the
+The token-exchange requests of an actor never count, at the rate limiter, on the budget its own
+application's sign-ins count on: each (actor, target) pair that is open has its own budget, the size of
+an application's, and every exchange whose `audience` names no application open to the actor shares
+one more budget of that size. So a delegation key used without any person's token cannot get the
+actor application's own people refused. The first exchange of each of the
 person's sessions into each target writes one audit row, `token.exchanged`, under the person and the
 target, naming the actor.
 

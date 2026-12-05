@@ -10,8 +10,9 @@ namespace Auth_API.Common.Middleware;
 /// <summary>
 /// Decides, before the rate limiter, which budget a token request counts in (OI-178): its
 /// application's, when the request carries a client assertion that verifies; its address's
-/// otherwise. A token exchange whose first <c>audience</c> names an application open to the
-/// verified actor counts on that pair's budget instead (OI-293). Runs only on endpoints marked
+/// otherwise. A token exchange never counts on its application's own budget (OI-293): on its
+/// pair's when its first <c>audience</c> names an application open to the verified actor,
+/// otherwise on the actor's one budget of exchanges nobody opened. Runs only on endpoints marked
 /// <see cref="ClassifiesTokenClientAttribute"/>.
 /// </summary>
 /// <remarks>
@@ -124,8 +125,8 @@ public sealed class TokenClientClassificationMiddleware
             }
 
             reachedApplication = true;
-            return client.DelegationTargetId is { } targetApplicationId
-                ? TokenRequestClass.ForDelegation(client.ApplicationId, targetApplicationId)
+            return client.IsDelegation
+                ? TokenRequestClass.ForDelegation(client.ApplicationId, client.DelegationTargetId)
                 : TokenRequestClass.ForApplication(client.ApplicationId);
         }
         finally

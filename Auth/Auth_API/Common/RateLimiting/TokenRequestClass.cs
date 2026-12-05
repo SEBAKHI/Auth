@@ -49,11 +49,16 @@ public abstract class TokenRequestClass
     public static TokenRequestClass ForApplication(Guid applicationId) => new Application(applicationId);
 
     /// <summary>
-    /// A token exchange (OI-293) whose audience names an application open to the actor whose
-    /// delegation key verified the request: counted on the budget of that pair, the size of an
-    /// application's, so one busy target never refuses the actor's exchanges for another.
+    /// A token exchange (OI-293) of the actor whose delegation key verified the request, never
+    /// counted on that application's own budget. With <paramref name="targetApplicationId"/>, an
+    /// application open to the actor: counted on the budget of that pair, so one busy target never
+    /// refuses the actor's exchanges for another. Without it (an audience nobody opened to the
+    /// actor, or none): counted on the actor's one budget of such exchanges, so a delegation key
+    /// alone, which needs no person's token to send them, cannot spend the budget the
+    /// application's own sign-ins count on (owner decision 2026-12-05). Each the size of an
+    /// application's budget.
     /// </summary>
-    public static TokenRequestClass ForDelegation(Guid actorApplicationId, Guid targetApplicationId) =>
+    public static TokenRequestClass ForDelegation(Guid actorApplicationId, Guid? targetApplicationId) =>
         new Delegation(actorApplicationId, targetApplicationId);
 
     /// <summary>The class marked on this request; <see cref="ByAddress"/> when none was.</summary>
@@ -89,14 +94,18 @@ public abstract class TokenRequestClass
             RateLimitPartition.GetFixedWindowLimiter($"v{settingsVersion}|app|{applicationId:N}", _ => perApplication().Options());
     }
 
-    private sealed class Delegation(Guid actorApplicationId, Guid targetApplicationId) : TokenRequestClass
+    private sealed class Delegation(Guid actorApplicationId, Guid? targetApplicationId) : TokenRequestClass
     {
+        /// <summary>The last segment of the actor's key for exchanges nobody opened: never a GUID's "N" form.</summary>
+        public const string Unpaired = "unpaired";
+
         public override RateLimitPartition<string> Partition(
             int settingsVersion, string clientAddress, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
-            // The actor's own key with the target after it: no address spells it ("|", never
-            // ":"), and no application key is a prefix match for a limiter, which compares whole keys.
+            // The actor's own key with the target, or "unpaired", after it: no address spells it
+            // ("|", never ":"), and a limiter compares whole keys, so none is the application's.
             RateLimitPartition.GetFixedWindowLimiter(
-                $"v{settingsVersion}|app|{actorApplicationId:N}|{targetApplicationId:N}", _ => perApplication().Options());
+                $"v{settingsVersion}|app|{actorApplicationId:N}|{(targetApplicationId is { } target ? target.ToString("N") : Unpaired)}",
+                _ => perApplication().Options());
     }
 
     private sealed class RefusedAtOnce : TokenRequestClass

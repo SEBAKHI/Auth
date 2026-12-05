@@ -30,8 +30,9 @@ namespace Auth.Application.Features.Authentication.ClassifyTokenClient;
 /// A token exchange (OI-293) counts on the budget of its pair when its first <c>audience</c>
 /// names an application open to the verified actor, so one busy target does not refuse the
 /// actor's exchanges for the others. The pair row alone decides the partition, never whether the
-/// grant answers: an audience nobody opened to the actor counts on the actor's own budget, so a
-/// random audience opens none.
+/// grant answers. Every other exchange of the actor shares one budget of its own, apart from the
+/// one its application's sign-ins count on (owner decision 2026-12-05): a random audience opens no
+/// budget, and a delegation key alone cannot get the application's own people refused.
 /// </para>
 /// </remarks>
 public sealed class ClassifyTokenClientQueryHandler : IRequestHandler<ClassifyTokenClientQuery, ErrorOr<VerifiedTokenClient>>
@@ -88,10 +89,11 @@ public sealed class ClassifyTokenClientQueryHandler : IRequestHandler<ClassifyTo
             return AuthErrors.InvalidClient;
         }
 
-        var target = purpose == MachineKeyPurpose.Delegation
+        var delegation = purpose == MachineKeyPurpose.Delegation;
+        var target = delegation
             ? await OpenTargetAsync(request.Audience, client.ApplicationId, cancellationToken)
             : null;
-        return new VerifiedTokenClient(client.ApplicationId, client.Jti, client.ExpiresAtUtc, target);
+        return new VerifiedTokenClient(client.ApplicationId, client.Jti, client.ExpiresAtUtc, target, delegation);
     }
 
     /// <summary>

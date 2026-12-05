@@ -27,13 +27,14 @@ namespace Auth_API.Tests.Authentication.TokenExchange;
 
 /// <summary>
 /// OI-293 Part 3, the limiter: a token exchange counts on the budget of its pair (actor, target)
-/// when its first <c>audience</c> names an application open to the actor, and on the actor's own
-/// budget otherwise. Built as <see cref="TokenBudgetPerApplicationTests"/> builds its host: the real
+/// when its first <c>audience</c> names an application open to the actor, and otherwise on the
+/// actor's one budget of exchanges nobody opened, never on the budget its application's own
+/// sign-ins count on (owner decision 2026-12-05). Built as <see cref="TokenBudgetPerApplicationTests"/> builds its host: the real
 /// <see cref="TokenClientClassificationMiddleware"/>, the real classifier behind a real mediator, the
 /// real <see cref="ClientAuthenticator"/> with real ES256 assertions of a delegation key, and the
 /// "token" policy partitioned by the real <see cref="TokenRequestClass"/> as Program.cs partitions it.
-/// The endpoint stands in for the grant: it authenticates the client with a delegation key, after
-/// the limiter. The key, jti, application and pair tables are stubs.
+/// The endpoint stands in for the grants: it authenticates the client after the limiter, with a
+/// delegation key for a token exchange and the same application's sign-in key for a refresh. The key, jti, application and pair tables are stubs.
 /// </summary>
 public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
 {
@@ -43,6 +44,7 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
     private const int PerApplication = 6;
 
     private readonly MachineCredentials _delegationKey = new();
+    private readonly MachineCredentials _signInKey = new();
     private readonly Guid _actorId = Guid.NewGuid();
     private readonly AppEntity _crm = TestHelpers.CreateApplication(code: "CRM");
     private readonly AppEntity _erp = TestHelpers.CreateApplication(code: "ERP");
@@ -57,11 +59,9 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _keys.Setup(r => r.GetActiveByKidAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string kid, CancellationToken _) => kid == _delegationKey.Kid
-                ? new MachineKeyCredential(new ApplicationMachineKey(
-                    Guid.NewGuid(), _actorId, _delegationKey.Kid, null, MachineClients.SigningAlgorithm,
-                    _delegationKey.PublicKey.PublicKeyJwk, DateTime.UtcNow.AddDays(-1), Guid.NewGuid(), null, null, null, null,
-                    MachineKeyPurpose.Delegation), MachineCredentials.ClientId)
+            .ReturnsAsync((string kid, CancellationToken _) =>
+                kid == _delegationKey.Kid ? Key(_delegationKey, MachineKeyPurpose.Delegation)
+                : kid == _signInKey.Kid ? Key(_signInKey, MachineKeyPurpose.SignIn)
                 : null);
         _keys.Setup(r => r.RecordUsageAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         var spent = new HashSet<string>();
@@ -125,21 +125,29 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
         _client = _host.GetTestClient();
     }
 
+    /// <summary>A key of the one application this host knows, the actor.</summary>
+    private MachineKeyCredential Key(MachineCredentials key, MachineKeyPurpose purpose) => new(new ApplicationMachineKey(
+        Guid.NewGuid(), _actorId, key.Kid, null, MachineClients.SigningAlgorithm,
+        key.PublicKey.PublicKeyJwk, DateTime.UtcNow.AddDays(-1), Guid.NewGuid(), null, null, null, null,
+        purpose), MachineCredentials.ClientId);
+
     public async Task DisposeAsync()
     {
         _client.Dispose();
         await _host.StopAsync();
         _host.Dispose();
         _delegationKey.Dispose();
+        _signInKey.Dispose();
     }
 
-    /// <summary>What the token-exchange grant does with the assertion, after the limiter.</summary>
+    /// <summary>What the grants do with the assertion, after the limiter: authenticate with the purpose they require.</summary>
     private static async Task<IResult> TheGrant(HttpContext context, IClientAuthenticator authenticator)
     {
         var form = await context.Request.ReadFormAsync();
+        var purpose = form["grant_type"] == TokenExchangeGrant.GrantType ? MachineKeyPurpose.Delegation : MachineKeyPurpose.SignIn;
         var authenticated = await authenticator.AuthenticateAsync(
             new ClientAssertionRequest(form["client_assertion_type"], form["client_assertion"], null, ClientIpResolver.Resolve(context)),
-            MachineKeyPurpose.Delegation, CancellationToken.None);
+            purpose, CancellationToken.None);
         return authenticated.IsError ? Results.BadRequest() : Results.Ok();
     }
 
@@ -155,6 +163,23 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
                 ["subject_token"] = "subject.token.value",
                 ["subject_token_type"] = TokenExchangeGrant.AccessTokenType,
                 ["audience"] = audience,
+            })
+        };
+        request.Headers.TryAddWithoutValidation("X-Forwarded-For", Server);
+        return _client.SendAsync(request);
+    }
+
+    /// <summary>The same application's own server renewing one of its people's sign-ins, with its sign-in key.</summary>
+    private Task<HttpResponseMessage> RefreshAsync()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, TokenPath)
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["refresh_token"] = "r",
+                ["client_assertion_type"] = ClientAuthenticator.JwtBearerAssertionType,
+                ["client_assertion"] = _signInKey.Assertion(),
             })
         };
         request.Headers.TryAddWithoutValidation("X-Forwarded-For", Server);
@@ -179,7 +204,7 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RandomAudiences_CountOnTheActorsOwnBudget_AndOpenNone()
+    public async Task RandomAudiences_ShareOneBudget_AndOpenNone()
     {
         for (var i = 0; i < PerApplication; i++)
         {
@@ -187,12 +212,30 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
         }
 
         (await ExchangeAsync("RANDOM-NEXT")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests,
-            "every audience nobody opened shares the actor's one budget");
+            "every audience nobody opened shares the actor's one budget of such exchanges");
         (await ExchangeAsync("CRM")).StatusCode.Should().Be(HttpStatusCode.OK, "an open pair's budget is untouched");
     }
 
     [Fact]
-    public async Task AClosedTarget_CountsOnTheActorsOwnBudget_WithTheRandomOnes()
+    public async Task RandomAudiences_NeverSpendTheBudgetTheApplicationsOwnSignInsCountOn()
+    {
+        // Owner decision 2026-12-05: whoever holds the delegation key alone, with no person's
+        // token, sends such exchanges at will; they must not get the application's own people
+        // refused.
+        for (var i = 0; i <= PerApplication; i++)
+        {
+            await ExchangeAsync($"RANDOM-{i}");
+        }
+
+        for (var i = 0; i < PerApplication; i++)
+        {
+            (await RefreshAsync()).StatusCode.Should().Be(HttpStatusCode.OK,
+                "renewal {0} counts on the application's own budget, which no exchange touched", i + 1);
+        }
+    }
+
+    [Fact]
+    public async Task AClosedTarget_SharesOneBudgetWithTheRandomAudiences()
     {
         for (var i = 0; i < PerApplication / 2; i++)
         {
@@ -201,7 +244,7 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
         }
 
         (await ExchangeAsync("CLOSED")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests,
-            "a closed target and a random audience are one budget: the actor's");
+            "a closed target and a random audience share the actor's one budget of exchanges nobody opened");
     }
 
     [Fact]
@@ -214,6 +257,8 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
             7, "203.0.113.7", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60));
 
         partition.PartitionKey.Should().Be($"v7|app|{actor:N}|{target:N}");
+        TokenRequestClass.ForDelegation(actor, null).Partition(7, "203.0.113.7", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60))
+            .PartitionKey.Should().Be($"v7|app|{actor:N}|unpaired", "exchanges nobody opened have their own key");
         TokenRequestClass.ForApplication(actor).Partition(7, "203.0.113.7", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60))
             .PartitionKey.Should().Be($"v7|app|{actor:N}", "the actor's own key is unchanged");
     }
