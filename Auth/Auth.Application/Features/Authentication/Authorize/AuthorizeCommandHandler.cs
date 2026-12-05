@@ -698,27 +698,10 @@ public class AuthorizeCommandHandler :
             ticketSpent = true;
         }
 
-        int? maxAgeSeconds = null;
-
-        if (application.ReauthenticationMaxAgeMinutes is int policyMinutes)
-        {
-            maxAgeSeconds = policyMinutes * 60;
-        }
-
-        if (TryParseMaxAgeSeconds(request.MaxAge, out var requestSeconds))
-        {
-            maxAgeSeconds = maxAgeSeconds is int existing
-                ? Math.Min(existing, requestSeconds)
-                : requestSeconds;
-        }
-
-        if (maxAgeSeconds is not int thresholdSeconds)
-        {
-            return new StepUpDecision(Required: false, ticketSpent);
-        }
-
-        var sessionAgeSeconds = (now - session.CreatedAt).TotalSeconds;
-        return sessionAgeSeconds > thresholdSeconds
+        // The window and max_age, the stricter of the two: the one rule the accounts steps inside
+        // authorize apply too (SessionFreshness).
+        var maxAgeSeconds = TryParseMaxAgeSeconds(request.MaxAge, out var requestSeconds) ? requestSeconds : (int?)null;
+        return SessionFreshness.IsTooOld(session.CreatedAt, now, application.ReauthenticationMaxAgeMinutes, maxAgeSeconds)
             ? StepUpDecision.Demand()
             : new StepUpDecision(Required: false, ticketSpent);
     }

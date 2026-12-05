@@ -196,9 +196,11 @@ function Consent({
                 {t("auth.delegationConsentIntro", { app: state.applicationName })}
               </p>
               {/* The program, by the address only the platform administrator registers. Its own
-                  element and no dir: the browser lays an address out for the reader as it is. */}
+                  paragraph, aligned with the page, and the address isolated (<bdi>) rather than
+                  given a direction: an address ending in a neutral ("http://[::1]") keeps its
+                  last character in place in a right-to-left page. */}
               <p className="text-sm font-medium break-all" data-testid="program-origin">
-                {state.programOrigin}
+                <bdi>{state.programOrigin}</bdi>
               </p>
             </div>
             <div className="flex flex-col gap-2">

@@ -674,7 +674,7 @@ export const ar: TranslationResources = {
     createOrganizationConfirmEmail:
       "أكِّد عنوان بريدك أولًا: لا تُنشأ منظمة عبر {{app}} إلا لعنوان مؤكَّد. يُرسَل إليه رمز التأكيد، ثم تعود إلى هنا.",
     delegationConsentTitle: "السماح بالوصول المفوَّض؟",
-    delegationConsentIntro: "الوصول المفوَّض (delegated access) يعني أن يعمل برنامجٌ باسمك في تطبيقات أخرى. والبرنامج الذي على هذا العنوان يطلبه، عبر {{app}}:",
+    delegationConsentIntro: "الوصول المفوَّض (delegated access) يعني أن يعمل برنامجٌ باسمك، بكل صلاحياتك، في تطبيقات أخرى. والبرنامج الذي على هذا العنوان يطلبه، عبر {{app}}:",
     delegationConsentApplications: "إن سمحتَ له، يعمل باسمك، بكل صلاحياتك، في هذه التطبيقات:",
     delegationConsentNoApplications: "لم يُفتح له بعدُ أي تطبيق يعمل فيه باسمك.",
     delegationConsentLater: "التطبيقات التي تُفتح له لاحقًا تدخل في هذه الموافقة دون أن تُسأل من جديد.",

@@ -680,7 +680,7 @@ export const tr: TranslationResources = {
     createOrganizationConfirmEmail:
       "Önce e-posta adresinizi doğrulayın: {{app}} üzerinden yalnızca doğrulanmış bir adres için organizasyon oluşturulabilir. Adrese bir kod gönderilir, ardından buraya dönersiniz.",
     delegationConsentTitle: "Devredilmiş erişime izin verilsin mi?",
-    delegationConsentIntro: "Devredilmiş erişim, bir programın sizin adınıza başka uygulamalarda işlem yapması demektir. Bu adresteki program bunu {{app}} üzerinden istiyor:",
+    delegationConsentIntro: "Devredilmiş erişim, bir programın tüm izinlerinizle sizin adınıza başka uygulamalarda işlem yapması demektir. Bu adresteki program bunu {{app}} üzerinden istiyor:",
     delegationConsentApplications: "İzin verirseniz, bu uygulamalarda tüm izinlerinizle sizin adınıza işlem yapar:",
     delegationConsentNoApplications: "Henüz sizin için ona açık bir uygulama yok.",
     delegationConsentLater: "Ona daha sonra açılan uygulamalar size yeniden sorulmadan dahil edilir.",

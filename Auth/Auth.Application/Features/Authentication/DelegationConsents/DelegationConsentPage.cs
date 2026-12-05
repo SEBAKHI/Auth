@@ -1,9 +1,12 @@
+using Auth.Application.Configuration;
 using Auth.Application.Features.Authentication.Authorize;
 using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using AppEntity = Auth.Domain.Entities.Application;
 
 namespace Auth.Application.Features.Authentication.DelegationConsents;
@@ -26,11 +29,14 @@ public sealed record DelegationConsentSubject(User User, AppEntity Application, 
 /// <remarks>
 /// Bound to the running request (plan §6 case 10): a well-formed handle of a live request of this
 /// client is required, without the organization step's leniency
-/// (<see cref="PendingRequestHandleRule.Required"/>). Then the request's application must be
-/// active, admit the person, and act for its users, as the authorize step that sent the person
-/// here checked: the page, its targets and the fact that the application acts for its users are
-/// shown only to a person it admits. Any refusal is the page's 401, whose sign-in path brings the
-/// same request back to authorize, which decides again.
+/// (<see cref="PendingRequestHandleRule.Required"/>). Then everything authorize checked before it
+/// sent the person here: the application is active; the session meets its demands (its two-step
+/// requirement under <c>Enforce</c>, its re-authentication window and the request's
+/// <c>max_age</c>), before its admission is read, so a stolen one-factor or stale cookie learns
+/// nothing and writes nothing (D-T3 A); it admits the person; it acts for its users. The page, its
+/// targets and the fact that the application acts for its users are shown only to a person it
+/// admits. Any refusal is the page's 401, whose sign-in path brings the same request back to
+/// authorize, which decides again.
 /// </remarks>
 public class DelegationConsentPage
 {
@@ -40,6 +46,9 @@ public class DelegationConsentPage
     private readonly IApplicationRepository _applications;
     private readonly IApplicationAccessRepository _access;
     private readonly IApplicationDelegationGrantRepository _delegationGrants;
+    private readonly IApplicationMfaPolicy _applicationMfaPolicy;
+    private readonly IdentityProviderSettings _idpSettings;
+    private readonly TimeProvider _clock;
     private readonly ILogger<DelegationConsentPage> _logger;
 
     public DelegationConsentPage(
@@ -47,12 +56,18 @@ public class DelegationConsentPage
         IApplicationRepository applications,
         IApplicationAccessRepository access,
         IApplicationDelegationGrantRepository delegationGrants,
+        IApplicationMfaPolicy applicationMfaPolicy,
+        IOptionsSnapshot<IdentityProviderSettings> idpSettings,
+        TimeProvider clock,
         ILogger<DelegationConsentPage> logger)
     {
         _signIn = signIn;
         _applications = applications;
         _access = access;
         _delegationGrants = delegationGrants;
+        _applicationMfaPolicy = applicationMfaPolicy;
+        _idpSettings = idpSettings.Value;
+        _clock = clock;
         _logger = logger;
     }
 
@@ -78,8 +93,35 @@ public class DelegationConsentPage
 
         var user = step.User;
         var application = await _applications.GetByIdAsync(stored.ApplicationId, cancellationToken);
-        if (application is null || !application.IsActive || application.IsDeleted ||
-            !await _access.IsUserEntitledAsync(user.Id, application.Id, cancellationToken))
+        if (application is null || !application.IsActive || application.IsDeleted)
+        {
+            _logger.LogInformation("{Step} for client {ClientId} refused: the application is not active", Step, clientId);
+            return null;
+        }
+
+        // The application's demands on the session, before its admission is read, as authorize
+        // applies them before the consent step (D-T3 A). Under Monitor the two steps only log, there.
+        var secondStep = await _applicationMfaPolicy.EvaluateAsync(
+            application.RequireTwoFactor, user.Id, step.Session.Methods, cancellationToken);
+        if (secondStep != ApplicationMfaRequirement.None &&
+            _idpSettings.ApplicationMfaEnforcementInForce == ApplicationMfaEnforcementMode.Enforce)
+        {
+            _logger.LogInformation(
+                "{Step} for client {ClientId} refused: the session of user {UserId} has not met the application's two-step requirement ({Requirement})",
+                Step, clientId, user.Id, secondStep);
+            return null;
+        }
+
+        if (SessionFreshness.IsTooOld(
+                step.Session.CreatedAt, _clock.GetUtcNow().UtcDateTime, application.ReauthenticationMaxAgeMinutes, stored.MaxAge))
+        {
+            _logger.LogInformation(
+                "{Step} for client {ClientId} refused: the sign-in of user {UserId} is older than the application or the request allows",
+                Step, clientId, user.Id);
+            return null;
+        }
+
+        if (!await _access.IsUserEntitledAsync(user.Id, application.Id, cancellationToken))
         {
             _logger.LogInformation(
                 "{Step} for client {ClientId} refused: the application does not admit user {UserId}", Step, clientId, user.Id);

@@ -368,13 +368,6 @@ const RESOURCE_URI_CODES: ReadonlySet<PublishedErrorCode> = new Set<PublishedErr
 ])
 
 /**
- * What to show on the resource address field after a failed save, if anything.
- * Its format and its uniqueness are checked on the server only (OI-293 P1), so
- * a refusal of it belongs on the field: in the server's own sentence when it is
- * the only failure, else the generic field copy. Undefined when the field was
- * not refused.
- */
-/**
  * Whether saving sets the resource address or changes it (OI-293 P5, C12): the save then ends every
  * session of the application (A9), so it is asked first. Clearing the address, or saving it as
  * stored, ends nothing and asks nothing. The server applies the same rule to the same trimmed value.
@@ -387,6 +380,13 @@ function resourceAddressChanges(
   return value !== "" && value !== (stored ?? "")
 }
 
+/**
+ * What to show on the resource address field after a failed save, if anything.
+ * Its format and its uniqueness are checked on the server only (OI-293 P1), so
+ * a refusal of it belongs on the field: in the server's own sentence when it is
+ * the only failure, else the generic field copy. Undefined when the field was
+ * not refused.
+ */
 function resourceUriError(error: unknown): string | undefined {
   const [only, ...others] = getErrorCodes(error)
   if (only && others.length === 0 && RESOURCE_URI_CODES.has(only)) {

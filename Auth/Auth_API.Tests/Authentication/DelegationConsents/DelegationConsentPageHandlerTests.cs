@@ -6,6 +6,7 @@ using Auth.Application.Features.Authentication.DelegationConsents;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ReadModels.Access;
@@ -41,6 +42,8 @@ public class DelegationConsentPageHandlerTests
     private readonly Mock<IApplicationDelegationGrantRepository> _grants = new();
     private readonly Mock<IDelegationConsentRepository> _consents = new();
     private readonly Mock<IPublisher> _publisher = new();
+    private readonly Mock<IApplicationMfaPolicy> _mfa = new();
+    private readonly List<string> _calls = [];
     private readonly AdjustableTimeProvider _clock = new();
     private readonly IdentityProviderSettings _settings = new();
     private readonly List<DelegationConsent> _written = [];
@@ -55,7 +58,11 @@ public class DelegationConsentPageHandlerTests
         _keys.MapAll(value => $"hash:{value}");
         _user = TestHelpers.CreateUser(email: "person@example.com");
         _application = TestHelpers.CreateApplication(code: ClientId, name: "Assistant");
-        _session = SessionCreatedAt(_clock.UtcNow.AddMinutes(-30));
+        // Signed in five minutes ago: well inside the browser session's idle limit (30 minutes by
+        // default), so the session is live and every "sign in first" below is the rule's answer.
+        _session = SessionCreatedAt(_clock.UtcNow.AddMinutes(-5));
+        _mfa.Setup(p => p.EvaluateAsync(It.IsAny<bool>(), It.IsAny<Guid>(), It.IsAny<AuthenticationMethods>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApplicationMfaRequirement.None);
         _users.Setup(r => r.GetByIdAsync(_user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_user);
         _applications.Setup(r => r.GetByIdAsync(_application.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_application);
         _access.Setup(r => r.IsUserEntitledAsync(_user.Id, _application.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
@@ -64,11 +71,19 @@ public class DelegationConsentPageHandlerTests
             .ReturnsAsync([new DelegationTargetRow { ApplicationId = Guid.NewGuid(), Code = "CRM", Name = "Customers" }]);
         _consents
             .Setup(r => r.TryAddAsync(It.IsAny<DelegationConsent>(), It.IsAny<CancellationToken>()))
-            .Callback<DelegationConsent, CancellationToken>((consent, _) => _written.Add(consent))
+            .Callback<DelegationConsent, CancellationToken>((consent, _) =>
+            {
+                _written.Add(consent);
+                _calls.Add("write");
+            })
             .ReturnsAsync(true);
         _publisher
             .Setup(p => p.Publish(It.IsAny<DelegationConsentGrantedEvent>(), It.IsAny<CancellationToken>()))
-            .Callback<DelegationConsentGrantedEvent, CancellationToken>((e, token) => _published.Add((e, token)))
+            .Callback<DelegationConsentGrantedEvent, CancellationToken>((e, token) =>
+            {
+                _published.Add((e, token));
+                _calls.Add("publish");
+            })
             .Returns(Task.CompletedTask);
         Store(ClientId, prompt: null, createdAt: _clock.UtcNow.AddMinutes(-1));
     }
@@ -100,7 +115,8 @@ public class DelegationConsentPageHandlerTests
         new PendingAuthorizationSignIn(
             TestIdpSessions.Reader(_sessions, _keys, _settings, _clock), _keys, _users.Object, _requests.Object,
             TestHelpers.CreateOptions(_settings), _clock, NullLogger<PendingAuthorizationSignIn>.Instance),
-        _applications.Object, _access.Object, _grants.Object, NullLogger<DelegationConsentPage>.Instance);
+        _applications.Object, _access.Object, _grants.Object, _mfa.Object, TestHelpers.CreateOptions(_settings), _clock,
+        NullLogger<DelegationConsentPage>.Instance);
 
     private Task<ErrorOr<DelegationConsentStateResult>> Get(string? cookie = Cookie, string? clientId = ClientId, string? handle = null) =>
         new GetDelegationConsentQueryHandler(Page(), _grants.Object)
@@ -215,6 +231,78 @@ public class DelegationConsentPageHandlerTests
         NothingWritten();
     }
 
+    // --- What authorize checked before the consent step (review of PR 196, finding 1) ---
+
+    [Fact]
+    public async Task ASessionShortOfTheApplicationsSecondStep_UnderEnforce_AnswersSignIn_BeforeItsAdmissionIsRead()
+    {
+        // A stolen one-factor cookie must neither list the applications nor agree in the person's name.
+        _settings.ApplicationMfaEnforcement = nameof(ApplicationMfaEnforcementMode.Enforce);
+        _mfa.Setup(p => p.EvaluateAsync(It.IsAny<bool>(), _user.Id, It.IsAny<AuthenticationMethods>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApplicationMfaRequirement.StepUp);
+
+        (await BothAnswer()).Should().Be((true, true));
+        NothingWritten();
+        _access.Verify(r => r.IsUserEntitledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _grants.Verify(r => r.ListTargetsForUserAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ASessionShortOfTheApplicationsSecondStep_UnderMonitor_Answers_AsAuthorizeLetsItThrough()
+    {
+        _settings.ApplicationMfaEnforcement = nameof(ApplicationMfaEnforcementMode.Monitor);
+        _mfa.Setup(p => p.EvaluateAsync(It.IsAny<bool>(), _user.Id, It.IsAny<AuthenticationMethods>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApplicationMfaRequirement.StepUp);
+
+        (await BothAnswer()).Should().Be((false, false));
+    }
+
+    [Fact]
+    public async Task ASignInOlderThanTheApplicationsWindow_AnswersSignIn()
+    {
+        _application.LoadReauthenticationMaxAge(1);
+
+        (await BothAnswer()).Should().Be((true, true), "the session's sign-in is five minutes old");
+        NothingWritten();
+    }
+
+    [Fact]
+    public async Task ASignInOlderThanTheRequestsMaxAge_AnswersSignIn()
+    {
+        var stored = AuthorizationRequest.Create(
+            _keys.Of(_handle), _application.Id, ClientId, "code", RedirectUri, new string('a', 43), "S256",
+            "xyz", null, maxAge: 60, "openid", createOrganization: false, TimeSpan.FromMinutes(10), _clock.UtcNow.AddMinutes(-1));
+        _requests
+            .Setup(r => r.GetLiveByHandleHashAsync(It.IsAny<CredentialHashCandidates>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+
+        (await BothAnswer()).Should().Be((true, true));
+        NothingWritten();
+    }
+
+    [Fact]
+    public async Task ASignInWithinTheWindowAndMaxAge_Answers()
+    {
+        _application.LoadReauthenticationMaxAge(10);
+
+        (await BothAnswer()).Should().Be((false, false));
+    }
+
+    [Theory]
+    [InlineData(null, null, 100_000, false)]
+    [InlineData(10, null, 599, false)]
+    [InlineData(10, null, 601, true)]
+    [InlineData(null, 60, 61, true)]
+    [InlineData(10, 60, 61, true)]
+    [InlineData(1, 600, 61, true)]
+    [InlineData(10, 600, 599, false)]
+    public void SessionFreshness_TakesTheStricterOfTheWindowAndMaxAge(int? windowMinutes, int? maxAgeSeconds, int ageSeconds, bool tooOld)
+    {
+        var now = new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+
+        SessionFreshness.IsTooOld(now.AddSeconds(-ageSeconds), now, windowMinutes, maxAgeSeconds).Should().Be(tooOld);
+    }
+
     // --- C6: the one check, and the rule each step takes ---
 
     private PendingAuthorizationSignIn SharedCheck() => new(
@@ -304,6 +392,7 @@ public class DelegationConsentPageHandlerTests
         published.IpAddress.Should().Be("203.0.113.9");
         published.EventId.Should().NotBeEmpty();
         token.Should().Be(CancellationToken.None, "the agreement is stored: a client gone now must not cancel its audit");
+        _calls.Should().Equal(["write", "publish"], "the event reports a write that happened");
     }
 
     [Fact]

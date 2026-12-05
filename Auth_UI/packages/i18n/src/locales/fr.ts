@@ -686,7 +686,7 @@ export const fr: TranslationResources = {
     createOrganizationConfirmEmail:
       "Confirmez d'abord votre adresse e-mail : une organisation ne peut être créée via {{app}} que pour une adresse confirmée. Un code y est envoyé, puis vous revenez ici.",
     delegationConsentTitle: "Autoriser l'accès délégué ?",
-    delegationConsentIntro: "L'accès délégué signifie qu'un programme agit en votre nom dans d'autres applications. Le programme à cette adresse le demande, via {{app}} :",
+    delegationConsentIntro: "L'accès délégué signifie qu'un programme agit en votre nom, avec toutes vos permissions, dans d'autres applications. Le programme à cette adresse le demande, via {{app}} :",
     delegationConsentApplications: "Si vous l'autorisez, il agit en votre nom, avec toutes vos permissions, dans ces applications :",
     delegationConsentNoApplications: "Aucune application ne lui est encore ouverte pour vous.",
     delegationConsentLater: "Les applications qui lui seront ouvertes plus tard sont incluses sans vous redemander.",

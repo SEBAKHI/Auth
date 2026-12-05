@@ -663,7 +663,7 @@ export const zh: TranslationResources = {
     createOrganizationConfirmEmail:
       "请先确认您的邮箱地址：只有已确认的地址才能通过 {{app}} 创建组织。系统会向该地址发送验证码，确认后您将回到此处。",
     delegationConsentTitle: "允许委托访问？",
-    delegationConsentIntro: "委托访问是指某个程序在其他应用中以您的名义操作。此地址上的程序正通过 {{app}} 请求委托访问：",
+    delegationConsentIntro: "委托访问是指某个程序凭您的全部权限、以您的名义在其他应用中操作。此地址上的程序正通过 {{app}} 请求委托访问：",
     delegationConsentApplications: "如果您允许，它将以您的名义、凭您的全部权限在以下应用中操作：",
     delegationConsentNoApplications: "目前尚无为您向它开放的应用。",
     delegationConsentLater: "日后向它开放的应用也包括在内，不会再次询问您。",

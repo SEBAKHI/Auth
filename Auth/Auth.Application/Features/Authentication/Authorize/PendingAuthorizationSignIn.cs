@@ -29,11 +29,15 @@ public enum PendingRequestHandleRule
 }
 
 /// <summary>
-/// The person an accounts step acts for, the IdP session they were resolved from, and the stored
-/// authorize request the step serves (null only under <see cref="PendingRequestHandleRule.MayBeAbsent"/>
-/// without a usable handle).
+/// The person an accounts step acts for, the IdP session they were resolved from (what it proved,
+/// and when its sign-in happened), and the stored authorize request the step serves (null only
+/// under <see cref="PendingRequestHandleRule.MayBeAbsent"/> without a usable handle).
 /// </summary>
-public sealed record PendingAuthorizationStep(User User, Guid IdpSessionId, AuthorizationRequest? Request);
+public sealed record PendingAuthorizationStep(User User, IdpSession Session, AuthorizationRequest? Request)
+{
+    /// <summary>The IdP session's id, for a step that records its use.</summary>
+    public Guid IdpSessionId => Session.Id;
+}
 
 /// <summary>
 /// What every accounts step inside an authorize request checks before it shows or writes anything:
@@ -145,11 +149,11 @@ public class PendingAuthorizationSignIn
                 return null;
             }
 
-            return new PendingAuthorizationStep(user, session.Id, Request: null);
+            return new PendingAuthorizationStep(user, session, Request: null);
         }
 
         var stored = await AnsweredRequestAsync(session, clientId, handle, step, cancellationToken);
-        return stored is null ? null : new PendingAuthorizationStep(user, session.Id, stored);
+        return stored is null ? null : new PendingAuthorizationStep(user, session, stored);
     }
 
     /// <summary>

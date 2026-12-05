@@ -132,9 +132,13 @@ describe("the consent page", () => {
     ).toBeInTheDocument()
     const origin = await screen.findByTestId("program-origin")
     expect(origin).toHaveTextContent("https://chat.example.com")
-    // The browser lays an address out for the reader; a forced direction is the defect.
+    // Isolated, never forced: a forced direction is the defect, and the isolation keeps an
+    // address that ends in a neutral whole in a right-to-left page.
     expect(origin).not.toHaveAttribute("dir")
+    expect(origin.querySelector("bdi")).toHaveTextContent("https://chat.example.com")
+    expect(origin.querySelector("bdi")).not.toHaveAttribute("dir")
     expect(screen.getByText(/The program at this address asks for it, through Assistant:/)).toBeInTheDocument()
+    expect(screen.getByText(/with all your permissions, in other applications/)).toBeInTheDocument()
     expect(screen.getByText("Signed in as jane@one.example")).toBeInTheDocument()
     expect(
       screen.getByText("If you allow it, it acts in your name, with all your permissions, in these applications:")
@@ -161,6 +165,9 @@ describe("the consent page", () => {
 
     expect(await screen.findByText("No application is open to it for you yet.")).toBeInTheDocument()
     expect(screen.queryAllByRole("listitem")).toHaveLength(0)
+    // Applications opened later are included: the person learns, list or not, that the program
+    // acts with all their permissions (review of PR 196, finding 2).
+    expect(screen.getByText(/acts in your name, with all your permissions, in other applications/)).toBeInTheDocument()
   })
 
   it("Allow posts the request alone, then resumes it", async () => {
@@ -259,7 +266,8 @@ describe("the consent page", () => {
     await applyLanguage("ar")
     renderPage()
 
-    expect(await screen.findByText(/بكل صلاحياتك/)).toBeInTheDocument()
+    // The intro and the list sentence both say it.
+    expect(await screen.findAllByText(/بكل صلاحياتك/)).toHaveLength(2)
     expect(screen.getByTestId("program-origin")).toHaveTextContent("https://chat.example.com")
     expect(screen.getByTestId("program-origin")).not.toHaveAttribute("dir")
   })

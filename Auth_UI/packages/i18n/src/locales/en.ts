@@ -686,7 +686,7 @@ export const en = {
     createOrganizationConfirmEmail:
       "Confirm your email address first: an organization can be created through {{app}} only for a confirmed address. A code is sent to it, then you come back here.",
     delegationConsentTitle: "Allow delegated access?",
-    delegationConsentIntro: "Delegated access means a program acts in your name in other applications. The program at this address asks for it, through {{app}}:",
+    delegationConsentIntro: "Delegated access means a program acts in your name, with all your permissions, in other applications. The program at this address asks for it, through {{app}}:",
     delegationConsentApplications: "If you allow it, it acts in your name, with all your permissions, in these applications:",
     delegationConsentNoApplications: "No application is open to it for you yet.",
     delegationConsentLater: "Applications opened to it later are included without asking you again.",

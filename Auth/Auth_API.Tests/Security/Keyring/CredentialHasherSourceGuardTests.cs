@@ -29,11 +29,11 @@ public class CredentialHasherSourceGuardTests
         // fingerprint in TokenHash; its token is never handed to anyone.
         App + "AccountDeletion/Common/AccountDeletionRecoverer.cs:310 Hash TwoFactorChallenge",
         App + "Authentication/Authorize/AuthorizeCommandHandler.cs:475 Hash AuthorizationCode",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:836 Hash AuthorizationRequestHandle",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:882 Candidates AuthorizationRequestHandle",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:819 Hash AuthorizationRequestHandle",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:865 Candidates AuthorizationRequestHandle",
         // OI-293 P5: the check every accounts step inside authorize obeys, moved out of the
         // organization step so the consent page uses the same one.
-        App + "Authentication/Authorize/PendingAuthorizationSignIn.cs:166 Candidates AuthorizationRequestHandle",
+        App + "Authentication/Authorize/PendingAuthorizationSignIn.cs:170 Candidates AuthorizationRequestHandle",
         // S24 PR B: the challenges of switching the emailed code on and off are answered
         // by the signed-in account; their TokenHash, like a recovery's, is a unique
         // fingerprint whose token is never handed to anyone. One site opens both.
