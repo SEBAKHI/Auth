@@ -231,6 +231,91 @@ public class DefaultMemberRoleSettingTests
         _application.DefaultMemberRoleForEntry.Should().BeNull("the role is given only while the application is open to everyone");
     }
 
+    private void Restrict(ApplicationEntity application)
+    {
+        application.Update(
+            application.Name, application.Description, application.BaseUrl, application.LogoUrl, application.LogoUrlDark,
+            application.ContactEmail, application.AllowSelfRegistration, application.RequireTwoFactor, application.RequireEmailVerification,
+            application.SessionTimeoutMinutes, application.MaxConcurrentSessions, ApplicationAccessMode.Restricted, Guid.NewGuid());
+        application.ClearDomainEvents();
+    }
+
+    private UpdateApplicationCommand Open(Guid? roleId = null) =>
+        new(_application.Id, "SHOP", AccessMode: ApplicationAccessMode.Everyone, DefaultMemberRoleId: roleId) { ModifiedBy = _admin };
+
+    [Fact]
+    public async Task OpeningTheApplication_ByAnAdministratorWhoCannotGrantTheStoredRole_IsRefused_AndNothingIsSaved()
+    {
+        // REVIEW F7: the role was named while the application was restricted, by someone who
+        // could grant it. Opening it turns the role on for everyone who enters, the opener included.
+        Restrict(_application);
+        _application.LoadDefaultMemberRole(_roleId);
+        AdminHolds("shop:orders:read");
+
+        var result = await Handler().Handle(Open(), CancellationToken.None);
+
+        result.IsError.Should().BeTrue("opening is how the role starts being given");
+        result.FirstError.Code.Should().Be(PermissionErrors.CannotGrantHigherPermission.Code);
+        VerifyNotSaved();
+    }
+
+    [Fact]
+    public async Task OpeningTheApplication_ByAnAdministratorWhoCanGrantTheStoredRole_IsSaved_WithoutAnnouncingARoleChange()
+    {
+        Restrict(_application);
+        _application.LoadDefaultMemberRole(_roleId);
+
+        var result = await Handler().Handle(Open(), CancellationToken.None);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
+        _application.DefaultMemberRoleForEntry.Should().Be(_roleId);
+        _permissions.Verify(r => r.GetUserEffectivePermissionsAsync(_admin, It.IsAny<CancellationToken>()), Times.Once);
+        _changes.Should().BeEmpty("the role itself did not change");
+    }
+
+    [Fact]
+    public async Task OpeningTheApplication_WithAStoredRoleNotUsableNow_IsNotRefused_SinceItGivesNothing()
+    {
+        Restrict(_application);
+        _application.LoadDefaultMemberRole(_roleId);
+        SetupRole(_application.Id, isActive: false, codes: ["shop:orders:read"]);
+        AdminHolds("nothing:relevant");
+
+        var result = await Handler().Handle(Open(), CancellationToken.None);
+
+        result.IsError.Should().BeFalse("no one receives a role that is not usable; repairing the role is checked by the role's own guard");
+    }
+
+    [Fact]
+    public async Task OpeningTheApplication_AndNamingARole_IsCheckedOnce()
+    {
+        Restrict(_application);
+
+        var result = await Handler().Handle(Open(_roleId), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _permissions.Verify(r => r.GetUserEffectivePermissionsAsync(_admin, It.IsAny<CancellationToken>()), Times.Once);
+        _changes.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AtCreation_ARoleIsRefused_BecauseNoRoleOfTheApplicationExistsYet()
+    {
+        var applications = new Mock<IApplicationRepository>();
+        var handler = new Auth.Application.Features.Applications.CreateApplication.CreateApplicationCommandHandler(
+            applications.Object, ApplicationTestImages.Composer(),
+            ApplicationTestImages.Guard(new Mock<IUploadedImageRepository>()), Mock.Of<IPublisher>(),
+            new Auth.Infrastructure.MediatRDomainEventDispatcher(Mock.Of<IPublisher>()),
+            new Mock<ILogger<Auth.Application.Features.Applications.CreateApplication.CreateApplicationCommandHandler>>().Object);
+
+        var result = await handler.Handle(
+            new Auth.Application.Features.Applications.CreateApplication.CreateApplicationCommand("NEWAPP", "New", DefaultMemberRoleId: _roleId) { CreatedBy = _admin },
+            CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(ApplicationErrors.DefaultMemberRoleInvalid.Code);
+        applications.Verify(r => r.CreateAsync(It.IsAny<ApplicationEntity>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Theory]
     [InlineData(ApplicationAccessMode.Everyone, true)]
     [InlineData(ApplicationAccessMode.Restricted, false)]

@@ -20491,6 +20491,8 @@ export interface components {
             initiateLoginUri?: null | string;
             backchannelLogoutUri?: null | string;
             resourceUri?: null | string;
+            /** Format: uuid */
+            defaultMemberRoleId?: null | string;
         };
         CreateLoginDesignRequest: {
             name: string;

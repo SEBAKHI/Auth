@@ -18,6 +18,10 @@ namespace Auth.Application.Features.Applications.CreateApplication;
 /// application does. Switch it on with an update.
 /// </param>
 /// <param name="OrganizationCreatorRoleId">Refused for the same reason when set.</param>
+/// <param name="DefaultMemberRoleId">
+/// Accepted for symmetry with update and refused when set (OI-293 P3): the default role for
+/// members must be one of this application's roles, and none exists before the application does.
+/// </param>
 /// <param name="PostLogoutRedirectUris">
 /// Where the end-session endpoint may send the browser back after signing out.
 /// Null or absent means none.
@@ -64,7 +68,8 @@ public record CreateApplicationCommand(
     IReadOnlyList<string>? ConfidentialRedirectUris = null,
     string? InitiateLoginUri = null,
     string? BackchannelLogoutUri = null,
-    string? ResourceUri = null) : IRequest<ErrorOr<ApplicationDto>>
+    string? ResourceUri = null,
+    Guid? DefaultMemberRoleId = null) : IRequest<ErrorOr<ApplicationDto>>
 {
     /// <summary>
     /// The ID of the user creating this application (for audit).

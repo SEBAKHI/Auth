@@ -117,6 +117,10 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         // the audit row of the redirect allowlists: a change sends those tokens elsewhere.
         var storedBackchannelLogoutUri = application.BackchannelLogoutUri;
 
+        // The role a person entering now receives (OI-293 P3), read BEFORE Update overwrites the
+        // access mode: opening the application turns a stored default role on.
+        var storedDefaultRoleForEntry = application.DefaultMemberRoleForEntry;
+
         // The resource address as stored (OI-293 P1), for the same audit row: a change decides
         // which sign-ins this application accepts.
         var storedResourceUri = application.ResourceUri;
@@ -217,7 +221,8 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             return organizationCreation.Errors;
         }
 
-        var defaultMemberRole = await ApplyDefaultMemberRoleAsync(application, request, cancellationToken);
+        var defaultMemberRole = await ApplyDefaultMemberRoleAsync(
+            application, request, storedDefaultRoleForEntry, cancellationToken);
         if (defaultMemberRole.IsError)
         {
             return defaultMemberRole.Errors;
@@ -433,6 +438,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
     /// logo upload re-sends the whole body without it; the empty GUID clears it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Checked only when the value changes, so renaming an application that already names a role
     /// does not re-test the administrator saving the rename. A role being set must be this
     /// application's, active and non-empty, and the administrator must hold every permission it
@@ -440,42 +446,83 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
     /// with no guard of its own, so this save is where the authority for every later grant is
     /// checked, as for the organization creator role. Not offered at creation: an application has
     /// no roles of its own when it is created.
+    /// </para>
+    /// <para>
+    /// Opening a restricted application to everyone turns a role named earlier on, with the value
+    /// unchanged (REVIEW F7): whoever opens it, or changes the role given, must hold every
+    /// permission of the role given from then on, or an administrator who may edit applications
+    /// but not grant that role could open the application and enter it to receive the role. A
+    /// role not usable now gives nothing, so opening with one is not refused.
+    /// </para>
     /// </remarks>
     private async Task<ErrorOr<Success>> ApplyDefaultMemberRoleAsync(
         Auth.Domain.Entities.Application application,
         UpdateApplicationCommand request,
+        Guid? storedRoleForEntry,
         CancellationToken cancellationToken)
     {
-        if (request.DefaultMemberRoleId is not Guid requested)
+        var checkedRole = false;
+        if (request.DefaultMemberRoleId is Guid requested)
         {
-            return Result.Success;
-        }
-
-        Guid? roleId = requested == Guid.Empty ? null : requested;
-        if (roleId == application.DefaultMemberRoleId)
-        {
-            return Result.Success;
-        }
-
-        if (roleId is not null)
-        {
-            var codes = await _roleUsability.GetUsableCodesAsync(application.Id, roleId, cancellationToken);
-            if (codes is null)
+            Guid? roleId = requested == Guid.Empty ? null : requested;
+            if (roleId != application.DefaultMemberRoleId)
             {
-                return ApplicationErrors.DefaultMemberRoleInvalid;
-            }
+                if (roleId is Guid role)
+                {
+                    var codes = await _roleUsability.GetUsableCodesAsync(application.Id, role, cancellationToken);
+                    if (codes is null)
+                    {
+                        return ApplicationErrors.DefaultMemberRoleInvalid;
+                    }
 
-            var canGrant = await _grantGuard.EnsureCanGrantAsync(request.ModifiedBy, codes, cancellationToken);
-            if (canGrant.IsError)
-            {
-                _logger.LogWarning(
-                    "Blocked default role {RoleId} for application {ApplicationId}: actor {ModifiedBy} does not hold every permission the role carries",
-                    roleId, application.Id, request.ModifiedBy);
-                return canGrant.Errors;
+                    var canGrant = await EnsureCanGrantDefaultRoleAsync(application, role, codes, request.ModifiedBy, cancellationToken);
+                    if (canGrant.IsError)
+                    {
+                        return canGrant.Errors;
+                    }
+
+                    checkedRole = true;
+                }
+
+                application.SetDefaultMemberRole(roleId, request.ModifiedBy);
             }
         }
 
-        application.SetDefaultMemberRole(roleId, request.ModifiedBy);
+        // The role given from now on, after the access mode and the role above: opening the
+        // application, or naming another role while it is open, is checked against this saver.
+        if (!checkedRole &&
+            application.DefaultMemberRoleForEntry is Guid given &&
+            given != storedRoleForEntry)
+        {
+            var codes = await _roleUsability.GetUsableCodesAsync(application.Id, given, cancellationToken);
+            if (codes is not null)
+            {
+                var canGrant = await EnsureCanGrantDefaultRoleAsync(application, given, codes, request.ModifiedBy, cancellationToken);
+                if (canGrant.IsError)
+                {
+                    return canGrant.Errors;
+                }
+            }
+        }
+
         return Result.Success;
+    }
+
+    private async Task<ErrorOr<Success>> EnsureCanGrantDefaultRoleAsync(
+        Auth.Domain.Entities.Application application,
+        Guid roleId,
+        IReadOnlyList<string> codes,
+        Guid modifiedBy,
+        CancellationToken cancellationToken)
+    {
+        var canGrant = await _grantGuard.EnsureCanGrantAsync(modifiedBy, codes, cancellationToken);
+        if (canGrant.IsError)
+        {
+            _logger.LogWarning(
+                "Blocked default role {RoleId} for application {ApplicationId}: actor {ModifiedBy} does not hold every permission the role carries",
+                roleId, application.Id, modifiedBy);
+        }
+
+        return canGrant;
     }
 }

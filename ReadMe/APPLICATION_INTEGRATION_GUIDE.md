@@ -900,14 +900,16 @@ for members**, on the application's Edit dialog. Off (none) for every applicatio
   your application). People who used the application before the role was named receive it too, at
   their next entry; nothing is back-filled. The token issued by that entry already carries the role.
   A refresh never gives it, and an application admitting invited users only gives it to nobody.
-- **Once means once.** AuthSystem records that the person received the application's default role. An
-  administrator who removes the role from a person is not undone at their next entry, and a later
-  change of the default role reaches only the people who never received the earlier one. A person who
-  already holds the role keeps their assignment as it was.
+- **Once means once.** AuthSystem records that the person received the application's default role. Once a
+  person has received it, an administrator who removes the role from them is not undone at their
+  next entry, and a later change of the default role reaches only the people who never received the
+  earlier one. A person who already holds the role keeps their assignment as it was.
 - **Which role.** One of this application's own roles, active and carrying at least one permission;
   the administrator who saves it must hold every permission it carries
   (`Application.DefaultMemberRoleInvalid`, 400, otherwise; or `Permission.CannotGrantHigher`, 403).
-  It is checked again at every entry: a role deleted, deactivated or emptied since gives nothing until
+  Opening a restricted application that already names a role is checked the same way, against the
+  administrator who opens it, since that is when the role starts being given. It is checked again at
+  every entry: a role deleted, deactivated or emptied since gives nothing until
   it is repaired, and then reaches the people it skipped.
 - **Choose a small role.** Anyone who can create an account receives it in your application, strangers
   included.

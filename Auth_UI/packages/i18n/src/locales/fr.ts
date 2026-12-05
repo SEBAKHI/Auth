@@ -1166,9 +1166,9 @@ export const fr: TranslationResources = {
     organizationCreatorRolePlaceholder: "Choisissez un rôle",
     defaultMemberRole: "Rôle par défaut des membres",
     defaultMemberRoleHint:
-      "Chaque personne reçoit ce rôle une seule fois, la prochaine fois qu’elle entre dans cette application tant qu’elle est ouverte à tous, y compris celles qui l’utilisaient déjà. Le retirer à quelqu’un le laisse retiré. Toute personne qui peut créer un compte le reçoit, inconnus compris : choisissez un rôle restreint. Il doit être actif et porter au moins une permission, et vous devez détenir chacune de ses permissions.",
+      "Chaque personne reçoit ce rôle une seule fois, la prochaine fois qu’elle entre dans cette application tant qu’elle est ouverte à tous, y compris celles qui l’utilisaient déjà. Une fois qu’une personne l’a reçu, le lui retirer le laisse retiré, et changer le rôle par défaut plus tard n’atteint que les personnes qui n’en ont encore reçu aucun. Toute personne qui peut créer un compte le reçoit, inconnus compris : choisissez un rôle restreint. Il doit être actif et porter au moins une permission, et vous devez détenir chacune de ses permissions.",
     defaultMemberRoleHintRestricted:
-      "Attribué seulement tant que cette application est ouverte à tous : chaque personne le reçoit alors une fois, à sa prochaine entrée. Vous pouvez le choisir dès maintenant, avant d’ouvrir l’application. Il doit être actif et porter au moins une permission, et vous devez détenir chacune de ses permissions.",
+      "Attribué seulement tant que cette application est ouverte à tous : chaque personne le reçoit alors une fois, à sa prochaine entrée. Vous pouvez le choisir dès maintenant, avant d’ouvrir l’application. Il doit être actif et porter au moins une permission, et vous devez détenir chacune de ses permissions. La personne qui ouvre l’application à tous doit aussi les détenir.",
     roles: "Rôles",
     permissions: "Permissions",
     deleteTitle: "Supprimer l'application",

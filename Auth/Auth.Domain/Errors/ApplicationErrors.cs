@@ -211,7 +211,7 @@ public static class ApplicationErrors
 
     public static readonly Error DefaultMemberRoleInvalid = Error.Validation(
         code: "Application.DefaultMemberRoleInvalid",
-        description: "The default role for new members must be an active role of this application that carries at least one permission.");
+        description: "The default role for members must be an active role of this application that carries at least one permission.");
 
     public static readonly Error RedirectUriInvalid = Error.Validation(
         code: "Application.RedirectUriInvalid",

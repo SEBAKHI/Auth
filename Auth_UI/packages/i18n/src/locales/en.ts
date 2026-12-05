@@ -1149,9 +1149,9 @@ export const en = {
     organizationCreatorRolePlaceholder: "Choose a role",
     defaultMemberRole: "Default role for members",
     defaultMemberRoleHint:
-      "Each person receives this role once, the next time they enter this application while it is open to everyone, including people who used it before. Removing it from someone keeps it removed. Anyone who can create an account receives it, strangers included, so choose a small role. It must be active and carry at least one permission, and you must hold every permission it carries.",
+      "Each person receives this role once, the next time they enter this application while it is open to everyone, including people who used it before. Once someone has received it, removing it from them keeps it removed, and changing the default role later reaches only people who have not received one yet. Anyone who can create an account receives it, strangers included, so choose a small role. It must be active and carry at least one permission, and you must hold every permission it carries.",
     defaultMemberRoleHintRestricted:
-      "Given only while this application is open to everyone: each person then receives it once, the next time they enter. You can choose it now, before opening the application. It must be active and carry at least one permission, and you must hold every permission it carries.",
+      "Given only while this application is open to everyone: each person then receives it once, the next time they enter. You can choose it now, before opening the application. It must be active and carry at least one permission, and you must hold every permission it carries. Whoever opens the application to everyone must hold them too.",
     roles: "Roles",
     permissions: "Permissions",
     deleteTitle: "Delete application",

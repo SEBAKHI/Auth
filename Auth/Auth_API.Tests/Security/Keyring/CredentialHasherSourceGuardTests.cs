@@ -60,7 +60,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Reauthenticate/ReauthenticateCommandHandler.cs:143 Candidates IdpSession",
         App + "Passkeys/ReauthenticateWithPasskey/ReauthenticateWithPasskeyCommandHandler.cs:118 Candidates IdpSession",
         App + "Authentication/StepUpTwoFactor/StepUpTwoFactorCommandHandler.cs:117 Candidates IdpSession",
-        App + "Authentication/TokenExchange/ExchangeAuthorizationCodeCommandHandler.cs:157 Candidates AuthorizationCode",
+        App + "Authentication/TokenExchange/ExchangeAuthorizationCodeCommandHandler.cs:160 Candidates AuthorizationCode",
         App + "Authentication/VerifyTwoFactorLogin/VerifyTwoFactorLoginCommandHandler.cs:79 Candidates TwoFactorChallenge",
         App + "Organizations/AcceptInvitation/AcceptInvitationCommandHandler.cs:57 Candidates Invitation",
         App + "Organizations/GetInvitationByToken/GetInvitationByTokenQueryHandler.cs:49 Candidates Invitation",

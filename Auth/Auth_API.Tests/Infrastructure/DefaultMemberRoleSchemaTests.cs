@@ -91,7 +91,7 @@ public class DefaultMemberRoleSchemaTests
     }
 
     [Fact]
-    public void EveryApplicationRead_SelectsTheColumn_AndTheUpdateWritesIt()
+    public void EveryApplicationRead_SelectsTheColumn_AndTheWritesStoreIt()
     {
         var repository = File.ReadAllText(Path.Combine(
             ApiSourceScan.SolutionDirectory(), "Auth.Infrastructure", "Persistence", "ApplicationRepository.cs"));
@@ -100,8 +100,9 @@ public class DefaultMemberRoleSchemaTests
         var reads = Regex.Matches(repository, @"\[OrganizationCreatorRoleId\], \[DefaultMemberRoleId\], ").Count;
 
         reads.Should().BeGreaterThan(1);
-        reads.Should().Be(lists - 1,
-            "every application read names the column; only the insert leaves it out, since a new application has no role of its own yet");
+        reads.Should().Be(lists,
+            "every application read names the column, and so does the insert (always null at creation: a new application has no role of its own yet)");
+        repository.Should().Contain("@OrganizationCreatorRoleId, @DefaultMemberRoleId, @LogoUrlDark");
         repository.Should().Contain("[DefaultMemberRoleId] = @DefaultMemberRoleId,");
         repository.Should().Contain("entity.LoadDefaultMemberRole(DefaultMemberRoleId);");
     }

@@ -90,8 +90,10 @@ public sealed class DefaultMemberRoleGranter : IDefaultMemberRoleGranter
                 return;
             }
 
+            // One short batch, not cancelled by a client that leaves meanwhile (REVIEW F7): a role
+            // committed on a cancelled request would otherwise never get its role.assigned row.
             var outcome = await _grants.GrantOnceAsync(
-                application.Id, userId, roleId, WellKnownUserIds.System, cancellationToken);
+                application.Id, userId, roleId, WellKnownUserIds.System, CancellationToken.None);
             if (outcome != DefaultMemberRoleGrantOutcome.Given)
             {
                 return;

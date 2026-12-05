@@ -194,7 +194,7 @@
     <value>ایجاد سازمان به یک نقش سازنده نیاز دارد: نقشی فعال از این برنامه که دست‌کم یک مجوز داشته باشد.</value>
   </data>
   <data name="Application.DefaultMemberRoleInvalid" xml:space="preserve">
-    <value>نقش پیش‌فرض برای اعضای جدید باید نقشی فعال از این برنامه باشد که دست‌کم یک مجوز داشته باشد.</value>
+    <value>نقش پیش‌فرض اعضا باید نقشی فعال از این برنامه باشد که دست‌کم یک مجوز داشته باشد.</value>
   </data>
   <data name="Organization.CannotDeleteWithMembers" xml:space="preserve">
     <value>امکان حذف سازمانی که هنوز اعضا دارد وجود ندارد. ابتدا تمام اعضا را حذف کنید.</value>

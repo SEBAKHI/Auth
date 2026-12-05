@@ -194,7 +194,7 @@
     <value>يتطلّب إنشاء المنظمات دورًا للمنشئ: دورًا نشطًا من أدوار هذا التطبيق يحمل صلاحية واحدة على الأقل.</value>
   </data>
   <data name="Application.DefaultMemberRoleInvalid" xml:space="preserve">
-    <value>يجب أن يكون الدور الافتراضي للأعضاء الجدد دورًا نشطًا من أدوار هذا التطبيق يحمل صلاحية واحدة على الأقل.</value>
+    <value>يجب أن يكون الدور الافتراضي للأعضاء دورًا نشطًا من أدوار هذا التطبيق يحمل صلاحية واحدة على الأقل.</value>
   </data>
   <data name="Organization.CannotDeleteWithMembers" xml:space="preserve">
     <value>لا يمكن حذف منظمة لا تزال تحتوي على أعضاء. قم بإزالة جميع الأعضاء أولًا.</value>

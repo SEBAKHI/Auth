@@ -1149,9 +1149,9 @@ export const tr: TranslationResources = {
     organizationCreatorRolePlaceholder: "Bir rol seçin",
     defaultMemberRole: "Üyeler için varsayılan rol",
     defaultMemberRoleHint:
-      "Herkes bu rolü bir kez alır: bu uygulama herkese açıkken uygulamaya bir sonraki girişinde, daha önce kullananlar da dahil. Birinden kaldırdığınızda kaldırılmış kalır. Hesap oluşturabilen herkes, yabancılar dahil, bu rolü alır; bu yüzden küçük bir rol seçin. Rol etkin olmalı ve en az bir izin taşımalı, taşıdığı her izne de sizin sahip olmanız gerekir.",
+      "Herkes bu rolü bir kez alır: bu uygulama herkese açıkken uygulamaya bir sonraki girişinde, daha önce kullananlar da dahil. Rolü bir kez almış birinden kaldırdığınızda kaldırılmış kalır; varsayılan rolü sonradan değiştirmek yalnızca henüz hiç almamış olanlara ulaşır. Hesap oluşturabilen herkes, yabancılar dahil, bu rolü alır; bu yüzden küçük bir rol seçin. Rol etkin olmalı ve en az bir izin taşımalı, taşıdığı her izne de sizin sahip olmanız gerekir.",
     defaultMemberRoleHintRestricted:
-      "Yalnızca bu uygulama herkese açıkken verilir: o zaman herkes bir sonraki girişinde bir kez alır. Uygulamayı açmadan önce şimdiden seçebilirsiniz. Rol etkin olmalı ve en az bir izin taşımalı, taşıdığı her izne de sizin sahip olmanız gerekir.",
+      "Yalnızca bu uygulama herkese açıkken verilir: o zaman herkes bir sonraki girişinde bir kez alır. Uygulamayı açmadan önce şimdiden seçebilirsiniz. Rol etkin olmalı ve en az bir izin taşımalı, taşıdığı her izne de sizin sahip olmanız gerekir. Uygulamayı herkese açan kişinin de bu izinlere sahip olması gerekir.",
     roles: "Roller",
     permissions: "İzinler",
     deleteTitle: "Uygulamayı sil",

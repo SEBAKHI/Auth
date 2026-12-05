@@ -87,9 +87,11 @@ public class DefaultMemberRoleGranterTests
     [Fact]
     public async Task AFirstEntry_GivesTheRole_ScopedToTheApplication_ByTheSystem_AndAnnouncesItOnce()
     {
-        await Enter();
+        using var request = new CancellationTokenSource();
+        await Enter(request.Token);
 
-        _grants.Verify(r => r.GrantOnceAsync(_application.Id, _userId, _roleId, WellKnownUserIds.System, It.IsAny<CancellationToken>()), Times.Once);
+        _grants.Verify(r => r.GrantOnceAsync(_application.Id, _userId, _roleId, WellKnownUserIds.System, CancellationToken.None), Times.Once,
+            "one short batch, never cancelled by a client gone meanwhile: a committed role must get its audit row");
         var assigned = _assigned.Should().ContainSingle().Subject;
         assigned.UserId.Should().Be(_userId);
         assigned.RoleId.Should().Be(_roleId);
