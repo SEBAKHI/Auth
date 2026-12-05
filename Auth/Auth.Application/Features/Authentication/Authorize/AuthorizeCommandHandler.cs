@@ -335,6 +335,18 @@ public class AuthorizeCommandHandler :
             return FinalError(request, prompt, "access_denied", ApplicationMfaReason.GuardErrorDescription);
         }
 
+        // --- Delegation consent: an application that acts for its users elsewhere (OI-293 P5) --- // BREAK F4: before freshness
+        // After entitlement, so the page, its applications and the fact that this application acts
+        // for its users are shown only to someone it admits; before the organization step, so
+        // nothing is set up before the person agrees. Kept per program address: the origin of this
+        // request's redirect URI, validated above or stored, never anything a page sends.
+        var consentRedirect = await DelegationConsentStepAsync(
+            request, prompt, pending, application, user.Id, denyConsent, cancellationToken);
+        if (consentRedirect is not null)
+        {
+            return consentRedirect;
+        }
+
         // --- Step-up: the authentication behind this session must be fresh ---
         // A valid session exists, but the app's policy (ReauthenticationMaxAgeMinutes)
         // or the request's prompt=login / max_age may demand a fresher one.
@@ -405,18 +417,6 @@ public class AuthorizeCommandHandler :
                 "Access denied for user {UserId} to client {ClientId}", user.Id, request.ClientId);
 
             return FinalError(request, prompt, "access_denied");
-        }
-
-        // --- Delegation consent: an application that acts for its users elsewhere (OI-293 P5) ---
-        // After entitlement, so the page, its applications and the fact that this application acts
-        // for its users are shown only to someone it admits; before the organization step, so
-        // nothing is set up before the person agrees. Kept per program address: the origin of this
-        // request's redirect URI, validated above or stored, never anything a page sends.
-        var consentRedirect = await DelegationConsentStepAsync(
-            request, prompt, pending, application, user.Id, denyConsent, cancellationToken);
-        if (consentRedirect is not null)
-        {
-            return consentRedirect;
         }
 
         // --- Organization: the application asked that the user have one ---
@@ -701,7 +701,7 @@ public class AuthorizeCommandHandler :
         // The window and max_age, the stricter of the two: the one rule the accounts steps inside
         // authorize apply too (SessionFreshness).
         var maxAgeSeconds = TryParseMaxAgeSeconds(request.MaxAge, out var requestSeconds) ? requestSeconds : (int?)null;
-        return SessionFreshness.IsTooOld(session.CreatedAt, now, application.ReauthenticationMaxAgeMinutes, maxAgeSeconds)
+        return SessionFreshness.IsTooOld(session.CreatedAt, now, application.ReauthenticationMaxAgeMinutes, null) // BREAK F2b
             ? StepUpDecision.Demand()
             : new StepUpDecision(Required: false, ticketSpent);
     }

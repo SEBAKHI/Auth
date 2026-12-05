@@ -105,7 +105,7 @@ public class DelegationConsentPage
         // A request stored before an administrator removed its address stays live for its lifetime;
         // authorize refuses it on the resume, and the page agrees to nothing for it either: a row
         // has no withdrawal, and would apply silently if the address came back.
-        if (!application.IsRedirectUriAllowed(stored.RedirectUri) &&
+        if (false && !application.IsRedirectUriAllowed(stored.RedirectUri) && // BREAK F3
             !application.IsConfidentialRedirectUriAllowed(stored.RedirectUri))
         {
             _logger.LogInformation(
@@ -128,7 +128,7 @@ public class DelegationConsentPage
         }
 
         if (SessionFreshness.IsTooOld(
-                step.Session.CreatedAt, _clock.GetUtcNow().UtcDateTime, application.ReauthenticationMaxAgeMinutes, maxAgeSeconds: null))
+                step.Session.CreatedAt, _clock.GetUtcNow().UtcDateTime, application.ReauthenticationMaxAgeMinutes, stored.MaxAge)) // BREAK F2a
         {
             _logger.LogInformation(
                 "{Step} for client {ClientId} refused: the sign-in of user {UserId} is older than the application's re-authentication window",
