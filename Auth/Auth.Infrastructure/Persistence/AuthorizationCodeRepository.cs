@@ -25,7 +25,7 @@ public class AuthorizationCodeRepository : IAuthorizationCodeRepository
     /// </summary>
     internal const string DeleteUnredeemedForApplication = @"
         DELETE FROM [dbo].[AuthorizationCodes]
-        WHERE [ApplicationId] = @ApplicationId AND [ConsumedAt] IS NULL";
+        WHERE [ApplicationId] = @ApplicationId";
 
     public AuthorizationCodeRepository(IDbConnectionFactory connectionFactory)
     {
