@@ -48,6 +48,7 @@ public class OrganizationCreationSettingsTests
     private UpdateApplicationCommandHandler Handler() => new(
         _applications.Object,
         new Mock<ICredentialRevocationService>().Object,
+        Mock.Of<IAuthorizationCodeRepository>(),
         ApplicationTestImages.Composer(),
         new OrganizationCreatorRoleCheck(_roles.Object, _permissions.Object),
         new PermissionGrantGuard(_permissions.Object),

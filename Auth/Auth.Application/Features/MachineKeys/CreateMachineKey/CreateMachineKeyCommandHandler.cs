@@ -4,6 +4,7 @@ using Auth.Application.Features.Discovery.GetDiscoveryDocument;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
@@ -55,6 +56,19 @@ public class CreateMachineKeyCommandHandler : IRequestHandler<CreateMachineKeyCo
         CreateMachineKeyCommand request,
         CancellationToken cancellationToken)
     {
+        // A delegation key (OI-293) is half of what lets this application act for its users in
+        // others; the other half, opening an application to it, is applications:update. Both
+        // halves stay with one authority, so a holder of apikeys:create alone is refused first,
+        // before anything is read or generated.
+        if (request.Purpose == MachineKeyPurpose.Delegation && !request.CallerMayUpdateApplications)
+        {
+            _logger.LogWarning(
+                "Refused a delegation key for application {ApplicationId} to {CreatedBy}: the caller lacks {Permission}",
+                request.ApplicationId, request.CreatedBy, PermissionCodes.Applications.Update);
+
+            return AuthErrors.PermissionDenied(PermissionCodes.Applications.Update);
+        }
+
         var application = await _applications.GetByIdAsync(request.ApplicationId, cancellationToken);
         if (application is null)
         {
@@ -100,9 +114,19 @@ public class CreateMachineKeyCommandHandler : IRequestHandler<CreateMachineKeyCo
                 return MachineKeyErrors.InvalidPublicKey;
         }
 
-        _logger.LogInformation(
-            "Machine key {Kid} ({Purpose}) created for application {ApplicationId} by {CreatedBy} ({Origin})",
-            key.Kid, key.Purpose, application.Id, request.CreatedBy, privateKeyPem is null ? "pasted public key" : "generated");
+        if (key.Purpose == MachineKeyPurpose.Delegation)
+        {
+            // Rare and powerful: the application can now be opened as an actor in others.
+            _logger.LogWarning(
+                "Delegation key {KeyId} ({Kid}) created for application {ApplicationId} by {CreatedBy} ({Origin})",
+                key.Id, key.Kid, application.Id, request.CreatedBy, privateKeyPem is null ? "pasted public key" : "generated");
+        }
+        else
+        {
+            _logger.LogInformation(
+                "Machine key {Kid} ({Purpose}) created for application {ApplicationId} by {CreatedBy} ({Origin})",
+                key.Kid, key.Purpose, application.Id, request.CreatedBy, privateKeyPem is null ? "pasted public key" : "generated");
+        }
 
         // After the commit, and not cancellable by the client: the key exists now.
         await _publisher.Publish(

@@ -168,6 +168,18 @@ public class Application : AggregateRoot
     public int? ReauthenticationMaxAgeMinutes { get; private set; }
 
     /// <summary>
+    /// Whether this application may be opened to delegated access (OI-293, OAuth token
+    /// exchange): not while it demands a recent sign-in (<see cref="ReauthenticationMaxAgeMinutes"/>),
+    /// because a delegated token never proves how recently the person signed in (owner decision
+    /// Q6 (a)). Closing is never refused; a window set later closes nothing, and the grant
+    /// refuses such an application for as long as the window is set.
+    /// </summary>
+    public ErrorOr<Success> EnsureCanBeOpenedToDelegation() =>
+        ReauthenticationMaxAgeMinutes is null
+            ? Result.Success
+            : ApplicationErrors.DelegationBlockedByReauthenticationWindow;
+
+    /// <summary>
     /// Gets the OAuth scopes this application may be granted. An authorize
     /// request is granted the scopes it asks for that are in this set, plus
     /// <c>openid</c>, which every application has; a requested scope outside it

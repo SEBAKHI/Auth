@@ -348,6 +348,52 @@ describe("application machine keys", () => {
     expect(within(signInRow).getByText("Sign-in")).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: /Purpose/ })).toBeInTheDocument()
   })
+
+  it("creates a delegation key for a holder of applications:update (OI-293)", async () => {
+    post.mockResolvedValue({ data: { ...generated, purpose: "Delegation" } })
+    const user = userEvent.setup()
+    renderTab()
+
+    await user.click(await screen.findByRole("button", { name: "Generate key" }))
+    const form = await screen.findByRole("dialog", { name: "New application key" })
+    await user.click(within(form).getByRole("radio", { name: "Delegation" }))
+    expect(
+      within(form).getByText(/acts for this application's signed-in users/)
+    ).toBeInTheDocument()
+    await user.click(within(form).getByRole("button", { name: "Create" }))
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    expect(post.mock.calls[0]?.[1]?.body).toEqual({
+      name: null,
+      publicKeyJwk: null,
+      purpose: "Delegation",
+    })
+  })
+
+  it("does not offer a delegation key without applications:update, the server's second gate", async () => {
+    hasPermission.mockImplementation((permission) => permission !== "applications:update")
+    const user = userEvent.setup()
+    renderTab()
+
+    await user.click(await screen.findByRole("button", { name: "Generate key" }))
+    const form = await screen.findByRole("dialog", { name: "New application key" })
+    expect(within(form).getByRole("radio", { name: "Sign-in" })).toBeInTheDocument()
+    expect(within(form).queryByRole("radio", { name: "Delegation" })).not.toBeInTheDocument()
+  })
+
+  it.each([["Delegation"], [3]])(
+    "names a delegation key Delegation in the list, whether the purpose comes as %s",
+    async (purpose) => {
+      get.mockResolvedValue({
+        data: [{ ...activeKey, kid: "delegation-kid", name: "Assistant server", purpose }],
+      })
+      renderTab()
+
+      const row = (await screen.findByText("delegation-kid")).closest("tr")!
+      expect(within(row).getByText("Delegation")).toBeInTheDocument()
+      expect(within(row).queryByText("Machine")).not.toBeInTheDocument()
+    }
+  )
 })
 
 describe("the machine directory switch (OI-202)", () => {

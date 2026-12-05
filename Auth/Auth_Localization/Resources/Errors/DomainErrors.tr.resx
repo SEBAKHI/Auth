@@ -451,7 +451,7 @@
     <value>Ortak anahtar, daha önce kaydedilmemiş, JWK biçiminde bir EC P-256 anahtarı olmalıdır: kty, crv, x ve y; isteğe bağlı olarak kid, değeri "sig" olan use, değeri "ES256" olan alg, ext ve değeri ["verify"] olan key_ops; özel bölüm ve başka üye içermemelidir.</value>
   </data>
   <data name="MachineKey.PurposeInvalid" xml:space="preserve">
-    <value>Anahtarın amacı Machine veya SignIn olmalıdır.</value>
+    <value>Anahtarın amacı Machine, SignIn veya Delegation olmalıdır.</value>
   </data>
 
   <!-- ==================== WebhookKey Errors ==================== -->
@@ -1105,6 +1105,12 @@
   </data>
   <data name="Application.ResourceUriInUse" xml:space="preserve">
     <value>Bu kaynak (resource) URI'si zaten başka bir uygulamaya ait.</value>
+  </data>
+  <data name="Application.DelegationActorInvalid" xml:space="preserve">
+    <value>Seçilen uygulama burada kullanıcılar adına işlem yapamaz: etkin bir yetki devri anahtarına (delegation key) sahip, etkin başka bir uygulama olmalıdır.</value>
+  </data>
+  <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
+    <value>Bu uygulama yakın zamanda oturum açılmış olmasını gerektirir; yeniden kimlik doğrulama süresi (re-authentication window) ayarlı olduğu sürece devredilmiş erişime (delegated access) açılamaz.</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL 500 karakteri aşmamalıdır.</value>

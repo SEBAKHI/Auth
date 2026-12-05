@@ -37,6 +37,7 @@ public class RestrictedApplicationGuardTests
     private UpdateApplicationCommandHandler CreateUpdateHandler() => new(
         _applicationRepositoryMock.Object,
         _credentialRevocationMock.Object,
+        Mock.Of<IAuthorizationCodeRepository>(),
         ApplicationTestImages.Composer(),
         new Auth.Application.Common.OrganizationCreatorRoleCheck(
             new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object),

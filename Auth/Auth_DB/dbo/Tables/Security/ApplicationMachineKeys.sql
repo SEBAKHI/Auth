@@ -21,7 +21,9 @@ CREATE TABLE [dbo].[ApplicationMachineKeys]
     [RevokedBy] UNIQUEIDENTIFIER NULL,
     [RevokeReason] NVARCHAR(200) NULL,
     -- OI-171: what the key may authenticate. 1 = machine (client_credentials), 2 = sign-in
-    -- (authorization_code and refresh_token of a server-side application). One purpose per key,
+    -- (authorization_code and refresh_token of a server-side application), 3 = delegation
+    -- (OI-293: the OAuth token-exchange grant, acting for the application's own signed-in users
+    -- in the applications opened to it in ApplicationDelegationGrants). One purpose per key,
     -- so a key on an internet-facing web server cannot also obtain machine tokens. Appended last
     -- with a named default, so existing rows read 1 and the publish adds the column in place. No
     -- CHECK, as for every column of this table: a CHECK's stored text is what schema compares

@@ -1052,7 +1052,25 @@ export const zh: TranslationResources = {
     backchannelLogoutUri: "后台通道注销 URI",
     backchannelLogoutUriHint: "后台通道注销（OpenID Connect Back-Channel Logout）指本服务器在应用的某个会话结束时通知该应用的服务器：用户退出登录、管理员结束其会话、或密码被修改。签名的注销令牌会发送到此地址，应用即可立即让该用户退出，而不必等到下一次续期。只有在应用服务器会校验该令牌、且其 API 拒绝把该令牌当作凭据时才登记此地址。留空则不发送任何内容。必须使用 https（仅 localhost 允许 http）。",
     resourceUri: "资源 URI（MCP 服务器地址）",
-    resourceUriHint: "资源 URI（RFC 8707 资源指示符）是本应用为其登录用户的唯一服务器的地址，例如一个 MCP 服务器，须与该服务器公布的地址完全一致。设置后，只有请求中指明的正是此地址时，才接受登录本应用；任何其他地址或未指明地址，都会在登录页面之前被拒绝。普通应用请留空：对它们没有任何变化。必须使用 https（仅 localhost 允许 http）。",
+    resourceUriHint: "资源 URI（RFC 8707 资源指示符）是本应用为其登录用户的唯一服务器的地址，例如一个 MCP 服务器，须与该服务器公布的地址完全一致。设置后，只有请求中指明的正是此地址时，才接受登录本应用；任何其他地址或未指明地址，都会在登录页面之前被拒绝。普通应用请留空：对它们没有任何变化。必须使用 https（仅 localhost 允许 http）。设置或更改它会结束本应用的所有会话：其用户需要重新登录。",
+    delegation: {
+      tab: "委托访问",
+      subtitle:
+        "委托访问（OAuth token exchange）允许另一个应用在此代表登录到该应用的人员进行操作，每个人都严格使用自己在本应用中的权限。在您开放之前，本应用对其他所有应用保持关闭；关闭对之后请求的每个令牌生效。",
+      switchLabel: "允许 {{name}} 在此代表已登录用户操作（OAuth token exchange）",
+      switchHint:
+        "每个人在本应用中严格保留自己的权限。在修改或删除之前询问本人，是代其操作的应用的职责；本服务器不会检查这一点。",
+      notActor:
+        "它已无法操作：它没有有效的委托密钥，或已被停用或删除。您仍然可以关闭它。",
+      emptyTitle: "暂无可代表用户操作的应用",
+      emptyDescription:
+        "应用持有委托密钥后（在其身份密钥选项卡中），就会显示在这里。",
+      windowNotice:
+        "此应用要求近期登录（已设置重新认证时限），因此无法开放委托访问：委托令牌永远无法证明该人员最近一次登录的时间。已开放的应用仍可关闭，且在设置该时限期间，它们都无法在此操作。",
+      readOnly: "只有可以编辑应用的人员才能更改这些开关。",
+      opened: "{{name}} 现在可以在此代表已登录用户操作",
+      closed: "{{name}} 已无法在此代表已登录用户操作",
+    },
     logoUrlDark: "深色模式标志 URL",
     logoUrlDarkHint: "访问者使用深色模式时代替标志显示。留空则两种模式显示同一标志。",
     logoDialogTitle: "应用标志",
@@ -1365,6 +1383,9 @@ export const zh: TranslationResources = {
       "用于后台任务或服务：获取机器令牌（client credentials）。不能完成用户登录。",
     purposeSignInHint:
       "用于服务器端 Web 应用（Backend-for-Frontend）：完成发送到其服务器端重定向 URI 的登录，并续期这些用户的令牌。不能获取机器令牌。",
+    purposeDelegation: "委托",
+    purposeDelegationHint:
+      "用于代表本应用的已登录用户、在向其开放的应用中操作的服务器，每个人都严格使用自己的权限（OAuth token exchange）。每个应用都通过其自身页面上的单独开关开放。它无法获取机器令牌，也无法完成登录。",
     newKey: "生成密钥",
     createTitle: "新建应用密钥",
     createDescription: "在此生成密钥对，或登记您的团队所创建密钥对的公钥部分。",
@@ -1553,6 +1574,8 @@ export const zh: TranslationResources = {
       applicationAppearanceChanged: "应用外观已更改",
       applicationLogoHeightChanged: "应用徽标尺寸已更改",
       applicationTwoFactorRequirementChanged: "应用双因素要求已更改",
+      applicationDelegationOpened: "应用已开放委托访问",
+      applicationDelegationClosed: "应用已关闭委托访问",
       organizationOwnershipTransferInitiated: "发起组织所有权转移",
       organizationOwnershipTransferred: "转移组织所有权",
       organizationProvisionedForApplication: "从应用设置组织",

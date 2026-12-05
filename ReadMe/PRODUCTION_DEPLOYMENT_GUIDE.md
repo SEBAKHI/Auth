@@ -4726,12 +4726,35 @@ until an administrator sets one. Details for application developers:
   `resource` comes back to the application with `error=invalid_target`; with the exact address it signs
   in; a token request naming another `resource` gets 400 `Auth.InvalidTarget`. Then clear the field:
   the application signs in as before.
-* **Setting or changing an address ends no session.** Sign-ins made before it keep refreshing until
-  they end: the refresh grant accepts a request without `resource`. Set the address on an application
-  before anyone signs in to it, or end its sessions after a change.
+* **Setting or changing an address ends every session of that application** (OI-293 Part 2), and its
+  unredeemed sign-in codes are discarded: sign-ins made before it would otherwise keep refreshing,
+  since the refresh grant accepts a request without `resource`, and a code issued just before it could
+  still start one. Its users sign in again. Clearing the address, or saving it unchanged, ends nothing.
 
 **Rollback:** clear the application's **Resource URI** (immediate). The previous Auth API can be
 redeployed with the columns in place; it does not read them.
+
+---
+
+## W. Delegated access between applications (OI-293 Part 2)
+
+The set-up of delegated access (OAuth token exchange, RFC 8693): a key purpose **Delegation**, and one
+table of pairs saying which application is open to which actor application. The token-exchange grant
+is not part of this release, so nothing can act for anyone yet. Details for application developers:
+`ReadMe/APPLICATION_INTEGRATION_GUIDE.md`, «Delegated access».
+
+* **The schema:** one new table, `ApplicationDelegationGrants` (`TargetApplicationId`,
+  `ActorApplicationId`, `CreatedAt`, `CreatedBy`; primary key on the pair; two foreign keys to
+  `Applications`). The generated script must show that one `CREATE TABLE` with its primary key and two
+  foreign keys, and nothing else.
+* **Order, for each existing deployment: the DACPAC first, then the Auth API, then the console.** The
+  application page's delegated-access list and its switches read and write the table; without it they
+  fail with 500 and `/ready` names "ApplicationDelegationGrants table".
+* **Nothing changes at the deploy:** no application holds a delegation key, and every application
+  starts closed.
+
+**Rollback:** close the switches and revoke the delegation keys. The previous Auth API can be redeployed
+with the table in place; it never reads it.
 
 ---
 

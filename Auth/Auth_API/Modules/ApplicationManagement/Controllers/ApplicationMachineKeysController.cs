@@ -60,7 +60,8 @@ public class ApplicationMachineKeysController : ApiController
 
     /// <summary>
     /// Create a machine key: the server generates an ES256 pair and returns the private key once,
-    /// or stores the public JWK sent in the body.
+    /// or stores the public JWK sent in the body. A key of purpose <c>Delegation</c> (OI-293) also
+    /// needs <c>applications:update</c>, or the answer is 403 <c>Auth.PermissionDenied</c>.
     /// </summary>
     [HttpPost]
     [RequirePermission(PermissionCodes.ApiKeys.Create)]
@@ -80,7 +81,10 @@ public class ApplicationMachineKeysController : ApiController
         var command = new CreateMachineKeyCommand(
             applicationId, request.Name, request.PublicKeyJwk, publicBaseUrl, request.Purpose ?? MachineKeyPurpose.Machine)
         {
-            CreatedBy = GetCurrentUserId()
+            CreatedBy = GetCurrentUserId(),
+            // A delegation key (OI-293) also needs the authority that opens applications to it,
+            // read from the caller's token here and never from the body.
+            CallerMayUpdateApplications = HasPermissionClaim(PermissionCodes.Applications.Update)
         };
 
         var result = await _sender.Send(command, cancellationToken);

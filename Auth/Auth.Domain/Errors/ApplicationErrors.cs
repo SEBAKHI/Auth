@@ -170,6 +170,21 @@ public static class ApplicationErrors
         code: "Application.ResourceUriInUse",
         description: "Another application already has this resource URI.");
 
+    // Delegated access (OI-293, OAuth token exchange): an application can be opened only to an
+    // actor application, one that is active, not deleted, not the target itself, and holds an
+    // active delegation key. One code for every way the actor falls short, so the answer does
+    // not tell a caller which applications exist.
+    public static readonly Error DelegationActorInvalid = Error.Validation(
+        code: "Application.DelegationActorInvalid",
+        description: "The chosen application cannot act for users here: it must be another active application that holds an active delegation key.");
+
+    // Owner decision Q6 (a), OI-293: an application that demands a recent sign-in (its
+    // re-authentication window) cannot be reached through delegation while the window is set,
+    // because a delegated token never proves how recently the person signed in.
+    public static readonly Error DelegationBlockedByReauthenticationWindow = Error.Conflict(
+        code: "Application.DelegationBlockedByReauthenticationWindow",
+        description: "This application demands a recent sign-in, so it cannot be opened to delegated access while its re-authentication window is set.");
+
     public static readonly Error InitiateLoginUriTooLong = Error.Validation(
         code: "Application.InitiateLoginUriTooLong",
         description: "URL must not exceed 500 characters.");

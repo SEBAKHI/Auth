@@ -451,7 +451,7 @@
     <value>يجب أن يكون المفتاح العام مفتاح EC من نوع P-256 بصيغة JWK، غير مسجَّل من قبل: kty وcrv وx وy، ويجوز معها kid، وuse بالقيمة "sig"، وalg بالقيمة "ES256"، وext، وkey_ops بالقيمة ["verify"]، وبلا أي جزء خاص ولا أي عضو آخر.</value>
   </data>
   <data name="MachineKey.PurposeInvalid" xml:space="preserve">
-    <value>يجب أن يكون غرض المفتاح Machine أو SignIn.</value>
+    <value>يجب أن يكون غرض المفتاح Machine أو SignIn أو Delegation.</value>
   </data>
 
   <!-- ==================== WebhookKey Errors ==================== -->
@@ -1107,6 +1107,12 @@
   </data>
   <data name="Application.ResourceUriInUse" xml:space="preserve">
     <value>رابط المورد (resource URI) هذا مسجَّل لتطبيق آخر.</value>
+  </data>
+  <data name="Application.DelegationActorInvalid" xml:space="preserve">
+    <value>لا يمكن للتطبيق المختار أن يعمل نيابةً عن المستخدمين هنا: يجب أن يكون تطبيقًا آخر نشطًا يملك مفتاح تفويض (delegation key) نشطًا.</value>
+  </data>
+  <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
+    <value>هذا التطبيق يشترط دخولًا حديثًا، فلا يمكن فتحه للوصول المفوَّض (delegated access) ما دامت مدة إعادة المصادقة (re-authentication window) مضبوطة.</value>
   </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>يجب ألا يتجاوز الرابط 500 حرفًا.</value>

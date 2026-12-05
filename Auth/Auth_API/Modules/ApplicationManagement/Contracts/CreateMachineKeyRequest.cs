@@ -20,8 +20,10 @@ public class CreateMachineKeyRequest
     /// <summary>
     /// What the key authenticates (OI-171), by name: <c>Machine</c> for <c>client_credentials</c>,
     /// <c>SignIn</c> for a server-side application's <c>authorization_code</c> and
-    /// <c>refresh_token</c>. Absent means <c>Machine</c>. One purpose per key; at most three
-    /// active keys of each purpose per application.
+    /// <c>refresh_token</c>, <c>Delegation</c> for a server that acts for the application's
+    /// signed-in users in the applications opened to it (OI-293; the caller also needs
+    /// <c>applications:update</c>). Absent means <c>Machine</c>. One purpose per key; at most
+    /// three active keys of each purpose per application.
     /// </summary>
     public MachineKeyPurpose? Purpose { get; set; }
 }

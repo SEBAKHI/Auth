@@ -1087,7 +1087,25 @@ export const tr: TranslationResources = {
     backchannelLogoutUri: "Arka kanal oturum kapatma URI'si",
     backchannelLogoutUriHint: "Arka kanal oturum kapatma (OpenID Connect Back-Channel Logout), bu sunucunun, uygulamanın oturumlarından biri sona erdiğinde uygulamanın sunucusuna haber vermesi demektir: bir oturum kapatma, bir yöneticinin oturumları sonlandırması, bir parola değişikliği. Bu adrese imzalı bir oturum kapatma belirteci gönderilir ve uygulama, bir sonraki yenilemeyi beklemeden kişinin oturumunu hemen kapatabilir. Yalnızca uygulamanın sunucusu belirteci doğruladığında ve API'si bu belirteci kimlik bilgisi olarak reddettiğinde kaydedin. Boş bırakılırsa hiçbir şey gönderilmez. https gereklidir (http yalnızca localhost için).",
     resourceUri: "Kaynak URI'si (MCP sunucusu adresi)",
-    resourceUriHint: "Kaynak URI'si (RFC 8707 kaynak göstergesi), bu uygulamanın kişilerin oturumunu açtığı tek sunucunun adresidir (örneğin bir MCP sunucusu) ve o sunucunun yayımladığı biçimiyle birebir yazılır. Ayarlandığında, bu uygulamaya oturum açma yalnızca istek tam olarak bu adresi belirtirse kabul edilir; başka bir adres ya da hiç adres belirtilmemesi, oturum açma sayfasından önce reddedilir. Sıradan her uygulama için boş bırakın: onlar için hiçbir şey değişmez. https gereklidir (http yalnızca localhost için).",
+    resourceUriHint: "Kaynak URI'si (RFC 8707 kaynak göstergesi), bu uygulamanın kişilerin oturumunu açtığı tek sunucunun adresidir (örneğin bir MCP sunucusu) ve o sunucunun yayımladığı biçimiyle birebir yazılır. Ayarlandığında, bu uygulamaya oturum açma yalnızca istek tam olarak bu adresi belirtirse kabul edilir; başka bir adres ya da hiç adres belirtilmemesi, oturum açma sayfasından önce reddedilir. Sıradan her uygulama için boş bırakın: onlar için hiçbir şey değişmez. https gereklidir (http yalnızca localhost için). Ayarlamak veya değiştirmek bu uygulamanın tüm oturumlarını sonlandırır: kullanıcıları yeniden oturum açar.",
+    delegation: {
+      tab: "Devredilmiş erişim",
+      subtitle:
+        "Devredilmiş erişim (OAuth token exchange), başka bir uygulamanın kendisinde oturum açmış kişiler adına burada, her biri bu uygulamadaki tam olarak kendi izinleriyle işlem yapmasını sağlar. Siz açana kadar bu uygulama diğer tüm uygulamalara kapalı kalır; kapatma, sonrasında istenen her belirteç için geçerlidir.",
+      switchLabel: "{{name}} burada oturum açmış kullanıcılar adına işlem yapabilsin (OAuth token exchange)",
+      switchHint:
+        "Her kişi bu uygulamada tam olarak kendi izinlerini korur. Bir değişiklik veya silmeden önce kişiye sormak, onun adına işlem yapan uygulamanın görevidir; bu sunucu bunu denetlemez.",
+      notActor:
+        "Artık işlem yapamaz: etkin bir yetki devri anahtarı yok ya da kapatıldı veya silindi. Yine de kapatabilirsiniz.",
+      emptyTitle: "Henüz kullanıcılar adına işlem yapabilen bir uygulama yok",
+      emptyDescription:
+        "Bir uygulama, yetki devri anahtarı olduğunda (kimlik anahtarları sekmesinde) burada görünür.",
+      windowNotice:
+        "Bu uygulama yakın zamanda oturum açılmış olmasını gerektirir (yeniden kimlik doğrulama süresi ayarlı), bu yüzden devredilmiş erişime açılamaz: devredilmiş bir belirteç, kişinin en son ne zaman oturum açtığını hiçbir zaman kanıtlamaz. Zaten açık olan uygulamalar yine kapatılabilir ve süre ayarlı olduğu sürece hiçbiri burada işlem yapamaz.",
+      readOnly: "Bu anahtarları yalnızca uygulamaları düzenleyebilen biri değiştirebilir.",
+      opened: "{{name}} artık burada oturum açmış kullanıcılar adına işlem yapabilir",
+      closed: "{{name}} artık burada oturum açmış kullanıcılar adına işlem yapamaz",
+    },
     logoUrlDark: "Koyu mod logo URL'si",
     logoUrlDarkHint: "Ziyaretçi koyu modu kullandığında logonun yerine gösterilir. Her iki modda aynı logoyu göstermek için boş bırakın.",
     logoDialogTitle: "Uygulama logosu",
@@ -1419,6 +1437,9 @@ export const tr: TranslationResources = {
       "Bir arka plan işi veya hizmet için: makine belirteçleri alır (client credentials). Bir kişinin oturum açmasını tamamlayamaz.",
     purposeSignInHint:
       "Sunucu tarafı bir web uygulaması için (Backend-for-Frontend): sunucu tarafı yönlendirme URI'lerine gönderilen oturum açmaları tamamlar ve bu kişilerin belirteçlerini yeniler. Makine belirteci alamaz.",
+    purposeDelegation: "Yetki devri",
+    purposeDelegationHint:
+      "Bu uygulamada oturum açmış kullanıcılar adına, her biri tam olarak kendi izinleriyle, kendini ona açan uygulamalarda işlem yapan bir sunucu içindir (OAuth token exchange). Her uygulama kendi sayfasındaki ayrı bir anahtarla açılır. Makine belirteci alamaz ve oturum açmayı tamamlayamaz.",
     newKey: "Anahtar oluştur",
     createTitle: "Yeni uygulama anahtarı",
     createDescription:
@@ -1614,6 +1635,8 @@ export const tr: TranslationResources = {
       applicationLogoHeightChanged: "Uygulama logo boyutu değiştirildi",
       applicationTwoFactorRequirementChanged:
         "Uygulama iki faktörlü zorunluluğu değiştirildi",
+      applicationDelegationOpened: "Uygulama devredilmiş erişime açıldı",
+      applicationDelegationClosed: "Uygulama devredilmiş erişime kapatıldı",
       organizationOwnershipTransferInitiated:
         "Organizasyon sahipliği devri başlatıldı",
       organizationOwnershipTransferred: "Organizasyon sahipliği devredildi",

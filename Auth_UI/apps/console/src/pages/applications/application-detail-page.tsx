@@ -68,6 +68,7 @@ import { ApplicationAccessDialog } from "./application-access-dialog"
 import { ApplicationAccountBarDialog } from "./application-account-bar-dialog"
 import { ApplicationEditDialog, OPENID_SCOPE } from "./application-dialogs"
 import { ApplicationMachineKeysTab } from "./application-machine-keys"
+import { ApplicationDelegationTab } from "./application-delegation-tab"
 
 type ApplicationDto = Schemas["ApplicationDto"]
 
@@ -111,6 +112,7 @@ const APPLICATION_DETAIL_TABS = [
   "permissions",
   "appearance",
   "templates",
+  "delegation",
 ] as const
 
 /**
@@ -1175,6 +1177,9 @@ export function ApplicationDetailPage() {
             {t("applications.appearance.tab")}
           </TabsTrigger>
           <TabsTrigger value="templates">{t("loginDesigns.tab")}</TabsTrigger>
+          <TabsTrigger value="delegation">
+            {t("applications.delegation.tab")}
+          </TabsTrigger>
           {canReadApiKeys ? (
             <>
               <TabsTrigger value={MACHINE_KEYS_TAB}>
@@ -1240,6 +1245,14 @@ export function ApplicationDetailPage() {
               <ApplicationLoginDesignsTab key={appId} application={app} canUpdate={canUpdate} />
             </React.Suspense>
           ) : null}
+        </TabsContent>
+        <TabsContent value="delegation" className="mt-4">
+          {/* Delegated access (OI-293): which applications may act here for
+              their signed-in users. */}
+          <ApplicationDelegationTab
+            appId={appId}
+            reauthenticationWindowSet={app?.reauthenticationMaxAgeMinutes != null}
+          />
         </TabsContent>
         {canReadApiKeys ? (
           <>

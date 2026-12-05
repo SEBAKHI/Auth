@@ -51,6 +51,21 @@ public interface IAuthorizationCodeRepository
     Task RecordIssuedSessionAsync(Guid codeId, Guid sessionId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Deletes every code of <paramref name="applicationId"/> not redeemed yet, and reports how
+    /// many went.
+    /// </summary>
+    /// <remarks>
+    /// For a change that the codes already issued must not outlive: a new resource address
+    /// (OI-293). A code issued without <c>resource</c> just before the address was set would
+    /// otherwise still redeem in its remaining life, since the exchange accepts an absent
+    /// <c>resource</c>, and start a session that never named the address. Redeemed rows stay:
+    /// they are what tells a replayed code from an unknown one. A deleted code is then refused
+    /// like any unknown code.
+    /// </remarks>
+    /// <returns>Rows deleted.</returns>
+    Task<int> DeleteUnredeemedForApplicationAsync(Guid applicationId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Deletes at most <paramref name="batchSize"/> rows that fell out of use
     /// before <paramref name="olderThanUtc"/>, and reports how many went.
     /// </summary>

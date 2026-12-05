@@ -337,6 +337,7 @@ public class UpdateApplicationCommandHandlerTests
         _handler = new UpdateApplicationCommandHandler(
             _applicationRepositoryMock.Object,
             _credentialRevocationMock.Object,
+            Mock.Of<IAuthorizationCodeRepository>(),
             ApplicationTestImages.Composer(),
             new Auth.Application.Common.OrganizationCreatorRoleCheck(
                 _roleRepositoryMock.Object, _permissionRepositoryMock.Object),

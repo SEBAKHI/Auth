@@ -52,6 +52,13 @@ public static class TokenRevocationReasons
     public const string ApplicationDeleted = "Application deleted";
 
     /// <summary>
+    /// The application's resource address (OI-293, RFC 8707) was set for the first time or
+    /// changed, so every session of it ends: a sign-in made before the address was set, or
+    /// under the old one, never named the address now required and must not keep refreshing.
+    /// </summary>
+    public const string ApplicationResourceChanged = "Application resource address changed";
+
+    /// <summary>
     /// The holder retired the token at the revocation endpoint (RFC 7009). A refresh
     /// token's whole session goes with it: the row, every refresh token issued under
     /// it, and the access tokens already out.

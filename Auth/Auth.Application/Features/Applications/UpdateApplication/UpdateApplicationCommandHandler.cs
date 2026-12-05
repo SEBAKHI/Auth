@@ -18,6 +18,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
 {
     private readonly IApplicationRepository _applicationRepository;
     private readonly ICredentialRevocationService _credentialRevocation;
+    private readonly IAuthorizationCodeRepository _authorizationCodes;
     private readonly IImageUrlComposer _imageUrlComposer;
     private readonly OrganizationCreatorRoleCheck _creatorRoleCheck;
     private readonly PermissionGrantGuard _grantGuard;
@@ -29,6 +30,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
     public UpdateApplicationCommandHandler(
         IApplicationRepository applicationRepository,
         ICredentialRevocationService credentialRevocation,
+        IAuthorizationCodeRepository authorizationCodes,
         IImageUrlComposer imageUrlComposer,
         OrganizationCreatorRoleCheck creatorRoleCheck,
         PermissionGrantGuard grantGuard,
@@ -39,6 +41,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
     {
         _applicationRepository = applicationRepository;
         _credentialRevocation = credentialRevocation;
+        _authorizationCodes = authorizationCodes;
         _imageUrlComposer = imageUrlComposer;
         _creatorRoleCheck = creatorRoleCheck;
         _grantGuard = grantGuard;
@@ -257,7 +260,6 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
                 "Application {ApplicationId} ({ApplicationCode}) restricted to invited users; its tokens and sessions were revoked",
                 application.Id, application.Code);
         }
-
         _logger.LogInformation(
             "Application updated: {ApplicationId} ({ApplicationCode}) by {ModifiedBy}",
             application.Id, application.Code, request.ModifiedBy);
@@ -293,6 +295,38 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         if (launchAddressesChanged.HasChanges)
         {
             await _publisher.Publish(launchAddressesChanged, CancellationToken.None);
+        }
+
+        // The resource address was set for the first time or changed (OI-293, deviation 435
+        // option (a)): a sign-in made before it, or under the old one, never named the address the
+        // application now requires, and the token endpoint accepts a refresh without `resource`,
+        // so those sessions would keep refreshing. Every session of the application ends now,
+        // unless the restriction above already ended them all. Clearing the address or saving it
+        // unchanged ends nothing. Last, after the audit rows above, so a failure here cannot lose
+        // the row that records the change; it answers 500 with the address saved, and clearing the
+        // address and setting it again ends the sessions. Not on the request's token: the
+        // application is saved.
+        if (!closingDown &&
+            application.ResourceUri is { } savedResourceUri &&
+            !string.Equals(savedResourceUri, storedResourceUri, StringComparison.Ordinal))
+        {
+            // The sign-in codes not redeemed yet go first (REVIEW 191 F1): one issued without
+            // `resource` just before the save would otherwise still redeem in its remaining
+            // minute, since the exchange accepts an absent `resource`, and start a session after
+            // the sweep below has passed. Redeemed codes stay, so a replay is still recognised.
+            var discarded = await _authorizationCodes.DeleteUnredeemedForApplicationAsync(
+                application.Id, CancellationToken.None);
+
+            var ended = await _credentialRevocation.TerminateApplicationSessionsAsync(
+                application.Id,
+                userId: null,
+                request.ModifiedBy,
+                TokenRevocationReasons.ApplicationResourceChanged,
+                CancellationToken.None);
+
+            _logger.LogInformation(
+                "Application {ApplicationId} ({ApplicationCode}) resource address changed; {CodeCount} unredeemed sign-in codes discarded, {SessionCount} sessions ended",
+                application.Id, application.Code, discarded, ended);
         }
 
         return new ApplicationDto
