@@ -3,6 +3,7 @@ using System.Text.Json;
 using Auth.Application.Configuration;
 using Auth.Application.Features.Authentication.Authorize;
 using Auth.Application.Features.Authentication.DelegationConsents;
+using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Events;
@@ -212,6 +213,50 @@ public class DelegationConsentPageHandlerTests
 
         (await BothAnswer()).Should().Be((true, true));
         NothingWritten();
+    }
+
+    // --- C6: the one check, and the rule each step takes ---
+
+    private PendingAuthorizationSignIn SharedCheck() => new(
+        TestIdpSessions.Reader(_sessions, _keys, _settings, _clock), _keys, _users.Object, _requests.Object,
+        TestHelpers.CreateOptions(_settings), _clock, NullLogger<PendingAuthorizationSignIn>.Instance);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-handle")]
+    public async Task TheSharedCheck_RefusesAPageWithoutAUsableHandle_UnderTheConsentPagesRule(string? handle)
+    {
+        var step = await SharedCheck().ResolveAsync(
+            Cookie, ClientId, handle, PendingRequestHandleRule.Required, IdpSessionReadMode.Inspect, "test", CancellationToken.None);
+
+        step.Should().BeNull("the consent page's answer must be bound to the request it was shown for");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-a-handle")]
+    public async Task TheSharedCheck_KeepsTheOrganizationStepsLeniency_UnderItsRule(string? handle)
+    {
+        var step = await SharedCheck().ResolveAsync(
+            Cookie, ClientId, handle, PendingRequestHandleRule.MayBeAbsent, IdpSessionReadMode.Inspect, "test", CancellationToken.None);
+
+        step.Should().NotBeNull();
+        step!.User.Should().Be(_user);
+        step.Request.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheSharedCheck_WithALiveHandle_GivesTheStoredRequest_UnderEitherRule()
+    {
+        foreach (var rule in new[] { PendingRequestHandleRule.Required, PendingRequestHandleRule.MayBeAbsent })
+        {
+            var step = await SharedCheck().ResolveAsync(
+                Cookie, ClientId, _handle, rule, IdpSessionReadMode.Inspect, "test", CancellationToken.None);
+
+            step!.Request.Should().NotBeNull(rule.ToString());
+            step.Request!.RedirectUri.Should().Be(RedirectUri);
+        }
     }
 
     // --- C4: what the page shows ---
