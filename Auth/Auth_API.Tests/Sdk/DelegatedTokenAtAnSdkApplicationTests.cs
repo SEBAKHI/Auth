@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -254,6 +255,17 @@ public sealed class DelegatedTokenAtAnSdkApplicationTests : IDisposable
         principal.GetActor().Should().BeNull();
     }
 
+    [Fact]
+    public void AnActWhoseSubNoStringCanHold_NamesNoActor_InsteadOfThrowing()
+    {
+        // An escaped lone surrogate parses as JSON, but GetString refuses it: GetActor answers
+        // null, as for any other shape, rather than throwing into the caller (review F4).
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("act", """{"sub":"\ud800"}""", "JSON")], "Bearer"));
+
+        principal.IsDelegated().Should().BeTrue();
+        principal.GetActor().Should().BeNull();
+    }
+
     // ---- K6: no other caller is delegated ----
 
     [Fact]
@@ -348,17 +360,46 @@ public sealed class DelegatedTokenAtAnSdkApplicationTests : IDisposable
         (await authorization.AuthorizeAsync(person, resource: null, [requirement])).Succeeded.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task ARefusal_LogsTheEndpointAndTheActorAtInformation_NeverTheToken()
+    {
+        var logs = new CapturedLogs();
+        await using var application = await StartApplicationAsync(mapInboundClaims: false, logs);
+        var token = DelegatedToken();
+
+        (await application.StatusAsync("/mvc/denied", token)).Should().Be(HttpStatusCode.Forbidden);
+        (await application.StatusAsync("/mvc/denied", OwnToken())).Should().Be(HttpStatusCode.OK);
+
+        // One line, for the refusal only.
+        var entry = logs.Entries.Should().ContainSingle().Subject;
+        entry.Category.Should().Be(typeof(DenyDelegatedRequirement).FullName);
+        entry.Level.Should().Be(LogLevel.Information);
+        entry.Message.Should().Contain(Actor).And.Contain(nameof(DelegationProbeController.Denied));
+        entry.Message.Should().NotContain(token);
+    }
+
     // ---- Hosts ----
 
-    /// <summary>An application wired as the integration guide says: the SDK, MVC and minimal APIs.</summary>
-    private async Task<ProbeApplication> StartApplicationAsync(bool mapInboundClaims)
+    /// <summary>
+    /// An application wired as the integration guide says: the SDK, MVC and minimal APIs. With
+    /// <paramref name="logs"/>, the requirement's own log lines are captured; every other line is off.
+    /// </summary>
+    private async Task<ProbeApplication> StartApplicationAsync(bool mapInboundClaims, CapturedLogs? logs = null)
     {
         var host = await new HostBuilder()
             .ConfigureWebHost(web => web
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
-                    services.AddLogging(b => b.SetMinimumLevel(LogLevel.None));
+                    services.AddLogging(b =>
+                    {
+                        b.SetMinimumLevel(LogLevel.None);
+                        if (logs is not null)
+                        {
+                            b.AddProvider(logs);
+                            b.AddFilter(typeof(DenyDelegatedRequirement).FullName, LogLevel.Information);
+                        }
+                    });
                     services.AddRouting();
                     services.AddAuthorization();
                     services.AddAuthSystemAuthentication(options =>
@@ -506,6 +547,33 @@ public sealed class DelegatedTokenAtAnSdkApplicationTests : IDisposable
 
             var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, Name));
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Name)));
+        }
+    }
+
+    /// <summary>Every line the host writes through the categories its filters let through.</summary>
+    private sealed class CapturedLogs : ILoggerProvider
+    {
+        public ConcurrentQueue<(string Category, LogLevel Level, string Message)> Entries { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Logger(CapturedLogs owner, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter) =>
+                owner.Entries.Enqueue((category, logLevel, formatter(state, exception)));
         }
     }
 

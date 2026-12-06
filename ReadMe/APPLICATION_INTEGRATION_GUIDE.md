@@ -2056,13 +2056,20 @@ app.MapGroup("/api/admin").RequireAuthorization(new DenyDelegatedAttribute());
 
 What it does:
 
-- **A token carrying `act` gets `403`**, whatever the claim's value: the same answer as a missing
+- **A caller with an `act` claim gets `403`**, whatever the claim's value: the same answer as a missing
   permission, with no body and no header added. The person's own token passes, with whatever else the
   endpoint requires. With `[RequirePermission]` on the same endpoint both must pass.
 - **No token gets `401`.** `[DenyDelegated]` is an `[Authorize]` too: your default policy applies.
   `[AllowAnonymous]` switches it off, as it switches off every `[Authorize]`.
 - **It needs no registration** beyond `AddAuthorization()`: its requirement handles itself. Inbound claim
-  mapping on or off makes no difference: `act` keeps its name.
+  mapping on or off makes no difference: `act` keeps its name. **If your host rebuilds the principal**
+  (an `IClaimsTransformation`, a `JwtBearerEvents.OnTokenValidated` that replaces it, a claim filter),
+  carry `act` over: a principal without it is not delegated, and the attribute lets it through.
+- **Where it is enforced.** ASP.NET Core's authorization middleware enforces it, under endpoint routing:
+  on controllers and their actions, minimal-API endpoints and route groups. Where ASP.NET Core
+  authorizes from `[Authorize]` data alone (a SignalR hub method, a Blazor component, MVC with endpoint
+  routing turned off) only its `[Authorize]` half applies, and a delegated caller passes: refuse there in
+  code, with `User.IsDelegated()`.
 - **A refusal is logged** at Information with the endpoint and the actor's code, never the token. An
   `IAuthorizationMiddlewareResultHandler` of yours can tell it from a missing permission: its failure
   reason's `Handler` is a `DenyDelegatedRequirement`.
@@ -2447,7 +2454,8 @@ refresh token of your application that is neither revoked nor expired. Every oth
 included, is `{"active": false}`. The answer for an access token carries what the token itself carries
 (`sub`, `scope`, `roles`, `permissions`, `exp`, …), nothing read from the user's record; for a token the
 [token-exchange grant](#the-token-exchange-grant) issued, that includes `act`, `{"sub": "<the acting
-application's code>"}` (SDK 2.3: `TokenIntrospectionResult.Act.Sub`, null for the person's own token). Use it when
+application's code>"}` (SDK 2.3: `TokenIntrospectionResult.Act`, null for the person's own token;
+`Act.Sub` names the actor). Use it when
 you must know before the token expires that the person signed out. For a refresh token, `active` means
 only "not revoked, not expired": the refresh grant checks more (the person's access to your application,
 and an ended sign-in session where sessions end together), so it can still refuse a token introspection

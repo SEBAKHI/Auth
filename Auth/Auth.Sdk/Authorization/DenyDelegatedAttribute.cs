@@ -30,6 +30,16 @@ namespace Auth.Sdk.Authorization;
 /// For a minimal-API endpoint or a route group, pass an instance:
 /// <c>group.RequireAuthorization(new DenyDelegatedAttribute())</c>.
 /// </para>
+/// <para>
+/// Its refusal is enforced by ASP.NET Core's authorization middleware, the one that reads
+/// <see cref="IAuthorizationRequirementData"/>: on controllers and their actions, minimal-API
+/// endpoints and route groups, under endpoint routing. Where ASP.NET Core authorizes from
+/// <see cref="IAuthorizeData"/> alone (a SignalR hub method, a Blazor component, MVC with endpoint
+/// routing turned off) only the <see cref="AuthorizeAttribute"/> half applies and a delegated caller
+/// passes: refuse there with <see cref="DelegationClaims.IsDelegated"/>. A host that rebuilds the
+/// principal (a claims transformation, a token-validated event) must carry <c>act</c> over, or no
+/// caller is delegated.
+/// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class DenyDelegatedAttribute : AuthorizeAttribute, IAuthorizationRequirementData
@@ -80,8 +90,9 @@ public sealed class DenyDelegatedRequirement : AuthorizationHandler<DenyDelegate
             return Task.CompletedTask;
         }
 
-        LogRefusal(context);
+        // The decision first, then the log line: nothing the logging does comes before the refusal.
         context.Fail(new AuthorizationFailureReason(this, FailureMessage));
+        LogRefusal(context);
         return Task.CompletedTask;
     }
 
@@ -97,7 +108,7 @@ public sealed class DenyDelegatedRequirement : AuthorizationHandler<DenyDelegate
             return;
         }
 
-        var logger = httpContext.RequestServices.GetService<ILoggerFactory>()?.CreateLogger<DenyDelegatedRequirement>();
+        var logger = httpContext.RequestServices?.GetService<ILoggerFactory>()?.CreateLogger<DenyDelegatedRequirement>();
         logger?.LogInformation(
             "Delegated call refused at {Endpoint}: the actor is {Actor}",
             httpContext.GetEndpoint()?.DisplayName,
