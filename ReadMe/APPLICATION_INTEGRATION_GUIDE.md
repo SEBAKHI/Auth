@@ -1601,7 +1601,7 @@ names"; the SDK never sets it at all. If mapping is on in your host, the standar
 `name`, `given_name` and `family_name` are rewritten to long WS-\* URIs before your code sees them, and
 `User.FindFirst("sub")` returns `null`. The custom claims — `permissions`, `roles`, `org_perm`, `sid`,
 `locale`, `timezone`, `theme`, `act` — are not in the standard map and survive either way.
-*In code:* `Auth/Auth_API/Program.cs:725-726`; the SDK's options block is `ServiceCollectionExtensions.cs:182-209`.
+*In code:* `Auth/Auth_API/Program.cs:725-726`; the SDK's options block is `ServiceCollectionExtensions.cs:182-212`.
 
 **What to do:** set the option yourself, on the same named options the SDK already configured, in a
 separate call placed **after** `AddAuthSystemAuthentication`. Configuration callbacks for one named
@@ -2025,6 +2025,13 @@ the actor. `[RequirePermission]` alone therefore lets the actor do everything th
 `[DenyDelegated]` (SDK 2.3) every endpoint that must never run through an actor, whatever the person may
 do there.
 
+**Mark these first: every endpoint that hands the caller a credential or a session** (an API key, a
+personal access token, an app password, a cookie sign-in) **or that changes how the account signs in or
+is recovered** (the sign-in email, the password, two-step verification, a recovery contact). Left
+unmarked, one of them lets an actor trade its delegated token for a credential of its own that carries no
+`act`: from then on none of your marks sees it as an actor, and closing your application to the actor
+does not take that credential back.
+
 ```csharp
 using Auth.Sdk.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -2069,7 +2076,8 @@ What it does:
   on controllers and their actions, minimal-API endpoints and route groups. Where ASP.NET Core
   authorizes from `[Authorize]` data alone (a SignalR hub method, a Blazor component, MVC with endpoint
   routing turned off) only its `[Authorize]` half applies, and a delegated caller passes: refuse there in
-  code, with `User.IsDelegated()`.
+  code, with `User.IsDelegated()`. On a Razor Page, put it on the `PageModel` class: ASP.NET Core does
+  not apply authorization attributes placed on a page handler method (`OnGet`, `OnPost`).
 - **A refusal is logged** at Information with the endpoint and the actor's code, never the token. An
   `IAuthorizationMiddlewareResultHandler` of yours can tell it from a missing permission: its failure
   reason's `Handler` is a `DenyDelegatedRequirement`.
@@ -2089,12 +2097,13 @@ if (User.IsDelegated())               // any act claim, whatever its value
 AuthSystem writes; decide whether a call is delegated with `IsDelegated()`, never with `GetActor()`.
 
 **It is opt-in, endpoint by endpoint.** An endpoint you did not mark stays reachable by an actor, within
-the person's own permissions. There is no "refuse every actor unless allowed" mode: an application is
+the person's own permissions; an unmarked credential or sign-in endpoint lets it keep access after it is
+closed out (see the start of this section). There is no "refuse every actor unless allowed" mode: an application is
 closed to every actor until an administrator opens it on its **Delegated access** tab, and a whole API is
 refused by marking its controllers or its route group.
 
 **Upgrade before you open.** An application on SDK 2.2 or earlier, or one that does not use the SDK,
-accepts a delegated token as the person's own and cannot refuse it per endpoint. Build against SDK 2.3.0
+accepts a delegated token as the person's own unless its own code reads `act`. Build against SDK 2.3.0
 or later, mark the endpoints, deploy, and only then open the application to an actor. Without the SDK,
 read `act` yourself ([Integrating without .NET](#integrating-without-net)).
 *In code:* `Auth/Auth.Sdk/Authorization/DenyDelegatedAttribute.cs`,

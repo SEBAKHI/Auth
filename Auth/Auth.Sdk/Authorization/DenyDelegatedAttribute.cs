@@ -20,6 +20,13 @@ namespace Auth.Sdk.Authorization;
 /// every one must pass.
 /// </para>
 /// <para>
+/// Mark first every endpoint that hands the caller a credential or a session (an API key, a personal
+/// access token, an app password, a cookie sign-in), or that changes how the account signs in or is
+/// recovered. Left unmarked, one of them lets an actor trade its delegated token for a credential
+/// that carries no <c>act</c>, which no mark then refuses and which closing the application to the
+/// actor does not take back.
+/// </para>
+/// <para>
 /// It is an <see cref="AuthorizeAttribute"/> too: the host's default policy applies (an
 /// authenticated caller), so an anonymous request is challenged (401). As with every
 /// <see cref="AuthorizeAttribute"/>, an <see cref="AllowAnonymousAttribute"/> on the endpoint
@@ -36,9 +43,10 @@ namespace Auth.Sdk.Authorization;
 /// endpoints and route groups, under endpoint routing. Where ASP.NET Core authorizes from
 /// <see cref="IAuthorizeData"/> alone (a SignalR hub method, a Blazor component, MVC with endpoint
 /// routing turned off) only the <see cref="AuthorizeAttribute"/> half applies and a delegated caller
-/// passes: refuse there with <see cref="DelegationClaims.IsDelegated"/>. A host that rebuilds the
-/// principal (a claims transformation, a token-validated event) must carry <c>act</c> over, or no
-/// caller is delegated.
+/// passes: refuse there with <see cref="DelegationClaims.IsDelegated"/>. On a Razor Page, put it on
+/// the page model class: ASP.NET Core does not apply authorization attributes on a page handler
+/// method. A host that rebuilds the principal (a claims transformation, a token-validated event) must
+/// carry <c>act</c> over, or no caller is delegated.
 /// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]

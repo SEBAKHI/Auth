@@ -266,6 +266,17 @@ public sealed class DelegatedTokenAtAnSdkApplicationTests : IDisposable
         principal.GetActor().Should().BeNull();
     }
 
+    [Fact]
+    public void AnActMarkedJsonThatIsNotJson_NamesNoActor_InsteadOfThrowing()
+    {
+        // A host-built claim, never a validated token's: the parser refuses it with a JsonException,
+        // and GetActor answers null (REVIEW 197 F3).
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("act", "{", "JSON")], "Bearer"));
+
+        principal.IsDelegated().Should().BeTrue();
+        principal.GetActor().Should().BeNull();
+    }
+
     // ---- K6: no other caller is delegated ----
 
     [Fact]
@@ -358,6 +369,31 @@ public sealed class DelegatedTokenAtAnSdkApplicationTests : IDisposable
 
         var person = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "person")], "Bearer"));
         (await authorization.AuthorizeAsync(person, resource: null, [requirement])).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TwoMarks_RecordOneRefusalEach()
+    {
+        // A controller and its action both marked put two requirements in one policy. The framework
+        // runs each, and each run visits both: every requirement answers for itself only, so a
+        // delegated call records one reason per mark, not one per pair (REVIEW 197 F2).
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAuthorization();
+        using var provider = services.BuildServiceProvider();
+        var authorization = provider.GetRequiredService<IAuthorizationService>();
+        var onTheController = new DenyDelegatedRequirement();
+        var onTheAction = new DenyDelegatedRequirement();
+
+        var delegated = new ClaimsPrincipal(new ClaimsIdentity([new Claim("act", """{"sub":"MCP"}""", "JSON")], "Bearer"));
+        var refused = await authorization.AuthorizeAsync(delegated, resource: null, [onTheController, onTheAction]);
+
+        refused.Succeeded.Should().BeFalse();
+        refused.Failure!.FailureReasons.Select(reason => reason.Handler).Should()
+            .HaveCount(2).And.Contain(onTheController).And.Contain(onTheAction);
+
+        var person = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "person")], "Bearer"));
+        (await authorization.AuthorizeAsync(person, resource: null, [onTheController, onTheAction])).Succeeded.Should().BeTrue();
     }
 
     [Fact]

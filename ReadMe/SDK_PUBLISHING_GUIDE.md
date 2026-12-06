@@ -407,7 +407,10 @@ beneath that prefix.
 A token that the AuthSystem's token-exchange grant issued to another application acting for a person
 carries that person's own permissions here, plus an `act` claim naming the acting application. Mark with
 `[DenyDelegated]` every endpoint that must never run for such an actor: any token carrying `act` gets
-403, the person's own token passes. `User.IsDelegated()` and `User.GetActor()` read the claim.
+403, the person's own token passes. `User.IsDelegated()` and `User.GetActor()` read the claim. Mark
+first every endpoint that hands the caller a credential or a session, or that changes how the account
+signs in or is recovered: left unmarked, it lets an actor trade its delegated token for a credential
+with no `act`, which closing the application to the actor does not take back.
 
 ```csharp
 [HttpDelete("{id:guid}")]
@@ -617,7 +620,7 @@ with the AuthSystem release that carries the new endpoints:
 `AuthSystemConstants.AccessTokenTypes`: `JWT`, `at+jwt`, `application/at+jwt`). A back-channel logout token
 (`logout+jwt`) carries the application's own audience under the same key; the scheme now refuses it.
 
-2.3.0 (2026-12, OI-293 P4), additive: new types and members only; nothing of 2.2 changes.
+2.3.0 (2026-12, OI-293 P4), additive, with one parsing change (the last item below).
 - `[DenyDelegated]` (`DenyDelegatedAttribute`, with its self-handled `DenyDelegatedRequirement`) refuses an
   endpoint, with 403, to every token carrying `act`: a person's token that another application obtained
   through the token-exchange grant to act for them. It is an `[Authorize]` too, and needs no registration
@@ -626,8 +629,9 @@ with the AuthSystem release that carries the new endpoints:
   acting application's code, read only from a JSON object `act` whose `sub` is a string) on
   `ClaimsPrincipal`.
 - `TokenIntrospectionResult.Act` (`TokenActor.Sub`): the `act` member of an introspection answer, which
-  the model used to drop. An answer whose `act` is not an object, which the AuthSystem never sends, is now
-  unreadable (`IntrospectTokenAsync` returns null, as for any unreadable answer) where 2.2 ignored it.
+  the model used to drop. The parsing change: an answer whose `act` is not an object, or whose `act.sub`
+  is not a string, which the AuthSystem never sends, is now unreadable (`IntrospectTokenAsync` returns
+  null, as for any unreadable answer) where 2.2 ignored it.
 
 **Once published, the SDK follows Semantic Versioning 2.0.0 — "SemVer" for short.** The scheme is three
 numbers and an optional label:
