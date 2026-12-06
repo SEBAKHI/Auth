@@ -73,7 +73,7 @@ public static class DelegationClaims
                     ? sub.GetString()
                     : null;
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        catch (JsonException) // DELIBERATE BREAK B6
         {
             // Not JSON, or a sub no UTF-16 string can hold (an escaped lone surrogate, which
             // GetString refuses): no actor, as for any other shape.

@@ -92,7 +92,7 @@ public sealed class DenyDelegatedRequirement : AuthorizationHandler<DenyDelegate
 
         // The decision first, then the log line: nothing the logging does comes before the refusal.
         context.Fail(new AuthorizationFailureReason(this, FailureMessage));
-        LogRefusal(context);
+        _ = (Action<AuthorizationHandlerContext>)LogRefusal; // DELIBERATE BREAK B5
         return Task.CompletedTask;
     }
 
