@@ -21,6 +21,9 @@ namespace Auth.Application.Features.Organizations.OrganizationSetup;
 /// Checks, in order, each with its own code: a usable sign-in session that still
 /// answers the page's stored request (401, see <see cref="OrganizationSetupSession"/>),
 /// the application offers the step (<c>Organization.CreationFromApplicationUnavailable</c>),
+/// the session meets the application's demands, its two-step requirement under
+/// <c>Enforce</c> and its re-authentication window (401, OI-301, see
+/// <see cref="OrganizationSetupSession.MeetsApplicationDemandsAsync"/>),
 /// the email is proven (<c>User.EmailNotConfirmed</c>), then the name or the
 /// chosen organization, and the per-user limit, which the repository counts
 /// under a lock inside the same transaction that writes.
@@ -70,12 +73,24 @@ public class SetUpOrganizationCommandHandler
             return SetUpOrganizationResult.SignIn;
         }
 
-        var user = signIn.User;
-        var context = await _setupSession.ResolveContextAsync(
-            user, request.ClientId, requireConfirmedEmail: true, cancellationToken);
+        var context = await _setupSession.ResolveContextAsync(request.ClientId, cancellationToken);
         if (context.IsError)
         {
             return context.Errors;
+        }
+
+        // The application's demands on the session (OI-301), before anything about the
+        // person is answered or written.
+        if (!await _setupSession.MeetsApplicationDemandsAsync(signIn, context.Value.Application, cancellationToken))
+        {
+            return SetUpOrganizationResult.SignIn;
+        }
+
+        // No organization before the email is proven (owner decision D-63-4).
+        var user = signIn.User;
+        if (!user.EmailConfirmed)
+        {
+            return UserErrors.EmailNotConfirmed;
         }
 
         // The step will run: that is the IdP session's use (OI-154), recorded only

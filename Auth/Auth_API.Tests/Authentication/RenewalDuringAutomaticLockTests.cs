@@ -126,6 +126,7 @@ public class RenewalDuringAutomaticLockTests
         var session = new OrganizationSetupSession(
             TestIdpSessions.Reader(sessions, keys), keys, users.Object, new Mock<IApplicationRepository>().Object,
             new OrganizationCreatorRoleCheck(new ApplicationRoleUsabilityCheck(new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
+            new Mock<IApplicationMfaPolicy>().Object,
             new Mock<IAuthorizationRequestRepository>().Object,
             TestHelpers.CreateOptions(new IdentityProviderSettings()),
             TimeProvider.System,

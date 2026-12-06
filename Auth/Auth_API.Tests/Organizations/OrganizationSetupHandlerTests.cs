@@ -76,12 +76,12 @@ public class OrganizationSetupHandlerTests
     private OrganizationSetupSession Session() => new(
         TestIdpSessions.Reader(_idpSessions, _keys, _idpSettings, _clock), _keys, _users.Object, _applications.Object,
         new OrganizationCreatorRoleCheck(new ApplicationRoleUsabilityCheck(_roles.Object, _permissions.Object)),
-        _authorizationRequests.Object, TestHelpers.CreateOptions(_idpSettings), _clock,
-        new Mock<ILogger<OrganizationSetupSession>>().Object);
+        _mfaPolicy.Object, _authorizationRequests.Object, TestHelpers.CreateOptions(_idpSettings), _clock,
+        _sessionLog);
 
     private SetUpOrganizationCommandHandler Handler() => new(
         Session(), _organizations.Object, _roles.Object, _publisher.Object,
-        TestHelpers.CreateOptions(_settings), new Mock<ILogger<SetUpOrganizationCommandHandler>>().Object);
+        TestHelpers.CreateOptions(_settings), _stepLog);
 
     private GetOrganizationSetupQueryHandler QueryHandler() => new(
         Session(), _organizations.Object, TestHelpers.CreateOptions(_settings));
@@ -435,12 +435,14 @@ public class OrganizationSetupHandlerTests
     /// <paramref name="signedInAgo"/> ago.
     /// </summary>
     /// <param name="lifetime">The stored request's lifetime; 60 minutes by default.</param>
+    /// <param name="maxAge">The stored request's <c>max_age</c>, in seconds; none by default.</param>
     private void SetupStoredRequest(
         string? prompt,
         TimeSpan signedInAgo,
         TimeSpan? storedAgo = null,
         string clientId = ClientId,
-        TimeSpan? lifetime = null)
+        TimeSpan? lifetime = null,
+        int? maxAge = null)
     {
         _clock.Advance(TimeSpan.Zero);
         var now = _clock.UtcNow;
@@ -455,7 +457,7 @@ public class OrganizationSetupHandlerTests
             .Setup(r => r.GetLiveByHandleHashAsync(FakeCredentialHasher.CandidatesOf("handle-hash"), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AuthorizationRequest.Create(
                 "handle-hash", _application.Id, clientId, "code", "https://app.example.com/callback",
-                new string('c', 43), "S256", "xyz", prompt, null, "openid", createOrganization: true,
+                new string('c', 43), "S256", "xyz", prompt, maxAge, "openid", createOrganization: true,
                 lifetime ?? TimeSpan.FromMinutes(60), storedAt));
 
         // A well-formed handle the store does not know, said explicitly rather
@@ -792,6 +794,230 @@ public class OrganizationSetupHandlerTests
         var result = await handler.Handle(Create(), CancellationToken.None);
 
         result.Value.SignInRequired.Should().BeTrue();
+        VerifyNothingWritten();
+    }
+
+    #endregion
+
+    #region OI-301: the application's demands on the session, before anything about the person
+
+    private readonly Mock<IApplicationMfaPolicy> _mfaPolicy = new();
+    private readonly CapturingLogger<OrganizationSetupSession> _sessionLog = new();
+    private readonly CapturingLogger<SetUpOrganizationCommandHandler> _stepLog = new();
+
+    private void Enforce() =>
+        _idpSettings.ApplicationMfaEnforcement = nameof(ApplicationMfaEnforcementMode.Enforce);
+
+    /// <summary>The policy finds the session short of the application's second step, whatever it is asked.</summary>
+    private void SessionShortOfTheSecondStep() =>
+        _mfaPolicy
+            .Setup(p => p.EvaluateAsync(It.IsAny<bool>(), It.IsAny<Guid>(), It.IsAny<AuthenticationMethods>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApplicationMfaRequirement.StepUp);
+
+    /// <summary>A sign-in <paramref name="signedInAgo"/> ago, by the frozen clock.</summary>
+    private void SignInAged(TimeSpan signedInAgo, AuthenticationMethods? methods = null, bool persistent = false)
+    {
+        _clock.Advance(TimeSpan.Zero);
+        var signedInAt = _clock.UtcNow - signedInAgo;
+        _idpSessions
+            .Setup(r => r.GetByTokenHashAsync(FakeCredentialHasher.CandidatesOf("idp-hash"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IdpSession(
+                Guid.NewGuid(), _user.Id, "idp-hash", signedInAt, signedInAt.AddDays(7), null, null, null,
+                isPersistent: persistent, authMethods: methods?.ToStored()));
+    }
+
+    /// <summary>
+    /// Both endpoints refuse (<see cref="AssertBothRefuseAsync"/>), and nothing about the person was
+    /// read past the session: no count, no organization, no use of the session.
+    /// </summary>
+    private async Task AssertTheDemandsRefuseAsync(string? handle)
+    {
+        await AssertBothRefuseAsync(handle);
+        _organizations.Verify(
+            r => r.CountSelfServiceOwnedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _organizations.Verify(
+            r => r.GetOrganizationSetupCandidatesAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        VerifyUsesRecorded(0);
+    }
+
+    private void VerifyPublishedOnce() =>
+        _publisher.Verify(
+            p => p.Publish(It.IsAny<OrganizationProvisionedForApplicationEvent>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+
+    /// <summary>Every line the step's two loggers wrote, the shared session check's included.</summary>
+    private List<CapturedLogEntry> StepLines() => [.. _sessionLog.Entries, .. _stepLog.Entries];
+
+    /// <summary>
+    /// No line of the step carries an <c>app-mfa.</c> signal: authorize wrote its own for this
+    /// sign-in, and the operator's counts must not see a second.
+    /// </summary>
+    private void VerifyNoAppMfaSignal(List<CapturedLogEntry> lines) =>
+        lines.Should().NotContain(
+            line => line.Message.Contains("app-mfa.") || line.Values.Any(value => value.Contains("app-mfa.")));
+
+    public static TheoryData<string> HandleShapes => new() { "no handle", "malformed handle", "live handle" };
+
+    [Fact]
+    public void HandleShapes_AreNotEmpty() => HandleShapes.Count.Should().BeGreaterThan(0);
+
+    [Theory]
+    [MemberData(nameof(HandleShapes))]
+    public async Task UnderEnforce_ASessionShortOfTheApplicationsSecondStep_IsSignIn_WithEveryHandleShape(string shape)
+    {
+        // A stolen one-factor cookie: the handle leniency is about which request the page
+        // serves, not about the session's strength.
+        Enforce();
+        SetupStoredRequest("create", TimeSpan.FromMinutes(1));
+        var handle = shape switch
+        {
+            "no handle" => null,
+            "malformed handle" => Handle.ToUpperInvariant(),
+            "live handle" => Handle,
+            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null)
+        };
+        SessionShortOfTheSecondStep();
+
+        await AssertTheDemandsRefuseAsync(handle);
+
+        var lines = StepLines();
+        lines.Count(line => line.Message.Contains("two-step requirement")).Should().Be(2, "one plain line per refusal, at each endpoint");
+        VerifyNoAppMfaSignal(lines);
+    }
+
+    [Theory]
+    [InlineData("Monitor")]
+    [InlineData("1")]
+    public async Task NotUnderEnforce_ASessionShortOfTheSecondStep_BothAnswerAsBefore_AndLogNoSignal(string setting)
+    {
+        // "1" is no recognised value, so it reads as Monitor: authorize lets the session
+        // through, and so does the step.
+        _idpSettings.ApplicationMfaEnforcement = setting;
+        SessionShortOfTheSecondStep();
+
+        await AssertBothAnswerAsync(handle: null);
+
+        VerifyPublishedOnce();
+        var lines = StepLines();
+        lines.Should().NotBeEmpty("the step logs what it provisioned, so the check below reads real lines");
+        VerifyNoAppMfaSignal(lines);
+    }
+
+    [Fact]
+    public async Task UnderEnforce_ASessionThatMetTheSecondStep_BothAnswer()
+    {
+        Enforce();
+        _mfaPolicy
+            .Setup(p => p.EvaluateAsync(It.IsAny<bool>(), It.IsAny<Guid>(), It.IsAny<AuthenticationMethods>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApplicationMfaRequirement.None);
+
+        await AssertBothAnswerAsync(handle: null);
+
+        VerifyPublishedOnce();
+    }
+
+    [Fact]
+    public async Task UnderEnforce_ThePolicyIsAskedAboutThisApplication_ThisPerson_AndThisSession()
+    {
+        Enforce();
+        var application = new Auth.Domain.Entities.Application(
+            _application.Id, ClientId, "Shop", null, "https://shop.example.com", null, null,
+            isActive: true, allowSelfRegistration: false, requireTwoFactor: true,
+            requireEmailVerification: false, sessionTimeoutMinutes: 60, maxConcurrentSessions: 5,
+            DateTime.UtcNow, Guid.NewGuid(), null, null, ApplicationAccessMode.Everyone);
+        application.LoadOrganizationCreation(true, _creatorRoleId);
+        _applications.Setup(r => r.GetByCodeAsync(ClientId, It.IsAny<CancellationToken>())).ReturnsAsync(application);
+        var methods = AuthenticationMethods.Password.With(AuthenticationMethods.Totp);
+        SignInAged(TimeSpan.FromMinutes(1), methods);
+
+        // Any other question is answered "short", so only the right one lets both endpoints answer.
+        SessionShortOfTheSecondStep();
+        _mfaPolicy
+            .Setup(p => p.EvaluateAsync(
+                true, _user.Id, It.Is<AuthenticationMethods>(m => m.Value == methods.Value), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApplicationMfaRequirement.None);
+
+        await AssertBothAnswerAsync(handle: null);
+
+        _mfaPolicy.Verify(
+            p => p.EvaluateAsync(
+                true, _user.Id, It.Is<AuthenticationMethods>(m => m.Value == methods.Value), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
+    [Theory]
+    [InlineData(11, false)]
+    [InlineData(9, true)]
+    public async Task WithATenMinuteWindow_OnlyASignInWithinIt_IsAnswered(int minutesSinceSignIn, bool answered)
+    {
+        _application.LoadReauthenticationMaxAge(10);
+        SignInAged(TimeSpan.FromMinutes(minutesSinceSignIn));
+
+        if (answered)
+        {
+            await AssertBothAnswerAsync(handle: null);
+            return;
+        }
+
+        await AssertTheDemandsRefuseAsync(handle: null);
+        StepLines().Count(line => line.Message.Contains("re-authentication window"))
+            .Should().Be(2, "one plain line per refusal, at each endpoint");
+    }
+
+    [Fact]
+    public async Task WithoutAWindow_ASignInThreeDaysOld_IsAnswered()
+    {
+        // Persistent, so the browser session's idle limit plays no part.
+        SignInAged(TimeSpan.FromDays(3), persistent: true);
+
+        await AssertBothAnswerAsync(handle: null);
+    }
+
+    [Fact]
+    public async Task TheRequestsMaxAge_IsNotApplied()
+    {
+        // Whoever starts the request chooses max_age; authorize applies it again on the
+        // resume, before any code.
+        SetupStoredRequest("create", TimeSpan.FromMinutes(5), maxAge: 60);
+
+        await AssertBothAnswerAsync(Handle);
+    }
+
+    [Fact]
+    public async Task UnderEnforce_AShortSessionWithAnUnprovenEmail_IsSignIn_AndTheEmailIsNotTold()
+    {
+        Enforce();
+        SessionShortOfTheSecondStep();
+        SignIn(TestHelpers.CreateUser(emailConfirmed: false));
+
+        var state = await QueryHandler().Handle(new GetOrganizationSetupQuery(IdpToken, ClientId), CancellationToken.None);
+        state.IsError.Should().BeFalse();
+        state.Value.SignInRequired.Should().BeTrue();
+        state.Value.State.Should().BeNull("neither the email nor the unconfirmed shape is told to this session");
+
+        var step = await Handler().Handle(Create(), CancellationToken.None);
+        step.IsError.Should().BeFalse("the demands come before User.EmailNotConfirmed");
+        step.Value.SignInRequired.Should().BeTrue();
+        VerifyNothingWritten();
+        VerifyUsesRecorded(0);
+    }
+
+    [Fact]
+    public async Task UnderEnforce_AShortSession_ForAnApplicationNotOffering_IsCreationFromApplicationUnavailable()
+    {
+        // A fact about the application, which authorize tells before anyone signs in.
+        Enforce();
+        SessionShortOfTheSecondStep();
+        _application.LoadOrganizationCreation(false, _creatorRoleId);
+
+        var state = await QueryHandler().Handle(new GetOrganizationSetupQuery(IdpToken, ClientId), CancellationToken.None);
+        state.IsError.Should().BeTrue();
+        state.FirstError.Code.Should().Be("Organization.CreationFromApplicationUnavailable");
+
+        var step = await Handler().Handle(Create(), CancellationToken.None);
+        step.IsError.Should().BeTrue();
+        step.FirstError.Code.Should().Be("Organization.CreationFromApplicationUnavailable");
         VerifyNothingWritten();
     }
 
