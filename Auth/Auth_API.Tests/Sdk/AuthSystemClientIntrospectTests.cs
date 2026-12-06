@@ -83,6 +83,25 @@ public sealed class AuthSystemClientIntrospectTests : IDisposable
         _authSystem.Calls.Should().Be(1, "a token issued to another application never becomes this one's");
     }
 
+    [Fact]
+    public async Task AnAnswerWithAct_NamesTheActingApplication_AndOneWithoutLeavesItNull()
+    {
+        // SDK 2.3 (OI-293 P4): the server answers a token-exchange token's act; the model kept
+        // dropping it before.
+        _authSystem.Body = """{"active":true,"token_type":"bearer","aud":"CRM","act":{"sub":"mcp"}}""";
+        var delegated = await Sdk.IntrospectTokenAsync("a.delegated.token");
+
+        delegated!.Active.Should().BeTrue();
+        delegated.Act.Should().NotBeNull();
+        delegated.Act!.Sub.Should().Be("mcp");
+
+        _authSystem.Body = """{"active":true,"token_type":"bearer","aud":"CRM"}""";
+        var own = await Sdk.IntrospectTokenAsync("an.own.token");
+
+        own!.Active.Should().BeTrue();
+        own.Act.Should().BeNull();
+    }
+
     private sealed class Introspection : HttpMessageHandler
     {
         public string Body { get; set; } = """{"active":false}""";

@@ -46,7 +46,7 @@ rather than described.
 
     <!-- Package Identity -->
     <PackageId>AuthSystem.Sdk</PackageId>
-    <Version>2.1.0</Version>
+    <Version>2.3.0</Version>
     <Authors>AuthSystem Contributors</Authors>
     <Company>AuthSystem</Company>
     <Description>SDK for integrating external .NET applications with the AuthSystem. Provides JWT, API Key, and Webhook Key authentication handlers with permission-based authorization.</Description>
@@ -70,6 +70,11 @@ rather than described.
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The API's tests hold the SDK's internal permission matcher to the API's rule. -->
+    <InternalsVisibleTo Include="Auth_API.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Microsoft.Extensions.Http and Microsoft.Extensions.Caching.Memory are deliberately
          NOT referenced: they ship inside the Microsoft.AspNetCore.App shared framework
          referenced above, so an explicit PackageReference is redundant (NU1510).
@@ -80,7 +85,7 @@ rather than described.
 </Project>
 ```
 
-**Package metadata that is present today.** `PackageId` is `AuthSystem.Sdk`, `Version` is `2.1.0`,
+**Package metadata that is present today.** `PackageId` is `AuthSystem.Sdk`, `Version` is `2.3.0`,
 `Authors` is `AuthSystem Contributors`, `Company` is `AuthSystem`, and there is a `Description`,
 `PackageTags`, and `RepositoryType`. The license is `MIT` (`PackageLicenseExpression`), and both
 `RepositoryUrl` and `PackageProjectUrl` point at `https://github.com/SEBAKHI/Auth`.
@@ -399,6 +404,21 @@ public IActionResult Import() => Ok();
 A held permission of `*` grants everything; a held permission ending in `:*` grants everything
 beneath that prefix.
 
+A token that the AuthSystem's token-exchange grant issued to another application acting for a person
+carries that person's own permissions here, plus an `act` claim naming the acting application. Mark with
+`[DenyDelegated]` every endpoint that must never run for such an actor: any token carrying `act` gets
+403, the person's own token passes. `User.IsDelegated()` and `User.GetActor()` read the claim. Mark
+first every endpoint that hands the caller a credential or a session, or that changes how the account
+signs in or is recovered: left unmarked, it lets an actor trade its delegated token for a credential
+with no `act`, which closing the application to the actor does not take back.
+
+```csharp
+[HttpDelete("{id:guid}")]
+[RequirePermission("crm:leads:delete")]
+[DenyDelegated]
+public IActionResult Delete(Guid id) => NoContent();
+```
+
 ## Options
 
 | Property | Type | Default | Required |
@@ -535,7 +555,7 @@ it from documentation.
 The version is one line in `Auth/Auth.Sdk/Auth.Sdk.csproj`:
 
 ```xml
-<Version>2.1.0</Version>
+<Version>2.3.0</Version>
 ```
 
 Changing that single value changes the package version, the assembly version, and the file version
@@ -595,6 +615,23 @@ with the AuthSystem release that carries the new endpoints:
   when that refresh produced nothing (the refresh at expiry takes over), and not for a token such a
   refresh produced until a request with it succeeds.
 - `IntrospectTokenAsync` turns an active answer about another application's token inactive.
+
+2.2.0 (2026-11, OI-155 PR B2): the Bearer scheme accepts only an access token's type (`typ` one of
+`AuthSystemConstants.AccessTokenTypes`: `JWT`, `at+jwt`, `application/at+jwt`). A back-channel logout token
+(`logout+jwt`) carries the application's own audience under the same key; the scheme now refuses it.
+
+2.3.0 (2026-12, OI-293 P4), additive, with one parsing change (the last item below).
+- `[DenyDelegated]` (`DenyDelegatedAttribute`, with its self-handled `DenyDelegatedRequirement`) refuses an
+  endpoint, with 403, to every token carrying `act`: a person's token that another application obtained
+  through the token-exchange grant to act for them. It is an `[Authorize]` too, and needs no registration
+  beyond `AddAuthorization()`.
+- `DelegationClaims.IsDelegated()` (true for any `act` claim) and `DelegationClaims.GetActor()` (the
+  acting application's code, read only from a JSON object `act` whose `sub` is a string) on
+  `ClaimsPrincipal`.
+- `TokenIntrospectionResult.Act` (`TokenActor.Sub`): the `act` member of an introspection answer, which
+  the model used to drop. The parsing change: an answer whose `act` is not an object, or whose `act.sub`
+  is not a string, which the AuthSystem never sends, is now unreadable (`IntrospectTokenAsync` returns
+  null, as for any unreadable answer) where 2.2 ignored it.
 
 **Once published, the SDK follows Semantic Versioning 2.0.0 — "SemVer" for short.** The scheme is three
 numbers and an optional label:

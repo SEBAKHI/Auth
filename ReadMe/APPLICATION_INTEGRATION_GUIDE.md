@@ -773,7 +773,10 @@ to it in other applications, each person with exactly their own permissions ther
 OAuth 2.0 Token Exchange (RFC 8693): the set-up below decides who may act where, and
 [the token-exchange grant](#the-token-exchange-grant) is how the actor's server obtains each token.
 Nothing can act for anyone until an administrator has created a delegation key *and* opened an
-application to it.
+application to it. An opened application tells a delegated call from the person's own by the token's
+`act` claim, and refuses chosen endpoints to every actor with the SDK's `[DenyDelegated]`: mark them,
+and deploy, before the application is opened (see
+[6G](#6g-endpoints-an-actor-must-never-reach)).
 
 1. **A delegation key.** The actor application proves who it is with a key of purpose **Delegation**,
    created on its **Application identity keys** tab like any other key (`purpose: "Delegation"` on
@@ -893,7 +896,7 @@ What the issued token is:
 | `aud` | The target application's code: the target checks it exactly as for its own users' tokens. |
 | `sub` | The person, as in every user token. |
 | `roles`, `permissions`, `org_perm`, `org_id` | The person's own authority **in the target**, exactly what a refresh of their own sign-in to the target would carry. Nothing of their authority in the actor. |
-| `act` | `{"sub": "<the actor's code>"}`: the application acting for the person (RFC 8693 §4.1). A target can tell a delegated call from the person's own by this claim. |
+| `act` | `{"sub": "<the actor's code>"}`: the application acting for the person (RFC 8693 §4.1). A target can tell a delegated call from the person's own by this claim: with the SDK, `User.IsDelegated()` reads it and `[DenyDelegated]` refuses an endpoint to it ([6G](#6g-endpoints-an-actor-must-never-reach)). |
 | `sid` | The person's session **in the actor**: ending that session (a sign-out, a session ended from the list) ends what was exchanged from it. |
 | `scope` | The subject token's scope, narrowed to the scopes the target allows. |
 | `exp` | At most **5 minutes** after issue, and never later than the subject token's own `exp`. |
@@ -1597,8 +1600,8 @@ configuration stops matching at the next key change.
 names"; the SDK never sets it at all. If mapping is on in your host, the standard claims `sub`, `email`,
 `name`, `given_name` and `family_name` are rewritten to long WS-\* URIs before your code sees them, and
 `User.FindFirst("sub")` returns `null`. The custom claims — `permissions`, `roles`, `org_perm`, `sid`,
-`locale`, `timezone`, `theme` — are not in the standard map and survive either way.
-*In code:* `Auth/Auth_API/Program.cs:725-726`; the SDK's options block is `ServiceCollectionExtensions.cs:182-209`.
+`locale`, `timezone`, `theme`, `act` — are not in the standard map and survive either way.
+*In code:* `Auth/Auth_API/Program.cs:725-726`; the SDK's options block is `ServiceCollectionExtensions.cs:182-212`.
 
 **What to do:** set the option yourself, on the same named options the SDK already configured, in a
 separate call placed **after** `AddAuthSystemAuthentication`. Configuration callbacks for one named
@@ -1650,6 +1653,7 @@ names defined in `Auth/Auth.Domain/Constants/JwtClaimNames.cs`.
 | `org_id` | on application tokens, when the user holds this application's permissions in exactly one organization | That organization's id, a GUID as a string |
 | `org_name` | with `org_id`, never alone | That organization's name: text a user typed, so encode it on output and never treat it as verified |
 | `scope` | on application tokens (issued through `/auth/authorize`) | The granted scopes as **one** space-separated string, e.g. `openid profile email` — not one claim per scope, and not a permission |
+| `act` | only on a token the [token-exchange grant](#the-token-exchange-grant) issued, never on the person's own | `{"sub": "<code>"}`, one claim whose value is a JSON object: the application whose server acts for the person ([delegated access](#delegated-access-one-application-acting-for-its-users-in-another)). Read it with `User.IsDelegated()` and `User.GetActor()`; refuse an endpoint to it with `[DenyDelegated]` ([6G](#6g-endpoints-an-actor-must-never-reach)) |
 | `iss`, `aud`, `exp`, `nbf` | always | Issuer, audience, expiry and not-before |
 
 **`permissions` is application-wide authority. `org_perm` is authority inside one organization.**
@@ -2012,6 +2016,99 @@ public class DataController : ControllerBase
 }
 ```
 
+### 6G. Endpoints an actor must never reach
+
+Once your application is opened to an actor ([delegated access](#delegated-access-one-application-acting-for-its-users-in-another)),
+the actor's server calls it with a token the [token-exchange grant](#the-token-exchange-grant) issued for
+one of your users: your audience, that person's own roles and permissions here, and an `act` claim naming
+the actor. `[RequirePermission]` alone therefore lets the actor do everything the person may do. Mark with
+`[DenyDelegated]` (SDK 2.3) every endpoint that must never run through an actor, whatever the person may
+do there.
+
+**Mark these first: every endpoint that hands the caller a credential or a session** (an API key, a
+personal access token, an app password, a cookie sign-in) **or that changes how the account signs in or
+is recovered** (the sign-in email, the password, two-step verification, a recovery contact). Left
+unmarked, one of them lets an actor trade its delegated token for a credential of its own that carries no
+`act`: from then on none of your marks sees it as an actor, and closing your application to the actor
+does not take that credential back.
+
+```csharp
+using Auth.Sdk.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+[ApiController]
+[Route("api/orders")]
+public class OrdersController : ControllerBase
+{
+    [HttpGet]
+    [RequirePermission("crm:orders:read")]
+    public IActionResult List() => Ok();            // the person, or an actor for them
+
+    [HttpDelete("{id:guid}")]
+    [RequirePermission("crm:orders:delete")]
+    [DenyDelegated]
+    public IActionResult Delete(Guid id) => NoContent(); // the person only
+}
+
+// Every action of a controller.
+[ApiController]
+[Route("api/billing")]
+[DenyDelegated]
+public class BillingController : ControllerBase { /* … */ }
+
+// Minimal APIs: one endpoint, or a whole route group.
+app.MapPost("/api/export", [DenyDelegated] () => Results.Accepted());
+app.MapGroup("/api/admin").RequireAuthorization(new DenyDelegatedAttribute());
+```
+
+What it does:
+
+- **A caller with an `act` claim gets `403`**, whatever the claim's value: the same answer as a missing
+  permission, with no body and no header added. The person's own token passes, with whatever else the
+  endpoint requires. With `[RequirePermission]` on the same endpoint both must pass.
+- **No token gets `401`.** `[DenyDelegated]` is an `[Authorize]` too: your default policy applies.
+  `[AllowAnonymous]` switches it off, as it switches off every `[Authorize]`.
+- **It needs no registration** beyond `AddAuthorization()`: its requirement handles itself. Inbound claim
+  mapping on or off makes no difference: `act` keeps its name. **If your host rebuilds the principal**
+  (an `IClaimsTransformation`, a `JwtBearerEvents.OnTokenValidated` that replaces it, a claim filter),
+  carry `act` over: a principal without it is not delegated, and the attribute lets it through.
+- **Where it is enforced.** ASP.NET Core's authorization middleware enforces it, under endpoint routing:
+  on controllers and their actions, minimal-API endpoints and route groups. Where ASP.NET Core
+  authorizes from `[Authorize]` data alone (a SignalR hub method, a Blazor component, MVC with endpoint
+  routing turned off) only its `[Authorize]` half applies, and a delegated caller passes: refuse there in
+  code, with `User.IsDelegated()`. On a Razor Page, put it on the `PageModel` class: ASP.NET Core does
+  not apply authorization attributes placed on a page handler method (`OnGet`, `OnPost`).
+- **A refusal is logged** at Information with the endpoint and the actor's code, never the token. An
+  `IAuthorizationMiddlewareResultHandler` of yours can tell it from a missing permission: its failure
+  reason's `Handler` is a `DenyDelegatedRequirement`.
+
+To tell the two kinds of call apart in your own code, for example to label an audit record:
+
+```csharp
+using Auth.Sdk.Authorization;
+
+if (User.IsDelegated())               // any act claim, whatever its value
+{
+    var actor = User.GetActor();      // the acting application's code, or null
+}
+```
+
+`GetActor()` names the actor only when `act` is a JSON object whose `sub` is a string, the shape the
+AuthSystem writes; decide whether a call is delegated with `IsDelegated()`, never with `GetActor()`.
+
+**It is opt-in, endpoint by endpoint.** An endpoint you did not mark stays reachable by an actor, within
+the person's own permissions; an unmarked credential or sign-in endpoint lets it keep access after it is
+closed out (see the start of this section). There is no "refuse every actor unless allowed" mode: an application is
+closed to every actor until an administrator opens it on its **Delegated access** tab, and a whole API is
+refused by marking its controllers or its route group.
+
+**Upgrade before you open.** An application on SDK 2.2 or earlier, or one that does not use the SDK,
+accepts a delegated token as the person's own unless its own code reads `act`. Build against SDK 2.3.0
+or later, mark the endpoints, deploy, and only then open the application to an actor. Without the SDK,
+read `act` yourself ([Integrating without .NET](#integrating-without-net)).
+*In code:* `Auth/Auth.Sdk/Authorization/DenyDelegatedAttribute.cs`,
+`Auth/Auth.Sdk/Authorization/DelegationClaims.cs`.
+
 ---
 
 ## Calling the auth server from your own code
@@ -2364,7 +2461,10 @@ receives them.
 that no revocation reaches — the token itself, its session, the person's sign-out of everything — or for a
 refresh token of your application that is neither revoked nor expired. Every other token, a platform token
 included, is `{"active": false}`. The answer for an access token carries what the token itself carries
-(`sub`, `scope`, `roles`, `permissions`, `exp`, …), nothing read from the user's record. Use it when
+(`sub`, `scope`, `roles`, `permissions`, `exp`, …), nothing read from the user's record; for a token the
+[token-exchange grant](#the-token-exchange-grant) issued, that includes `act`, `{"sub": "<the acting
+application's code>"}` (SDK 2.3: `TokenIntrospectionResult.Act`, null for the person's own token;
+`Act.Sub` names the actor). Use it when
 you must know before the token expires that the person signed out. For a refresh token, `active` means
 only "not revoked, not expired": the refresh grant checks more (the person's access to your application,
 and an ended sign-in session where sessions end together), so it can still refuse a token introspection
@@ -3104,7 +3204,11 @@ does over the wire is standard.
    `/.well-known/jwks.json`, cache the keys for an hour at most (fetch again at once when a token names a
    `kid` you do not hold, and keep no fallback to an older set), and verify the signature, the `iss` claim,
    the `aud` claim and the expiry. Read authorization out of the `permissions` and `roles` claims as described in the
-   [claims reference](#claims-reference).
+   [claims reference](#claims-reference). A token that carries an `act` claim, whatever its value, was
+   issued to another application acting for the person ([delegated access](#delegated-access-one-application-acting-for-its-users-in-another)):
+   refuse it at every endpoint that must never run for an actor, and tell the calls you accept apart
+   from the person's own wherever you record who did what (what `[DenyDelegated]` and `IsDelegated()` do
+   for .NET, [6G](#6g-endpoints-an-actor-must-never-reach)).
 3. **Read the user's profile** from `GET /api/v1/auth/userinfo` with the user's access token in the
    `Authorization` header: see [UserInfo](#reading-the-users-profile-userinfo).
 4. **Validate API keys and webhook keys, and introspect your own tokens, as your server:** get a machine
