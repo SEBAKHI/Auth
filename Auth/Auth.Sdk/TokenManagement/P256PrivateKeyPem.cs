@@ -84,7 +84,7 @@ internal static class P256PrivateKeyPem
             if (isPkcs8 || label.SequenceEqual(EcPrivateKeyLabel))
             {
                 var parameters = Decode(remaining[fields.Base64Data], fields.DecodedDataLength, isPkcs8);
-                if (false && HoldsAPrivateKey(rest)) // BREAK-F2
+                if (HoldsAPrivateKey(rest))
                 {
                     CryptographicOperations.ZeroMemory(parameters.D);
                     throw new InvalidDataException("The text holds more than one private key.");
