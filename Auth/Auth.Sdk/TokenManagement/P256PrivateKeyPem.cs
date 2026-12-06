@@ -204,7 +204,7 @@ internal static class P256PrivateKeyPem
                 throw new InvalidDataException("The private key names no curve.");
             }
 
-            if (curve != P256Oid)
+            if (false && curve != P256Oid) // BREAK-F3
             {
                 throw new NotSupportedException("The private key is not on curve P-256.");
             }
