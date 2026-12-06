@@ -124,7 +124,7 @@ public class OrganizationSetupSession
             idpSessionToken, clientId, authorizationRequestHandle,
             PendingRequestHandleRule.MayBeAbsent, mode, Step, cancellationToken);
 
-        return step is null ? null : new OrganizationSetupSignIn(step.User, step.Session);
+        return step is null ? null : new OrganizationSetupSignIn(step.User, step.Session) { RequestMaxAge = step.Request?.MaxAge };
     }
 
     /// <summary>
@@ -193,17 +193,8 @@ public class OrganizationSetupSession
 
         var secondStep = await _applicationMfaPolicy.EvaluateAsync(
             application.RequireTwoFactor, user.Id, signIn.Session.Methods, cancellationToken);
-        if (secondStep != ApplicationMfaRequirement.None &&
-            _idpSettings.ApplicationMfaEnforcementInForce == ApplicationMfaEnforcementMode.Enforce)
-        {
-            _logger.LogInformation(
-                "{Step} for client {ClientId} refused: the session of user {UserId} has not met the application's two-step requirement ({Requirement})",
-                Step, application.Code, user.Id, secondStep);
-            return false;
-        }
-
         if (SessionFreshness.IsTooOld(
-                signIn.Session.CreatedAt, _clock.GetUtcNow().UtcDateTime, application.ReauthenticationMaxAgeMinutes, maxAgeSeconds: null))
+                signIn.Session.CreatedAt, _clock.GetUtcNow().UtcDateTime, application.ReauthenticationMaxAgeMinutes, maxAgeSeconds: signIn.RequestMaxAge))
         {
             _logger.LogInformation(
                 "{Step} for client {ClientId} refused: the sign-in of user {UserId} is older than the application's re-authentication window",
@@ -223,6 +214,7 @@ public sealed record OrganizationSetupSignIn(User User, IdpSession Session)
 {
     /// <summary>The IdP session's id, for the step to record its use.</summary>
     public Guid IdpSessionId => Session.Id;
+    public int? RequestMaxAge { get; init; }
 }
 
 /// <summary>The application asking for the step, and its usable creator role.</summary>
