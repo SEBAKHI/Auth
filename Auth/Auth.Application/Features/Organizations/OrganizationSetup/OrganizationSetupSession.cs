@@ -74,13 +74,16 @@ public class OrganizationSetupSession
     }
 
     /// <summary>
-    /// The user the IdP session cookie belongs to, when the session is valid, the
-    /// account may still sign in, and the sign-in still answers the page's stored
-    /// request; null otherwise (the caller answers 401).
+    /// The user the IdP session cookie belongs to, and the IdP session they were
+    /// resolved from, when the session is valid, the account may still sign in,
+    /// and the sign-in still answers the page's stored request; null otherwise
+    /// (the caller answers 401). The session is what the application's demands
+    /// read (<see cref="MeetsApplicationDemandsAsync"/>), and what the step
+    /// records a use of once it will run.
     /// </summary>
     /// <remarks>
     /// The session check alone: it applies none of the application's demands. An endpoint
-    /// resolves <see cref="ResolveSignInAsync"/>, then <see cref="ResolveContextAsync"/>, then
+    /// resolves this, then <see cref="ResolveContextAsync"/>, then
     /// <see cref="MeetsApplicationDemandsAsync"/>, before it answers or writes anything about
     /// the person (OI-301).
     /// </remarks>
@@ -99,20 +102,6 @@ public class OrganizationSetupSession
     /// a session gone idle answers nothing.
     /// </param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
-    public async Task<User?> ResolveUserAsync(
-        string? idpSessionToken,
-        string? clientId,
-        string? authorizationRequestHandle,
-        IdpSessionReadMode mode,
-        CancellationToken cancellationToken) =>
-        (await ResolveSignInAsync(idpSessionToken, clientId, authorizationRequestHandle, mode, cancellationToken))?.User;
-
-    /// <summary>
-    /// As <see cref="ResolveUserAsync"/>, with the IdP session the user was
-    /// resolved from: what the application's demands read
-    /// (<see cref="MeetsApplicationDemandsAsync"/>), and what the step records
-    /// a use of once it will run.
-    /// </summary>
     public async Task<OrganizationSetupSignIn?> ResolveSignInAsync(
         string? idpSessionToken,
         string? clientId,

@@ -83,8 +83,7 @@ public class PendingAuthorizationSignIn
 
     /// <summary>
     /// For a step that logs under its own category: the organization step builds its check from
-    /// the dependencies it already takes, so its constructor, and the tests that call it, stay as
-    /// they were.
+    /// the dependencies it already takes, so its log lines keep the step's category.
     /// </summary>
     internal PendingAuthorizationSignIn(
         IIdpSessionReader idpSessionReader,

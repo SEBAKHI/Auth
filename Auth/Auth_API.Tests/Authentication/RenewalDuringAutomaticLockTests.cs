@@ -132,7 +132,7 @@ public class RenewalDuringAutomaticLockTests
             TimeProvider.System,
             new Mock<Microsoft.Extensions.Logging.ILogger<OrganizationSetupSession>>().Object);
 
-        var found = await session.ResolveUserAsync(
+        var found = await session.ResolveSignInAsync(
             "idp-token", clientId: null, authorizationRequestHandle: null, IdpSessionReadMode.Use, CancellationToken.None);
 
         (found is not null).Should().Be(resolved);
