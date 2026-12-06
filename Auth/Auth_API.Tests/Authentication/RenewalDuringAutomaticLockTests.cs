@@ -126,12 +126,13 @@ public class RenewalDuringAutomaticLockTests
         var session = new OrganizationSetupSession(
             TestIdpSessions.Reader(sessions, keys), keys, users.Object, new Mock<IApplicationRepository>().Object,
             new OrganizationCreatorRoleCheck(new ApplicationRoleUsabilityCheck(new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
+            new Mock<IApplicationMfaPolicy>().Object,
             new Mock<IAuthorizationRequestRepository>().Object,
             TestHelpers.CreateOptions(new IdentityProviderSettings()),
             TimeProvider.System,
             new Mock<Microsoft.Extensions.Logging.ILogger<OrganizationSetupSession>>().Object);
 
-        var found = await session.ResolveUserAsync(
+        var found = await session.ResolveSignInAsync(
             "idp-token", clientId: null, authorizationRequestHandle: null, IdpSessionReadMode.Use, CancellationToken.None);
 
         (found is not null).Should().Be(resolved);

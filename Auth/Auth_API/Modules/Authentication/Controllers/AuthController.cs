@@ -1001,6 +1001,10 @@ public class AuthController : ApiController
     /// <c>authRequest</c> is a well-formed handle (OI-150), a handle that names no
     /// live request of this application, and, for a stored request that demanded
     /// a fresh sign-in, a sign-in made before it or older than the finish window.
+    /// So is, with or without a handle, a session that does not meet the
+    /// application's demands (OI-301): its two-step requirement under
+    /// <c>Enforce</c>, or its re-authentication window. Those are checked before
+    /// the email or the organizations are read.
     /// </remarks>
     [HttpGet("organization-setup")]
     [AllowAnonymous]
@@ -1134,8 +1138,8 @@ public class AuthController : ApiController
     /// The cookie is the credential, so the first-party Origin barrier guards it
     /// against a page on a sibling site, and its SameSite=Lax setting against a
     /// cross-site one, as for the sign-out confirmation. It obeys the same
-    /// <c>authRequest</c> rules as the state above (OI-150): where they refuse,
-    /// 401 and nothing is written.
+    /// <c>authRequest</c> rules and the same application demands as the state
+    /// above (OI-150, OI-301): where they refuse, 401 and nothing is written.
     /// </remarks>
     [HttpPost("organization-setup")]
     [AllowAnonymous]

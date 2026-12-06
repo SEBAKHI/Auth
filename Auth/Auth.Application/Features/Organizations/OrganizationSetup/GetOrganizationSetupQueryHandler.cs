@@ -33,20 +33,29 @@ public class GetOrganizationSetupQueryHandler
     {
         // A query: reading the session writes nothing, not even the end of one
         // found idle (OI-154). The step that follows uses it.
-        var user = await _setupSession.ResolveUserAsync(
+        var signIn = await _setupSession.ResolveSignInAsync(
             request.IdpSessionToken, request.ClientId, request.AuthorizationRequestHandle,
             IdpSessionReadMode.Inspect, cancellationToken);
-        if (user is null)
+        if (signIn is null)
         {
             return OrganizationSetupStateResult.SignIn;
         }
 
-        var context = await _setupSession.ResolveContextAsync(
-            user, request.ClientId, requireConfirmedEmail: false, cancellationToken);
+        var context = await _setupSession.ResolveContextAsync(request.ClientId, cancellationToken);
         if (context.IsError)
         {
             return context.Errors;
         }
+
+        // The application's demands on the session (OI-301), before anything about the
+        // person is answered: a session authorize would send back to sign in learns
+        // neither the email nor the organizations.
+        if (!await _setupSession.MeetsApplicationDemandsAsync(signIn, context.Value.Application, cancellationToken))
+        {
+            return OrganizationSetupStateResult.SignIn;
+        }
+
+        var user = signIn.User;
 
         var limit = _settings.MaxSelfServiceOrganizationsPerUser;
 
