@@ -438,8 +438,8 @@ public sealed class DelegatedTokenAtAnSdkApplicationTests : IDisposable
             .RequireAuthorization();
 
         endpoints.MapGet("/minimal/denied", [DenyDelegated] () => "ok");
-        endpoints.MapGet("/minimal/required", () => "ok").RequireAuthorization(new DenyDelegatedAttribute());
-        endpoints.MapGroup("/minimal/group").RequireAuthorization(new DenyDelegatedAttribute()).MapGet("/item", () => "ok");
+        endpoints.MapGet("/minimal/required", () => "ok").WithMetadata(new DenyDelegatedAttribute()); // DELIBERATE BREAK B3 (compile only)
+        endpoints.MapGroup("/minimal/group").WithMetadata(new DenyDelegatedAttribute()).MapGet("/item", () => "ok"); // DELIBERATE BREAK B3 (compile only)
     }
 
     public sealed record WhoAmI(bool Delegated, string? Actor, bool SubUnderItsOwnName, bool ActUnderItsOwnName);

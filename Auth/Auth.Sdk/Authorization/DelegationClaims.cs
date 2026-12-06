@@ -43,7 +43,7 @@ public static class DelegationClaims
     public static bool IsDelegated(this ClaimsPrincipal principal)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        return principal.HasClaim(IsActorClaim);
+        return principal.HasClaim(claim => IsActorClaim(claim) && claim.ValueType == JsonValueType); // DELIBERATE BREAK B2
     }
 
     /// <summary>

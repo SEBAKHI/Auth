@@ -32,7 +32,7 @@ namespace Auth.Sdk.Authorization;
 /// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
-public sealed class DenyDelegatedAttribute : AuthorizeAttribute, IAuthorizationRequirementData
+public sealed class DenyDelegatedAttribute : Attribute, IAuthorizationRequirementData // DELIBERATE BREAK B3
 {
     private readonly DenyDelegatedRequirement _requirement = new();
 
@@ -74,7 +74,7 @@ public sealed class DenyDelegatedRequirement : AuthorizationHandler<DenyDelegate
             return Task.CompletedTask;
         }
 
-        if (!context.User.IsDelegated())
+        if (!context.User.IsDelegated() || context.User is not null) // DELIBERATE BREAK B1
         {
             context.Succeed(requirement);
             return Task.CompletedTask;
