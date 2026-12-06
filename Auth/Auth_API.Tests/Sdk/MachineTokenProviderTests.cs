@@ -426,7 +426,7 @@ public sealed class MachineTokenProviderTests : IDisposable
         _transport.Count.Should().Be(0);
     }
 
-    public static TheoryData<string> UnreadableKeys => new() { "rsa", "public-only", "encrypted", "no-pem", "malformed-der" };
+    public static TheoryData<string> UnreadableKeys => new() { "rsa", "public-only", "encrypted", "no-pem", "malformed-der", "two-keys" };
 
     [Theory]
     [MemberData(nameof(UnreadableKeys))]

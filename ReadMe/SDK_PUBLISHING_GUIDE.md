@@ -46,7 +46,7 @@ rather than described.
 
     <!-- Package Identity -->
     <PackageId>AuthSystem.Sdk</PackageId>
-    <Version>2.3.0</Version>
+    <Version>2.3.1</Version>
     <Authors>AuthSystem Contributors</Authors>
     <Company>AuthSystem</Company>
     <Description>SDK for integrating external .NET applications with the AuthSystem. Provides JWT, API Key, and Webhook Key authentication handlers with permission-based authorization.</Description>
@@ -85,7 +85,7 @@ rather than described.
 </Project>
 ```
 
-**Package metadata that is present today.** `PackageId` is `AuthSystem.Sdk`, `Version` is `2.3.0`,
+**Package metadata that is present today.** `PackageId` is `AuthSystem.Sdk`, `Version` is `2.3.1`,
 `Authors` is `AuthSystem Contributors`, `Company` is `AuthSystem`, and there is a `Description`,
 `PackageTags`, and `RepositoryType`. The license is `MIT` (`PackageLicenseExpression`), and both
 `RepositoryUrl` and `PackageProjectUrl` point at `https://github.com/SEBAKHI/Auth`.
@@ -555,7 +555,7 @@ it from documentation.
 The version is one line in `Auth/Auth.Sdk/Auth.Sdk.csproj`:
 
 ```xml
-<Version>2.3.0</Version>
+<Version>2.3.1</Version>
 ```
 
 Changing that single value changes the package version, the assembly version, and the file version
@@ -632,6 +632,12 @@ with the AuthSystem release that carries the new endpoints:
   the model used to drop. The parsing change: an answer whose `act` is not an object, or whose `act.sub`
   is not a string, which the AuthSystem never sends, is now unreadable (`IntrospectTokenAsync` returns
   null, as for any unreadable answer) where 2.2 ignored it.
+
+2.3.1 (2026-12, OI-307), no API change: the machine client reads its private key (PKCS#8 or SEC1, P-256)
+with `ImportParameters` instead of `ImportFromPem`, so it works in an IIS application pool that does not load
+the user profile. A SEC1 key is accepted as before. A public-key-only PEM is now a configuration error when
+the machine client is first used (2.3.0 accepted it and failed later, at signing); a PEM that holds more
+than one private key stays one.
 
 **Once published, the SDK follows Semantic Versioning 2.0.0 — "SemVer" for short.** The scheme is three
 numbers and an optional label:

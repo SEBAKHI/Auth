@@ -20,8 +20,8 @@ namespace Auth.Sdk.TokenManagement;
 /// </para>
 /// <para>
 /// A key on another elliptic curve is refused with <see cref="NotSupportedException"/>; anything
-/// else that is not a readable P-256 private key (no such PEM block, an encrypted or a public-only
-/// key, an RSA key, malformed ASN.1 or Base64) with <see cref="InvalidDataException"/>,
+/// else that is not a readable P-256 private key (no such PEM block, more than one private key, an
+/// encrypted or a public-only key, an RSA key, malformed ASN.1 or Base64) with <see cref="InvalidDataException"/>,
 /// <see cref="AsnContentException"/> or <see cref="CryptographicException"/>. No message carries key
 /// bytes. The decoded buffers this class owns are zeroed before it returns.
 /// </para>
@@ -30,6 +30,7 @@ internal static class P256PrivateKeyPem
 {
     private const string PrivateKeyLabel = "PRIVATE KEY";
     private const string EcPrivateKeyLabel = "EC PRIVATE KEY";
+    private const string EncryptedPrivateKeyLabel = "ENCRYPTED PRIVATE KEY";
     private const string EcPublicKeyOid = "1.2.840.10045.2.1";
     private const string P256Oid = "1.2.840.10045.3.1.7";
     private const int FieldBytes = 32;
@@ -38,8 +39,8 @@ internal static class P256PrivateKeyPem
     private static readonly Asn1Tag PublicKeyTag = new(TagClass.ContextSpecific, 1, isConstructed: true);
 
     /// <summary>
-    /// Reads the first <c>PRIVATE KEY</c> or <c>EC PRIVATE KEY</c> block of <paramref name="pem"/>,
-    /// skipping any other block before it (an <c>EC PARAMETERS</c> block, as openssl writes it).
+    /// Reads the one <c>PRIVATE KEY</c> or <c>EC PRIVATE KEY</c> block of <paramref name="pem"/>,
+    /// ignoring blocks of other kinds (an <c>EC PARAMETERS</c> block, as openssl writes it).
     /// </summary>
     /// <returns>A new key the caller owns and disposes.</returns>
     public static ECDsa Read(string pem)
@@ -65,35 +66,71 @@ internal static class P256PrivateKeyPem
         }
     }
 
+    // Like ImportFromPem: the text holds exactly one private key, and it is not encrypted. Other
+    // blocks (EC PARAMETERS, PUBLIC KEY, CERTIFICATE) are ignored.
     private static ECParameters ReadParameters(string pem)
     {
         var remaining = pem.AsSpan();
         while (PemEncoding.TryFind(remaining, out var fields))
         {
             var label = remaining[fields.Label];
+            var rest = remaining[fields.Location.End..];
+            if (label.SequenceEqual(EncryptedPrivateKeyLabel))
+            {
+                throw new InvalidDataException("The private key is encrypted.");
+            }
+
             var isPkcs8 = label.SequenceEqual(PrivateKeyLabel);
             if (isPkcs8 || label.SequenceEqual(EcPrivateKeyLabel))
             {
-                var der = new byte[fields.DecodedDataLength];
-                try
+                var parameters = Decode(remaining[fields.Base64Data], fields.DecodedDataLength, isPkcs8);
+                if (HoldsAPrivateKey(rest))
                 {
-                    if (!Convert.TryFromBase64Chars(remaining[fields.Base64Data], der, out var written) || written != der.Length)
-                    {
-                        throw new InvalidDataException("The private key's PEM block is not valid Base64.");
-                    }
+                    CryptographicOperations.ZeroMemory(parameters.D);
+                    throw new InvalidDataException("The text holds more than one private key.");
+                }
 
-                    return isPkcs8 ? FromPkcs8(der) : FromSec1(der, curveFromPkcs8: null);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(der);
-                }
+                return parameters;
             }
 
-            remaining = remaining[fields.Location.End..];
+            remaining = rest;
         }
 
         throw new InvalidDataException("The text holds no \"PRIVATE KEY\" or \"EC PRIVATE KEY\" PEM block.");
+    }
+
+    private static ECParameters Decode(ReadOnlySpan<char> base64, int length, bool isPkcs8)
+    {
+        var der = new byte[length];
+        try
+        {
+            if (!Convert.TryFromBase64Chars(base64, der, out var written) || written != der.Length)
+            {
+                throw new InvalidDataException("The private key's PEM block is not valid Base64.");
+            }
+
+            return isPkcs8 ? FromPkcs8(der) : FromSec1(der, curveFromPkcs8: null);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(der);
+        }
+    }
+
+    private static bool HoldsAPrivateKey(ReadOnlySpan<char> text)
+    {
+        while (PemEncoding.TryFind(text, out var fields))
+        {
+            var label = text[fields.Label];
+            if (label.SequenceEqual(PrivateKeyLabel) || label.SequenceEqual(EcPrivateKeyLabel) || label.SequenceEqual(EncryptedPrivateKeyLabel))
+            {
+                return true;
+            }
+
+            text = text[fields.Location.End..];
+        }
+
+        return false;
     }
 
     // Decoded as BER, as .NET's own PKCS#8 and SEC1 readers do; DER is a subset of it.

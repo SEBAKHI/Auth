@@ -18,6 +18,7 @@ public sealed class P256PrivateKeyPemTests
     private const string EcPublicKeyOid = "1.2.840.10045.2.1";
     private const string P256Oid = "1.2.840.10045.3.1.7";
     private const string P384Oid = "1.3.132.0.34";
+    private const string Secp256k1Oid = "1.3.132.0.10";
 
     /// <summary>The DER of the P-256 named-curve OID, as openssl writes it in an EC PARAMETERS block.</summary>
     private const string OpensslParametersBlock = "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n";
@@ -25,13 +26,6 @@ public sealed class P256PrivateKeyPemTests
     private static readonly byte[] Data = Encoding.UTF8.GetBytes("machine assertion signing input");
 
     // --- T1: no profile-bound import anywhere in the SDK ---
-
-    /// <summary>
-    /// The imports that go to CNG's PEM or PKCS#8 import on Windows, and so need the user profile.
-    /// Matched by name on every method the SDK assembly references, so comments and strings do not count.
-    /// </summary>
-    private static readonly string[] ProfileBoundImports =
-        ["ImportFromPem", "ImportFromEncryptedPem", "ImportPkcs8PrivateKey", "ImportEncryptedPkcs8PrivateKey", "ImportECPrivateKey"];
 
     [Fact]
     public void TheSdkAssembly_ReferencesNoProfileBoundKeyImport()
@@ -49,7 +43,10 @@ public sealed class P256PrivateKeyPemTests
         // The scan sees the SDK's calls: it has methods to look at, and it finds the import the reader does use.
         referenced.Should().NotBeEmpty();
         referenced.Should().Contain(nameof(ECAlgorithm.ImportParameters));
-        referenced.Should().NotContain(name => ProfileBoundImports.Contains(name));
+        // An allow-list: ImportFromPem, the PKCS#8 imports, ImportECPrivateKey and CngKey.Import all start
+        // with "Import", and every one of them but ImportParameters can reach the profile-bound import.
+        referenced.Where(name => name.StartsWith("Import", StringComparison.Ordinal)).Distinct()
+            .Should().Equal(nameof(ECAlgorithm.ImportParameters));
     }
 
     // --- T2: the console's own keys, as PKCS#8 and as SEC1 ---
@@ -127,10 +124,23 @@ public sealed class P256PrivateKeyPemTests
         FluentActions.Invoking(() => P256PrivateKeyPem.Read(p384.ExportECPrivateKeyPem())).Should().Throw<NotSupportedException>();
     }
 
+    [Fact]
+    public void Read_A256BitKeyOnAnotherCurve_WithoutItsPublicPoint_IsRefusedAsAnotherCurve()
+    {
+        // secp256k1: its 32-byte scalar passes the length check, so only the curve check refuses it.
+        var d = RandomNumberGenerator.GetBytes(32);
+        d[0] = 0x01;
+
+        FluentActions.Invoking(() => P256PrivateKeyPem.Read(Pem("EC PRIVATE KEY", Sec1(d, Secp256k1Oid, point: null))))
+            .Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => P256PrivateKeyPem.Read(Pem("PRIVATE KEY", Pkcs8(Secp256k1Oid, Sec1(d, curve: null, point: null)))))
+            .Should().Throw<NotSupportedException>();
+    }
+
     public static TheoryData<string> Unreadable => new()
     {
         "rsa", "public-only", "encrypted", "no-pem", "malformed-der", "sec1-without-curve",
-        "two-curves", "sec1-version-2", "scalar-too-long", "pkcs8-version-2",
+        "two-curves", "sec1-version-2", "scalar-too-long", "pkcs8-version-2", "two-keys", "encrypted-then-plain",
     };
 
     [Theory]
@@ -172,6 +182,14 @@ public sealed class P256PrivateKeyPemTests
                 return Pem("EC PRIVATE KEY", Sec1(d, P256Oid, point: null, version: 2));
             case "scalar-too-long":
                 return Pem("EC PRIVATE KEY", Sec1([1, .. d], P256Oid, point: null));
+            case "two-keys":
+                using (var other = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+                {
+                    return p256.ExportPkcs8PrivateKeyPem() + "\n" + other.ExportPkcs8PrivateKeyPem();
+                }
+
+            case "encrypted-then-plain":
+                return UnreadablePem("encrypted") + "\n" + p256.ExportPkcs8PrivateKeyPem();
             case "pkcs8-version-2":
                 return Pem("PRIVATE KEY", Pkcs8(P256Oid, Sec1(d, curve: null, point: null), version: 2));
             default:
