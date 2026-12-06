@@ -1,4 +1,3 @@
-using System.Formats.Asn1;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -275,20 +274,25 @@ public sealed class MachineTokenProvider : IMachineTokenProvider, IDisposable
                 "The machine client needs AuthSystemOptions.ClientId, MachineKeyId, MachinePrivateKeyPem, BaseUrl and Issuer.");
         }
 
-        // Read without ImportFromPem: see P256PrivateKeyPem (OI-307). The reader sets the curve to
-        // P-256 itself, so no curve check follows it.
-        ECDsa ecdsa;
+        var ecdsa = ECDsa.Create();
         try
         {
-            ecdsa = P256PrivateKeyPem.Read(_options.MachinePrivateKeyPem!);
+            ecdsa.ImportFromPem(_options.MachinePrivateKeyPem);
+            var curve = ecdsa.ExportParameters(includePrivateParameters: false).Curve;
+            if (ecdsa.KeySize != 256 || curve.Oid?.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
+            {
+                throw new InvalidOperationException("The machine private key must be a P-256 key.");
+            }
         }
-        catch (NotSupportedException ex)
+        catch (Exception ex) when (ex is ArgumentException or CryptographicException)
         {
-            throw new InvalidOperationException("The machine private key must be a P-256 key.", ex);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or AsnContentException or ArgumentException or CryptographicException)
-        {
+            ecdsa.Dispose();
             throw new InvalidOperationException("MachinePrivateKeyPem is not a readable P-256 private key in PEM.", ex);
+        }
+        catch
+        {
+            ecdsa.Dispose();
+            throw;
         }
 
         _privateKey = ecdsa;
