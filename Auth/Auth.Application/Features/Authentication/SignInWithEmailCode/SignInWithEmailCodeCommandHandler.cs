@@ -210,7 +210,7 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
 
         var loginResponse = await _loginResponseBuilder.BuildAsync(
             user, request.IpAddress, request.UserAgent, request.DeviceId, methods,
-            passwordProven: false, cancellationToken, persistent: request.StaySignedIn);
+            passwordProven: false, cancellationToken, persistent: request.StaySignedIn, applicationId: null);
 
         if (loginResponse.IsError)
         {

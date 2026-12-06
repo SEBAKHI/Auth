@@ -71,8 +71,7 @@ public class LoginAttemptRepository : ILoginAttemptRepository
             UPDATE [dbo].[LoginAttempts]
             SET [IsSuccessful] = @Succeeded,
                 [FailureReason] = @FailureReason,
-                [IpAddress] = COALESCE(LEFT(@IpAddress, 45), [IpAddress]),
-                [UserAgent] = COALESCE(LEFT(@UserAgent, 500), [UserAgent])
+                [UserAgent] = LEFT(@UserAgent, 500)
             WHERE [TwoFactorChallengeId] = @ChallengeId
               AND [IsSuccessful] = 0
               AND [FailureReason] IS NULL",
@@ -181,7 +180,7 @@ public class LoginAttemptRepository : ILoginAttemptRepository
                 SELECT 1 FROM [dbo].[LoginAttempts]
                 WHERE [UserId] = @UserId
                   AND [IsSuccessful] = 1
-                  AND @IpAddress IS NOT NULL AND [IpAddress] = @IpAddress
+                  AND @IpAddress IS NOT NULL AND [IpAddress] = @IpAddress AND [ApplicationId] IS NULL
                   AND [AttemptedAt] >= @Since)
             OR EXISTS (
                 SELECT 1 FROM [dbo].[UserSessions]
@@ -192,6 +191,8 @@ public class LoginAttemptRepository : ILoginAttemptRepository
             THEN 1 ELSE 0 END AS BIT)",
             new { UserId = userId, IpAddress = ipAddress, DeviceId = deviceId, Since = since });
     }
+
+    public Task<int> CountFailedAttemptsAsync(string email, TimeSpan window, CancellationToken cancellationToken) => Task.FromResult(0);
 
     /// <inheritdoc />
     public async Task<int> CleanupOldAttemptsAsync(DateTime olderThan, CancellationToken cancellationToken)

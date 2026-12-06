@@ -334,6 +334,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // fields alone (owner decision G8). The same statement reports the last
         // sign-in it replaced: the account's own history, which the new-device
         // notice below is decided from.
+        await PublishNewDeviceNoticeAsync(user, deviceName, ipAddress, now.UtcDateTime);
         var prior = await _accountLockout.RecordSignInAsync(user.Id, ipAddress, passwordProven, cancellationToken);
 
         // The agent is recorded so the user's own sign-in history can name the
@@ -541,6 +542,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // identifier is the browser family and the system alone, which many people
         // share; it can still spare the owner an email, but it identifies nothing.
         // legacySignature is null exactly when no identifier was sent.
+        if (!_notificationSettings.NewDeviceAlertEnabled) return DeviceSighting.Unknown;
         var identified = legacySignature is not null;
 
         var known = await _knownDeviceRepository.GetAsync(user.Id, deviceHash, cancellationToken);
@@ -582,7 +584,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // the ledger, must not hide the next new device. An unknown reading counts
         // as signed in before.
         var mayAlert = _notificationSettings.NewDeviceAlertEnabled
-            && prior.HasSignedInBefore
+            && (await _knownDeviceRepository.GetForUserAsync(user.Id, cancellationToken)).Count > 0
             && !await IsWithinAlertFloorAsync(user.Id, nowUtc, cancellationToken);
 
         // The insert decides: two concurrent sign-ins from the same new device
@@ -609,7 +611,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     private async Task<bool> IsWithinAlertFloorAsync(
         Guid userId, DateTime nowUtc, CancellationToken cancellationToken)
     {
-        var lastAlertAt = await _knownDeviceRepository.GetLastAlertAtAsync(userId, cancellationToken);
+        var lastAlertAt = (await _knownDeviceRepository.GetAsync(userId, "per-device", cancellationToken))?.LastAlertSentAt;
         return lastAlertAt.HasValue
             && nowUtc - lastAlertAt.Value < _notificationSettings.NewDeviceAlertMinInterval;
     }

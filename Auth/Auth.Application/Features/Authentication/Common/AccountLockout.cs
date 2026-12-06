@@ -113,7 +113,7 @@ public sealed class AccountLockout : IAccountLockout
             userId, ipAddress, passwordProven, cancellationToken);
         ReportUnlock(recorded?.Transition, "a sign-in that proved the password");
 
-        return recorded?.Prior ?? PriorSignIn.Unknown;
+        return recorded?.Prior ?? PriorSignIn.Never;
     }
 
     /// <inheritdoc />

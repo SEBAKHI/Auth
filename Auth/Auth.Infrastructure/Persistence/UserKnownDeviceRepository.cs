@@ -182,14 +182,16 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         var updated = await connection.ExecuteAsync(@"
             UPDATE [dbo].[UserKnownDevices]
             SET [LastSeenAt] = @LastSeenAt,
-                [DeviceName] = COALESCE(@DeviceName, [DeviceName])
+                [DeviceName] = COALESCE(@DeviceName, [DeviceName]),
+                [LastAlertSentAt] = COALESCE(@LastAlertSentAt, [LastAlertSentAt])
             WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash",
             new
             {
                 device.UserId,
                 device.DeviceHash,
                 device.DeviceName,
-                device.LastSeenAt
+                device.LastSeenAt,
+                device.LastAlertSentAt
             });
 
         if (updated > 0)
@@ -223,9 +225,9 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
             // and report that this call did not discover the device.
             await connection.ExecuteAsync(@"
                 UPDATE [dbo].[UserKnownDevices]
-                SET [LastSeenAt] = @LastSeenAt
+                SET [LastSeenAt] = @LastSeenAt, [LastAlertSentAt] = @LastAlertSentAt
                 WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash",
-                new { device.UserId, device.DeviceHash, device.LastSeenAt });
+                new { device.UserId, device.DeviceHash, device.LastSeenAt, device.LastAlertSentAt });
 
             return false;
         }

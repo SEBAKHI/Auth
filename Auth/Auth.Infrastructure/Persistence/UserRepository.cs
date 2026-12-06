@@ -476,6 +476,7 @@ public class UserRepository : IUserRepository
                 [PhoneNumber] = @PhoneNumber,
                 [IsEmailConfirmed] = @IsEmailConfirmed,
                 [IsPhoneConfirmed] = @IsPhoneConfirmed,
+                [LastLoginUtc] = @LastLoginUtc,
                 [LastPasswordChangeUtc] = @LastPasswordChangeUtc,
                 [MustChangePassword] = @MustChangePassword,
                 [ProfileImageUrl] = @ProfileImageUrl,
@@ -862,7 +863,7 @@ public class UserRepository : IUserRepository
     /// lock statements have no reason to read it.
     /// </summary>
     private const string SignInTransitionOutput = LockTransitionOutput + @",
-                   deleted.[LastLoginUtc] AS PriorLastLoginUtc";
+                   inserted.[LastLoginUtc] AS PriorLastLoginUtc";
 
     /// <summary>
     /// The one SET clause that lifts an automatic lock and starts a new count,
