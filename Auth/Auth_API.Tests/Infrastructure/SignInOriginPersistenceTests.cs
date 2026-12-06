@@ -72,6 +72,25 @@ public class SignInOriginPersistenceTests
         db.LastCommand!.Parameters["UserAgent"].Should().Be(string.Empty);
     }
 
+    /// <summary>
+    /// REVIEW 199 F6: the address is the client's too (the first forwarded entry), and the
+    /// column holds 45 characters; uncut, a longer one failed the authorize at this insert.
+    /// Deliberate break: pass <c>code.IpAddress</c> as it came; red.
+    /// </summary>
+    [Fact]
+    public async Task CreateAsync_CutsAnOverLongAddressToTheColumn_RatherThanFailingTheAuthorize()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var code = AuthorizationCode.Create(
+            Guid.NewGuid(), Guid.NewGuid(), "h", "https://app.example.com/callback", "c",
+            TimeSpan.FromSeconds(60), new string('1', 60), ScopeSet.FromStored("openid"),
+            userAgent: ChromeOnWindows, deviceId: Device);
+
+        await new AuthorizationCodeRepository(db).CreateAsync(code, CancellationToken.None);
+
+        ((string)db.LastCommand!.Parameters["IpAddress"]!).Should().HaveLength(45);
+    }
+
     [Fact]
     public async Task CreateAsync_NeverSplitsASurrogatePairAtTheCut()
     {

@@ -4864,7 +4864,10 @@ previous sign-in. Five things change for the people who sign in:
   that is where the password was proven, and the failing-address figures count it there. The password
   step's address also stays on the two-step challenge for its own, shorter retention.
 * **A user agent longer than 500 characters, or an address longer than 45, is cut to its column** when
-  the sign-in row is written. Before, such a request failed with a server error and left no row.
+  the sign-in row (`LoginAttempts`), the single sign-on session (`IdpSessions`) and an application's
+  authorization code (`AuthorizationCodes`, whose agent was already cut) are written. Before, such a
+  request failed: a server error and no sign-in row, a sign-in without its single sign-on session, or
+  an application sign-in refused at the code.
 
 The delivery log also changes: dead-lettered rows are purged on the same schedule as delivered ones
 («How delivery actually works — the outbox», `AccountDeletion:OutboxRetentionDays`).

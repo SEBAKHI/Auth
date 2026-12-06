@@ -13,9 +13,10 @@ public class AuthorizationCodeRepository : IAuthorizationCodeRepository
 {
     private readonly IDbConnectionFactory _connectionFactory;
 
-    // The column widths of [UserAgent] and [DeviceId] in AuthorizationCodes.sql (OI-178).
-    // Both are client-supplied, and cut to fit rather than allowed to fail the authorize
-    // request that writes them.
+    // The column widths of [IpAddress], [UserAgent] and [DeviceId] in AuthorizationCodes.sql
+    // (OI-178; the address since REVIEW 199 F6). All three are client-supplied, and cut to
+    // fit rather than allowed to fail the authorize request that writes them.
+    private const int IpAddressMaxLength = 45;
     private const int UserAgentMaxLength = 500;
     private const int DeviceIdMaxLength = 64;
 
@@ -60,7 +61,7 @@ public class AuthorizationCodeRepository : IAuthorizationCodeRepository
                 code.ExpiresAt,
                 code.ConsumedAt,
                 code.CreatedAt,
-                code.IpAddress,
+                IpAddress = ColumnText.Truncate(code.IpAddress, IpAddressMaxLength),
                 code.Scope,
                 code.IdpSessionId,
                 // 1 for a code issued to a server-side redirect URI, NULL otherwise (OI-171).

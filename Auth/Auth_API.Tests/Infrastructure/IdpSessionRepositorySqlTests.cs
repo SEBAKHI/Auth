@@ -39,6 +39,25 @@ public class IdpSessionRepositorySqlTests
         command.Parameters["Id"].Should().Be(session.Id);
     }
 
+    /// <summary>
+    /// REVIEW 199 F6: the address and user agent are the client's, into columns of 45 and 500
+    /// characters. Uncut, a 600-character agent failed this insert, and the person signed in
+    /// without their single sign-on. Deliberate break: pass either as it came; red.
+    /// </summary>
+    [Fact]
+    public async Task CreateAsync_CutsTheAddressAndAgentToTheirColumns()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var session = IdpSession.Create(
+            Guid.NewGuid(), Guid.NewGuid(), "hash", false, TimeSpan.FromHours(10), Now,
+            new string('1', 60), new string('a', 600), AuthenticationMethods.Password);
+
+        await new IdpSessionRepository(db).CreateAsync(session, CancellationToken.None);
+
+        ((string)db.LastCommand!.Parameters["IpAddress"]!).Should().HaveLength(45);
+        ((string)db.LastCommand.Parameters["DeviceInfo"]!).Should().HaveLength(500);
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
