@@ -427,14 +427,14 @@ public class NewDeviceAlertTests
     }
 
     [Fact]
-    public async Task TheCodeExchange_StillRecordsAndAlerts_PendingDS252()
+    public async Task TheCodeExchange_RecordsTheDeviceAndDecidesTheAlert()
     {
-        // D-S25-2 (the owner's decision pending): the card would take the exchange out
-        // of the ledger, but since OI-178 it records the person's browser, and a
-        // sign-in cookie replayed from a browser of another family or system is told
-        // by this notice (ServerSideSignInOriginTests TA3); one replayed with the
-        // owner's own browser and system in its user agent is not. Today's behaviour
-        // is kept until decided.
+        // D-S25-2 (a), the owner's decision of 2026-12-06: the card would take the
+        // exchange out of the ledger, but since OI-178 it records the person's browser,
+        // and a sign-in cookie replayed from a browser of another family or system is
+        // told by this notice (ServerSideSignInOriginTests TA3); one replayed with the
+        // owner's own browser and system in its user agent is not. So the exchange
+        // keeps recording the device and deciding the notice, under PR A's rules.
         GivenDeviceIsUnknown();
 
         await Sign(applicationId: Guid.NewGuid());

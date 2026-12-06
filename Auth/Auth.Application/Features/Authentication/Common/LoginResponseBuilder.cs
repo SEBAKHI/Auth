@@ -355,8 +355,8 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // application's sign-in records the person's browser, so a sign-in cookie
         // replayed from a browser of another family or system to enter an
         // application raises this notice; one replayed with the owner's own
-        // browser and system in its user agent does not (D-S25-2, the owner's
-        // decision pending). The instant is the sign-in's own (auth_time), read once.
+        // browser and system in its user agent does not (D-S25-2 (a), the owner's
+        // decision of 2026-12-06). The instant is the sign-in's own (auth_time), read once.
         var sighting = await TrackDeviceAsync(
             user, deviceHash, legacySignature, deviceName, prior, now.UtcDateTime, cancellationToken);
 

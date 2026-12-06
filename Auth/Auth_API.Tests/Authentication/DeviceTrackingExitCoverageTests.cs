@@ -19,12 +19,12 @@ namespace Auth_API.Tests.Authentication;
 /// <c>RiskEvaluatorExitCoverageTests</c> when the evaluator joins.
 /// </para>
 /// <para>
-/// The code exchange reaches the same tracking: D-S25-2 (the owner's decision pending)
-/// keeps today's behaviour, under which a sign-in cookie replayed from a browser of
+/// The code exchange reaches the same tracking: D-S25-2 (a), the owner's decision of
+/// 2026-12-06, keeps it, under which a sign-in cookie replayed from a browser of
 /// another family or system to enter an application raises the notice
 /// (<c>ServerSideSignInOriginTests</c> TA3); one replayed with the owner's own browser and
 /// system in its user agent does not.
-/// <c>NewDeviceAlertTests.TheCodeExchange_StillRecordsAndAlerts_PendingDS252</c> holds
+/// <c>NewDeviceAlertTests.TheCodeExchange_RecordsTheDeviceAndDecidesTheAlert</c> holds
 /// the behaviour.
 /// </para>
 /// <para>
