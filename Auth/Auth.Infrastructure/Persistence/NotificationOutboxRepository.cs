@@ -14,6 +14,9 @@ namespace Auth.Infrastructure.Persistence;
 /// </summary>
 public class NotificationOutboxRepository : INotificationOutboxRepository
 {
+    /// <summary>Rows per statement of the retention sweep: below SQL Server's lock-escalation threshold.</summary>
+    internal const int SweepBatchSize = 4000;
+
     private static readonly IReadOnlyDictionary<string, string[]> SortColumns = SortSql.Map(
         ("typeCode", ["o.[NotificationTypeCode]"]),
         ("recipient", ["o.[Recipient]"]),
@@ -169,11 +172,26 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
 
         // Status 2 = Sent, by when it was sent; 4 = Dead, by when it was written (a
         // Dead row has no SentAt). The same window for every notification type.
-        return await connection.ExecuteAsync(@"
-            DELETE FROM [dbo].[NotificationOutbox]
-            WHERE ([Status] = 2 AND [SentAt] < @CutoffUtc)
-               OR ([Status] = 4 AND [CreatedAt] < @CutoffUtc)",
-            new { CutoffUtc = cutoffUtc });
+        //
+        // In batches below SQL Server's lock-escalation threshold (5,000 locks): the
+        // first sweep after Dead rows joined may meet a large backlog, and one
+        // statement over it would take a table lock that holds up every enqueue,
+        // a sign-in's own notice included.
+        var total = 0;
+        int deleted;
+        do
+        {
+            deleted = await connection.ExecuteAsync(new CommandDefinition(@"
+                DELETE TOP (@BatchSize) FROM [dbo].[NotificationOutbox]
+                WHERE ([Status] = 2 AND [SentAt] < @CutoffUtc)
+                   OR ([Status] = 4 AND [CreatedAt] < @CutoffUtc)",
+                new { CutoffUtc = cutoffUtc, BatchSize = SweepBatchSize },
+                cancellationToken: cancellationToken));
+            total += deleted;
+        }
+        while (deleted == SweepBatchSize);
+
+        return total;
     }
 
     /// <inheritdoc />

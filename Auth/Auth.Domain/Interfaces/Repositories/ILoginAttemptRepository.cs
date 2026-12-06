@@ -17,18 +17,19 @@ public interface ILoginAttemptRepository
     /// Settles an open two-factor ceremony in place, so a sign-in that spanned two
     /// requests leaves one row rather than two. Only an open row is touched, which
     /// makes a repeated call a no-op and stops a settled outcome being rewritten.
-    /// The row then describes the request that completed the sign-in, not the one
-    /// that opened it: the second step may come from another address or browser,
-    /// and that is the one the sign-in history must show.
+    /// The row then describes the request that completed (or ended) the sign-in in
+    /// place of the one that opened it: the second step may come from another address
+    /// or browser, and that is the one the sign-in history shows. The opening address
+    /// stays on the challenge row for its own, shorter retention.
     /// </summary>
     /// <param name="challengeId">The challenge whose ceremony row should be settled.</param>
     /// <param name="succeeded">True when the second factor was accepted.</param>
     /// <param name="failureReason">Why it failed; must be null when <paramref name="succeeded"/> is true.</param>
     /// <param name="ipAddress">
-    /// The settling request's client address. Null keeps the address the row was opened
-    /// with: the column is required, and an empty answer is not a different place.
+    /// The settling request's client address, cut to the column. Null keeps the address
+    /// the row was opened with: an absent answer is not a different place.
     /// </param>
-    /// <param name="userAgent">The settling request's user agent, written as it is (null included).</param>
+    /// <param name="userAgent">The settling request's user agent, cut to the column. Null keeps the opening one.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task ResolveTwoFactorCeremonyAsync(
         Guid challengeId,

@@ -20,8 +20,10 @@ namespace Auth_API.Tests.Authentication;
 /// </para>
 /// <para>
 /// The code exchange reaches the same tracking: D-S25-2 (the owner's decision pending)
-/// keeps today's behaviour, under which a sign-in cookie replayed from another browser
-/// to enter an application raises the notice (<c>ServerSideSignInOriginTests</c> TA3).
+/// keeps today's behaviour, under which a sign-in cookie replayed from a browser of
+/// another family or system to enter an application raises the notice
+/// (<c>ServerSideSignInOriginTests</c> TA3); one replayed with the owner's own browser and
+/// system in its user agent does not.
 /// <c>NewDeviceAlertTests.TheCodeExchange_StillRecordsAndAlerts_PendingDS252</c> holds
 /// the behaviour.
 /// </para>

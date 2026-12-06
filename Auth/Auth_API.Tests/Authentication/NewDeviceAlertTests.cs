@@ -172,6 +172,7 @@ public class NewDeviceAlertTests
         // was taken for the account's first and passed in silence.
         GivenPriorSignIn(PriorSignIn.At(DateTime.UtcNow.AddDays(-40)));
         GivenDeviceIsUnknown();
+        // The ledger is empty. The rule must not need to ask; the old one did.
         _devicesMock
             .Setup(r => r.GetForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -306,8 +307,11 @@ public class NewDeviceAlertTests
     }
 
     [Fact]
-    public async Task TwoSignInsRacingFromOneNewDevice_SendOneNotice()
+    public async Task OfTwoSignInsFromOneNewDevice_OnlyTheOneWhoseInsertWonSendsTheNotice()
     {
+        // The builder's half of the race: the notice follows the insert's answer.
+        // The race itself is the database's (UserKnownDeviceUpsertSqlTests); these
+        // mocks answer at once, so the two sign-ins here run one after the other.
         GivenDeviceIsUnknown();
         _devicesMock
             .SetupSequence(r => r.UpsertAsync(It.IsAny<UserKnownDevice>(), It.IsAny<CancellationToken>()))
@@ -427,8 +431,10 @@ public class NewDeviceAlertTests
     {
         // D-S25-2 (the owner's decision pending): the card would take the exchange out
         // of the ledger, but since OI-178 it records the person's browser, and a
-        // sign-in cookie replayed from another browser is told by this notice
-        // (ServerSideSignInOriginTests TA3). Today's behaviour is kept until decided.
+        // sign-in cookie replayed from a browser of another family or system is told
+        // by this notice (ServerSideSignInOriginTests TA3); one replayed with the
+        // owner's own browser and system in its user agent is not. Today's behaviour
+        // is kept until decided.
         GivenDeviceIsUnknown();
 
         await Sign(applicationId: Guid.NewGuid());
@@ -446,7 +452,7 @@ public class NewDeviceAlertTests
         var legacy = deviceId is null ? null : UserKnownDevice.ComputeHash(null, "Chrome", "Windows");
         return CreateBuilder().TrackDeviceAsync(
             _user, hash, legacy, "Chrome on Windows", prior ?? PriorSignIn.At(DateTime.UtcNow.AddDays(-1)),
-            CancellationToken.None);
+            DateTime.UtcNow, CancellationToken.None);
     }
 
     [Fact]

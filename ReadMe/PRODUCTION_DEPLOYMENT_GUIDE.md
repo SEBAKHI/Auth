@@ -4850,15 +4850,18 @@ accounts app and console can be redeployed with the table in place; they never r
 The new-device email is now decided once the sign-in is recorded, from the account's own record of its
 previous sign-in. Four things change for the people who sign in:
 
-* **The account's very first sign-in is the only silent new device.** Before, any sign-in whose list of
-  devices was empty stayed silent: an account older than the list, or one whose list stayed empty while
-  the alert was off, got no email for its next new device.
+* **Only the account's very first sign-in is taken for its first device.** Before, any sign-in whose list
+  of devices was empty was: an account older than the list, or one whose list stayed empty while the alert
+  was off, got no email for its next new device. The other quiet cases stay as they were: a second new
+  device inside `NewDeviceAlertMinIntervalMinutes`, and a browser recognised by its browser and system
+  alone.
 * **The list of devices keeps filling while `Notifications:NewDeviceAlertEnabled` is off.** Switching the
   alert back on no longer makes the next device look like the account's first.
-* **A failure while recording the device, or while arranging the email, never fails the sign-in.** It is
-  one warning or error line in the Auth API log.
-* **A two-step sign-in records the address and browser of the step that completed it** in the person's
-  sign-in history, not only those of the password step.
+* **Recording the device and arranging the email each have their own guard and log line**, after the
+  sign-in is recorded; a failed session row no longer skips the device. Neither can fail the sign-in.
+* **A two-step sign-in's row in the person's sign-in history shows the address and browser of the step
+  that completed (or ended) it**, in place of the password step's. The password step's address stays on
+  the two-step challenge for its own, shorter retention.
 
 The delivery log also changes: dead-lettered rows are purged on the same schedule as delivered ones
 («How delivery actually works — the outbox», `AccountDeletion:OutboxRetentionDays`).

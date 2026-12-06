@@ -32,7 +32,7 @@ public class NotificationOutboxSweepSqlTests
     {
         var sql = await SweepSql(new DateTime(2026, 6, 9, 0, 0, 0, DateTimeKind.Utc));
 
-        sql.Should().StartWith("DELETE FROM dbo.NotificationOutbox WHERE");
+        sql.Should().StartWith("DELETE TOP (@BatchSize) FROM dbo.NotificationOutbox WHERE");
         sql.Should().Contain($"(Status = {(byte)NotificationDeliveryStatus.Sent} AND SentAt < @CutoffUtc)");
     }
 
@@ -42,6 +42,23 @@ public class NotificationOutboxSweepSqlTests
         var sql = await SweepSql(new DateTime(2026, 6, 9, 0, 0, 0, DateTimeKind.Utc));
 
         sql.Should().Contain($"OR (Status = {(byte)NotificationDeliveryStatus.Dead} AND CreatedAt < @CutoffUtc)");
+    }
+
+    [Fact]
+    public async Task ABacklog_IsDeletedInBatches_UntilOneComesBackShort()
+    {
+        // The first sweep after Dead rows joined may meet a large backlog: batches stay
+        // below lock escalation, so the table is never locked against new mail.
+        var answers = new Queue<int>([NotificationOutboxRepository.SweepBatchSize, NotificationOutboxRepository.SweepBatchSize, 7]);
+        var db = new RecordingDbConnectionFactory(affectedRows: 0, affectedFor: _ => answers.Dequeue());
+
+        var deleted = await new NotificationOutboxRepository(db).DeleteFinishedOlderThanAsync(
+            new DateTime(2026, 6, 9, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+
+        deleted.Should().Be((2 * NotificationOutboxRepository.SweepBatchSize) + 7);
+        db.Commands.Should().HaveCount(3);
+        db.Commands.Should().OnlyContain(c => (int)c.Parameters["BatchSize"]! == NotificationOutboxRepository.SweepBatchSize);
+        NotificationOutboxRepository.SweepBatchSize.Should().BeLessThan(5000, "SQL Server escalates to a table lock at about 5,000 locks");
     }
 
     [Fact]

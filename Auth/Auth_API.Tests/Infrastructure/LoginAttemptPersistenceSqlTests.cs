@@ -67,8 +67,9 @@ public class LoginAttemptPersistenceSqlTests
         var command = db.Commands.Should().ContainSingle().Subject;
         var sql = LockSql.Normalize(command.CommandText);
         sql.Should().Contain("IpAddress = COALESCE(LEFT(@IpAddress, 45), IpAddress)",
-            "the column is NOT NULL: a missing address keeps the opening one, and a longer header cannot fail the statement");
-        sql.Should().Contain("UserAgent = LEFT(@UserAgent, 500)");
+            "a missing address keeps the opening one, and a longer header cannot fail the statement");
+        sql.Should().Contain("UserAgent = COALESCE(LEFT(@UserAgent, 500), UserAgent)",
+            "an absent header is not evidence: it never erases the opening request's agent");
         sql.Should().EndWith(
             "WHERE TwoFactorChallengeId = @ChallengeId AND IsSuccessful = 0 AND FailureReason IS NULL",
             "a settled row is still refused: the open-row predicate is exactly as it was");

@@ -147,6 +147,26 @@ public class SuccessRepairSqlTests
         recorded.Prior.HasSignedInBefore.Should().BeFalse();
     }
 
+    /// <summary>
+    /// S25 PR A: the full-row update never writes the last-login fields. A copy loaded
+    /// before an account's first sign-in and saved after it would write NULL back, and
+    /// the next new device would pass as the account's first. Deliberate break: put
+    /// <c>[LastLoginUtc] = @LastLoginUtc</c> back; red.
+    /// </summary>
+    [Fact]
+    public void TheFullRowUpdate_LeavesTheLastLoginFieldsToTheSignInStatements()
+    {
+        var source = File.ReadAllText(Path.Combine(
+            ApiSourceScan.SolutionDirectory(), "Auth.Infrastructure", "Persistence", "UserRepository.cs"));
+        var start = source.IndexOf("public async Task UpdateAsync(User user", StringComparison.Ordinal);
+        start.Should().BePositive();
+        var body = source[start..source.IndexOf("public async Task DeleteAsync(", start, StringComparison.Ordinal)];
+
+        body.Should().Contain("UPDATE [dbo].[Users] SET", "the right method was cut");
+        body.Should().NotContain("[LastLoginUtc] =");
+        body.Should().NotContain("[LastLoginIp] =");
+    }
+
     private static object SignInRow(DateTime? priorLastLoginUtc) => new
     {
         BeforeStatus = (int)UserStatus.Active,

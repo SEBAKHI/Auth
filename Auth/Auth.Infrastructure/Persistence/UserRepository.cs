@@ -461,6 +461,11 @@ public class UserRepository : IUserRepository
         // wrote the old count and the old lock back, undoing the lock; an avatar
         // adopted at sign-in could lift one. The lock columns change only through
         // the lock statements below, each of which decides from the row itself.
+        //
+        // LastLoginUtc and LastLoginIp are absent too (S25): the sign-in statements
+        // own them, and the new-device notice reads the previous sign-in back from
+        // them. A copy loaded before an account's first sign-in and saved after it
+        // would write NULL back, and the next new device would pass as the first.
         await connection.ExecuteAsync(@"
             UPDATE [dbo].[Users] SET
                 [Email] = @Email,
@@ -471,11 +476,9 @@ public class UserRepository : IUserRepository
                 [PhoneNumber] = @PhoneNumber,
                 [IsEmailConfirmed] = @IsEmailConfirmed,
                 [IsPhoneConfirmed] = @IsPhoneConfirmed,
-                [LastLoginUtc] = @LastLoginUtc,
                 [LastPasswordChangeUtc] = @LastPasswordChangeUtc,
                 [MustChangePassword] = @MustChangePassword,
                 [ProfileImageUrl] = @ProfileImageUrl,
-                [LastLoginIp] = @LastLoginIp,
                 [PasswordExpiresUtc] = @PasswordExpiresUtc,
                 [PreferredLanguage] = @PreferredLanguage,
                 [TimeZone] = @TimeZone,
@@ -494,11 +497,9 @@ public class UserRepository : IUserRepository
                 PhoneNumber = encryptedPhone,
                 IsEmailConfirmed = user.EmailConfirmed,
                 IsPhoneConfirmed = user.PhoneConfirmed,
-                LastLoginUtc = user.LastLoginAt,
                 LastPasswordChangeUtc = user.PasswordChangedAt,
                 user.MustChangePassword,
                 user.ProfileImageUrl,
-                user.LastLoginIp,
                 PasswordExpiresUtc = user.PasswordExpiresUtc,
                 user.PreferredLanguage,
                 user.TimeZone,

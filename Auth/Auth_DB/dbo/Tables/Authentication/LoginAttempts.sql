@@ -23,9 +23,9 @@ GO
 -- ONE ROW PER SIGN-IN CEREMONY, not per HTTP request. A two-factor sign-in spans
 -- two requests: the row is opened when the challenge is issued and closed when the
 -- second factor settles it. Settling also writes the IpAddress and UserAgent of the
--- request that settled it, so the row names where the sign-in was completed (or
--- ended), not only where the password was typed; a request with no address keeps
--- the opening one. The three states are encoded in columns that already
+-- request that settled it, in place of the opening request's, so the row names where
+-- the sign-in was completed (or ended); a value the settling request lacks keeps the
+-- opening one. The opening address stays on the TwoFactorChallenges row. The three states are encoded in columns that already
 -- existed, which is why there is no separate status column:
 --
 --   IsSuccessful | FailureReason | TwoFactorChallengeId | meaning

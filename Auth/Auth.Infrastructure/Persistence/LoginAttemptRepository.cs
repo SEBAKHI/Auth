@@ -62,16 +62,17 @@ public class LoginAttemptRepository : ILoginAttemptRepository
         //
         // The address and agent become the settling request's: the row opened at
         // the password step, and the second step is the one that completed (or
-        // ended) the sign-in. IpAddress is NOT NULL, so a missing address keeps
-        // the opening one. Both are cut to their columns here: the opening insert
-        // already passed with its own values, and a longer header on the second
-        // request must not turn a settled sign-in into a failed statement.
+        // ended) the sign-in. A value the settling request does not have keeps the
+        // opening one: an absent header is not evidence, and IpAddress is NOT NULL.
+        // Both are cut to their columns here: the opening insert already passed
+        // with its own values, and a longer header on the second request must not
+        // turn a settled sign-in into a failed statement.
         await connection.ExecuteAsync(@"
             UPDATE [dbo].[LoginAttempts]
             SET [IsSuccessful] = @Succeeded,
                 [FailureReason] = @FailureReason,
                 [IpAddress] = COALESCE(LEFT(@IpAddress, 45), [IpAddress]),
-                [UserAgent] = LEFT(@UserAgent, 500)
+                [UserAgent] = COALESCE(LEFT(@UserAgent, 500), [UserAgent])
             WHERE [TwoFactorChallengeId] = @ChallengeId
               AND [IsSuccessful] = 0
               AND [FailureReason] IS NULL",

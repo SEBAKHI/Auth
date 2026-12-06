@@ -353,10 +353,12 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // and a ledger fault never fails a sign-in that already succeeded. Every
         // caller reaches here, the code exchange included: since OI-178 an
         // application's sign-in records the person's browser, so a sign-in cookie
-        // replayed from another browser to enter an application is a case this
-        // notice exists for (D-S25-2, the owner's decision pending).
+        // replayed from a browser of another family or system to enter an
+        // application raises this notice; one replayed with the owner's own
+        // browser and system in its user agent does not (D-S25-2, the owner's
+        // decision pending). The instant is the sign-in's own (auth_time), read once.
         var sighting = await TrackDeviceAsync(
-            user, deviceHash, legacySignature, deviceName, prior, cancellationToken);
+            user, deviceHash, legacySignature, deviceName, prior, now.UtcDateTime, cancellationToken);
 
         if (sighting.AlertEligible)
         {
@@ -503,18 +505,20 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     /// </para>
     /// </remarks>
     /// <param name="prior">The account's previous sign-in, from the statement that recorded this one.</param>
+    /// <param name="nowUtc">The sign-in's instant: the floor is measured from it and the stamp takes it.</param>
     internal async Task<DeviceSighting> TrackDeviceAsync(
         User user,
         string deviceHash,
         string? legacySignature,
         string? deviceName,
         PriorSignIn prior,
+        DateTime nowUtc,
         CancellationToken cancellationToken)
     {
         try
         {
             return await RecordSightingAsync(
-                user, deviceHash, legacySignature, deviceName, prior, cancellationToken);
+                user, deviceHash, legacySignature, deviceName, prior, nowUtc, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -530,6 +534,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         string? legacySignature,
         string? deviceName,
         PriorSignIn prior,
+        DateTime nowUtc,
         CancellationToken cancellationToken)
     {
         // Known only when the browser named itself. A signature built without its
@@ -576,7 +581,6 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // a ledger left empty by alerts that were off, or by an account older than
         // the ledger, must not hide the next new device. An unknown reading counts
         // as signed in before.
-        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var mayAlert = _notificationSettings.NewDeviceAlertEnabled
             && prior.HasSignedInBefore
             && !await IsWithinAlertFloorAsync(user.Id, nowUtc, cancellationToken);

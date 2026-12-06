@@ -30,6 +30,26 @@ public class UserKnownDeviceUpsertSqlTests
     }
 
     [Fact]
+    public async Task LosingTheInsertToAConcurrentSignIn_StampsNothing()
+    {
+        // Both requests missed the UPDATE; the other one inserted first, so this INSERT
+        // meets the unique key and folds into a sighting.
+        var db = new RecordingDbConnectionFactory(
+            affectedRows: 0,
+            throwOn: command => command.CommandText.Contains("INSERT INTO", StringComparison.Ordinal)
+                ? SqlExceptions.WithNumber(2627)
+                : null);
+
+        var inserted = await new UserKnownDeviceRepository(db).UpsertAsync(
+            UserKnownDevice.Create(Guid.NewGuid(), "hash", "Chrome on Windows", AlertAt), CancellationToken.None);
+
+        inserted.Should().BeFalse("the other request discovered the device");
+        var fold = db.Commands[^1];
+        fold.CommandText.Should().Contain("UPDATE [dbo].[UserKnownDevices]");
+        fold.CommandText.Should().NotContain("LastAlertSentAt");
+    }
+
+    [Fact]
     public async Task TheInsert_CarriesTheStamp()
     {
         var db = new RecordingDbConnectionFactory(
