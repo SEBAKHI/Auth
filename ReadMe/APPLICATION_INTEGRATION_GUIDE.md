@@ -1364,7 +1364,7 @@ application's upper-case Code for `Audience`.
 | `WebhookKeyCacheDuration` | TimeSpan | 5 minutes | No | How long a **valid** webhook key's metadata is kept in memory. |
 | `ClientId` | string | null | For the key schemes and introspection | Your application's code, its `client_id` as a machine client. |
 | `MachineKeyId` | string | null | For the key schemes and introspection | The `kid` of your machine key, as the console showed it. |
-| `MachinePrivateKeyPem` | string | null | For the key schemes and introspection | The machine key's private key, PKCS#8 PEM, P-256. A secret: load it from your secret store. |
+| `MachinePrivateKeyPem` | string | null | For the key schemes and introspection | The machine key's private key, P-256, as PEM: PKCS#8 (`PRIVATE KEY`, the format the console issues) or SEC1 (`EC PRIVATE KEY`). The SDK reads the key without the Windows user profile, so the machine client also works in an IIS application pool whose "Load User Profile" setting is off. A secret: load it from your secret store. |
 | `EnableAutoRefresh` | bool | `true` | No | Whether outgoing calls on the SDK's named HTTP client refresh a stored access token automatically. |
 | `RefreshBufferSeconds` | int | `120` | No | How many seconds before expiry to refresh proactively. `0` switches the early refresh off: the SDK then refreshes only once the token has actually expired, or after a 401 response. |
 | `JwksRefreshInterval` | TimeSpan | 1 hour | No | SDK 2.1. How often the Bearer scheme fetches AuthSystem's signing keys again although every token still verifies. Between 5 minutes and 1 hour; registration throws outside that range. It bounds how long a key AuthSystem withdrew in an emergency keeps verifying forged tokens in your application. |

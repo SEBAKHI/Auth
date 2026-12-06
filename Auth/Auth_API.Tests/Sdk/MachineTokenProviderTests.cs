@@ -412,6 +412,52 @@ public sealed class MachineTokenProviderTests : IDisposable
         _transport.Count.Should().Be(0);
     }
 
+    // --- OI-307: the key is read without the PEM and PKCS#8 imports that need the Windows user profile ---
+
+    [Fact]
+    public async Task APrivateKeyOnAnotherCurve_IsReportedAsNotP256()
+    {
+        using var p384 = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP384);
+        var provider = Build(options => options.MachinePrivateKeyPem = p384.ExportPkcs8PrivateKeyPem())
+            .GetRequiredService<IMachineTokenProvider>();
+
+        await provider.Invoking(p => p.GetAccessTokenAsync()).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("The machine private key must be a P-256 key.");
+        _transport.Count.Should().Be(0);
+    }
+
+    public static TheoryData<string> UnreadableKeys => new() { "rsa", "public-only", "encrypted", "no-pem", "malformed-der" };
+
+    [Theory]
+    [MemberData(nameof(UnreadableKeys))]
+    public async Task ATextThatIsNotAP256PrivateKey_IsAConfigurationError_AndSendsNothing(string kind)
+    {
+        var provider = Build(options => options.MachinePrivateKeyPem = P256PrivateKeyPemTests.UnreadablePem(kind))
+            .GetRequiredService<IMachineTokenProvider>();
+
+        await provider.Invoking(p => p.GetAccessTokenAsync()).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("MachinePrivateKeyPem is not a readable P-256 private key in PEM.");
+        _transport.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task RoundTrip_TheSameKeyAsSec1_IsAcceptedByTheServersOwnHandler()
+    {
+        var settings = new JwtSettings { Issuer = Issuer, Audience = "platform", KeyId = "server-key", PrivateKeyPem = TestSigningKeys.NewPrivateKeyPem() };
+        using var tokens = TestSigningKeys.Service(settings);
+        ServerAnswersWithItsRealHandler(tokens);
+        using var reference = System.Security.Cryptography.ECDsa.Create();
+        reference.ImportFromPem(_key.PrivateKeyPem);
+        var client = Build(options => options.MachinePrivateKeyPem = reference.ExportECPrivateKeyPem())
+            .GetRequiredService<AuthSystemClient>();
+
+        var token = await client.GetMachineAccessTokenAsync();
+
+        var validation = await new JsonWebTokenHandler { MapInboundClaims = false }
+            .ValidateTokenAsync(token, AccessTokenValidation.Machine(settings, tokens.SigningKeys));
+        validation.IsValid.Should().BeTrue(validation.Exception?.Message);
+    }
+
     [Fact]
     public void TheMachineClient_HasNoTokenRefreshHandler()
     {
