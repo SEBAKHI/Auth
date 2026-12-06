@@ -171,7 +171,7 @@ internal static class P256PrivateKeyPem
                 throw new NotSupportedException("The private key is not on curve P-256.");
             }
 
-            var parameters = new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = (byte[])d.Clone() }; // B2
+            var parameters = new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = LeftPad(d) };
 
             // Uncompressed point 04 || X || Y. Without it, ImportParameters derives the public key from D.
             if (point is { Length: 1 + (2 * FieldBytes) } && point[0] == 0x04)
