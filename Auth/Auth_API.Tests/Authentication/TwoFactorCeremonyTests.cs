@@ -38,9 +38,9 @@ public class TwoFactorCeremonyTests
             Guid challengeId, bool succeeded, string? failureReason,
             string? ipAddress, string? userAgent, CancellationToken cancellationToken)
         {
-            // Mirrors the SQL: only an open row is touched, so a repeat is a no-op,
-            // and the settling request's address (when it has one) and agent replace
-            // the opening request's.
+            // Mirrors the SQL: only an open row is touched, so a repeat is a no-op.
+            // On a success the settling request's address and agent (each when it
+            // has one) replace the opening request's; a refusal moves neither.
             var open = Rows.SingleOrDefault(r =>
                 r.TwoFactorChallengeId == challengeId && !r.IsSuccess && r.FailureReason is null);
 
@@ -52,7 +52,9 @@ public class TwoFactorCeremonyTests
             Rows[Rows.IndexOf(open)] = new LoginAttempt(
                 open.Id, open.UserId, open.Email.Value,
                 succeeded, succeeded ? null : failureReason,
-                ipAddress ?? open.IpAddress, userAgent, open.Location, open.AttemptedAt,
+                succeeded ? ipAddress ?? open.IpAddress : open.IpAddress,
+                succeeded ? userAgent ?? open.UserAgent : open.UserAgent,
+                open.Location, open.AttemptedAt,
                 open.ApplicationId, open.TwoFactorChallengeId);
 
             return Task.CompletedTask;

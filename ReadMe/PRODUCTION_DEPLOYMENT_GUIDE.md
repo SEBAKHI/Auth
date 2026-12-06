@@ -4848,7 +4848,7 @@ accounts app and console can be redeployed with the table in place; they never r
 ## Z. The new-device email, decided after the sign-in is recorded (S25, part 1)
 
 The new-device email is now decided once the sign-in is recorded, from the account's own record of its
-previous sign-in. Four things change for the people who sign in:
+previous sign-in. Five things change for the people who sign in:
 
 * **Only the account's very first sign-in is taken for its first device.** Before, any sign-in whose list
   of devices was empty was: an account older than the list, or one whose list stayed empty while the alert
@@ -4859,9 +4859,12 @@ previous sign-in. Four things change for the people who sign in:
   alert back on no longer makes the next device look like the account's first.
 * **Recording the device and arranging the email each have their own guard and log line**, after the
   sign-in is recorded; a failed session row no longer skips the device. Neither can fail the sign-in.
-* **A two-step sign-in's row in the person's sign-in history shows the address and browser of the step
-  that completed (or ended) it**, in place of the password step's. The password step's address stays on
-  the two-step challenge for its own, shorter retention.
+* **A successful two-step sign-in's row in the person's sign-in history shows the address and browser of
+  the step that completed it**, in place of the password step's. A refused one keeps the password step's:
+  that is where the password was proven, and the failing-address figures count it there. The password
+  step's address also stays on the two-step challenge for its own, shorter retention.
+* **A user agent longer than 500 characters, or an address longer than 45, is cut to its column** when
+  the sign-in row is written. Before, such a request failed with a server error and left no row.
 
 The delivery log also changes: dead-lettered rows are purged on the same schedule as delivered ones
 («How delivery actually works — the outbox», `AccountDeletion:OutboxRetentionDays`).
@@ -4869,8 +4872,25 @@ The delivery log also changes: dead-lettered rows are purged on the same schedul
 * **Nothing to switch on, no schema change.** No setting is added and none changes its name or default.
 * **Order, for each existing deployment: the Auth API.** The console carries two corrected hints (the
   alert interval and the IP geolocation description) and may follow at any time.
-* **Expect, once, a few emails** to people who had signed in before but whose list of devices was empty,
-  at their next sign-in from a device the list does not hold. That is the gap being closed, not a fault.
+* **Expect, once, one email to each person who had signed in before but whose list of devices is empty.**
+  With an empty list every device is new, so the email arrives at that person's next sign-in from any
+  device, their usual browser included, and calls it a new device. That is the gap being closed, not a
+  fault. Where `NewDeviceAlertEnabled` is off at the deploy, the lists start filling from the deploy on,
+  so the wave comes on the day the alert is switched on, and covers every account that has not signed
+  in since the deploy. Two read-only counts, before the deploy:
+
+  ```sql
+  -- How many people the wave reaches.
+  SELECT COUNT(*) FROM [dbo].[Users] u
+  WHERE u.[LastLoginUtc] IS NOT NULL AND u.[IsDeleted] = 0
+    AND NOT EXISTS (SELECT 1 FROM [dbo].[UserKnownDevices] d WHERE d.[UserId] = u.[Id]);
+
+  -- The opposite edge, expected 0: an account with devices but no recorded sign-in. Its next
+  -- sign-in is taken for its very first, so its next new device sends no email.
+  SELECT COUNT(*) FROM [dbo].[Users] u
+  WHERE u.[LastLoginUtc] IS NULL
+    AND EXISTS (SELECT 1 FROM [dbo].[UserKnownDevices] d WHERE d.[UserId] = u.[Id]);
+  ```
 * **Check, on a test deployment, with a test account that has signed in before:** sign in from a new
   browser profile, and one new-device email arrives; sign in again from the same profile, and none does;
   switch `NewDeviceAlertEnabled` off, sign in from a third profile, and no email arrives while the

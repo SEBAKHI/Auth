@@ -356,7 +356,9 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // replayed from a browser of another family or system to enter an
         // application raises this notice; one replayed with the owner's own
         // browser and system in its user agent does not (D-S25-2 (a), the owner's
-        // decision of 2026-12-06). The instant is the sign-in's own (auth_time), read once.
+        // decision of 2026-12-06). The sign-in's own instant (auth_time, read once)
+        // is the alert stamp, the floor's clock and the notice's; the ledger row's
+        // FirstSeenAt and LastSeenAt keep the entity's own reading of the clock.
         var sighting = await TrackDeviceAsync(
             user, deviceHash, legacySignature, deviceName, prior, now.UtcDateTime, cancellationToken);
 
@@ -498,7 +500,8 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     /// switching them back on was then taken for the account's first and passed in silence.
     /// </para>
     /// <para>
-    /// Never throws. A failure is a Warning line and <see cref="DeviceSighting.Unknown"/>:
+    /// Never throws. A failure is a Warning line and <see cref="DeviceSighting.Unknown"/>, and
+    /// the client's own cancellation a Debug line and the same answer:
     /// every successful sign-in passes through here (password, provider, second factor,
     /// emailed code, passkey, email verification, registration, account recovery, code
     /// exchange) and none may fail because a notice could not be arranged.
@@ -519,6 +522,13 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         {
             return await RecordSightingAsync(
                 user, deviceHash, legacySignature, deviceName, prior, nowUtc, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The client left; nothing failed. The sign-in itself is already recorded.
+            _logger.LogDebug(
+                "The client left before the device of its sign-in was recorded, user {UserId}", user.Id);
+            return DeviceSighting.Unknown;
         }
         catch (Exception ex)
         {

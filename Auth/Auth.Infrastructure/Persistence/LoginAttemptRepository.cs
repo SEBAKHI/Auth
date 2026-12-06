@@ -22,13 +22,16 @@ public class LoginAttemptRepository : ILoginAttemptRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
+        // The address and agent arrive as the client sent them, so both are cut to
+        // their columns here (45 and 500): a longer header must not turn a refused
+        // password into a 500 with no row, nor a completed sign-in into a failed one.
         await connection.ExecuteAsync(@"
             INSERT INTO [dbo].[LoginAttempts] (
                 [Id], [UserId], [Username], [IsSuccessful], [FailureReason],
                 [IpAddress], [UserAgent], [AttemptedAt], [ApplicationId], [TwoFactorChallengeId]
             ) VALUES (
                 @Id, @UserId, @Username, @IsSuccessful, @FailureReason,
-                @IpAddress, @UserAgent, @AttemptedAt, @ApplicationId, @TwoFactorChallengeId
+                LEFT(@IpAddress, 45), LEFT(@UserAgent, 500), @AttemptedAt, @ApplicationId, @TwoFactorChallengeId
             )",
             new
             {
@@ -60,19 +63,23 @@ public class LoginAttemptRepository : ILoginAttemptRepository
         // still in the open state, so a retry, a duplicate verify, or a late
         // session-limit refusal cannot overwrite an outcome already recorded.
         //
-        // The address and agent become the settling request's: the row opened at
-        // the password step, and the second step is the one that completed (or
-        // ended) the sign-in. A value the settling request does not have keeps the
-        // opening one: an absent header is not evidence, and IpAddress is NOT NULL.
-        // Both are cut to their columns here: the opening insert already passed
-        // with its own values, and a longer header on the second request must not
-        // turn a settled sign-in into a failed statement.
+        // On a success the address and agent become the settling request's: the
+        // row opened at the password step, and the second step is the one that
+        // completed the sign-in. A refused ceremony completed nothing, so its row
+        // keeps the password step's address and agent: that is where the password
+        // was proven, which the failing-address feed and the person's history need,
+        // and spending the last code from elsewhere must not move it. A value the
+        // settling request does not have keeps the opening one: an absent header is
+        // not evidence, and IpAddress is NOT NULL. Both are cut to their columns: a
+        // longer header on the second request must not fail a settled sign-in.
         await connection.ExecuteAsync(@"
             UPDATE [dbo].[LoginAttempts]
             SET [IsSuccessful] = @Succeeded,
                 [FailureReason] = @FailureReason,
-                [IpAddress] = COALESCE(LEFT(@IpAddress, 45), [IpAddress]),
-                [UserAgent] = COALESCE(LEFT(@UserAgent, 500), [UserAgent])
+                [IpAddress] = CASE WHEN @Succeeded = 1
+                    THEN COALESCE(LEFT(@IpAddress, 45), [IpAddress]) ELSE [IpAddress] END,
+                [UserAgent] = CASE WHEN @Succeeded = 1
+                    THEN COALESCE(LEFT(@UserAgent, 500), [UserAgent]) ELSE [UserAgent] END
             WHERE [TwoFactorChallengeId] = @ChallengeId
               AND [IsSuccessful] = 0
               AND [FailureReason] IS NULL",

@@ -396,6 +396,29 @@ public class NewDeviceAlertTests
             "the success row is written before the ledger is touched");
     }
 
+    /// <summary>
+    /// The client leaving while its device is recorded is not a fault: no Warning, and the
+    /// sign-in, already recorded, still completes. Deliberate break: drop the cancellation
+    /// catch in <c>TrackDeviceAsync</c>; the Warning appears, red.
+    /// </summary>
+    [Fact]
+    public async Task TheClientLeavingDuringTheDeviceStep_IsNotLoggedAsAFailure()
+    {
+        using var request = new CancellationTokenSource();
+        _devicesMock
+            .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => request.Cancel())
+            .ThrowsAsync(new OperationCanceledException(request.Token));
+
+        var response = await Sign(cancellationToken: request.Token);
+
+        response.IsError.Should().BeFalse();
+        _log.Entries.Should().NotContain(e =>
+            e.Level == LogLevel.Warning && e.Message.Contains("Failed to record the device", StringComparison.Ordinal));
+        _log.Entries.Should().Contain(e =>
+            e.Level == LogLevel.Debug && e.Message.Contains("The client left", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ASessionRowFailure_DoesNotSkipTheDevice()
     {

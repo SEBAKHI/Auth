@@ -100,10 +100,14 @@ public class DeviceTrackingExitCoverageTests
 
         Regex.Matches(build, @"\bTrackDeviceAsync\(").Should().ContainSingle("one sighting per sign-in");
         var signIn = build.IndexOf("_accountLockout.RecordSignInAsync(", StringComparison.Ordinal);
+        // The success row: the first outcome written after the sign-in (the session-limit
+        // refusal earlier in the method writes its own, before it).
+        var successRow = signIn < 0 ? -1 : build.IndexOf("RecordOutcomeAsync(", signIn, StringComparison.Ordinal);
         var track = build.IndexOf("TrackDeviceAsync(", StringComparison.Ordinal);
         var notice = build.IndexOf("PublishNewDeviceNoticeAsync(", StringComparison.Ordinal);
         signIn.Should().BePositive();
-        track.Should().BeGreaterThan(signIn, "the ledger is written once the sign-in is");
+        successRow.Should().BeGreaterThan(signIn, "the success row follows the recorded sign-in");
+        track.Should().BeGreaterThan(successRow, "the ledger is written once both success rows are");
         notice.Should().BeGreaterThan(track);
     }
 }

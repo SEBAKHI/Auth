@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Auth.Domain.Entities;
 using Auth.Infrastructure.Persistence;
 using Auth_API.Tests.Helpers;
 
@@ -49,14 +50,16 @@ public class LoginAttemptPersistenceSqlTests
     }
 
     /// <summary>
-    /// S25 PR A (AD6): the settled row describes the request that completed (or
-    /// ended) the ceremony, for both outcomes. The open-row predicate is unchanged.
-    /// Deliberate break: drop the <c>[IpAddress]</c> assignment; red.
+    /// S25 PR A (AD6): a successful settlement describes the request that completed
+    /// the ceremony; a refused one completed nothing and keeps the password step's
+    /// address and agent, where the password was proven (the failing-address feed
+    /// counts such rows). The open-row predicate is unchanged. Deliberate break: make
+    /// either assignment unconditional again; the refusal case is red.
     /// </summary>
     [Theory]
     [InlineData(true, null)]
     [InlineData(false, "Too many incorrect verification codes")]
-    public async Task TheSettlementWritesTheSettlingRequestsAddressAndAgent(bool succeeded, string? reason)
+    public async Task TheSettlementWritesTheSettlingRequestsAddressAndAgent_OnlyOnASuccess(bool succeeded, string? reason)
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var challengeId = Guid.NewGuid();
@@ -66,17 +69,49 @@ public class LoginAttemptPersistenceSqlTests
 
         var command = db.Commands.Should().ContainSingle().Subject;
         var sql = LockSql.Normalize(command.CommandText);
-        sql.Should().Contain("IpAddress = COALESCE(LEFT(@IpAddress, 45), IpAddress)",
-            "a missing address keeps the opening one, and a longer header cannot fail the statement");
-        sql.Should().Contain("UserAgent = COALESCE(LEFT(@UserAgent, 500), UserAgent)",
-            "an absent header is not evidence: it never erases the opening request's agent");
+        sql.Should().Contain(
+            "IpAddress = CASE WHEN @Succeeded = 1 THEN COALESCE(LEFT(@IpAddress, 45), IpAddress) ELSE IpAddress END",
+            "a refusal keeps the opening address, a missing address keeps it too, and a longer header cannot fail the statement");
+        sql.Should().Contain(
+            "UserAgent = CASE WHEN @Succeeded = 1 THEN COALESCE(LEFT(@UserAgent, 500), UserAgent) ELSE UserAgent END",
+            "a refusal keeps the opening agent, and an absent header never erases it");
+        sql.Should().NotContainAny(
+            new[] { "IpAddress = COALESCE(", "UserAgent = COALESCE(" },
+            "no assignment may move the address or agent whatever the outcome");
         sql.Should().EndWith(
             "WHERE TwoFactorChallengeId = @ChallengeId AND IsSuccessful = 0 AND FailureReason IS NULL",
             "a settled row is still refused: the open-row predicate is exactly as it was");
+        command.Parameters["Succeeded"].Should().Be(succeeded,
+            "the outcome the CASE reads is the one the caller settled");
         command.Parameters["IpAddress"].Should().Be("198.51.100.7");
         command.Parameters["UserAgent"].Should().Be("Firefox/121.0");
         command.Parameters["ChallengeId"].Should().Be(challengeId);
         command.Parameters["FailureReason"].Should().Be(reason);
+    }
+
+    /// <summary>
+    /// The address and agent reach the insert as the client sent them, into columns of
+    /// 45 and 500 characters. Uncut, a 600-character user agent turned a refused password
+    /// into a 500 with no row (so the per-source count never saw it) and a completed
+    /// sign-in into a failure after its session was written. Deliberate break: drop either
+    /// <c>LEFT</c>; red.
+    /// </summary>
+    [Fact]
+    public async Task TheInsertCutsTheAddressAndAgentToTheirColumns()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var longAgent = new string('x', 600);
+        var attempt = LoginAttempt.CreateFailure(
+            "user@example.com", "Invalid password", "198.51.100.7", longAgent, userId: Guid.NewGuid());
+
+        await new LoginAttemptRepository(db).CreateAsync(attempt, CancellationToken.None);
+
+        var command = db.Commands.Should().ContainSingle().Subject;
+        var sql = LockSql.Normalize(command.CommandText);
+        sql.Should().Contain("LEFT(@IpAddress, 45), LEFT(@UserAgent, 500)",
+            "both header values are cut to their columns before they are written");
+        command.Parameters["UserAgent"].Should().Be(longAgent,
+            "the cut is the statement's: the caller's value is passed as it came");
     }
 
     /// <summary>
