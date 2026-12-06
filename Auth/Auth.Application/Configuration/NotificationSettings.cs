@@ -48,9 +48,11 @@ public class NotificationSettings
     public bool NewDeviceAlertEnabled { get; set; } = true;
 
     /// <summary>
-    /// Shortest gap between two alerts for the same device. A genuinely new
-    /// device is new exactly once, so this only collapses a burst of concurrent
-    /// first sign-ins into a single email.
+    /// Shortest gap between two new-device alerts to the same user, whichever
+    /// devices they name. Per user on purpose: a browser whose identifier is
+    /// renewed (site data cleared, a private window) presents a new device every
+    /// time, and a per-device floor would send one email per sign-in. The cost: a
+    /// second new device within the gap of the first raises no email of its own.
     /// </summary>
     public int NewDeviceAlertMinIntervalMinutes { get; set; } = 60;
 

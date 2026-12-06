@@ -1,4 +1,5 @@
 using Auth.Domain.Enums;
+using Auth.Domain.ValueObjects;
 using Auth.Infrastructure.Persistence;
 using Auth_API.Tests.Helpers;
 
@@ -89,11 +90,73 @@ public class SuccessRepairSqlTests
             affectedRows: 1,
             rowFor: _ => LockSql.Row((int)UserStatus.Locked, 100, null, (int)UserStatus.Active, 0, null));
 
-        var transition = await LockSql.Repository(db).RecordSuccessfulLoginAsync(
+        var recorded = await LockSql.Repository(db).RecordSuccessfulLoginAsync(
             Guid.NewGuid(), null, passwordProven: true, CancellationToken.None);
 
-        transition!.LiftedAutomaticLock(DateTime.UtcNow).Should().BeTrue();
+        recorded!.Transition.LiftedAutomaticLock(DateTime.UtcNow).Should().BeTrue();
     }
+
+    /// <summary>
+    /// S25 PR A (AD10, IN 2): the two sign-in statements report the last sign-in they
+    /// replaced, read from <c>deleted</c> (the row before the statement); the other lock
+    /// statements do not read it. Deliberate break: read <c>inserted.</c>; red, and
+    /// every account would then look as if it had signed in a moment ago.
+    /// </summary>
+    [Fact]
+    public void TheSignInStatements_ReportThePreviousSignIn_FromTheRowBeforeTheStatement()
+    {
+        foreach (var sql in new[] { UserRepository.RecordSuccessfulPasswordLoginSql, UserRepository.RecordSuccessfulLoginSql })
+        {
+            var text = LockSql.Normalize(sql);
+            text.Should().Contain("inserted.LockoutEndUtc AS AfterLockoutEndUtc, deleted.LastLoginUtc AS PriorLastLoginUtc WHERE Id = @UserId");
+            text.Should().NotContain("inserted.LastLoginUtc");
+        }
+
+        foreach (var sql in new[] { UserRepository.RecordFailedLoginSql, UserRepository.ClearAutomaticLockSql, UserRepository.RepairLapsedLockSql })
+        {
+            LockSql.Normalize(sql).Should().NotContain("LastLoginUtc", "only a sign-in has a reason to read it");
+        }
+    }
+
+    [Fact]
+    public async Task SignIn_ReadsThePreviousSignIn_AsUtc()
+    {
+        var previous = new DateTime(2026, 11, 2, 8, 30, 15, 123, DateTimeKind.Unspecified).AddTicks(4567);
+        var db = new RecordingDbConnectionFactory(
+            affectedRows: 1,
+            rowFor: _ => SignInRow(previous));
+
+        var recorded = await LockSql.Repository(db).RecordSuccessfulLoginAsync(
+            Guid.NewGuid(), "203.0.113.5", passwordProven: false, CancellationToken.None);
+
+        recorded!.PriorLastLoginUtc.Should().Be(previous, "DATETIME2 keeps every tick; nothing is rounded on the way back");
+        recorded.PriorLastLoginUtc!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        recorded.Prior.HasSignedInBefore.Should().BeTrue();
+        recorded.Transition.LiftedAutomaticLock(DateTime.UtcNow).Should().BeFalse("the lock columns are reported as before");
+    }
+
+    [Fact]
+    public async Task SignIn_OfAnAccountThatNeverSignedIn_ReadsNever()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, rowFor: _ => SignInRow(null));
+
+        var recorded = await LockSql.Repository(db).RecordSuccessfulLoginAsync(
+            Guid.NewGuid(), null, passwordProven: true, CancellationToken.None);
+
+        recorded!.Prior.Should().Be(PriorSignIn.Never);
+        recorded.Prior.HasSignedInBefore.Should().BeFalse();
+    }
+
+    private static object SignInRow(DateTime? priorLastLoginUtc) => new
+    {
+        BeforeStatus = (int)UserStatus.Active,
+        BeforeFailedAttempts = 0,
+        BeforeLockoutEndUtc = (DateTime?)null,
+        AfterStatus = (int)UserStatus.Active,
+        AfterFailedAttempts = 0,
+        AfterLockoutEndUtc = (DateTime?)null,
+        PriorLastLoginUtc = priorLastLoginUtc,
+    };
 
     /// <summary>The shared clause, as the repository declares it.</summary>
     private static string UserRepositoryClause()

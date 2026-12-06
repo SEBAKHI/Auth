@@ -50,6 +50,8 @@ public class LoginAttemptRepository : ILoginAttemptRepository
         Guid challengeId,
         bool succeeded,
         string? failureReason,
+        string? ipAddress,
+        string? userAgent,
         CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
@@ -57,10 +59,19 @@ public class LoginAttemptRepository : ILoginAttemptRepository
         // The trailing predicate is the whole safety story: it matches only a row
         // still in the open state, so a retry, a duplicate verify, or a late
         // session-limit refusal cannot overwrite an outcome already recorded.
+        //
+        // The address and agent become the settling request's: the row opened at
+        // the password step, and the second step is the one that completed (or
+        // ended) the sign-in. IpAddress is NOT NULL, so a missing address keeps
+        // the opening one. Both are cut to their columns here: the opening insert
+        // already passed with its own values, and a longer header on the second
+        // request must not turn a settled sign-in into a failed statement.
         await connection.ExecuteAsync(@"
             UPDATE [dbo].[LoginAttempts]
             SET [IsSuccessful] = @Succeeded,
-                [FailureReason] = @FailureReason
+                [FailureReason] = @FailureReason,
+                [IpAddress] = COALESCE(LEFT(@IpAddress, 45), [IpAddress]),
+                [UserAgent] = LEFT(@UserAgent, 500)
             WHERE [TwoFactorChallengeId] = @ChallengeId
               AND [IsSuccessful] = 0
               AND [FailureReason] IS NULL",
@@ -68,7 +79,9 @@ public class LoginAttemptRepository : ILoginAttemptRepository
             {
                 ChallengeId = challengeId,
                 Succeeded = succeeded,
-                FailureReason = succeeded ? null : failureReason
+                FailureReason = succeeded ? null : failureReason,
+                IpAddress = ipAddress,
+                UserAgent = userAgent
             });
     }
 
@@ -101,82 +114,6 @@ public class LoginAttemptRepository : ILoginAttemptRepository
             new { UserId = userId, Count = count });
 
         return rows.ToList();
-    }
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<LoginAttempt>> GetRecentByEmailAsync(
-        string email,
-        int count,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        var dtos = await connection.QueryAsync<LoginAttemptDto>(@"
-            SELECT TOP (@Count)
-                [Id], [UserId], [Username] AS [Email], [IsSuccessful] AS [IsSuccess],
-                [FailureReason], [IpAddress], [UserAgent], [AttemptedAt], [ApplicationId]
-            FROM [dbo].[LoginAttempts]
-            WHERE [Username] = @Email
-            ORDER BY [AttemptedAt] DESC",
-            new { Email = email, Count = count });
-
-        return dtos.Select(dto => dto.ToEntity()).ToList();
-    }
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<LoginAttempt>> GetRecentByIpAsync(
-        string ipAddress,
-        int count,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        var dtos = await connection.QueryAsync<LoginAttemptDto>(@"
-            SELECT TOP (@Count)
-                [Id], [UserId], [Username] AS [Email], [IsSuccessful] AS [IsSuccess],
-                [FailureReason], [IpAddress], [UserAgent], [AttemptedAt], [ApplicationId]
-            FROM [dbo].[LoginAttempts]
-            WHERE [IpAddress] = @IpAddress
-            ORDER BY [AttemptedAt] DESC",
-            new { IpAddress = ipAddress, Count = count });
-
-        return dtos.Select(dto => dto.ToEntity()).ToList();
-    }
-
-    /// <inheritdoc />
-    public async Task<int> CountFailedAttemptsAsync(
-        string email,
-        TimeSpan window,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        var since = DateTime.UtcNow.Subtract(window);
-
-        return await connection.ExecuteScalarAsync<int>(@"
-            SELECT COUNT(1) FROM [dbo].[LoginAttempts]
-            WHERE [Username] = @Email
-              AND [IsSuccessful] = 0
-              AND [AttemptedAt] >= @Since",
-            new { Email = email, Since = since });
-    }
-
-    /// <inheritdoc />
-    public async Task<int> CountFailedAttemptsByIpAsync(
-        string ipAddress,
-        TimeSpan window,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        var since = DateTime.UtcNow.Subtract(window);
-
-        return await connection.ExecuteScalarAsync<int>(@"
-            SELECT COUNT(1) FROM [dbo].[LoginAttempts]
-            WHERE [IpAddress] = @IpAddress
-              AND [IsSuccessful] = 0
-              AND [AttemptedAt] >= @Since",
-            new { IpAddress = ipAddress, Since = since });
     }
 
     /// <inheritdoc />
@@ -263,30 +200,5 @@ public class LoginAttemptRepository : ILoginAttemptRepository
         return await connection.ExecuteAsync(
             "DELETE FROM [dbo].[LoginAttempts] WHERE [AttemptedAt] < @OlderThan",
             new { OlderThan = olderThan });
-    }
-
-    private record LoginAttemptDto
-    {
-        public Guid Id { get; init; }
-        public Guid? UserId { get; init; }
-        public string Email { get; init; } = string.Empty;
-        public bool IsSuccess { get; init; }
-        public string? FailureReason { get; init; }
-        public string? IpAddress { get; init; }
-        public string? UserAgent { get; init; }
-        public DateTime AttemptedAt { get; init; }
-        public Guid? ApplicationId { get; init; }
-
-        public LoginAttempt ToEntity() => new(
-            Id,
-            UserId,
-            Email,
-            IsSuccess,
-            FailureReason,
-            IpAddress,
-            UserAgent,
-            null, // Location not stored in DB
-            AttemptedAt,
-            ApplicationId);
     }
 }

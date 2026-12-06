@@ -17,15 +17,41 @@ namespace Auth_API.Tests.Authentication;
 /// <see cref="LoginResponseBuilder"/> because that is the single point every
 /// successful sign-in passes through.
 /// </summary>
+/// <remarks>
+/// <para>
+/// S25 PR A (AD3, AD15): the device is recorded after the sign-in's own rows, in its
+/// own guard, whether or not alerts are on; the account's very first sign-in is told
+/// from the database's previous sign-in (<see cref="PriorSignIn"/>), never from an
+/// empty ledger; the notice leaves after the success rows, not cancellable by the
+/// client.
+/// </para>
+/// <para>
+/// Deliberate breaks, each seen red: decide the first device from an empty ledger
+/// again (the old <c>HasAnyAsync</c> rule); look the floor up per device; return early
+/// when alerts are off; publish before <c>RecordSignInAsync</c>; call the tracking from
+/// inside the session-row guard again.
+/// </para>
+/// </remarks>
 public class NewDeviceAlertTests
 {
     private const string ChromeOnWindows =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36";
 
+    private const string Address = "203.0.113.10";
+
     private readonly Mock<IUserKnownDeviceRepository> _devicesMock = new();
     private readonly Mock<IPublisher> _publisherMock = new();
     private readonly Mock<IUserSessionRepository> _sessionsMock = new();
+    private readonly Mock<IAccountLockout> _lockoutMock = new();
+    private readonly Mock<ILoginAttemptRepository> _attemptsMock = new();
+    private readonly CapturingLogger<LoginResponseBuilder> _log = new();
     private readonly User _user = TestHelpers.CreateUser(email: "user@example.com");
+
+    public NewDeviceAlertTests()
+    {
+        // An account that has signed in before, unless a test says otherwise.
+        GivenPriorSignIn(PriorSignIn.At(DateTime.UtcNow.AddDays(-3)));
+    }
 
     /// <summary>Builds the subject with every collaborator stubbed to succeed.</summary>
     private LoginResponseBuilder CreateBuilder(NotificationSettings? notifications = null)
@@ -53,8 +79,8 @@ public class NewDeviceAlertTests
             jwt.Object,
             keys,
             new Mock<IRefreshTokenRepository>().Object,
-            new Mock<IAccountLockout>().Object,
-            new Mock<ILoginAttemptRepository>().Object,
+            _lockoutMock.Object,
+            _attemptsMock.Object,
             _sessionsMock.Object,
             new Mock<IIdpSessionRepository>().Object,
             _devicesMock.Object,
@@ -74,28 +100,43 @@ public class NewDeviceAlertTests
             TestHelpers.CreateOptions(new SessionSettings()),
             TimeProvider.System,
             TestHelpers.BrowserSignIn(),
-            new Mock<ILogger<LoginResponseBuilder>>().Object);
+            _log);
     }
 
-    private Task Sign(
+    private Task<ErrorOr.ErrorOr<Auth.Application.DTOs.LoginResponse>> Sign(
         string? userAgent = ChromeOnWindows,
         NotificationSettings? notifications = null,
-        string? deviceId = null) =>
+        string? deviceId = null,
+        Guid? applicationId = null,
+        CancellationToken cancellationToken = default) =>
         CreateBuilder(notifications).BuildAsync(
-            _user, "203.0.113.10", userAgent, deviceId, AuthenticationMethods.Password, passwordProven: false, CancellationToken.None,
-            establishIdpSession: false);
+            _user, Address, userAgent, deviceId, AuthenticationMethods.Password, passwordProven: false, cancellationToken,
+            establishIdpSession: false, applicationId: applicationId);
 
-    private void GivenDeviceIsUnknown(bool userHasOtherDevices, bool insertWins = true)
+    private void GivenPriorSignIn(PriorSignIn prior) =>
+        _lockoutMock
+            .Setup(l => l.RecordSignInAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(prior);
+
+    private void GivenDeviceIsUnknown(bool insertWins = true)
     {
         _devicesMock
             .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((UserKnownDevice?)null);
         _devicesMock
-            .Setup(r => r.HasAnyAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(userHasOtherDevices);
-        _devicesMock
             .Setup(r => r.UpsertAsync(It.IsAny<UserKnownDevice>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(insertWins);
+    }
+
+    /// <summary>Captures the row the ledger was asked to insert.</summary>
+    private List<UserKnownDevice> CaptureLedgerWrites(bool insertWins = true)
+    {
+        var rows = new List<UserKnownDevice>();
+        _devicesMock
+            .Setup(r => r.UpsertAsync(It.IsAny<UserKnownDevice>(), It.IsAny<CancellationToken>()))
+            .Callback<UserKnownDevice, CancellationToken>((d, _) => rows.Add(d))
+            .ReturnsAsync(insertWins);
+        return rows;
     }
 
     private void VerifyAlerted(Times times) =>
@@ -103,12 +144,64 @@ public class NewDeviceAlertTests
             p => p.Publish(It.IsAny<NewDeviceSignInEvent>(), It.IsAny<CancellationToken>()),
             times);
 
+    // ===== who is told =====
+
     [Fact]
-    public async Task FirstDeviceEver_DoesNotAlert()
+    public async Task TheAccountsFirstSignIn_IsRecordedButNotAlerted()
     {
         // Alerting here would report the sign-in the user is performing right
         // now, moments after registering.
-        GivenDeviceIsUnknown(userHasOtherDevices: false);
+        GivenPriorSignIn(PriorSignIn.Never);
+        GivenDeviceIsUnknown();
+        var rows = CaptureLedgerWrites();
+
+        await Sign();
+
+        VerifyAlerted(Times.Never());
+        rows.Should().ContainSingle().Which.LastAlertSentAt.Should().BeNull("no notice, so no stamp");
+        _devicesMock.Verify(
+            r => r.GetLastAlertAtAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
+            "a sign-in that cannot be alerted costs no floor lookup");
+    }
+
+    [Fact]
+    public async Task AnAccountThatSignedInBefore_WithAnEmptyLedger_IsAlerted()
+    {
+        // The defect AD15 closes: the ledger was empty because alerts were off for a
+        // while, or because the account predates the ledger, and the next new device
+        // was taken for the account's first and passed in silence.
+        GivenPriorSignIn(PriorSignIn.At(DateTime.UtcNow.AddDays(-40)));
+        GivenDeviceIsUnknown();
+        _devicesMock
+            .Setup(r => r.GetForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        await Sign();
+
+        VerifyAlerted(Times.Once());
+    }
+
+    [Fact]
+    public async Task AnUnknownPreviousSignIn_CountsAsSignedInBefore()
+    {
+        // The statement matched no row: a notice is never withheld for want of a reading.
+        GivenPriorSignIn(PriorSignIn.Unknown);
+        GivenDeviceIsUnknown();
+
+        await Sign();
+
+        VerifyAlerted(Times.Once());
+    }
+
+    [Fact]
+    public async Task TheDecisionReadsTheDatabasesPreviousSignIn_NotTheEntityInMemory()
+    {
+        // Every exit calls User.RecordSuccessfulLogin first, which sets LastLoginAt to
+        // now. Reading it would make every account look as if it had signed in before.
+        _user.RecordSuccessfulLogin(AuthenticationMethods.Password, Address, ChromeOnWindows);
+        _user.LastLoginAt.Should().NotBeNull();
+        GivenPriorSignIn(PriorSignIn.Never);
+        GivenDeviceIsUnknown();
 
         await Sign();
 
@@ -118,7 +211,7 @@ public class NewDeviceAlertTests
     [Fact]
     public async Task NewDeviceOnAnEstablishedAccount_Alerts()
     {
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
 
         await Sign();
 
@@ -127,9 +220,21 @@ public class NewDeviceAlertTests
                 It.Is<NewDeviceSignInEvent>(e =>
                     e.UserId == _user.Id &&
                     e.DeviceName == "Chrome on Windows" &&
-                    e.IpAddress == "203.0.113.10"),
+                    e.IpAddress == Address),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task TheStamp_IsWrittenExactlyWhenTheNoticeIsDue()
+    {
+        GivenDeviceIsUnknown();
+        var rows = CaptureLedgerWrites();
+
+        await Sign();
+
+        VerifyAlerted(Times.Once());
+        rows.Should().ContainSingle().Which.LastAlertSentAt.Should().NotBeNull();
     }
 
     [Fact]
@@ -147,30 +252,36 @@ public class NewDeviceAlertTests
             r => r.UpsertAsync(known, It.IsAny<CancellationToken>()), Times.Once);
         // A recognised device must not cost the extra probes.
         _devicesMock.Verify(
-            r => r.HasAnyAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+            r => r.GetLastAlertAtAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    // ===== the per-user floor =====
 
     [Fact]
     public async Task WithinTheAlertFloor_RecordsTheDeviceButStaysQuiet()
     {
-        // Someone clearing site data every session presents a new signature
-        // each time; the floor is what stops that becoming an email per login.
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        // Someone clearing site data every session presents a new signature each
+        // time; the floor is what stops that becoming an email per login. The floor
+        // is the user's last alert, whichever device it named: this device has no
+        // stamp of its own, so a per-device lookup would let it through.
+        GivenDeviceIsUnknown();
         _devicesMock
-            .Setup(r => r.GetLastAlertAtAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLastAlertAtAsync(_user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow.AddMinutes(-5));
+        var rows = CaptureLedgerWrites();
 
         await Sign(notifications: new NotificationSettings { NewDeviceAlertMinIntervalMinutes = 60 });
 
         VerifyAlerted(Times.Never());
+        rows.Should().ContainSingle().Which.LastAlertSentAt.Should().BeNull();
         _devicesMock.Verify(
-            r => r.UpsertAsync(It.IsAny<UserKnownDevice>(), It.IsAny<CancellationToken>()), Times.Once);
+            r => r.GetLastAlertAtAsync(_user.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task PastTheAlertFloor_Alerts()
     {
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
         _devicesMock
             .Setup(r => r.GetLastAlertAtAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow.AddMinutes(-90));
@@ -180,12 +291,14 @@ public class NewDeviceAlertTests
         VerifyAlerted(Times.Once());
     }
 
+    // ===== the insert decides =====
+
     [Fact]
     public async Task LosingTheInsertRace_DoesNotAlertTwice()
     {
         // Two concurrent sign-ins from the same new device both see it as
         // unknown; only the one that created the row is the discovery.
-        GivenDeviceIsUnknown(userHasOtherDevices: true, insertWins: false);
+        GivenDeviceIsUnknown(insertWins: false);
 
         await Sign();
 
@@ -193,38 +306,204 @@ public class NewDeviceAlertTests
     }
 
     [Fact]
-    public async Task Disabled_SkipsDeviceTrackingEntirely()
+    public async Task TwoSignInsRacingFromOneNewDevice_SendOneNotice()
     {
+        GivenDeviceIsUnknown();
+        _devicesMock
+            .SetupSequence(r => r.UpsertAsync(It.IsAny<UserKnownDevice>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true)
+            .ReturnsAsync(false);
+
+        await Task.WhenAll(Sign(), Sign());
+
+        VerifyAlerted(Times.Once());
+    }
+
+    // ===== alerts off =====
+
+    [Fact]
+    public async Task Disabled_StillRecordsTheDevice_AndAlertsNobody()
+    {
+        // The ledger used to stop filling while alerts were off, so the first device
+        // after switching them back on looked like the account's first ever.
+        GivenDeviceIsUnknown();
+        var rows = CaptureLedgerWrites();
+
         await Sign(notifications: new NotificationSettings { NewDeviceAlertEnabled = false });
 
         VerifyAlerted(Times.Never());
+        rows.Should().ContainSingle().Which.LastAlertSentAt.Should().BeNull();
         _devicesMock.Verify(
-            r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+            r => r.GetLastAlertAtAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // ===== order and isolation =====
+
+    [Fact]
+    public async Task TheDevice_IsRecordedAfterTheSuccessRows_AndTheNoticeLeavesLast_NotCancellable()
+    {
+        var order = new List<string>();
+        _lockoutMock
+            .Setup(l => l.RecordSignInAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("last-login"))
+            .ReturnsAsync(PriorSignIn.At(DateTime.UtcNow.AddDays(-1)));
+        _attemptsMock
+            .Setup(r => r.CreateAsync(It.IsAny<LoginAttempt>(), It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("attempt-row"))
+            .Returns(Task.CompletedTask);
+        _devicesMock
+            .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("ledger"))
+            .ReturnsAsync((UserKnownDevice?)null);
+        _devicesMock
+            .Setup(r => r.UpsertAsync(It.IsAny<UserKnownDevice>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        CancellationToken published = new(canceled: true);
+        _publisherMock
+            .Setup(p => p.Publish(It.IsAny<NewDeviceSignInEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<NewDeviceSignInEvent, CancellationToken>((_, token) => { order.Add("notice"); published = token; })
+            .Returns(Task.CompletedTask);
+        using var request = new CancellationTokenSource();
+
+        await Sign(cancellationToken: request.Token);
+
+        order.Should().Equal("last-login", "attempt-row", "ledger", "notice");
+        published.Should().Be(CancellationToken.None, "the sign-in is committed; its notice must not depend on the client waiting");
     }
 
     [Fact]
     public async Task DeviceRepositoryFailure_StillCompletesTheSignIn()
     {
-        // Device tracking sits inside the session-tracking guard precisely so a
-        // notification problem can never cost the user their login.
+        // The ledger has its own guard after the success rows, so a notification
+        // problem can never cost the user their login.
         _devicesMock
             .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database unavailable"));
 
-        var response = await CreateBuilder().BuildAsync(
-            _user, "203.0.113.10", ChromeOnWindows, deviceId: null, AuthenticationMethods.Password, passwordProven: false, CancellationToken.None,
-            establishIdpSession: false);
+        var response = await Sign();
 
         response.IsError.Should().BeFalse();
         response.Value.Token!.AccessToken.Should().Be("access-token");
         VerifyAlerted(Times.Never());
+        _log.Entries.Should().Contain(e =>
+            e.Level == LogLevel.Warning && e.Message.Contains("Failed to record the device", StringComparison.Ordinal));
+        _attemptsMock.Verify(
+            r => r.CreateAsync(It.Is<LoginAttempt>(a => a.IsSuccess), It.IsAny<CancellationToken>()), Times.Once,
+            "the success row is written before the ledger is touched");
     }
+
+    [Fact]
+    public async Task ASessionRowFailure_DoesNotSkipTheDevice()
+    {
+        // The ledger used to share the session row's guard: a session-row failure
+        // then skipped the device, and the device ran inside a guard that was not its own.
+        GivenDeviceIsUnknown();
+        _sessionsMock
+            .Setup(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("session insert failed"));
+
+        await Sign();
+
+        VerifyAlerted(Times.Once());
+    }
+
+    [Fact]
+    public async Task AFailingPublication_DoesNotFailTheSignIn()
+    {
+        GivenDeviceIsUnknown();
+        _publisherMock
+            .Setup(p => p.Publish(It.IsAny<NewDeviceSignInEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("dispatch failed"));
+
+        var response = await Sign();
+
+        response.IsError.Should().BeFalse();
+        _log.Entries.Should().Contain(e =>
+            e.Level == LogLevel.Warning && e.Message.Contains("new-device notice", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheCodeExchange_StillRecordsAndAlerts_PendingDS252()
+    {
+        // D-S25-2 (the owner's decision pending): the card would take the exchange out
+        // of the ledger, but since OI-178 it records the person's browser, and a
+        // sign-in cookie replayed from another browser is told by this notice
+        // (ServerSideSignInOriginTests TA3). Today's behaviour is kept until decided.
+        GivenDeviceIsUnknown();
+
+        await Sign(applicationId: Guid.NewGuid());
+
+        _devicesMock.Verify(
+            r => r.UpsertAsync(It.IsAny<UserKnownDevice>(), It.IsAny<CancellationToken>()), Times.Once);
+        VerifyAlerted(Times.Once());
+    }
+
+    // ===== the answer the ledger gives (read by PR B's evaluator) =====
+
+    private Task<DeviceSighting> Track(string? deviceId, PriorSignIn? prior = null)
+    {
+        var hash = UserKnownDevice.ComputeHash(deviceId, "Chrome", "Windows");
+        var legacy = deviceId is null ? null : UserKnownDevice.ComputeHash(null, "Chrome", "Windows");
+        return CreateBuilder().TrackDeviceAsync(
+            _user, hash, legacy, "Chrome on Windows", prior ?? PriorSignIn.At(DateTime.UtcNow.AddDays(-1)),
+            CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AMatchingDeviceIdentifier_IsKnown()
+    {
+        _devicesMock
+            .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserKnownDevice.Create(_user.Id, "hash", "Chrome on Windows"));
+
+        (await Track("device-abc")).Should().Be(new DeviceSighting(DeviceNovelty.Known, AlertEligible: false));
+    }
+
+    [Fact]
+    public async Task AMatchWithoutAnIdentifier_IsNew_ButStaysQuiet()
+    {
+        // The signature is then the browser family and system alone: it spares an
+        // email, it identifies nothing.
+        _devicesMock
+            .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserKnownDevice.Create(_user.Id, "hash", "Chrome on Windows"));
+
+        (await Track(deviceId: null)).Should().Be(new DeviceSighting(DeviceNovelty.New, AlertEligible: false));
+    }
+
+    [Fact]
+    public async Task AnAdoptedLegacySignature_IsNew_AndStaysQuiet()
+    {
+        GivenDeviceIsUnknown();
+        GivenLegacyRowIsAdopted();
+
+        (await Track("device-abc")).Should().Be(new DeviceSighting(DeviceNovelty.New, AlertEligible: false));
+    }
+
+    [Fact]
+    public async Task AnUnseenDevice_IsNew_AndDue()
+    {
+        GivenDeviceIsUnknown();
+
+        (await Track("device-abc")).Should().Be(new DeviceSighting(DeviceNovelty.New, AlertEligible: true));
+    }
+
+    [Fact]
+    public async Task ALedgerFault_IsUnknown_AndNotDue()
+    {
+        _devicesMock
+            .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("ledger timed out"));
+
+        (await Track("device-abc")).Should().Be(DeviceSighting.Unknown);
+    }
+
+    // ===== labels and signatures =====
 
     [Fact]
     public async Task UnparseableUserAgent_StillTracksButNamesNothing()
     {
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
 
         await Sign("curl/8.4.0");
 
@@ -241,7 +520,7 @@ public class NewDeviceAlertTests
         // The whole point of the linkage: if these two ever derive the signature
         // separately they can drift, and a session could never be attributed to
         // the browser that started it. Captured from both sides and compared.
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
 
         UserKnownDevice? ledgerRow = null;
         _devicesMock
@@ -271,7 +550,7 @@ public class NewDeviceAlertTests
         // The signature covers the browser family as well as the client id, so
         // "device" here means a browser profile — which is why the UI must not
         // promise the row is a machine.
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
 
         var hashes = new List<string>();
         _devicesMock
@@ -296,7 +575,7 @@ public class NewDeviceAlertTests
         // separate columns now, and over-long input is truncated rather than
         // rejected. Truncation itself is the repository's job — this asserts the
         // builder hands the row over at all.
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
 
         UserSession? sessionRow = null;
         _sessionsMock
@@ -330,7 +609,7 @@ public class NewDeviceAlertTests
     [Fact]
     public async Task ABrowserHeldUnderItsPreHeaderSignature_IsAdoptedWithoutAnAlert()
     {
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
         GivenLegacyRowIsAdopted();
 
         await Sign(deviceId: "device-abc");
@@ -344,7 +623,7 @@ public class NewDeviceAlertTests
         // The legacy value is what ComputeHash produced with no device id but
         // the same browser and OS. Probing anything else would either miss the
         // row or, worse, adopt a different browser's.
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
         GivenLegacyRowIsAdopted();
 
         var expected = UserKnownDevice.ComputeHash(null, "Chrome", "Windows");
@@ -363,7 +642,7 @@ public class NewDeviceAlertTests
     {
         // Without an id the current signature already IS the legacy one, so a
         // probe would ask whether the row it is about to create already exists.
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
 
         await Sign(deviceId: null);
 
@@ -379,7 +658,7 @@ public class NewDeviceAlertTests
     public async Task NothingToAdopt_StillTreatsTheBrowserAsNewAndAlerts()
     {
         // The probe must not swallow the genuine case it sits in front of.
-        GivenDeviceIsUnknown(userHasOtherDevices: true);
+        GivenDeviceIsUnknown();
         _devicesMock
             .Setup(r => r.AdoptLegacySignatureAsync(
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),

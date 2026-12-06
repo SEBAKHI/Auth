@@ -376,7 +376,9 @@ public class SessionLimitTests
         await Sign(new SessionSettings { MaxConcurrentSessions = 0 }, challengeId);
 
         _loginAttemptsMock.Verify(
-            r => r.ResolveTwoFactorCeremonyAsync(challengeId, true, null, It.IsAny<CancellationToken>()),
+            // S25 IN 5: the success records the request that completed the sign-in.
+            r => r.ResolveTwoFactorCeremonyAsync(
+                challengeId, true, null, "203.0.113.10", ChromeOnWindows, It.IsAny<CancellationToken>()),
             Times.Once);
         _loginAttemptsMock.Verify(
             r => r.CreateAsync(It.IsAny<LoginAttempt>(), It.IsAny<CancellationToken>()),
@@ -397,7 +399,8 @@ public class SessionLimitTests
 
         _loginAttemptsMock.Verify(
             r => r.ResolveTwoFactorCeremonyAsync(
-                challengeId, false, "Maximum concurrent sessions reached", It.IsAny<CancellationToken>()),
+                challengeId, false, "Maximum concurrent sessions reached",
+                "203.0.113.10", ChromeOnWindows, It.IsAny<CancellationToken>()),
             Times.Once);
         _loginAttemptsMock.Verify(
             r => r.CreateAsync(It.IsAny<LoginAttempt>(), It.IsAny<CancellationToken>()),
@@ -418,7 +421,8 @@ public class SessionLimitTests
             Times.Once);
         _loginAttemptsMock.Verify(
             r => r.ResolveTwoFactorCeremonyAsync(
-                It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

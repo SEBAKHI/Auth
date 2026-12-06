@@ -11,13 +11,6 @@ public interface IUserKnownDeviceRepository
     Task<UserKnownDevice?> GetAsync(Guid userId, string deviceHash, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Whether the user has any recognised device at all. Distinguishes a first
-    /// sign-in — which must not raise an alert about itself — from a genuinely
-    /// new device on an established account.
-    /// </summary>
-    Task<bool> HasAnyAsync(Guid userId, CancellationToken cancellationToken);
-
-    /// <summary>
     /// When this user was last told about a new device, across all of their
     /// devices. Backs the per-user alert floor: someone who clears site data
     /// every session presents a new signature every time, and without a floor
@@ -68,7 +61,8 @@ public interface IUserKnownDeviceRepository
     /// Records a sighting, inserting the device or refreshing an existing row.
     /// Returns true only when a row was inserted — concurrent sign-ins from the
     /// same new device race here, and this is what decides which one is the
-    /// discovery and which is a duplicate.
+    /// discovery and which is a duplicate. <see cref="UserKnownDevice.LastAlertSentAt"/>
+    /// is written only by the insert: refreshing a row never stamps an alert.
     /// </summary>
     Task<bool> UpsertAsync(UserKnownDevice device, CancellationToken cancellationToken);
 }

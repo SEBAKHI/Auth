@@ -163,14 +163,16 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> DeleteSentOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken)
+    public async Task<int> DeleteFinishedOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        // Status 2 = Sent.
+        // Status 2 = Sent, by when it was sent; 4 = Dead, by when it was written (a
+        // Dead row has no SentAt). The same window for every notification type.
         return await connection.ExecuteAsync(@"
             DELETE FROM [dbo].[NotificationOutbox]
-            WHERE [Status] = 2 AND [SentAt] < @CutoffUtc",
+            WHERE ([Status] = 2 AND [SentAt] < @CutoffUtc)
+               OR ([Status] = 4 AND [CreatedAt] < @CutoffUtc)",
             new { CutoffUtc = cutoffUtc });
     }
 

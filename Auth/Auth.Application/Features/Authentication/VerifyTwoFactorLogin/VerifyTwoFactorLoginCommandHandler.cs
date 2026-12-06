@@ -153,7 +153,7 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
 
         if (proof.IsError)
         {
-            await EndCeremonyIfLastAttemptAsync(attempt.Value, challenge.Id, cancellationToken);
+            await EndCeremonyIfLastAttemptAsync(attempt.Value, challenge.Id, request, cancellationToken);
 
             _logger.LogWarning(
                 "Failed two-factor verification for user {UserId} from {IpAddress}",
@@ -179,7 +179,7 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
             // reuse ends the challenge and locks the factor. Logged, because a
             // reuse the user did not make means someone else saw the code and
             // holds the password. The code itself is never logged.
-            await EndCeremonyIfLastAttemptAsync(attempt.Value, challenge.Id, cancellationToken);
+            await EndCeremonyIfLastAttemptAsync(attempt.Value, challenge.Id, request, cancellationToken);
 
             _logger.ReusedCodeRejected(user.Id, TotpReplayLog.SignIn, request.IpAddress);
 
@@ -256,12 +256,15 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
     /// whether the code was wrong or already used.
     /// </summary>
     /// <param name="attempt">The challenge's attempt count, this attempt included.</param>
-    private async Task EndCeremonyIfLastAttemptAsync(int attempt, Guid challengeId, CancellationToken cancellationToken)
+    /// <param name="request">The request that spent the last attempt: the row records where it came from.</param>
+    private async Task EndCeremonyIfLastAttemptAsync(
+        int attempt, Guid challengeId, VerifyTwoFactorLoginCommand request, CancellationToken cancellationToken)
     {
         if (attempt >= TwoFactorChallenge.MaxAttempts)
         {
             await _loginAttemptRepository.ResolveTwoFactorCeremonyAsync(
-                challengeId, false, "Too many incorrect verification codes", cancellationToken);
+                challengeId, false, "Too many incorrect verification codes",
+                request.IpAddress, request.UserAgent, cancellationToken);
         }
     }
 }

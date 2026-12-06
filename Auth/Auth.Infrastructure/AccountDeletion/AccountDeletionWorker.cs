@@ -332,11 +332,12 @@ public class AccountDeletionWorker : BackgroundService
                 .GetRequiredService<ILoginAttemptRepository>()
                 .CleanupOldAttemptsAsync(midnightUtc.AddDays(-settings.EffectiveLoginAttemptRetentionDays), cancellationToken));
 
-        // 4) Delivered mail past its retention (rendered recipient PII).
+        // 4) Finished mail past its retention (rendered recipient PII): delivered,
+        //    and dead-lettered after its retries.
         await StepAsync(SweepSteps.DeliveredMail, async () =>
             tally.PurgedOutboxRows += await services
                 .GetRequiredService<INotificationOutboxRepository>()
-                .DeleteSentOlderThanAsync(midnightUtc.AddDays(-settings.EffectiveOutboxRetentionDays), cancellationToken));
+                .DeleteFinishedOlderThanAsync(midnightUtc.AddDays(-settings.EffectiveOutboxRetentionDays), cancellationToken));
 
         // 5) Audit history past its retention. Runs after the other purges and
         //    before the sweep's own row, which is never inside the window it
