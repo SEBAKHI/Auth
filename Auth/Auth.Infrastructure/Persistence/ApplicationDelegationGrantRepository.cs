@@ -40,6 +40,22 @@ public class ApplicationDelegationGrantRepository : IApplicationDelegationGrantR
         WHERE a.[Id] = @ActorApplicationId AND {ActorPredicate}";
 
     /// <summary>
+    /// The targets the consent page lists (OI-293 P5): the pairs open to the actor whose target is
+    /// demanding no recent sign-in and admits the person by the one access rule (active and not
+    /// deleted included), composed from <see cref="ApplicationAccessRepository.EntitlementPredicateSql"/>,
+    /// never a copy of it. The predicate reads the target as <c>a</c>.
+    /// </summary>
+    internal const string ListTargetsForUser = $@"
+        SELECT a.[Id] AS [ApplicationId], a.[Code], a.[Name]
+        FROM [dbo].[ApplicationDelegationGrants] g
+        INNER JOIN [dbo].[Applications] a ON a.[Id] = g.[TargetApplicationId]
+        WHERE g.[ActorApplicationId] = @ActorApplicationId
+          AND a.[Id] <> @ActorApplicationId
+          AND a.[ReauthenticationMaxAgeMinutes] IS NULL
+          AND {ApplicationAccessRepository.EntitlementPredicateSql}
+        ORDER BY a.[Name], a.[Id]";
+
+    /// <summary>
     /// The insert, only while the pair is absent. The existence check holds an update range lock to
     /// the end of the statement, so two concurrent openings of one pair serialize and the second
     /// writes nothing; the primary key is the backstop.
@@ -91,6 +107,20 @@ public class ApplicationDelegationGrantRepository : IApplicationDelegationGrantR
             FindActorCode,
             new { ActorApplicationId = actorApplicationId, DelegationPurpose = (byte)MachineKeyPurpose.Delegation },
             cancellationToken: cancellationToken));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DelegationTargetRow>> ListTargetsForUserAsync(
+        Guid actorApplicationId, Guid userId, CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        var rows = await connection.QueryAsync<DelegationTargetRow>(new CommandDefinition(
+            ListTargetsForUser,
+            new { ActorApplicationId = actorApplicationId, UserId = userId, Everyone = (byte)ApplicationAccessMode.Everyone },
+            cancellationToken: cancellationToken));
+
+        return rows.ToList();
     }
 
     /// <inheritdoc />

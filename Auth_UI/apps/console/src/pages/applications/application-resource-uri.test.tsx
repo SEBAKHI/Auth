@@ -131,7 +131,7 @@ describe("the resource address in the application dialogs", () => {
     ).toBeInTheDocument()
   })
 
-  it("the edit dialog saves an edited address, trimmed", async () => {
+  it("the edit dialog saves an edited address, trimmed, once the person confirms", async () => {
     const user = userEvent.setup()
     renderEdit()
 
@@ -140,10 +140,50 @@ describe("the resource address in the application dialogs", () => {
     await user.type(field, "  https://mcp.example.com/v2/mcp  ")
     await user.click(screen.getByRole("button", { name: "Save" }))
 
+    // OI-293 P5 (C12): a changed address ends every session of the application, so it is asked first.
+    const confirm = await screen.findByRole("alertdialog")
+    expect(confirm).toHaveTextContent("Save a new resource URI for Assistant Gateway?")
+    expect(confirm).toHaveTextContent(
+      "Saving it ends every session of this application: everyone signed in to it must sign in again, and every sign-in must then name exactly this address."
+    )
+    expect(put).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "Save and end sessions" }))
+
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
     expect(put.mock.calls[0]?.[1]?.body.resourceUri).toBe(
       "https://mcp.example.com/v2/mcp"
     )
+  })
+
+  it("the edit dialog sends nothing when the person cancels the new address", async () => {
+    const user = userEvent.setup()
+    renderEdit()
+
+    const field = await screen.findByLabelText(LABEL)
+    await user.clear(field)
+    await user.type(field, "https://mcp.example.com/v2/mcp")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByRole("alertdialog")
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it("the edit dialog asks before setting an address on an application that had none", async () => {
+    get.mockImplementation((path: string) =>
+      path === "/api/v1/Applications/{id}/roles" ? ok([]) : ok({ ...detail, resourceUri: null })
+    )
+    const user = userEvent.setup()
+    renderEdit()
+
+    const field = await screen.findByLabelText(LABEL)
+    await waitFor(() => expect(field).toHaveValue(""))
+    await user.type(field, RESOURCE)
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument()
+    expect(put).not.toHaveBeenCalled()
   })
 
   it("the edit dialog sends the stored address back when it was not touched", async () => {
@@ -155,6 +195,8 @@ describe("the resource address in the application dialogs", () => {
 
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
     expect(put.mock.calls[0]?.[1]?.body.resourceUri).toBe(RESOURCE)
+    // Unchanged: no session ends, so nothing is asked.
+    expect(screen.queryByRole("alertdialog")).toBeNull()
   })
 
   it("the edit dialog removes it with an empty string, never null", async () => {
@@ -166,6 +208,8 @@ describe("the resource address in the application dialogs", () => {
 
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
     expect(put.mock.calls[0]?.[1]?.body.resourceUri).toBe("")
+    // Cleared: no session ends, so nothing is asked.
+    expect(screen.queryByRole("alertdialog")).toBeNull()
   })
 
   it("the create dialog sends the address", async () => {

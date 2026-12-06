@@ -112,6 +112,13 @@ public static class AuditActions
     /// </summary>
     public const string TokenExchanged = "token.exchanged";
 
+    /// <summary>
+    /// A person agreed, on the consent page, that an application which acts for its users in other
+    /// applications may act for them (OI-293 P5), for the program address they signed in through.
+    /// Filed under Authentication, beside <see cref="TokenExchanged"/>, which it allows.
+    /// </summary>
+    public const string DelegationConsentGranted = "delegation.consent.granted";
+
     // Authorization
     public const string PermissionGranted = "permission.granted";
     public const string PermissionRevoked = "permission.revoked";
@@ -282,6 +289,7 @@ public static class AuditActions
             [UserLogoutAll] = AuditActionTypes.Authentication,
             [RegistrationStarted] = AuditActionTypes.Authentication,
             [TokenExchanged] = AuditActionTypes.Authentication,
+            [DelegationConsentGranted] = AuditActionTypes.Authentication,
 
             [PermissionGranted] = AuditActionTypes.Authorization,
             [PermissionRevoked] = AuditActionTypes.Authorization,

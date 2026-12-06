@@ -28,9 +28,12 @@ public class CredentialHasherSourceGuardTests
         // S24: the challenge a recovery's emailed code is checked against needs a unique
         // fingerprint in TokenHash; its token is never handed to anyone.
         App + "AccountDeletion/Common/AccountDeletionRecoverer.cs:310 Hash TwoFactorChallenge",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:455 Hash AuthorizationCode",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:745 Hash AuthorizationRequestHandle",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:791 Candidates AuthorizationRequestHandle",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:475 Hash AuthorizationCode",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:819 Hash AuthorizationRequestHandle",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:865 Candidates AuthorizationRequestHandle",
+        // OI-293 P5: the check every accounts step inside authorize obeys, moved out of the
+        // organization step so the consent page uses the same one.
+        App + "Authentication/Authorize/PendingAuthorizationSignIn.cs:170 Candidates AuthorizationRequestHandle",
         // S24 PR B: the challenges of switching the emailed code on and off are answered
         // by the signed-in account; their TokenHash, like a recovery's, is a unique
         // fingerprint whose token is never handed to anyone. One site opens both.
@@ -65,7 +68,6 @@ public class CredentialHasherSourceGuardTests
         App + "Organizations/AcceptInvitation/AcceptInvitationCommandHandler.cs:57 Candidates Invitation",
         App + "Organizations/GetInvitationByToken/GetInvitationByTokenQueryHandler.cs:49 Candidates Invitation",
         App + "Organizations/InviteMember/InviteMemberCommandHandler.cs:187 Hash Invitation",
-        App + "Organizations/OrganizationSetup/OrganizationSetupSession.cs:157 Candidates AuthorizationRequestHandle",
         App + "Organizations/RegisterWithInvitation/RegisterWithInvitationCommandHandler.cs:102 Candidates Invitation",
         App + "Organizations/ResendInvitation/ResendInvitationCommandHandler.cs:77 Hash Invitation",
         // S20 (PK6): a passkey ceremony's challenge, issued under its own purpose and found by

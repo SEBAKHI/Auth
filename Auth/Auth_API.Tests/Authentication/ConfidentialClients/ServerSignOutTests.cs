@@ -204,6 +204,7 @@ public sealed class ServerSignOutTests : IDisposable
         new StepUpTicketService(_hashes), TestAppMfa.Tickets(), TestAppMfa.Policy(), new Mock<IOrganizationRepository>().Object,
         new Auth.Application.Common.OrganizationCreatorRoleCheck(new Auth.Application.Common.ApplicationRoleUsabilityCheck(
             new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
+        TestDelegationConsent.NotRequired(),
         TestHelpers.CreateOptions(_idpSettings), TimeProvider.System, NullLogger<AuthorizeCommandHandler>.Instance);
 
     private ServerSignOutCommandHandler SignOutHandler(

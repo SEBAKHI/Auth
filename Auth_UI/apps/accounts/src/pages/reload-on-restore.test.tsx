@@ -51,6 +51,7 @@ vi.mock("@authsystem/ui/common/theme-toggle", () => ({
 }))
 
 import { CreateOrganizationPage } from "./create-organization"
+import { DelegationConsentPage } from "./delegation-consent"
 import { AccountsLoginPage } from "./auth/login"
 import { RegisterPage } from "./auth/register"
 import { RegisterVerifyPage } from "./auth/register-verify"
@@ -108,6 +109,13 @@ const PAGES: StepPage[] = [
     name: "organization",
     path: "/create-organization",
     element: <CreateOrganizationPage />,
+    search: HANDLE_QUERY,
+  },
+  {
+    // OI-293 P5: an answer left on screen must not outlive the request it was shown for.
+    name: "delegation consent",
+    path: "/delegation-consent",
+    element: <DelegationConsentPage />,
     search: HANDLE_QUERY,
   },
 ]
@@ -171,6 +179,7 @@ describe("a sign-in step brought back by the Back button", () => {
       "/register/verify",
       "/two-factor",
       "/create-organization",
+      "/delegation-consent",
     ])
   })
 

@@ -126,6 +126,11 @@ public sealed class DatabaseReadinessHealthCheck : IHealthCheck
             "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'DefaultMemberRoleId') IS NOT NULL THEN 1 ELSE 0 END"),
         new("ApplicationDefaultRoleGrants table",
             "SELECT CASE WHEN OBJECT_ID('dbo.ApplicationDefaultRoleGrants', 'U') IS NOT NULL THEN 1 ELSE 0 END"),
+        // The consent page (OI-293 P5): every sign-in to an application that acts for its users
+        // reads it, its page writes it, and every token exchange reads it, so those fail with
+        // "Invalid object name" without it.
+        new("DelegationConsents table",
+            "SELECT CASE WHEN OBJECT_ID('dbo.DelegationConsents', 'U') IS NOT NULL THEN 1 ELSE 0 END"),
         // The platform appearance: the anonymous branding read selects it, so
         // without it every page of both apps loses its branding.
         new("PlatformSettings.Theme column",

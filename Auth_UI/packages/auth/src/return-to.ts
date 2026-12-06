@@ -41,6 +41,8 @@ const HANDLE_RE = /^[0-9a-f]{64}$/
 const CLIENT_ID_PARAM = "client_id"
 const HANDLE_PARAM = "auth_request"
 const SKIP_ORGANIZATION_PARAM = "skip_organization"
+/** The resume parameter of the consent page's "No" (OI-293 P5). */
+const DENY_CONSENT_PARAM = "deny_consent"
 const LEGACY_PARAM = "returnTo"
 
 /** The authorize parameter that asks for the organization-creation page. */
@@ -214,6 +216,24 @@ export function withoutOrganizationRequest(returnTo: string): string {
   } else {
     url.searchParams.delete(CREATE_ORGANIZATION_PARAM)
   }
+  return url.toString()
+}
+
+/**
+ * The same stored request, refused on the consent page (OI-293 P5): the resume URL gains
+ * `deny_consent=true`, and the request ends with `access_denied` at the consent step. Only a
+ * resume URL: the consent page is reached only with a stored request, so a legacy authorize URL
+ * gives null, and the page offers no "No" it could not honour. The URL is navigated to at once and
+ * never validated again, so the resume query this app accepts stays without it.
+ */
+export function withConsentRefused(returnTo: string): string | null {
+  const valid = validateReturnToUrl(returnTo)
+  if (!valid) return null
+
+  const url = new URL(valid)
+  if (!RESUME_PATH_RE.test(url.pathname)) return null
+
+  url.searchParams.set(DENY_CONSENT_PARAM, "true")
   return url.toString()
 }
 

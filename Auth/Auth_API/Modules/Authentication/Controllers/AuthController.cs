@@ -4,6 +4,7 @@ using Auth.Application.Configuration;
 using Auth.Application.Features.Authentication.Authorize;
 using Auth.Application.Features.Authentication.ClientCredentials;
 using Auth.Application.Features.Authentication.Common;
+using Auth.Application.Features.Authentication.DelegationConsents;
 using Auth.Application.Features.Authentication.EndSession;
 using Auth.Application.Features.Authentication.ChangePassword;
 using Auth.Application.Features.Authentication.CompleteRegistration;
@@ -645,7 +646,9 @@ public class AuthController : ApiController
     /// all <c>Path=/</c>. An unknown, expired or malformed handle, or a client id
     /// that is not the stored one, redirects to the accounts page that says the
     /// request expired. Rate-limited by the gateway's <c>auth</c> policy, through
-    /// the same route as <see cref="Authorize"/>.
+    /// the same route as <see cref="Authorize"/>. <c>deny_consent=true</c> is the
+    /// consent page's No (OI-293 P5): the request ends with <c>access_denied</c> at
+    /// the consent step; any other value is ignored.
     /// </remarks>
     [HttpGet("authorize/resume")]
     [AllowAnonymous]
@@ -655,6 +658,7 @@ public class AuthController : ApiController
         [FromQuery(Name = "client_id")] string? clientId,
         [FromQuery(Name = "auth_request")] string? authRequest,
         [FromQuery(Name = "skip_organization")] string? skipOrganization,
+        [FromQuery(Name = "deny_consent")] string? denyConsent,
         CancellationToken cancellationToken)
     {
         var command = new ResumeAuthorizationCommand(
@@ -666,7 +670,9 @@ public class AuthController : ApiController
             StepUpCookie.Read(Request, _idpSettings),
             GetClientIpAddress(),
             GetUserAgent(),
-            AppMfaCookie.Read(Request));
+            AppMfaCookie.Read(Request),
+            // Exactly "true", as skip_organization.
+            DenyConsent: string.Equals(denyConsent, "true", StringComparison.Ordinal));
 
         var result = await _sender.Send(command, cancellationToken);
 
@@ -1043,6 +1049,78 @@ public class AuthController : ApiController
 
         return result.Match<IActionResult>(
             response => response.SignInRequired ? NoStore(Unauthorized()) : NoStore(Ok(response.Account)),
+            errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// What the consent page shows (OI-293 P5): the program asking, by the origin of its
+    /// registered redirect URI, the application it signs in to, the account, and the applications
+    /// it would act in for that person.
+    /// </summary>
+    /// <remarks>
+    /// Authenticated by the single sign-on cookie alone, as the organization-creation state is.
+    /// Bound to the running sign-in request: <c>authRequest</c> must be the handle of a live stored
+    /// request of <c>clientId</c>; with none, a malformed one, another client's, or, for a stored
+    /// request that demanded a fresh sign-in, a sign-in made before it or older than the finish
+    /// window, the answer is 401. So is a request whose application no longer admits the person
+    /// or no longer acts for its users.
+    /// </remarks>
+    [HttpGet("delegation-consent")]
+    [AllowAnonymous]
+    [EnableRateLimiting("sign-in-page")]
+    [RequireFirstPartyOrigin]
+    [ProducesResponseType(typeof(DelegationConsentState), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetDelegationConsent(
+        [FromQuery(Name = "clientId")] string? clientId,
+        [FromQuery(Name = "authRequest")] string? authRequest,
+        CancellationToken cancellationToken)
+    {
+        var query = new GetDelegationConsentQuery(
+            IdpSessionCookie.Read(Request, _idpSettings), clientId, authRequest);
+        var result = await _sender.Send(query, cancellationToken);
+
+        return result.Match<IActionResult>(
+            response => response.SignInRequired ? Unauthorized() : NoStore(Ok(response.State)),
+            errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// The consent page's Agree (OI-293 P5): keeps the signed-in person's agreement that the
+    /// application of the running sign-in request may act for them, for the program address of
+    /// that request. 204 whether it was kept now or already was; the page then resumes the request.
+    /// </summary>
+    /// <remarks>
+    /// The body names only the request (<c>clientId</c>, <c>authRequest</c>): the person comes from
+    /// the single sign-on cookie, the application and the program address from the stored request,
+    /// never from anything the page sends. The cookie is the credential, so the first-party Origin
+    /// barrier guards it against a page on a sibling site, and SameSite against a cross-site one,
+    /// as for the organization step. Every refusal of the state above is 401 here too, and nothing
+    /// is written.
+    /// </remarks>
+    [HttpPost("delegation-consent")]
+    [AllowAnonymous]
+    [EnableRateLimiting("login")]
+    [RequireFirstPartyOrigin]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GrantDelegationConsent(
+        [FromBody] GrantDelegationConsentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new GrantDelegationConsentCommand(
+            IdpSessionCookie.Read(Request, _idpSettings),
+            request.ClientId,
+            request.AuthRequest,
+            GetClientIpAddress());
+
+        var result = await _sender.Send(command, cancellationToken);
+
+        return result.Match<IActionResult>(
+            response => response.SignInRequired ? Unauthorized() : NoContent(),
             errors => Problem(errors));
     }
 

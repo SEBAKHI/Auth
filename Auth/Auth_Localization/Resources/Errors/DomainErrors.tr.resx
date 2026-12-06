@@ -843,6 +843,9 @@
   <data name="Auth.InvalidTarget" xml:space="preserve">
     <value>İstenen kaynak (resource) bu uygulamanın kaynağı değil.</value>
   </data>
+  <data name="Auth.DelegationConsentRequired" xml:space="preserve">
+    <value>Bu kişi, bu uygulamanın kendi adına işlem yapmasını onaylamadı. Uygulamaya yeniden giriş yapıp onaylaması gerekir.</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>Yalnızca 'code' yanıt türü desteklenmektedir.</value>
   </data>

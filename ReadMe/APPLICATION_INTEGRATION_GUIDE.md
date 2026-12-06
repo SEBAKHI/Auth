@@ -808,6 +808,46 @@ Each opening and closing writes one audit row (`application.delegation.opened`,
 `Auth/Auth.Application/Features/Applications/DelegationActors/`, the table
 `Auth/Auth_DB/dbo/Tables/Core/ApplicationDelegationGrants.sql`.
 
+#### The consent page
+
+Before an actor gets its first code for a person, through a given program, the person is asked. An
+*actor* is any application that holds an active delegation key; no switch turns the page on or off,
+so an application stops asking only when it holds no such key, and then it can exchange nothing
+either.
+
+- **When.** In `/authorize`, after the person is known to be allowed into the actor application and
+  before the organization step. Without an agreement for this person, this application and this
+  program, an interactive request goes to the accounts page `/delegation-consent` (always with a
+  stored request handle, whatever the handle setting says); a `prompt=none` request returns
+  `error=consent_required` (OpenID Connect Core §3.1.2.6) to the redirect URI, so the actor must
+  start an interactive sign-in. `prompt=consent` is still ignored.
+- **The program** is named by the **origin of the request's registered redirect URI** (scheme, host,
+  and port when it is not the default): `https://chat.example.com/callback` is the program
+  `https://chat.example.com`. A second program registered on the same application, with another
+  origin, is asked again, even when the person is already signed in to IAM.
+- **The page** says that the program will act in the person's name, with all their permissions, in
+  the applications listed (those open to the actor that the person may use), that applications
+  opened to it later are included without asking again, and that asking before each change or
+  deletion is the program's duty, which this server does not check. It cannot be framed, and it
+  answers only a sign-in that meets the application's own demands (its two-step requirement, its
+  re-authentication window) for a redirect URI the application still registers; anything else
+  signs in again. The request's `max_age` is applied by authorize when the request resumes,
+  before the code.
+- **Allow** keeps the agreement (once; audit action `delegation.consent.granted`, under the person)
+  and the request goes on (to the organization step when the application asks for one, then to
+  the code). **Don't allow** ends the request: the program receives
+  `error=access_denied`. Nothing withdraws an agreement yet; deleting the account removes it.
+- **People signed in before the application held a delegation key** never saw the page. Nobody is
+  signed out when a key is created: the token exchange refuses such a person with
+  `Auth.DelegationConsentRequired` until they sign in to the actor again and agree. The exchange
+  cannot tell which program a session came from, so an agreement given through any program of the
+  actor counts there.
+
+*In code:* `Auth/Auth.Application/Features/Authentication/DelegationConsents/`, the step in
+`Auth/Auth.Application/Features/Authentication/Authorize/AuthorizeCommandHandler.cs`, the table
+`Auth/Auth_DB/dbo/Tables/Security/DelegationConsents.sql`, the page
+`Auth_UI/apps/accounts/src/pages/delegation-consent.tsx`.
+
 #### The token-exchange grant
 
 The actor's server holds, for a person signed in to the actor, that person's access token for the
@@ -874,6 +914,7 @@ Refusals, every one a `400` problem with its `code` unless noted, and none issue
 | `Auth.InvalidTarget` | No `audience`, a repeated one, or a `resource`; and also when the target does not exist or is inactive, is the actor itself, is not open to the actor, or the person may not use it. One code for all of these, so the answer does not tell which applications exist or are open. |
 | `Auth.InvalidScope` | A non-empty `scope` was sent. |
 | `Auth.InvalidToken` | The subject token is not a live access token **of the actor** (one the person's sign-in gave another application is refused), was itself issued by an exchange (no chains), is revoked, or its session in the actor ended or expired; or the person may no longer be issued credentials. |
+| `Auth.DelegationConsentRequired` | The person never agreed, on the consent page, that the actor acts for them (for example, they signed in before the actor held a delegation key). Checked right after the person, before any read of the target. They must sign in to the actor again and agree. |
 | `Application.TwoFactorRequired` (403) | The target requires two-step verification and the person's session in the actor did not prove it, as the target's own sign-in would refuse. |
 | `Auth.ReauthenticationRequired` (403) | The target demands a recent sign-in (a re-authentication window is set): no actor can act there while it is. |
 

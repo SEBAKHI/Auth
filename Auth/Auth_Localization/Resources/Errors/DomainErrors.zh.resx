@@ -843,6 +843,9 @@
   <data name="Auth.InvalidTarget" xml:space="preserve">
     <value>请求的资源（resource）不是此应用程序的资源。</value>
   </data>
+  <data name="Auth.DelegationConsentRequired" xml:space="preserve">
+    <value>此人尚未同意此应用程序代表其操作。此人须重新登录该应用程序并表示同意。</value>
+  </data>
   <data name="Auth.UnsupportedResponseType" xml:space="preserve">
     <value>仅支持 'code' 响应类型。</value>
   </data>

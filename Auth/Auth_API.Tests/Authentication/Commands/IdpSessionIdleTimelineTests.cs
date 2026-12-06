@@ -146,6 +146,7 @@ public class IdpSessionIdleTimelineTests
             TestAppMfa.Policy(),
             new Mock<IOrganizationRepository>().Object,
             new OrganizationCreatorRoleCheck(new ApplicationRoleUsabilityCheck(new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
+            TestDelegationConsent.NotRequired(),
             TestHelpers.CreateOptions(_settings), _clock, NullLogger<AuthorizeCommandHandler>.Instance)
         .Handle(
             new AuthorizeCommand("code", ClientId, RedirectUri, Challenge, "S256", "xyz", cookie,

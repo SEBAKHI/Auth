@@ -28,6 +28,7 @@ const ROUTES: [string, "always" | "same-client" | "never"][] = [
   ["/account-recovery", "always"],
   ["/accept-invitation", "never"],
   ["/create-organization", "never"],
+  ["/delegation-consent", "never"],
   ["/sign-in-expired", "same-client"],
   ["/logout", "same-client"],
   ["/signed-out", "same-client"],

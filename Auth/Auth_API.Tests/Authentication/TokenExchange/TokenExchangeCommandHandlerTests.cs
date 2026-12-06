@@ -41,6 +41,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<IApplicationRepository> _applications = new();
     private readonly Mock<IApplicationDelegationGrantRepository> _pairs = new();
+    private readonly Mock<IDelegationConsentRepository> _consents = new();
     private readonly Mock<IApplicationAccessRepository> _access = new();
     private readonly Mock<IDefaultMemberRoleGranter> _defaultMemberRole = new();
     private readonly Mock<ITokenClaimsResolver> _claims = new();
@@ -69,6 +70,8 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _applications.Setup(r => r.GetByCodeAsync(TargetCode, It.IsAny<CancellationToken>())).ReturnsAsync(_target);
         _applications.Setup(r => r.GetByCodeAsync(ActorCode, It.IsAny<CancellationToken>())).ReturnsAsync(_actor);
         _pairs.Setup(r => r.ExistsAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        // The person agreed on the consent page (OI-293 P5), through some program address of the actor.
+        _consents.Setup(r => r.ExistsForAnyOriginAsync(_user.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _access.Setup(r => r.IsUserEntitledAsync(_user.Id, _target.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _claims.Setup(r => r.ResolveAsync(_user.Id, _target.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TokenClaims(["crm-agent"], ["crm:contacts:read"], [], null));
@@ -92,6 +95,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _users.Object,
         _applications.Object,
         _pairs.Object,
+        _consents.Object,
         _access.Object,
         _defaultMemberRole.Object,
         _claims.Object,
@@ -505,6 +509,46 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _users.Setup(r => r.GetByIdAsync(_user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
 
         IssuedNothing(await Exchange(), AuthErrors.InvalidToken);
+    }
+
+    // ===== After step 9: the person's agreement (OI-293 P5, owner decision Q10 (2)) =====
+
+    [Fact]
+    public async Task Handle_WhenThePersonNeverAgreed_IsDelegationConsentRequired_AndNoTargetIsRead()
+    {
+        // A person signed in before the application held a delegation key never saw the page.
+        _consents.Setup(r => r.ExistsForAnyOriginAsync(_user.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        IssuedNothing(await Exchange(), AuthErrors.DelegationConsentRequired);
+        _applications.Verify(r => r.GetByCodeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
+            "the refusal comes before step 10, so it tells nothing about which applications exist");
+        _pairs.Verify(r => r.ExistsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _access.Verify(r => r.IsUserEntitledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _log.Lines.Should().Contain(line => line.Contains(AuthErrors.DelegationConsentRequired.Code)
+            && line.Contains(_user.Id.ToString()) && line.Contains(_actor.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task Handle_AsksForTheAgreementOfThisPersonWithThisActor_ThroughAnyProgramAddress()
+    {
+        // The stated residual: a session does not record the program address it was signed in
+        // through, so an agreement given through another program of the actor lets it pass.
+        var result = await Exchange();
+
+        result.IsError.Should().BeFalse();
+        _consents.Verify(r => r.ExistsForAnyOriginAsync(_user.Id, _actor.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _consents.Verify(r => r.ExistsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<RedirectOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ForAPersonStep9Refuses_AnswersStep9_BeforeTheAgreementIsRead()
+    {
+        var user = TestHelpers.CreateUser(id: _user.Id, status: UserStatus.Inactive);
+        _users.Setup(r => r.GetByIdAsync(_user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _consents.Setup(r => r.ExistsForAnyOriginAsync(_user.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        IssuedNothing(await Exchange(), AuthErrors.InvalidToken);
+        _consents.Verify(r => r.ExistsForAnyOriginAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ===== Steps 10 to 12: the target =====

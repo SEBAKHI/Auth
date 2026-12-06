@@ -74,7 +74,9 @@ public class RenewalDuringAutomaticLockTests
         "AuthorizeCommandHandler.cs",
         "ExchangeAuthorizationCodeCommandHandler.cs",
         "GetOidcUserInfoQueryHandler.cs",
-        "OrganizationSetupSession.cs",
+        // The accounts steps inside authorize (OI-150), the organization step and the consent page
+        // (OI-293 P5), through the one check they share.
+        "PendingAuthorizationSignIn.cs",
         // The application directory (OI-194): a token that may no longer renew reads nothing either.
         // The rule moved to the user caller's own step in OI-202; the machine caller has no user.
         "ApplicationDirectoryCaller.cs",

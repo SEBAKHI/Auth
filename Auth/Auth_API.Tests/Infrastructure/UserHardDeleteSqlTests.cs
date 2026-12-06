@@ -121,6 +121,25 @@ public class UserHardDeleteSqlTests
         account.Should().BeGreaterThan(grants);
     }
 
+    /// <summary>
+    /// OI-293 P5 (C8): a person's agreements that an application may act for them are found by the
+    /// scan, and purged behind the table's existence before the account row.
+    /// </summary>
+    [Fact]
+    public void TheDelegationConsents_AreFoundByTheScan_AndPurgedBehindTheirExistence_BeforeTheAccount()
+    {
+        ForeignKeysReferencingUsers().Should().Contain(("DelegationConsents", "UserId"));
+
+        var purgeSql = Regex.Replace(HardDeleteSql(), @"\s+", " ");
+        var consents = purgeSql.IndexOf(
+            "IF OBJECT_ID(N'[dbo].[DelegationConsents]', N'U') IS NOT NULL DELETE FROM [dbo].[DelegationConsents] WHERE [UserId] = @Id;",
+            StringComparison.Ordinal);
+        var account = purgeSql.IndexOf("DELETE FROM [dbo].[Users] WHERE [Id] = @Id", StringComparison.Ordinal);
+
+        consents.Should().BePositive();
+        account.Should().BeGreaterThan(consents);
+    }
+
     [Fact]
     public void OrganizationsOwnership_IsResolvedByTheSharedGuard()
     {

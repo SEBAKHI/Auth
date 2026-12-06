@@ -10,6 +10,7 @@ import {
   getValidReturnTo,
   toAccountsSearch,
   validateReturnToUrl,
+  withConsentRefused,
   withoutOrganizationRequest,
 } from "./return-to"
 import { readSignInReason } from "./sign-in-reason"
@@ -306,6 +307,26 @@ describe("toAccountsSearch", () => {
       toAccountsSearch(RESUME, { reason: "mfa_otp", method: "code" } as never)
     ).toBe(HANDLE_SEARCH)
     expect(toAccountsSearch(RESUME, null)).toBe(HANDLE_SEARCH)
+  })
+})
+
+describe("withConsentRefused", () => {
+  it("asks the resume endpoint to end the request at the consent step, keeping the handle", () => {
+    const result = new URL(withConsentRefused(RESUME)!)
+    expect(result.pathname).toBe("/api/v1/auth/authorize/resume")
+    expect(result.searchParams.get("deny_consent")).toBe("true")
+    expect(result.searchParams.get("auth_request")).toBe(HANDLE)
+    expect(result.searchParams.get("client_id")).toBe("app")
+  })
+
+  it("is the stored request's only: a legacy authorize URL or an address elsewhere gives nothing", () => {
+    expect(withConsentRefused(`${AUTHORIZE}?client_id=app&state=s`)).toBeNull()
+    expect(withConsentRefused("https://evil.example.com/api/v1/auth/authorize/resume")).toBeNull()
+  })
+
+  it("is never accepted back as a pending request", () => {
+    // Navigated to at once: the resume query this app accepts stays without it.
+    expect(validateReturnToUrl(withConsentRefused(RESUME)!)).toBeNull()
   })
 })
 

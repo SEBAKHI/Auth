@@ -685,6 +685,18 @@ export const en = {
     goToOrganizations: "Go to my organizations",
     createOrganizationConfirmEmail:
       "Confirm your email address first: an organization can be created through {{app}} only for a confirmed address. A code is sent to it, then you come back here.",
+    delegationConsentTitle: "Allow delegated access?",
+    delegationConsentIntro: "Delegated access means a program acts in your name, with all your permissions, in other applications. The program at this address asks for it, through {{app}}:",
+    delegationConsentApplications: "If you allow it, it acts in your name, with all your permissions, in these applications:",
+    delegationConsentNoApplications: "No application is open to it for you yet.",
+    delegationConsentLater: "Applications opened to it later are included without asking you again.",
+    delegationConsentAskFirst: "It should ask you before each change or deletion it makes; this server does not check that it does.",
+    delegationConsentSignedInAs: "Signed in as {{email}}",
+    delegationConsentAllow: "Allow",
+    delegationConsentAllowing: "Allowing…",
+    delegationConsentDeny: "Don't allow",
+    delegationConsentNoReturn: "No program is waiting for your answer.",
+    delegationConsentGoToAccount: "Go to my account",
     registerCompleteTitle: "Set up your account",
     registerCompleteSubtitle: "Your address is confirmed. Choose a name and a password.",
     changeEmail: "Change email",
@@ -1091,13 +1103,16 @@ export const en = {
     backchannelLogoutUriHint: "Back-channel logout (OpenID Connect Back-Channel Logout) means this server tells the application's server when one of its sessions ends: a sign-out, an administrator ending the sessions, a password change. A signed logout token is posted to this address, so the application can sign the person out at once instead of at its next renewal. Register it only once the application's server checks the token and its API refuses that token as a credential. Leave empty and nothing is sent. https required (http only for localhost).",
     resourceUri: "Resource URI (MCP server address)",
     resourceUriHint: "The resource URI (RFC 8707 resource indicator) is the address of the one server this application signs people in for, such as an MCP server, written exactly as that server publishes it. When set, a sign-in for this application is accepted only if it names exactly this address; any other address, or none, is refused before the sign-in page. Leave it empty for every ordinary application: nothing changes for them. https required (http only for localhost). Setting or changing it ends every session of this application: its users sign in again.",
+    resourceUriConfirmTitle: "Save a new resource URI for {{name}}?",
+    resourceUriConfirmBody: "Saving it ends every session of this application: everyone signed in to it must sign in again, and every sign-in must then name exactly this address.",
+    resourceUriConfirmAction: "Save and end sessions",
     delegation: {
       tab: "Delegated access",
       subtitle:
         "Delegated access (OAuth token exchange) lets another application act here for the people signed in to it, each with exactly their own permissions in this application. This application stays closed to every other application until you open it, and closing it applies to every token requested afterwards.",
       switchLabel: "Let {{name}} act for signed-in users here (OAuth token exchange)",
       switchHint:
-        "Each person keeps exactly their own permissions in this application. Asking the person before a change or deletion is the acting application's duty; this server does not check it.",
+        "Each person keeps exactly their own permissions in this application. Asking the person before a change or deletion is the acting application's duty; this server does not check it. Opening it reaches at once every person who already allowed the acting application to act for them; they are not asked again.",
       notActor:
         "It can no longer act: it holds no active delegation key, or it was switched off or deleted. You can still close it.",
       emptyTitle: "No application can act for users yet",
@@ -1447,7 +1462,7 @@ export const en = {
       "For a server-side web application (Backend-for-Frontend): completes the sign-ins sent to its server-side redirect URIs and renews those people's tokens. It cannot obtain machine tokens.",
     purposeDelegation: "Delegation",
     purposeDelegationHint:
-      "For a server that acts for this application's signed-in users, each with exactly their own permissions, in the applications that opened themselves to it (OAuth token exchange). Each application is opened by a separate switch on its own page. It cannot obtain machine tokens or complete a sign-in.",
+      "For a server that acts for this application's signed-in users, each with exactly their own permissions, in the applications that opened themselves to it (OAuth token exchange). Each application is opened by a separate switch on its own page. It cannot obtain machine tokens or complete a sign-in. Each person agrees on a consent page the first time they sign in through it; a person signed in before the key existed is not acted for until they sign in again and agree. Nobody is signed out.",
     newKey: "Generate key",
     createTitle: "New application key",
     createDescription:
@@ -1677,6 +1692,7 @@ export const en = {
       systemRetentionSweep: "Data retention sweep ran",
       registrationStarted: "Sign-up started",
       tokenExchanged: "Another application acted for the user (token exchange)",
+      delegationConsentGranted: "The user allowed an application to act for them (delegated access)",
     },
   },
   auditCatalog: {

@@ -490,6 +490,12 @@
       "source": "catalog"
     },
     {
+      "code": "Auth.DelegationConsentRequired",
+      "status": 400,
+      "source": "catalog",
+      "pointer": null
+    },
+    {
       "code": "Auth.FirstPartyOriginRequired",
       "status": 403,
       "source": "catalog"

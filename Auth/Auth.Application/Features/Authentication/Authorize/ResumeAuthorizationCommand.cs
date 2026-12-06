@@ -20,6 +20,11 @@ namespace Auth.Application.Features.Authentication.Authorize;
 /// <param name="IpAddress">The client's IP address.</param>
 /// <param name="UserAgent">The browser's <c>User-Agent</c> header (OI-178).</param>
 /// <param name="AppMfaTicket">The <c>__Host-auth_appmfa</c> cookie value, if present (S23).</param>
+/// <param name="DenyConsent">
+/// <c>deny_consent=true</c>: the person answered No on the consent page (OI-293 P5), so the
+/// request ends with <c>access_denied</c> at the consent step. Ignored for an application that
+/// asks no consent. It can only end a request whose handle the browser already holds.
+/// </param>
 public record ResumeAuthorizationCommand(
     string? ClientId,
     string? Handle,
@@ -28,4 +33,5 @@ public record ResumeAuthorizationCommand(
     string? StepUpTicket,
     string? IpAddress,
     string? UserAgent = null,
-    string? AppMfaTicket = null) : IRequest<ErrorOr<AuthorizeResult>>;
+    string? AppMfaTicket = null,
+    bool DenyConsent = false) : IRequest<ErrorOr<AuthorizeResult>>;

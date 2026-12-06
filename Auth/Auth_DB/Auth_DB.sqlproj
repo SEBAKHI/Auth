@@ -133,6 +133,7 @@
     <Build Include="dbo\Tables\Security\WebAuthnChallenges.sql" />
     <Build Include="dbo\Tables\Security\ApplicationMachineKeys.sql" />
     <Build Include="dbo\Tables\Security\ClientAssertionJtis.sql" />
+    <Build Include="dbo\Tables\Security\DelegationConsents.sql" />
     <Build Include="dbo\Tables\Organizations\Organizations.sql" />
     <Build Include="dbo\Tables\Organizations\OrganizationUsers.sql" />
     <Build Include="dbo\Tables\Organizations\OrganizationApplications.sql" />

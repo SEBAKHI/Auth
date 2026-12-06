@@ -27,6 +27,19 @@ public interface IApplicationDelegationGrantRepository
     /// </summary>
     Task<string?> FindActorCodeAsync(Guid actorApplicationId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The applications <paramref name="actorApplicationId"/> can act in for
+    /// <paramref name="userId"/> (OI-293 P5, the consent page): open to it, active, not deleted,
+    /// demanding no recent sign-in (owner decision Q6 (a)), and admitting the person by the one
+    /// access rule. Ordered by name.
+    /// </summary>
+    /// <remarks>
+    /// What the person is shown, not a decision: the token exchange checks each of these again,
+    /// and the actor rule, on every request.
+    /// </remarks>
+    Task<IReadOnlyList<DelegationTargetRow>> ListTargetsForUserAsync(
+        Guid actorApplicationId, Guid userId, CancellationToken cancellationToken);
+
     /// <summary>Stores <paramref name="grant"/> unless the pair is already there.</summary>
     /// <returns>True when a row was written now; false when the pair was already open.</returns>
     Task<bool> TryAddAsync(ApplicationDelegationGrant grant, CancellationToken cancellationToken);

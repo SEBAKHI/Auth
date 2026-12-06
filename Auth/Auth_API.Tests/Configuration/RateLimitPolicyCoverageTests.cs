@@ -47,6 +47,8 @@ public class RateLimitPolicyCoverageTests
         { "Authentication/Controllers/TwoFactorController.cs", "DisableEmailCode" },
         // Writes four rows in one transaction under a range lock (OI-63).
         { "Authentication/Controllers/AuthController.cs", "SetUpOrganization" },
+        // OI-293 P5: the consent page's Agree writes a row under a range lock, for an anonymous caller.
+        { "Authentication/Controllers/AuthController.cs", "GrantDelegationConsent" },
         // Anonymous, and verifies a signature per call; client_credentials also writes a row
         // (OI-128). Its policy must be "token" (OI-171): TokenEndpointThrottleGuardTests pins the
         // attribute, and TokenEndpointBudgetTests proves the budget on a running host.

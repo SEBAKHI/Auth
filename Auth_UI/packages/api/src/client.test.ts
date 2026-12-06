@@ -913,6 +913,31 @@ describe("deciding which requests carry a token", () => {
     expect(tab.tokenStore.getRefreshToken()).toBe("R0")
   })
 
+  it("sends the consent page's two calls without a bearer, and their 401 ends no session", async () => {
+    // OI-293 P5. Like the organization step: the single sign-on cookie alone
+    // authenticates them, so their 401 ("sign in to IAM again") says nothing about
+    // this tab's token. Unlisted, the client would refresh, send a bearer and get 200.
+    storage.set(REFRESH_KEY, "R0")
+    const server = installServer()
+    const tab = await openTab()
+    const expired = vi.fn()
+    window.addEventListener(tab.tabSync.SESSION_EXPIRED_EVENT, expired)
+
+    const read = await tab.client.api.GET("/api/v1/Auth/delegation-consent", {
+      params: { query: { clientId: "MCP", authRequest: "a".repeat(64) } },
+    })
+    const write = await tab.client.api.POST("/api/v1/Auth/delegation-consent", {
+      body: { clientId: "MCP", authRequest: "a".repeat(64) },
+    })
+
+    window.removeEventListener(tab.tabSync.SESSION_EXPIRED_EVENT, expired)
+    expect(read.response.status).toBe(401)
+    expect(write.response.status).toBe(401)
+    expect(expired).not.toHaveBeenCalled()
+    expect(server.refreshCalls()).toBe(0)
+    expect(tab.tokenStore.getRefreshToken()).toBe("R0")
+  })
+
   it("reads the account bar without a bearer, and its 401 ends no session", async () => {
     // The account bar of linked applications answers by the single sign-on
     // cookie alone. Its frames use their own fetch; a page that reads it

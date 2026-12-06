@@ -679,6 +679,18 @@ export const tr: TranslationResources = {
     goToOrganizations: "Organizasyonlarıma git",
     createOrganizationConfirmEmail:
       "Önce e-posta adresinizi doğrulayın: {{app}} üzerinden yalnızca doğrulanmış bir adres için organizasyon oluşturulabilir. Adrese bir kod gönderilir, ardından buraya dönersiniz.",
+    delegationConsentTitle: "Devredilmiş erişime izin verilsin mi?",
+    delegationConsentIntro: "Devredilmiş erişim, bir programın tüm izinlerinizle sizin adınıza başka uygulamalarda işlem yapması demektir. Bu adresteki program bunu {{app}} üzerinden istiyor:",
+    delegationConsentApplications: "İzin verirseniz, bu uygulamalarda tüm izinlerinizle sizin adınıza işlem yapar:",
+    delegationConsentNoApplications: "Henüz sizin için ona açık bir uygulama yok.",
+    delegationConsentLater: "Ona daha sonra açılan uygulamalar size yeniden sorulmadan dahil edilir.",
+    delegationConsentAskFirst: "Yaptığı her değişiklik veya silme işleminden önce size sormalıdır; bu sunucu bunu yapıp yapmadığını denetlemez.",
+    delegationConsentSignedInAs: "{{email}} olarak oturum açıldı",
+    delegationConsentAllow: "İzin ver",
+    delegationConsentAllowing: "İzin veriliyor…",
+    delegationConsentDeny: "İzin verme",
+    delegationConsentNoReturn: "Yanıtınızı bekleyen bir program yok.",
+    delegationConsentGoToAccount: "Hesabıma git",
     registerCompleteTitle: "Hesabınızı ayarlayın",
     registerCompleteSubtitle: "Adresiniz doğrulandı. Bir ad ve bir parola seçin.",
     changeEmail: "E-postayı değiştir",
@@ -1089,13 +1101,16 @@ export const tr: TranslationResources = {
     backchannelLogoutUriHint: "Arka kanal oturum kapatma (OpenID Connect Back-Channel Logout), bu sunucunun, uygulamanın oturumlarından biri sona erdiğinde uygulamanın sunucusuna haber vermesi demektir: bir oturum kapatma, bir yöneticinin oturumları sonlandırması, bir parola değişikliği. Bu adrese imzalı bir oturum kapatma belirteci gönderilir ve uygulama, bir sonraki yenilemeyi beklemeden kişinin oturumunu hemen kapatabilir. Yalnızca uygulamanın sunucusu belirteci doğruladığında ve API'si bu belirteci kimlik bilgisi olarak reddettiğinde kaydedin. Boş bırakılırsa hiçbir şey gönderilmez. https gereklidir (http yalnızca localhost için).",
     resourceUri: "Kaynak URI'si (MCP sunucusu adresi)",
     resourceUriHint: "Kaynak URI'si (RFC 8707 kaynak göstergesi), bu uygulamanın kişilerin oturumunu açtığı tek sunucunun adresidir (örneğin bir MCP sunucusu) ve o sunucunun yayımladığı biçimiyle birebir yazılır. Ayarlandığında, bu uygulamaya oturum açma yalnızca istek tam olarak bu adresi belirtirse kabul edilir; başka bir adres ya da hiç adres belirtilmemesi, oturum açma sayfasından önce reddedilir. Sıradan her uygulama için boş bırakın: onlar için hiçbir şey değişmez. https gereklidir (http yalnızca localhost için). Ayarlamak veya değiştirmek bu uygulamanın tüm oturumlarını sonlandırır: kullanıcıları yeniden oturum açar.",
+    resourceUriConfirmTitle: "{{name}} için yeni bir kaynak URI'si kaydedilsin mi?",
+    resourceUriConfirmBody: "Kaydetmek bu uygulamanın tüm oturumlarını sonlandırır: oturum açmış herkes yeniden oturum açmalıdır ve sonraki her oturum açma tam olarak bu adresi belirtmelidir.",
+    resourceUriConfirmAction: "Kaydet ve oturumları sonlandır",
     delegation: {
       tab: "Devredilmiş erişim",
       subtitle:
         "Devredilmiş erişim (OAuth token exchange), başka bir uygulamanın kendisinde oturum açmış kişiler adına burada, her biri bu uygulamadaki tam olarak kendi izinleriyle işlem yapmasını sağlar. Siz açana kadar bu uygulama diğer tüm uygulamalara kapalı kalır; kapatma, sonrasında istenen her belirteç için geçerlidir.",
       switchLabel: "{{name}} burada oturum açmış kullanıcılar adına işlem yapabilsin (OAuth token exchange)",
       switchHint:
-        "Her kişi bu uygulamada tam olarak kendi izinlerini korur. Bir değişiklik veya silmeden önce kişiye sormak, onun adına işlem yapan uygulamanın görevidir; bu sunucu bunu denetlemez.",
+        "Her kişi bu uygulamada tam olarak kendi izinlerini korur. Bir değişiklik veya silmeden önce kişiye sormak, onun adına işlem yapan uygulamanın görevidir; bu sunucu bunu denetlemez. Açmak, işlem yapan uygulamaya kendi adına işlem yapma izni vermiş herkese hemen ulaşır; onlara yeniden sorulmaz.",
       notActor:
         "Artık işlem yapamaz: etkin bir yetki devri anahtarı yok ya da kapatıldı veya silindi. Yine de kapatabilirsiniz.",
       emptyTitle: "Henüz kullanıcılar adına işlem yapabilen bir uygulama yok",
@@ -1445,7 +1460,7 @@ export const tr: TranslationResources = {
       "Sunucu tarafı bir web uygulaması için (Backend-for-Frontend): sunucu tarafı yönlendirme URI'lerine gönderilen oturum açmaları tamamlar ve bu kişilerin belirteçlerini yeniler. Makine belirteci alamaz.",
     purposeDelegation: "Yetki devri",
     purposeDelegationHint:
-      "Bu uygulamada oturum açmış kullanıcılar adına, her biri tam olarak kendi izinleriyle, kendini ona açan uygulamalarda işlem yapan bir sunucu içindir (OAuth token exchange). Her uygulama kendi sayfasındaki ayrı bir anahtarla açılır. Makine belirteci alamaz ve oturum açmayı tamamlayamaz.",
+      "Bu uygulamada oturum açmış kullanıcılar adına, her biri tam olarak kendi izinleriyle, kendini ona açan uygulamalarda işlem yapan bir sunucu içindir (OAuth token exchange). Her uygulama kendi sayfasındaki ayrı bir anahtarla açılır. Makine belirteci alamaz ve oturum açmayı tamamlayamaz. Her kişi, onun üzerinden ilk kez oturum açtığında bir onay sayfasında onay verir; anahtar oluşturulmadan önce oturum açmış bir kişi adına, yeniden oturum açıp onay verene kadar işlem yapılmaz. Kimsenin oturumu kapatılmaz.",
     newKey: "Anahtar oluştur",
     createTitle: "Yeni uygulama anahtarı",
     createDescription:
@@ -1666,6 +1681,7 @@ export const tr: TranslationResources = {
       systemRetentionSweep: "Veri saklama temizliği çalıştı",
       registrationStarted: "Kayıt başlatıldı",
       tokenExchanged: "Başka bir uygulama kullanıcı adına işlem yaptı (belirteç değişimi)",
+      delegationConsentGranted: "Kullanıcı bir uygulamanın kendi adına işlem yapmasına izin verdi (devredilmiş erişim)",
     },
   },
   auditCatalog: {

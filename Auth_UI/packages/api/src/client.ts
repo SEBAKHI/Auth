@@ -66,6 +66,12 @@ const EMAIL_CODE_RECOVER_PATH = "/api/v1/Auth/email-code/recover"
 // SPA's bearer would be ignored, and a 401 there means "no SSO session", not
 // "this tab's token expired" - refreshing on it would end a session that is fine.
 const ORGANIZATION_SETUP_PATH = "/api/v1/Auth/organization-setup"
+/**
+ * The consent page's state and its Agree (OI-293 P5): authenticated by the single sign-on cookie
+ * alone, like the organization step, so a 401 there says "sign in to IAM again" and nothing about
+ * this tab's own session.
+ */
+const DELEGATION_CONSENT_PATH = "/api/v1/Auth/delegation-consent"
 // The account bar of linked applications: authenticated by the single sign-on cookie, so
 // its 401 says nothing about this tab's token. Its frames never load this client
 // (apps/accounts/src/embed/embed-api.ts); listed so no page that does can refresh on it.
@@ -600,6 +606,7 @@ const ANONYMOUS_PATHS = new Set(
     EMAIL_CODE_SIGN_IN_PATH,
     EMAIL_CODE_RECOVER_PATH,
     ORGANIZATION_SETUP_PATH,
+    DELEGATION_CONSENT_PATH,
     ACCOUNT_BAR_PATH,
     PASSKEY_ASSERTION_OPTIONS_PATH,
     PASSKEY_ASSERTION_VERIFY_PATH,

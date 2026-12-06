@@ -9768,6 +9768,7 @@ export interface paths {
                     client_id?: string;
                     auth_request?: string;
                     skip_organization?: string;
+                    deny_consent?: string;
                 };
                 header?: never;
                 path?: never;
@@ -9994,6 +9995,112 @@ export interface paths {
                 };
                 /** @description Too Many Requests */
                 429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Auth/delegation-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    clientId?: string;
+                    authRequest?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DelegationConsentState"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GrantDelegationConsentRequest"];
+                    "text/json": components["schemas"]["GrantDelegationConsentRequest"];
+                    "application/*+json": components["schemas"]["GrantDelegationConsentRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -20637,6 +20744,16 @@ export interface components {
             isOpen?: boolean;
             isActor?: boolean;
         };
+        DelegationConsentState: {
+            programOrigin: string;
+            applicationName: string;
+            email: string;
+            applications: components["schemas"]["DelegationConsentTarget"][];
+        };
+        DelegationConsentTarget: {
+            code: string;
+            name: string;
+        };
         /** @enum {unknown} */
         DeviceType: "unknown" | "desktop" | "mobile" | "tablet";
         DiscoveryDocumentDto: {
@@ -20839,6 +20956,10 @@ export interface components {
             /** Format: date-time */
             expiresAt?: null | string;
             note?: null | string;
+        };
+        GrantDelegationConsentRequest: {
+            clientId?: null | string;
+            authRequest?: null | string;
         };
         GrantPermissionRequest: {
             /** Format: uuid */
@@ -21390,6 +21511,7 @@ export interface components {
             /** Format: int32 */
             refresh_expires_in: number | string;
             scope?: null | string;
+            issued_token_type?: null | string;
         };
         OidcUserInfoResponse: {
             sub: string;

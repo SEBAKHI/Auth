@@ -368,6 +368,19 @@ const RESOURCE_URI_CODES: ReadonlySet<PublishedErrorCode> = new Set<PublishedErr
 ])
 
 /**
+ * Whether saving sets the resource address or changes it (OI-293 P5, C12): the save then ends every
+ * session of the application (A9), so it is asked first. Clearing the address, or saving it as
+ * stored, ends nothing and asks nothing. The server applies the same rule to the same trimmed value.
+ */
+function resourceAddressChanges(
+  saved: string | undefined,
+  stored: string | null | undefined
+): boolean {
+  const value = saved?.trim() ?? ""
+  return value !== "" && value !== (stored ?? "")
+}
+
+/**
  * What to show on the resource address field after a failed save, if anything.
  * Its format and its uniqueness are checked on the server only (OI-293 P1), so
  * a refusal of it belongs on the field: in the server's own sentence when it is
@@ -866,6 +879,8 @@ export function ApplicationEditDialog({
   const toggles = useToggles()
   const presets = useSessionPresets()
   const dialogId = "application-edit"
+  // The values of a save that would end every session, held while the person is asked (C12).
+  const [pendingSave, setPendingSave] = React.useState<Values | null>(null)
 
   const schema = z.object({
     name: z.string().min(1, t("validation.required")),
@@ -1155,7 +1170,11 @@ export function ApplicationEditDialog({
         )
       }
       formId="application-edit-form"
-      onSubmit={(values) => mutation.mutate(values)}
+      onSubmit={(values) =>
+        resourceAddressChanges(values.resourceUri, detail?.resourceUri)
+          ? setPendingSave(values)
+          : mutation.mutate(values)
+      }
       submitLabel={t("common.save")}
       pending={mutation.isPending}
       loading={!detail || !rolesLoaded}
@@ -1608,6 +1627,22 @@ export function ApplicationEditDialog({
         onConfirm={() => {
           form.setValue("requireTwoFactor", true, { shouldDirty: true })
           setConfirmRequireOpen(false)
+        }}
+      />
+      <ConfirmDialog
+        open={pendingSave !== null}
+        onOpenChange={(next) => {
+          if (!next) setPendingSave(null)
+        }}
+        title={t("applications.resourceUriConfirmTitle", {
+          name: application.name,
+        })}
+        description={t("applications.resourceUriConfirmBody")}
+        confirmLabel={t("applications.resourceUriConfirmAction")}
+        onConfirm={() => {
+          // Cancel sends nothing; only this answer saves what the person submitted.
+          if (pendingSave) mutation.mutate(pendingSave)
+          setPendingSave(null)
         }}
       />
     </FormDialog>
