@@ -282,9 +282,6 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                 null,                                              // terminationReason
                 authenticationMethods);                            // what this sign-in proved
             await _sessionRepository.CreateAsync(session, cancellationToken);
-
-            await TrackDeviceAsync(
-                user, ipAddress, deviceHash, legacySignature, deviceName, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -334,8 +331,10 @@ public class LoginResponseBuilder : ILoginResponseBuilder
 
         // Record successful login. Only a sign-in that proved the password lifts an
         // automatic lock and starts a new count; any other writes the last-login
-        // fields alone (owner decision G8).
-        await _accountLockout.RecordSignInAsync(user.Id, ipAddress, passwordProven, cancellationToken);
+        // fields alone (owner decision G8). The same statement reports the last
+        // sign-in it replaced: the account's own history, which the new-device
+        // notice below is decided from.
+        var prior = await _accountLockout.RecordSignInAsync(user.Id, ipAddress, passwordProven, cancellationToken);
 
         // The agent is recorded so the user's own sign-in history can name the
         // client. It used to be dropped here, which left every successful entry
@@ -348,6 +347,25 @@ public class LoginResponseBuilder : ILoginResponseBuilder
 
         _logger.LogInformation("User {UserId} logged in successfully from {IpAddress}",
             user.Id, ipAddress);
+
+        // The device, once the sign-in is recorded (S25, AD3): the ledger says where
+        // the account has signed in, so it is written after the sign-in's own rows,
+        // and a ledger fault never fails a sign-in that already succeeded. Every
+        // caller reaches here, the code exchange included: since OI-178 an
+        // application's sign-in records the person's browser, so a sign-in cookie
+        // replayed from a browser of another family or system to enter an
+        // application raises this notice; one replayed with the owner's own
+        // browser and system in its user agent does not (D-S25-2 (a), the owner's
+        // decision of 2026-12-06). The sign-in's own instant (auth_time, read once)
+        // is the alert stamp, the floor's clock and the notice's; the ledger row's
+        // FirstSeenAt and LastSeenAt keep the entity's own reading of the clock.
+        var sighting = await TrackDeviceAsync(
+            user, deviceHash, legacySignature, deviceName, prior, now.UtcDateTime, cancellationToken);
+
+        if (sighting.AlertEligible)
+        {
+            await PublishNewDeviceNoticeAsync(user, deviceName, ipAddress, now.UtcDateTime);
+        }
 
         // Build response
         var tokenResponse = new TokenResponse
@@ -432,19 +450,6 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     }
 
     /// <summary>
-    /// Records the device this sign-in came from and, when it is one the user
-    /// has not been seen on before, raises the event that tells them so.
-    ///
-    /// Takes the signature and label already computed for the session row rather
-    /// than deriving its own: the ledger's key must be the same key the session
-    /// carries, or the two can never be joined.
-    ///
-    /// Called from inside the session-tracking try/catch on purpose: every
-    /// successful sign-in passes through here — password, external provider,
-    /// two-factor completion, email verification, account recovery — and none
-    /// of them may fail because a notification could not be arranged.
-    /// </summary>
-    /// <summary>
     /// Writes the sign-in's outcome as exactly one row, whichever way it ended.
     ///
     /// A sign-in that went through a second factor already has a row — opened by
@@ -466,7 +471,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         if (twoFactorChallengeId.HasValue)
         {
             await _loginAttemptRepository.ResolveTwoFactorCeremonyAsync(
-                twoFactorChallengeId.Value, succeeded, failureReason, cancellationToken);
+                twoFactorChallengeId.Value, succeeded, failureReason, ipAddress, userAgent, cancellationToken);
             return;
         }
 
@@ -478,25 +483,83 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         await _loginAttemptRepository.CreateAsync(attempt, cancellationToken);
     }
 
-    private async Task TrackDeviceAsync(
+    /// <summary>
+    /// Records the device this sign-in came from in the ledger, and says whether the
+    /// account was seen on it before and whether its owner should be told. Publishes
+    /// nothing: the caller sends the notice once the sign-in is recorded.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Takes the signature and label already computed for the session row rather than
+    /// deriving its own: the ledger's key must be the same key the session carries, or
+    /// the two can never be joined.
+    /// </para>
+    /// <para>
+    /// The ledger is written whether or not <see cref="NotificationSettings.NewDeviceAlertEnabled"/>
+    /// is on: a period with alerts off used to leave it empty, and the next device after
+    /// switching them back on was then taken for the account's first and passed in silence.
+    /// </para>
+    /// <para>
+    /// Never throws. A failure is a Warning line and <see cref="DeviceSighting.Unknown"/>, and
+    /// the client's own cancellation a Debug line and the same answer:
+    /// every successful sign-in passes through here (password, provider, second factor,
+    /// emailed code, passkey, email verification, registration, account recovery, code
+    /// exchange) and none may fail because a notice could not be arranged.
+    /// </para>
+    /// </remarks>
+    /// <param name="prior">The account's previous sign-in, from the statement that recorded this one.</param>
+    /// <param name="nowUtc">The sign-in's instant: the floor is measured from it and the stamp takes it.</param>
+    internal async Task<DeviceSighting> TrackDeviceAsync(
         User user,
-        string? ipAddress,
         string deviceHash,
         string? legacySignature,
         string? deviceName,
+        PriorSignIn prior,
+        DateTime nowUtc,
         CancellationToken cancellationToken)
     {
-        if (!_notificationSettings.NewDeviceAlertEnabled)
+        try
         {
-            return;
+            return await RecordSightingAsync(
+                user, deviceHash, legacySignature, deviceName, prior, nowUtc, cancellationToken);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The client left; nothing failed. The sign-in itself is already recorded.
+            _logger.LogDebug(
+                "The client left before the device of its sign-in was recorded, user {UserId}", user.Id);
+            return DeviceSighting.Unknown;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to record the device of a sign-in for user {UserId}", user.Id);
+            return DeviceSighting.Unknown;
+        }
+    }
+
+    private async Task<DeviceSighting> RecordSightingAsync(
+        User user,
+        string deviceHash,
+        string? legacySignature,
+        string? deviceName,
+        PriorSignIn prior,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        // Known only when the browser named itself. A signature built without its
+        // identifier is the browser family and the system alone, which many people
+        // share; it can still spare the owner an email, but it identifies nothing.
+        // legacySignature is null exactly when no identifier was sent.
+        var identified = legacySignature is not null;
 
         var known = await _knownDeviceRepository.GetAsync(user.Id, deviceHash, cancellationToken);
         if (known is not null)
         {
             known.Touch(deviceName);
             await _knownDeviceRepository.UpsertAsync(known, cancellationToken);
-            return;
+            return new DeviceSighting(
+                identified ? DeviceNovelty.Known : DeviceNovelty.New, AlertEligible: false);
         }
 
         // Before treating this as a browser we have never seen, check whether it
@@ -517,49 +580,75 @@ public class LoginResponseBuilder : ILoginResponseBuilder
 
             // Deliberately no alert: the same browser under a better name is not
             // a new device, and saying so would be the false alarm this whole
-            // reconciliation exists to prevent.
-            return;
+            // reconciliation exists to prevent. Not Known either: the old row was
+            // keyed without the identifier, so it never proved this browser.
+            return new DeviceSighting(DeviceNovelty.New, AlertEligible: false);
         }
 
-        // The user's very first device must not raise an alert: it would be
-        // reporting the sign-in they are performing right now, moments after
-        // registering, which reads as a compromise rather than a welcome.
-        var isFirstEver = !await _knownDeviceRepository.HasAnyAsync(user.Id, cancellationToken);
-
-        // Someone who clears site data every session presents a new signature
-        // every time; without a per-user floor that is one email per sign-in.
-        var lastAlertAt = isFirstEver
-            ? null
-            : await _knownDeviceRepository.GetLastAlertAtAsync(user.Id, cancellationToken);
-        var throttled = lastAlertAt.HasValue
-            && DateTime.UtcNow - lastAlertAt.Value < _notificationSettings.NewDeviceAlertMinInterval;
-
-        var alerting = !isFirstEver && !throttled;
+        // The account's very first sign-in stays quiet: it would be reporting the
+        // sign-in being performed right now, moments after registering. "First" is
+        // the database's own record of the previous sign-in, never an empty ledger:
+        // a ledger left empty by alerts that were off, or by an account older than
+        // the ledger, must not hide the next new device. An unknown reading counts
+        // as signed in before.
+        var mayAlert = _notificationSettings.NewDeviceAlertEnabled
+            && prior.HasSignedInBefore
+            && !await IsWithinAlertFloorAsync(user.Id, nowUtc, cancellationToken);
 
         // The insert decides: two concurrent sign-ins from the same new device
-        // both reach here, and only the one that actually created the row is
-        // the discovery.
+        // both reach here, and only the one that actually created the row is the
+        // discovery. The stamp travels with the insert alone, so LastAlertSentAt
+        // is written exactly when the notice is due.
         var inserted = await _knownDeviceRepository.UpsertAsync(
             UserKnownDevice.Create(
                 user.Id,
                 deviceHash,
                 deviceName,
-                alerting ? DateTime.UtcNow : null),
+                mayAlert ? nowUtc : null),
             cancellationToken);
 
-        if (!alerting || !inserted)
+        return new DeviceSighting(DeviceNovelty.New, AlertEligible: mayAlert && inserted);
+    }
+
+    /// <summary>
+    /// Whether the account was told about a new device within the last
+    /// <see cref="NotificationSettings.NewDeviceAlertMinInterval"/>. Per user, not per
+    /// device, on purpose: someone who clears site data every session presents a new
+    /// signature every time, and a per-device floor would be one email per sign-in.
+    /// </summary>
+    private async Task<bool> IsWithinAlertFloorAsync(
+        Guid userId, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var lastAlertAt = await _knownDeviceRepository.GetLastAlertAtAsync(userId, cancellationToken);
+        return lastAlertAt.HasValue
+            && nowUtc - lastAlertAt.Value < _notificationSettings.NewDeviceAlertMinInterval;
+    }
+
+    /// <summary>
+    /// Publishes the new-device notice after the sign-in's rows are written. Not
+    /// cancellable by the caller: the sign-in is committed, and its notice must not
+    /// depend on the client waiting. The handler catches its own failures, so this
+    /// guard only meets a fault in dispatch itself; either way the sign-in stands.
+    /// </summary>
+    private async Task PublishNewDeviceNoticeAsync(
+        User user, string? deviceName, string? ipAddress, DateTime signedInAtUtc)
+    {
+        try
         {
-            return;
+            await _publisher.Publish(
+                new NewDeviceSignInEvent(
+                    user.Id,
+                    user.Email,
+                    user.NameToShow,
+                    deviceName,
+                    ipAddress,
+                    signedInAtUtc),
+                CancellationToken.None);
         }
-
-        await _publisher.Publish(
-            new NewDeviceSignInEvent(
-                user.Id,
-                user.Email,
-                user.NameToShow,
-                deviceName,
-                ipAddress,
-                DateTime.UtcNow),
-            cancellationToken);
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to publish the new-device notice for user {UserId}", user.Id);
+        }
     }
 }

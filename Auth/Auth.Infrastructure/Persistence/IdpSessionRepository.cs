@@ -11,7 +11,9 @@ namespace Auth.Infrastructure.Persistence;
 /// </summary>
 public class IdpSessionRepository : IIdpSessionRepository
 {
-    // IdpSessions.sql: [DeviceId] NVARCHAR(64).
+    // IdpSessions.sql: [IpAddress] NVARCHAR(45), [DeviceInfo] NVARCHAR(500), [DeviceId] NVARCHAR(64).
+    private const int IpAddressMaxLength = 45;
+    private const int DeviceInfoMaxLength = 500;
     private const int DeviceIdMaxLength = 64;
 
     private readonly IDbConnectionFactory _connectionFactory;
@@ -44,8 +46,11 @@ public class IdpSessionRepository : IIdpSessionRepository
                 session.ExpiresAt,
                 session.RevokedAt,
                 session.CreatedAt,
-                session.IpAddress,
-                session.DeviceInfo,
+                // The address and agent arrive as the client sent them; an uncut one longer
+                // than its column failed this insert, and the person signed in without their
+                // single sign-on (REVIEW 199 F6). Neither is compared after it is written.
+                IpAddress = ColumnText.Truncate(session.IpAddress, IpAddressMaxLength),
+                DeviceInfo = ColumnText.Truncate(session.DeviceInfo, DeviceInfoMaxLength),
                 session.AuthMethods,
                 session.IsPersistent,
                 session.LastActivityAt,

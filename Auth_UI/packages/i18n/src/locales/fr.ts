@@ -3239,7 +3239,7 @@ export const fr: TranslationResources = {
         "Envoie un e-mail au titulaire du compte la première fois qu'une connexion arrive depuis un appareil inconnu. Recommandé : activé.",
       newDeviceAlertMinIntervalMinutes: "Écart minimal entre alertes (minutes)",
       newDeviceAlertMinIntervalMinutesHint:
-        "Empêche une rafale de connexions de produire une rafale d'e-mails. 0 envoie une alerte pour chaque nouvel appareil. Recommandé : 60.",
+        "Écart minimal entre deux e-mails de nouvel appareil envoyés à la même personne, quel que soit l'appareil : un navigateur dont les données sont effacées à chaque fois paraît nouveau à chaque connexion. Un second nouvel appareil dans cet écart ne reçoit pas d'e-mail propre. 0 envoie une alerte pour chaque nouvel appareil. Recommandé : 60.",
       title: "Livraison des notifications",
       description:
         "Comment les notifications sortantes sont livrées : directement, ou via une boîte d'envoi durable qui réessaie les échecs et survit aux redémarrages. Le contenu et les modèles se gèrent sur les pages Notifications.",
@@ -3265,7 +3265,7 @@ export const fr: TranslationResources = {
     geoIp: {
       title: "Géolocalisation IP",
       description:
-        "Traduit les adresses IP de connexion en pays et ville, pour que l'historique de connexion et les alertes de nouvel appareil puissent indiquer d'où venait la tentative. Nécessite un fichier de base MaxMind local ; sans lui la fonction reste désactivée et les emplacements s'affichent comme inconnus.",
+        "Traduit les adresses IP de connexion en pays et ville, pour que l'historique de connexion puisse indiquer d'où venait la tentative. Nécessite un fichier de base MaxMind local ; sans lui la fonction reste désactivée et les emplacements s'affichent comme inconnus.",
       enabled: "Activer la géolocalisation IP",
       enabledHint:
         "Nécessite un fichier de base au chemin ci-dessous. Prend effet après un redémarrage.",

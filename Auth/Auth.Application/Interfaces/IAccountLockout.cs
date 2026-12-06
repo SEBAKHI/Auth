@@ -45,7 +45,11 @@ public interface IAccountLockout
     /// automatic lock and starts a new count; any other writes the last-login
     /// fields alone.
     /// </summary>
-    Task RecordSignInAsync(Guid userId, string? ipAddress, bool passwordProven, CancellationToken cancellationToken);
+    /// <returns>
+    /// When the account last signed in before this one, from the same statement's
+    /// OUTPUT; <see cref="PriorSignIn.Unknown"/> when the statement matched no row.
+    /// </returns>
+    Task<PriorSignIn> RecordSignInAsync(Guid userId, string? ipAddress, bool passwordProven, CancellationToken cancellationToken);
 
     /// <summary>
     /// Writes the line for a familiar source let through to the password check

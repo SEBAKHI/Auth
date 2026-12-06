@@ -130,11 +130,38 @@ public class LockSignalTests
     {
         _users
             .Setup(r => r.RecordSuccessfulLoginAsync(_userId, It.IsAny<string?>(), true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Transition(_userId, new(UserStatus.Locked, 100, null), new(UserStatus.Active, 0, null)));
+            .ReturnsAsync(new RecordedSignIn(
+                Transition(_userId, new(UserStatus.Locked, 100, null), new(UserStatus.Active, 0, null)),
+                PriorLastLoginUtc: null));
 
         await Lockout().RecordSignInAsync(_userId, "203.0.113.7", passwordProven: true, CancellationToken.None);
 
         _log.Entries.Should().ContainSingle(e => (string)e.Values["EventCode"]! == AccountLockSignalCodes.Unlocked);
+    }
+
+    [Fact]
+    public async Task SignIn_ReturnsThePreviousSignInItsStatementReported()
+    {
+        var previous = new DateTime(2026, 11, 2, 8, 30, 0, DateTimeKind.Utc);
+        _users
+            .Setup(r => r.RecordSuccessfulLoginAsync(_userId, It.IsAny<string?>(), false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RecordedSignIn(
+                Transition(_userId, new(UserStatus.Active, 0, null), new(UserStatus.Active, 0, null)),
+                previous));
+
+        var prior = await Lockout().RecordSignInAsync(_userId, "203.0.113.7", passwordProven: false, CancellationToken.None);
+
+        prior.Should().Be(PriorSignIn.At(previous));
+        _log.Entries.Should().BeEmpty("nothing was lifted");
+    }
+
+    [Fact]
+    public async Task SignIn_WhoseStatementMatchedNoRow_IsUnknown_AndCountsAsSignedInBefore()
+    {
+        var prior = await Lockout().RecordSignInAsync(_userId, "203.0.113.7", passwordProven: false, CancellationToken.None);
+
+        prior.Should().Be(PriorSignIn.Unknown);
+        prior.HasSignedInBefore.Should().BeTrue("a notice is never withheld for want of a reading");
     }
 
     [Fact]

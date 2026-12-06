@@ -442,7 +442,8 @@ public class VerifyTwoFactorLoginCommandHandlerTests
             Times.Never);
         _loginAttemptRepositoryMock.Verify(
             r => r.ResolveTwoFactorCeremonyAsync(
-                It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
         VerifyNothingIssued();
     }
@@ -467,7 +468,9 @@ public class VerifyTwoFactorLoginCommandHandlerTests
         result.FirstError.Code.Should().Be("User.InvalidTwoFactorCode");
         _loginAttemptRepositoryMock.Verify(
             r => r.ResolveTwoFactorCeremonyAsync(
-                challenge.Id, false, "Too many incorrect verification codes", It.IsAny<CancellationToken>()),
+                challenge.Id, false, "Too many incorrect verification codes",
+                // S25 IN 5: the row records the request that ended the ceremony.
+                "127.0.0.1", "TestAgent/1.0", It.IsAny<CancellationToken>()),
             settles ? Times.Once() : Times.Never());
     }
 
@@ -493,7 +496,7 @@ public class VerifyTwoFactorLoginCommandHandlerTests
         _loginAttemptRepositoryMock.Verify(
             r => r.ResolveTwoFactorCeremonyAsync(
                 It.IsAny<Guid>(), false, "Too many incorrect verification codes",
-                It.IsAny<CancellationToken>()),
+                "127.0.0.1", "TestAgent/1.0", It.IsAny<CancellationToken>()),
             Times.Once);
         _loginAttemptRepositoryMock.Verify(
             r => r.CreateAsync(It.IsAny<LoginAttempt>(), It.IsAny<CancellationToken>()),
@@ -720,7 +723,9 @@ public class VerifyTwoFactorLoginCommandHandlerTests
         result.FirstError.Code.Should().Be("TwoFactor.CodeAlreadyUsed");
         _loginAttemptRepositoryMock.Verify(
             r => r.ResolveTwoFactorCeremonyAsync(
-                challenge.Id, false, "Too many incorrect verification codes", It.IsAny<CancellationToken>()),
+                challenge.Id, false, "Too many incorrect verification codes",
+                // S25 IN 5: the row records the request that ended the ceremony.
+                "127.0.0.1", "TestAgent/1.0", It.IsAny<CancellationToken>()),
             settles ? Times.Once() : Times.Never());
     }
 

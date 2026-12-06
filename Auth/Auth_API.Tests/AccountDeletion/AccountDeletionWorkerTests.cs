@@ -253,7 +253,7 @@ public class AccountDeletionWorkerTests
             r => r.CleanupOldAttemptsAsync(Midnight.AddDays(-365), It.IsAny<CancellationToken>()),
             Times.Once);
         _outboxRepositoryMock.Verify(
-            r => r.DeleteSentOlderThanAsync(Midnight.AddDays(-180), It.IsAny<CancellationToken>()),
+            r => r.DeleteFinishedOlderThanAsync(Midnight.AddDays(-180), It.IsAny<CancellationToken>()),
             Times.Once);
         // The audit history must have an end of life. CleanupOldLogsAsync existed
         // with no caller anywhere in the solution, so AuditLogs grew without any
@@ -311,7 +311,7 @@ public class AccountDeletionWorkerTests
         _loginAttemptRepositoryMock
             .Setup(r => r.CleanupOldAttemptsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(40);
         _outboxRepositoryMock
-            .Setup(r => r.DeleteSentOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(5);
+            .Setup(r => r.DeleteFinishedOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(5);
         _auditLogRepositoryMock
             .Setup(r => r.CleanupOldLogsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(70);
         _tombstoneRepositoryMock
@@ -382,7 +382,7 @@ public class AccountDeletionWorkerTests
             .Setup(r => r.CleanupOldAttemptsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("simulated"));
         _outboxRepositoryMock
-            .Setup(r => r.DeleteSentOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(5);
+            .Setup(r => r.DeleteFinishedOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(5);
         _auditLogRepositoryMock
             .Setup(r => r.CleanupOldLogsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(70);
         _tombstoneRepositoryMock
@@ -392,7 +392,7 @@ public class AccountDeletionWorkerTests
 
         await act.Should().ThrowAsync<TimeoutException>();
         _outboxRepositoryMock.Verify(
-            r => r.DeleteSentOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+            r => r.DeleteFinishedOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
         _auditLogRepositoryMock.Verify(
             r => r.CleanupOldLogsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
         _tombstoneRepositoryMock.Verify(
@@ -491,7 +491,7 @@ public class AccountDeletionWorkerTests
         using var stopping = new CancellationTokenSource();
         stopping.Cancel();
         _outboxRepositoryMock
-            .Setup(r => r.DeleteSentOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(5);
+            .Setup(r => r.DeleteFinishedOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(5);
         _auditLogRepositoryMock
             .Setup(r => r.CleanupOldLogsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException(stopping.Token));
@@ -562,7 +562,7 @@ public class AccountDeletionWorkerTests
     {
         _newestSweepRowAt = Now.UtcDateTime.AddDays(-29);
         _outboxRepositoryMock
-            .SetupSequence(r => r.DeleteSentOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .SetupSequence(r => r.DeleteFinishedOlderThanAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(5)
             .ReturnsAsync(0);
 
@@ -604,7 +604,7 @@ public class AccountDeletionWorkerTests
         _loginAttemptRepositoryMock.Verify(
             r => r.CleanupOldAttemptsAsync(Midnight.AddDays(-30), It.IsAny<CancellationToken>()), Times.Once);
         _outboxRepositoryMock.Verify(
-            r => r.DeleteSentOlderThanAsync(Midnight.AddDays(-30), It.IsAny<CancellationToken>()), Times.Once);
+            r => r.DeleteFinishedOlderThanAsync(Midnight.AddDays(-30), It.IsAny<CancellationToken>()), Times.Once);
         _tombstoneRepositoryMock.Verify(
             r => r.DeleteExpiredAsync(Midnight.AddDays(-1095), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -627,7 +627,7 @@ public class AccountDeletionWorkerTests
         _loginAttemptRepositoryMock.Verify(
             r => r.CleanupOldAttemptsAsync(Midnight.AddDays(-3650), It.IsAny<CancellationToken>()), Times.Once);
         _outboxRepositoryMock.Verify(
-            r => r.DeleteSentOlderThanAsync(Midnight.AddDays(-3650), It.IsAny<CancellationToken>()), Times.Once);
+            r => r.DeleteFinishedOlderThanAsync(Midnight.AddDays(-3650), It.IsAny<CancellationToken>()), Times.Once);
         _tombstoneRepositoryMock.Verify(
             r => r.DeleteExpiredAsync(Midnight.AddDays(-3650), It.IsAny<CancellationToken>()), Times.Once);
     }

@@ -1,4 +1,7 @@
 using System.Text.RegularExpressions;
+using Auth.Domain.Entities;
+using Auth.Infrastructure.Persistence;
+using Auth_API.Tests.Helpers;
 
 namespace Auth_API.Tests.Infrastructure;
 
@@ -46,6 +49,113 @@ public class LoginAttemptPersistenceSqlTests
         resolve.Should().Contain("AND [FailureReason] IS NULL");
     }
 
+    /// <summary>
+    /// S25 PR A (AD6): a successful settlement describes the request that completed
+    /// the ceremony; a refused one completed nothing and keeps the password step's
+    /// address and agent, where the password was proven (the failing-address feed
+    /// counts such rows). The open-row predicate is unchanged. Deliberate break: make
+    /// either assignment unconditional again; the refusal case is red.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "Too many incorrect verification codes")]
+    public async Task TheSettlementWritesTheSettlingRequestsAddressAndAgent_OnlyOnASuccess(bool succeeded, string? reason)
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var challengeId = Guid.NewGuid();
+
+        await new LoginAttemptRepository(db).ResolveTwoFactorCeremonyAsync(
+            challengeId, succeeded, reason, "198.51.100.7", "Firefox/121.0", CancellationToken.None);
+
+        var command = db.Commands.Should().ContainSingle().Subject;
+        var sql = LockSql.Normalize(command.CommandText);
+        sql.Should().Contain(
+            "IpAddress = CASE WHEN @Succeeded = 1 THEN COALESCE(LEFT(@IpAddress, 45), IpAddress) ELSE IpAddress END",
+            "a refusal keeps the opening address, a missing address keeps it too, and a longer header cannot fail the statement");
+        sql.Should().Contain(
+            "UserAgent = CASE WHEN @Succeeded = 1 THEN COALESCE(LEFT(@UserAgent, 500), UserAgent) ELSE UserAgent END",
+            "a refusal keeps the opening agent, and an absent header never erases it");
+        sql.Should().NotContainAny(
+            new[] { "IpAddress = COALESCE(", "UserAgent = COALESCE(" },
+            "no assignment may move the address or agent whatever the outcome");
+        sql.Should().EndWith(
+            "WHERE TwoFactorChallengeId = @ChallengeId AND IsSuccessful = 0 AND FailureReason IS NULL",
+            "a settled row is still refused: the open-row predicate is exactly as it was");
+        command.Parameters["Succeeded"].Should().Be(succeeded,
+            "the outcome the CASE reads is the one the caller settled");
+        command.Parameters["IpAddress"].Should().Be("198.51.100.7");
+        command.Parameters["UserAgent"].Should().Be("Firefox/121.0");
+        command.Parameters["ChallengeId"].Should().Be(challengeId);
+        command.Parameters["FailureReason"].Should().Be(reason);
+    }
+
+    /// <summary>
+    /// The address and agent reach the insert as the client sent them, into columns of
+    /// 45 and 500 characters. Uncut, a 600-character user agent turned a refused password
+    /// into a 500 with no row (so the per-source count never saw it) and a completed
+    /// sign-in into a failure after its session was written. Deliberate break: drop either
+    /// <c>LEFT</c>; red.
+    /// </summary>
+    [Fact]
+    public async Task TheInsertCutsTheAddressAndAgentToTheirColumns()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var longAgent = new string('x', 600);
+        var attempt = LoginAttempt.CreateFailure(
+            "user@example.com", "Invalid password", "198.51.100.7", longAgent, userId: Guid.NewGuid());
+
+        await new LoginAttemptRepository(db).CreateAsync(attempt, CancellationToken.None);
+
+        var command = db.Commands.Should().ContainSingle().Subject;
+        var sql = LockSql.Normalize(command.CommandText);
+        sql.Should().Contain("LEFT(@IpAddress, 45), LEFT(@UserAgent, 500)",
+            "both header values are cut to their columns before they are written");
+        command.Parameters["UserAgent"].Should().Be(longAgent,
+            "the cut is the statement's: the caller's value is passed as it came");
+    }
+
+    /// <summary>
+    /// S25 PR A (AD15): four queries with no production caller are gone. Deliberate
+    /// break: restore one of them; red.
+    /// </summary>
+    [Fact]
+    public void TheFourDeadQueriesAreGone()
+    {
+        var repository = ReadLoginAttemptRepository();
+        var contract = File.ReadAllText(Path.Combine(
+            SolutionDirectory(), "Auth.Domain", "Interfaces", "Repositories", "ILoginAttemptRepository.cs"));
+
+        foreach (var name in new[] { "GetRecentByEmailAsync", "GetRecentByIpAsync", "CountFailedAttemptsAsync", "CountFailedAttemptsByIpAsync" })
+        {
+            repository.Should().NotContain(name);
+            contract.Should().NotContain(name);
+        }
+
+        // The live per-address count (X12) stays.
+        contract.Should().Contain("CountFailedAttemptsForUserFromIpAsync");
+    }
+
+    /// <summary>
+    /// D-S25-1 (a), the owner, 2026-12-06: the familiar-source door keeps counting the
+    /// code exchange's success rows. Since OI-178 such a row carries the person's
+    /// browser address, so a person who works in applications by single sign-on stays
+    /// familiar from home. Deliberate break: add <c>[ApplicationId] IS NULL</c> to the
+    /// address leg; red.
+    /// </summary>
+    [Fact]
+    public void AnApplicationsSuccessRow_KeepsItsAddressFamiliar()
+    {
+        var familiar = MethodBody(
+            ReadLoginAttemptRepository(),
+            "public async Task<bool> HasSucceededFromAsync",
+            "public async Task<int> CleanupOldAttemptsAsync");
+        var addressLeg = Section(familiar, "SELECT 1 FROM [dbo].[LoginAttempts]", "OR EXISTS");
+
+        addressLeg.Should().Contain("[IsSuccessful] = 1");
+        addressLeg.Should().Contain("[IpAddress] = @IpAddress");
+        addressLeg.Should().NotContain("ApplicationId", "an exchange row records the browser, not the application server");
+    }
+
     [Fact]
     public void TheHistoryQueryToleratesAMissingChallengeRow()
     {
@@ -54,7 +164,7 @@ public class LoginAttemptPersistenceSqlTests
         var history = MethodBody(
             ReadLoginAttemptRepository(),
             "public async Task<IReadOnlyList<SignInHistoryEntry>> GetSignInHistoryAsync",
-            "public async Task<IReadOnlyList<LoginAttempt>> GetRecentByEmailAsync");
+            "public async Task<int> CountFailedAttemptsForUserFromIpAsync");
 
         history.Should().Contain("LEFT JOIN [dbo].[TwoFactorChallenges]");
         history.Should().Contain("ISNULL(ch.[AttemptCount], 0)");

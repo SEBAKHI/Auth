@@ -1109,8 +1109,8 @@ long-running timer alive.
 | `BatchSize` | `20` | How many messages are claimed per cycle |
 | `MaxAttempts` | `5` | Attempts before a message is given up on |
 | `StaleClaimMinutes` | `5` | How long a claimed-but-unfinished message waits before another worker reclaims it |
-| `NewDeviceAlertEnabled` | `true` | Whether signing in from a new device emails the account owner |
-| `NewDeviceAlertMinIntervalMinutes` | `60` | Shortest gap between two alerts for the same device |
+| `NewDeviceAlertEnabled` | `true` | Whether signing in from a new device emails the account owner. Off stops the emails only: the list of a person's devices keeps filling |
+| `NewDeviceAlertMinIntervalMinutes` | `60` | Shortest gap between two new-device emails to the same person, whichever devices they name. Per person on purpose: a browser whose data is cleared every time looks new at every sign-in. A second new device inside the gap gets no email of its own |
 
 **Retry schedule.** A failed attempt is retried after 1 minute, then 4, then 16, then 64, then 256 —
 each wait is four times the last, capped there.
@@ -1126,8 +1126,9 @@ qualify.
 handler as a network failure, so it is retried on the full schedule and only then dead-lettered. A
 permanent fault consumes the entire retry budget.
 
-**Delivered rows are purged** by the account-deletion sweep after `AccountDeletion:OutboxRetentionDays`
-days, default 180. Messages whose content carries a live secret — verification codes, reset links,
+**Finished rows are purged** by the account-deletion sweep after `AccountDeletion:OutboxRetentionDays`
+days, default 180: a Sent row counted from when it was sent, a Dead row (retries exhausted) from
+when it was written. A Dead row older than that can no longer be re-sent from the delivery log. Messages whose content carries a live secret — verification codes, reset links,
 invitations, transfer codes, deletion codes, secret-operation codes — have their bodies overwritten
 with `[redacted]` the moment delivery succeeds, so the delivery log can never be used to re-read
 someone's one-time code.
@@ -4843,6 +4844,63 @@ step and acts for people without asking. Before running a previous Auth API, als
 (`DELETE FROM [dbo].[DelegationConsents]`): its account deletion does not know the table, and a
 remaining row blocks deleting that person. People are asked again after the next upgrade. The previous
 accounts app and console can be redeployed with the table in place; they never read it.
+
+## Z. The new-device email, decided after the sign-in is recorded (S25, part 1)
+
+The new-device email is now decided once the sign-in is recorded, from the account's own record of its
+previous sign-in. Five things change for the people who sign in:
+
+* **Only the account's very first sign-in is taken for its first device.** Before, any sign-in whose list
+  of devices was empty was: an account older than the list, or one whose list stayed empty while the alert
+  was off, got no email for its next new device. The other quiet cases stay as they were: a second new
+  device inside `NewDeviceAlertMinIntervalMinutes`, and a browser recognised by its browser and system
+  alone.
+* **The list of devices keeps filling while `Notifications:NewDeviceAlertEnabled` is off.** Switching the
+  alert back on no longer makes the next device look like the account's first.
+* **Recording the device and arranging the email each have their own guard and log line**, after the
+  sign-in is recorded; a failed session row no longer skips the device. Neither can fail the sign-in.
+* **A successful two-step sign-in's row in the person's sign-in history shows the address and browser of
+  the step that completed it**, in place of the password step's. A refused one keeps the password step's:
+  that is where the password was proven, and the failing-address figures count it there. The password
+  step's address also stays on the two-step challenge for its own, shorter retention.
+* **A user agent longer than 500 characters, or an address longer than 45, is cut to its column** when
+  the sign-in row (`LoginAttempts`), the single sign-on session (`IdpSessions`) and an application's
+  authorization code (`AuthorizationCodes`, whose agent was already cut) are written. Before, such a
+  request failed: a server error and no sign-in row, a sign-in without its single sign-on session, or
+  an application sign-in refused at the code.
+
+The delivery log also changes: dead-lettered rows are purged on the same schedule as delivered ones
+(«How delivery actually works — the outbox», `AccountDeletion:OutboxRetentionDays`).
+
+* **Nothing to switch on, no schema change.** No setting is added and none changes its name or default.
+* **Order, for each existing deployment: the Auth API.** The console carries two corrected hints (the
+  alert interval and the IP geolocation description) and may follow at any time.
+* **Expect, once, one email to each person who had signed in before but whose list of devices is empty.**
+  With an empty list every device is new, so the email arrives at that person's next sign-in from any
+  device, their usual browser included, and calls it a new device. That is the gap being closed, not a
+  fault. Where `NewDeviceAlertEnabled` is off at the deploy, the lists start filling from the deploy on,
+  so the wave comes on the day the alert is switched on, and covers every account that has not signed
+  in since the deploy. Two read-only counts, before the deploy:
+
+  ```sql
+  -- How many people the wave reaches.
+  SELECT COUNT(*) FROM [dbo].[Users] u
+  WHERE u.[LastLoginUtc] IS NOT NULL AND u.[IsDeleted] = 0
+    AND NOT EXISTS (SELECT 1 FROM [dbo].[UserKnownDevices] d WHERE d.[UserId] = u.[Id]);
+
+  -- The opposite edge, expected 0: an account with devices but no recorded sign-in. Its next
+  -- sign-in is taken for its very first, so its next new device sends no email.
+  SELECT COUNT(*) FROM [dbo].[Users] u
+  WHERE u.[LastLoginUtc] IS NULL
+    AND EXISTS (SELECT 1 FROM [dbo].[UserKnownDevices] d WHERE d.[UserId] = u.[Id]);
+  ```
+* **Check, on a test deployment, with a test account that has signed in before:** sign in from a new
+  browser profile, and one new-device email arrives; sign in again from the same profile, and none does;
+  switch `NewDeviceAlertEnabled` off, sign in from a third profile, and no email arrives while the
+  profile appears in the account's list of devices.
+
+**Rollback:** redeploy the previous Auth API. Nothing to undo in the database; rows of dead-lettered
+mail already purged stay purged.
 
 ---
 

@@ -55,13 +55,17 @@ public interface INotificationOutboxRepository
     Task<int> ReclaimStaleAsync(DateTime claimedBefore, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Deletes Sent rows older than the cutoff (retention sweep): delivered
-    /// mail contains rendered recipient PII and must not outlive its retention.
+    /// Deletes the finished rows older than the cutoff (retention sweep): Sent rows
+    /// by when they were sent, and Dead rows (retries exhausted) by when they were
+    /// written. Both hold rendered recipient PII and must not outlive the retention;
+    /// a Dead row used to stay until the account was deleted. Pending, Processing and
+    /// Retry rows are never touched, however old. A Dead row past the cutoff can no
+    /// longer be re-sent.
     /// </summary>
-    /// <param name="cutoffUtc">Rows sent before this instant are deleted.</param>
+    /// <param name="cutoffUtc">Sent rows sent, and Dead rows written, before this instant are deleted.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of deleted rows.</returns>
-    Task<int> DeleteSentOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken);
+    Task<int> DeleteFinishedOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken);
 
     /// <summary>
     /// Whether any due Pending/Retry work exists (startup catch-up probe).

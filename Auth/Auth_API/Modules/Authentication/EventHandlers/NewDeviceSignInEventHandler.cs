@@ -19,8 +19,10 @@ namespace Auth_API.Modules.Authentication.EventHandlers;
 /// links, so a link that terminated sessions would fire before any human read
 /// it and lock the legitimate user out of their own account.
 ///
-/// Delivery failures are logged, never propagated: the sign-in has already
-/// completed and returned.
+/// Best-effort: the sign-in is already recorded when this runs, and nothing it
+/// does may reach the publisher. A failed send, and any fault before it, is one
+/// Error line and no rethrow; only the cancellation of its own token passes. The
+/// email itself is at-least-once through the notification outbox.
 /// </summary>
 public class NewDeviceSignInEventHandler : INotificationHandler<NewDeviceSignInEvent>
 {
@@ -39,6 +41,19 @@ public class NewDeviceSignInEventHandler : INotificationHandler<NewDeviceSignInE
     }
 
     public async Task Handle(NewDeviceSignInEvent notification, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SendAsync(notification, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex,
+                "Failed to arrange the new-device sign-in notice for user {UserId}", notification.UserId);
+        }
+    }
+
+    private async Task SendAsync(NewDeviceSignInEvent notification, CancellationToken cancellationToken)
     {
         var sendResult = await _notificationService.SendAsync(
             new NotificationRequest

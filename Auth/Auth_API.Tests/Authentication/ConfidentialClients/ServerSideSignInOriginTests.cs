@@ -151,6 +151,19 @@ public sealed class ServerSideSignInOriginTests : IDisposable
             .Callback((NewDeviceSignInEvent alert, CancellationToken _) => _alerts.Add(alert))
             .Returns(Task.CompletedTask);
         _geo.Setup(g => g.Resolve(It.IsAny<string?>())).Returns((string? address) => "near " + address);
+
+        // The account's own history, as the success statement reports it (S25, AD15): the
+        // person's sign-in on the sign-in page is the account's first, and every later one
+        // follows a previous sign-in.
+        DateTime? lastLogin = null;
+        _lockout
+            .Setup(l => l.RecordSignInAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                var prior = lastLogin is { } at ? PriorSignIn.At(at) : PriorSignIn.Never;
+                lastLogin = DateTime.UtcNow;
+                return prior;
+            });
     }
 
     public void Dispose() => _signInKey.Dispose();
@@ -456,9 +469,6 @@ public sealed class ServerSideSignInOriginTests : IDisposable
 
         public Task<UserKnownDevice?> GetAsync(Guid userId, string deviceHash, CancellationToken cancellationToken) =>
             Task.FromResult(_rows.GetValueOrDefault((userId, deviceHash)));
-
-        public Task<bool> HasAnyAsync(Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(_rows.Keys.Any(key => key.Item1 == userId));
 
         public Task<DateTime?> GetLastAlertAtAsync(Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(_rows.Values.Where(r => r.UserId == userId).Max(r => r.LastAlertSentAt));

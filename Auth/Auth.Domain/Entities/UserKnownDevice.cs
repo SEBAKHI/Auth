@@ -29,7 +29,11 @@ public class UserKnownDevice : EntityBase
     /// <summary>Gets when this device was last seen.</summary>
     public DateTime LastSeenAt { get; private set; }
 
-    /// <summary>Gets when an alert was last sent for this device, if ever.</summary>
+    /// <summary>
+    /// Gets when the new-device email was arranged for this device's first sighting, if it
+    /// was. Written with the row's insert alone; the per-person floor reads the latest of
+    /// these across the account's devices.
+    /// </summary>
     public DateTime? LastAlertSentAt { get; private set; }
 
     private UserKnownDevice()
@@ -95,7 +99,4 @@ public class UserKnownDevice : EntityBase
             DeviceName = deviceName;
         }
     }
-
-    /// <summary>Stamps that the user has been told about this device.</summary>
-    public void MarkAlertSent() => LastAlertSentAt = DateTime.UtcNow;
 }
