@@ -87,10 +87,7 @@ public sealed class DenyDelegatedRequirement : AuthorizationHandler<DenyDelegate
     {
         // Every instance in a policy is run by the framework, and each run visits every instance of
         // this type: answering for itself only keeps one decision, and one log line, per attribute.
-        if (!ReferenceEquals(requirement, this))
-        {
-            return Task.CompletedTask;
-        }
+        // DELIBERATE BREAK B7: the ReferenceEquals guard removed
 
         if (!context.User.IsDelegated())
         {
