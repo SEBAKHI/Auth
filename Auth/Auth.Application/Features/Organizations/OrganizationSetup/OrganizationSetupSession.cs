@@ -78,6 +78,12 @@ public class OrganizationSetupSession
     /// account may still sign in, and the sign-in still answers the page's stored
     /// request; null otherwise (the caller answers 401).
     /// </summary>
+    /// <remarks>
+    /// The session check alone: it applies none of the application's demands. An endpoint
+    /// resolves <see cref="ResolveSignInAsync"/>, then <see cref="ResolveContextAsync"/>, then
+    /// <see cref="MeetsApplicationDemandsAsync"/>, before it answers or writes anything about
+    /// the person (OI-301).
+    /// </remarks>
     /// <param name="idpSessionToken">The plain IdP session cookie value, if present.</param>
     /// <param name="clientId">The application code the page carries.</param>
     /// <param name="authorizationRequestHandle">

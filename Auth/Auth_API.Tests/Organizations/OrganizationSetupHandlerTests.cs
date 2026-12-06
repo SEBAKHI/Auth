@@ -900,8 +900,10 @@ public class OrganizationSetupHandlerTests
 
         VerifyPublishedOnce();
         var lines = StepLines();
-        lines.Should().NotBeEmpty("the step logs what it provisioned, so the check below reads real lines");
+        lines.Should().NotBeEmpty("the step logs what it provisioned, so the checks below read real lines");
         VerifyNoAppMfaSignal(lines);
+        lines.Should().NotContain(
+            line => line.Message.Contains("two-step requirement"), "under Monitor the step logs nothing new");
     }
 
     [Fact]
