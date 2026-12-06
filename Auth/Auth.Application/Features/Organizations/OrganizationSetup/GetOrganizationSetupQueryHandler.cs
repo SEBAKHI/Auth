@@ -47,14 +47,6 @@ public class GetOrganizationSetupQueryHandler
             return context.Errors;
         }
 
-        // The application's demands on the session (OI-301), before anything about the
-        // person is answered: a session authorize would send back to sign in learns
-        // neither the email nor the organizations.
-        if (!await _setupSession.MeetsApplicationDemandsAsync(signIn, context.Value.Application, cancellationToken))
-        {
-            return OrganizationSetupStateResult.SignIn;
-        }
-
         var user = signIn.User;
 
         var limit = _settings.MaxSelfServiceOrganizationsPerUser;
@@ -68,6 +60,14 @@ public class GetOrganizationSetupQueryHandler
             return new OrganizationSetupStateResult(
                 SignInRequired: false,
                 new OrganizationSetupState(false, limit, [], user.Email.Value, EmailConfirmed: false));
+        }
+
+        // The application's demands on the session (OI-301), before anything about the
+        // person is answered: a session authorize would send back to sign in learns
+        // neither the email nor the organizations.
+        if (!await _setupSession.MeetsApplicationDemandsAsync(signIn, context.Value.Application, cancellationToken))
+        {
+            return OrganizationSetupStateResult.SignIn;
         }
 
         var owned = await _organizationRepository.CountSelfServiceOwnedAsync(user.Id, cancellationToken);

@@ -79,18 +79,18 @@ public class SetUpOrganizationCommandHandler
             return context.Errors;
         }
 
-        // The application's demands on the session (OI-301), before anything about the
-        // person is answered or written.
-        if (!await _setupSession.MeetsApplicationDemandsAsync(signIn, context.Value.Application, cancellationToken))
-        {
-            return SetUpOrganizationResult.SignIn;
-        }
-
         // No organization before the email is proven (owner decision D-63-4).
         var user = signIn.User;
         if (!user.EmailConfirmed)
         {
             return UserErrors.EmailNotConfirmed;
+        }
+
+        // The application's demands on the session (OI-301), before anything about the
+        // person is answered or written.
+        if (!await _setupSession.MeetsApplicationDemandsAsync(signIn, context.Value.Application, cancellationToken))
+        {
+            return SetUpOrganizationResult.SignIn;
         }
 
         // The step will run: that is the IdP session's use (OI-154), recorded only
