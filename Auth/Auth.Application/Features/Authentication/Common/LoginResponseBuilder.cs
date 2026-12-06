@@ -582,7 +582,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // the ledger, must not hide the next new device. An unknown reading counts
         // as signed in before.
         var mayAlert = _notificationSettings.NewDeviceAlertEnabled
-            && prior.HasSignedInBefore
+            && (await _knownDeviceRepository.GetForUserAsync(user.Id, cancellationToken)).Count > 0
             && !await IsWithinAlertFloorAsync(user.Id, nowUtc, cancellationToken);
 
         // The insert decides: two concurrent sign-ins from the same new device
