@@ -24,7 +24,7 @@ namespace Auth.Infrastructure.AccountDeletion;
 /// stays pending more than 24 hours past its deadline, and runs the daily
 /// retention/destruction sweep (KVKK's ≤ 6-month cadence, with margin):
 /// restore re-apply, expired OTPs, anonymized login-attempt retention and
-/// delivered-mail retention. Like the outbox, it depends on the app pool
+/// finished-mail retention. Like the outbox, it depends on the app pool
 /// staying loaded (preload/always-running).
 /// </summary>
 /// <remarks>
@@ -191,7 +191,7 @@ public class AccountDeletionWorker : BackgroundService
     /// <summary>
     /// The retention/destruction sweep: re-applies destruction for accounts a
     /// backup restore resurrected, purges expired deletion OTPs, enforces the
-    /// login-attempt retention and deletes delivered outbox mail past its
+    /// login-attempt retention and deletes finished outbox mail past its
     /// retention. Idempotent throughout.
     /// </summary>
     /// <remarks>
@@ -274,7 +274,7 @@ public class AccountDeletionWorker : BackgroundService
         _status.RecordSuccess(UtcNow);
 
         _logger.LogInformation(
-            "Retention sweep complete: {Reapplied} re-applied destructions, {DeletionCodes} deletion codes, {SecretChallenges} secret challenges, {LoginAttempts} login attempts, {PurgedOutbox} delivered outbox rows and {AuditLogs} audit rows (before {AuditCutoff:u}) purged, {Released} identifier reservations released",
+            "Retention sweep complete: {Reapplied} re-applied destructions, {DeletionCodes} deletion codes, {SecretChallenges} secret challenges, {LoginAttempts} login attempts, {PurgedOutbox} finished (sent or dead-lettered) outbox rows and {AuditLogs} audit rows (before {AuditCutoff:u}) purged, {Released} identifier reservations released",
             tally.ReappliedDeletions, tally.PurgedDeletionCodes, tally.PurgedSecretChallenges, tally.PurgedLoginAttempts,
             tally.PurgedOutboxRows, tally.PurgedAuditLogs, tally.AuditCutoffUtc, tally.ReleasedReservations);
     }
@@ -332,11 +332,12 @@ public class AccountDeletionWorker : BackgroundService
                 .GetRequiredService<ILoginAttemptRepository>()
                 .CleanupOldAttemptsAsync(midnightUtc.AddDays(-settings.EffectiveLoginAttemptRetentionDays), cancellationToken));
 
-        // 4) Delivered mail past its retention (rendered recipient PII).
+        // 4) Finished mail past its retention (rendered recipient PII): delivered,
+        //    and dead-lettered after its retries.
         await StepAsync(SweepSteps.DeliveredMail, async () =>
             tally.PurgedOutboxRows += await services
                 .GetRequiredService<INotificationOutboxRepository>()
-                .DeleteSentOlderThanAsync(midnightUtc.AddDays(-settings.EffectiveOutboxRetentionDays), cancellationToken));
+                .DeleteFinishedOlderThanAsync(midnightUtc.AddDays(-settings.EffectiveOutboxRetentionDays), cancellationToken));
 
         // 5) Audit history past its retention. Runs after the other purges and
         //    before the sweep's own row, which is never inside the window it

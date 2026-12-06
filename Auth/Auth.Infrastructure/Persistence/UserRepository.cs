@@ -461,6 +461,11 @@ public class UserRepository : IUserRepository
         // wrote the old count and the old lock back, undoing the lock; an avatar
         // adopted at sign-in could lift one. The lock columns change only through
         // the lock statements below, each of which decides from the row itself.
+        //
+        // LastLoginUtc and LastLoginIp are absent too (S25): the sign-in statements
+        // own them, and the new-device notice reads the previous sign-in back from
+        // them. A copy loaded before an account's first sign-in and saved after it
+        // would write NULL back, and the next new device would pass as the first.
         await connection.ExecuteAsync(@"
             UPDATE [dbo].[Users] SET
                 [Email] = @Email,
@@ -471,11 +476,9 @@ public class UserRepository : IUserRepository
                 [PhoneNumber] = @PhoneNumber,
                 [IsEmailConfirmed] = @IsEmailConfirmed,
                 [IsPhoneConfirmed] = @IsPhoneConfirmed,
-                [LastLoginUtc] = @LastLoginUtc,
                 [LastPasswordChangeUtc] = @LastPasswordChangeUtc,
                 [MustChangePassword] = @MustChangePassword,
                 [ProfileImageUrl] = @ProfileImageUrl,
-                [LastLoginIp] = @LastLoginIp,
                 [PasswordExpiresUtc] = @PasswordExpiresUtc,
                 [PreferredLanguage] = @PreferredLanguage,
                 [TimeZone] = @TimeZone,
@@ -494,11 +497,9 @@ public class UserRepository : IUserRepository
                 PhoneNumber = encryptedPhone,
                 IsEmailConfirmed = user.EmailConfirmed,
                 IsPhoneConfirmed = user.PhoneConfirmed,
-                LastLoginUtc = user.LastLoginAt,
                 LastPasswordChangeUtc = user.PasswordChangedAt,
                 user.MustChangePassword,
                 user.ProfileImageUrl,
-                user.LastLoginIp,
                 PasswordExpiresUtc = user.PasswordExpiresUtc,
                 user.PreferredLanguage,
                 user.TimeZone,
@@ -855,6 +856,15 @@ public class UserRepository : IUserRepository
                    inserted.[LockoutEndUtc] AS AfterLockoutEndUtc";
 
     /// <summary>
+    /// The two sign-in statements also report the last sign-in they replaced
+    /// (<c>deleted</c>, the value before the statement): the database's own record of
+    /// the previous sign-in, which the new-device notice is decided from. The other
+    /// lock statements have no reason to read it.
+    /// </summary>
+    private const string SignInTransitionOutput = LockTransitionOutput + @",
+                   deleted.[LastLoginUtc] AS PriorLastLoginUtc";
+
+    /// <summary>
     /// The one SET clause that lifts an automatic lock and starts a new count,
     /// shared by a password-proving sign-in and by a completed reset or change.
     /// "Automatic or lapsed" is a count above zero, or an expiry already passed;
@@ -875,14 +885,14 @@ public class UserRepository : IUserRepository
             UPDATE [dbo].[Users] SET
                 [LastLoginUtc] = SYSUTCDATETIME(),
                 [LastLoginIp] = @IpAddress," + AutomaticLockClearSetClause + @",
-                [ModifiedAt] = SYSUTCDATETIME()" + LockTransitionOutput + @"
+                [ModifiedAt] = SYSUTCDATETIME()" + SignInTransitionOutput + @"
             WHERE [Id] = @UserId";
 
     internal const string RecordSuccessfulLoginSql = @"
             UPDATE [dbo].[Users] SET
                 [LastLoginUtc] = SYSUTCDATETIME(),
                 [LastLoginIp] = @IpAddress,
-                [ModifiedAt] = SYSUTCDATETIME()" + LockTransitionOutput + @"
+                [ModifiedAt] = SYSUTCDATETIME()" + SignInTransitionOutput + @"
             WHERE [Id] = @UserId";
 
     internal const string ClearAutomaticLockSql = @"
@@ -943,7 +953,7 @@ public class UserRepository : IUserRepository
             WHERE [Id] = @UserId AND [IsDeleted] = 0";
 
     /// <inheritdoc />
-    public async Task<AccountLockTransition?> RecordSuccessfulLoginAsync(
+    public async Task<RecordedSignIn?> RecordSuccessfulLoginAsync(
         Guid userId, string? ipAddress, bool passwordProven, CancellationToken cancellationToken)
     {
         // Only a sign-in that proved the password lifts an automatic lock and
@@ -951,11 +961,12 @@ public class UserRepository : IUserRepository
         // an emailed code, a token exchange — writes the last-login fields and
         // nothing else, so it can neither lift a lock nor leave a Locked row with
         // its expiry cleared (the indefinite lock the old statement produced).
-        return await ExecuteLockStatementAsync(
+        var row = await QuerySingleRowAsync<SignInTransitionRow>(
             passwordProven ? RecordSuccessfulPasswordLoginSql : RecordSuccessfulLoginSql,
             new { UserId = userId, IpAddress = ipAddress },
-            userId,
             cancellationToken);
+
+        return row?.ToRecordedSignIn(userId);
     }
 
     /// <inheritdoc />
@@ -1153,15 +1164,21 @@ public class UserRepository : IUserRepository
     private async Task<AccountLockTransition?> ExecuteLockStatementAsync(
         string sql, object parameters, Guid userId, CancellationToken cancellationToken)
     {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        var row = await connection.QuerySingleOrDefaultAsync<LockTransitionRow>(
-            new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
-
+        var row = await QuerySingleRowAsync<LockTransitionRow>(sql, parameters, cancellationToken);
         return row?.ToTransition(userId);
     }
 
-    private sealed record LockTransitionRow
+    private async Task<TRow?> QuerySingleRowAsync<TRow>(
+        string sql, object parameters, CancellationToken cancellationToken)
+        where TRow : class
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        return await connection.QuerySingleOrDefaultAsync<TRow>(
+            new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
+    }
+
+    private record LockTransitionRow
     {
         public int BeforeStatus { get; init; }
         public int BeforeFailedAttempts { get; init; }
@@ -1174,6 +1191,17 @@ public class UserRepository : IUserRepository
             userId,
             new AccountLockState((UserStatus)BeforeStatus, BeforeFailedAttempts, BeforeLockoutEndUtc),
             new AccountLockState((UserStatus)AfterStatus, AfterFailedAttempts, AfterLockoutEndUtc));
+    }
+
+    /// <summary>A sign-in statement's row: the lock transition plus the last sign-in it replaced.</summary>
+    private sealed record SignInTransitionRow : LockTransitionRow
+    {
+        public DateTime? PriorLastLoginUtc { get; init; }
+
+        // The column is DATETIME2 holding UTC; Dapper reads it back unspecified.
+        public RecordedSignIn ToRecordedSignIn(Guid userId) => new(
+            ToTransition(userId),
+            PriorLastLoginUtc is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null);
     }
 
     // The same password under new hashing parameters: the hash alone. Never the

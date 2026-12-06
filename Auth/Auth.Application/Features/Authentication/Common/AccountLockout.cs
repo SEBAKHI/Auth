@@ -106,12 +106,14 @@ public sealed class AccountLockout : IAccountLockout
     }
 
     /// <inheritdoc />
-    public async Task RecordSignInAsync(
+    public async Task<PriorSignIn> RecordSignInAsync(
         Guid userId, string? ipAddress, bool passwordProven, CancellationToken cancellationToken)
     {
-        var transition = await _userRepository.RecordSuccessfulLoginAsync(
+        var recorded = await _userRepository.RecordSuccessfulLoginAsync(
             userId, ipAddress, passwordProven, cancellationToken);
-        ReportUnlock(transition, "a sign-in that proved the password");
+        ReportUnlock(recorded?.Transition, "a sign-in that proved the password");
+
+        return recorded?.Prior ?? PriorSignIn.Unknown;
     }
 
     /// <inheritdoc />

@@ -3197,7 +3197,7 @@ export const en = {
         "Emails the account owner the first time a sign-in arrives from a device they have not used before. Recommended: on.",
       newDeviceAlertMinIntervalMinutes: "Minimum gap between alerts (minutes)",
       newDeviceAlertMinIntervalMinutesHint:
-        "Stops a burst of sign-ins producing a burst of emails. 0 sends one for every new device. Recommended: 60.",
+        "The shortest gap between two new-device emails to the same person, whichever devices they name: a browser whose data is cleared every time looks new at every sign-in. A second new device inside the gap gets no email of its own. 0 sends one for every new device. Recommended: 60.",
       title: "Notification delivery",
       description:
         "How outgoing notifications are delivered: directly, or through a durable outbox that retries failures and survives restarts. Content and templates are managed on the Notifications pages.",
@@ -3222,7 +3222,7 @@ export const en = {
     geoIp: {
       title: "IP geolocation",
       description:
-        "Resolves sign-in IP addresses to a country and city, so login history and new-device alerts can say where an attempt came from. Needs a local MaxMind database file; without one the feature stays off and locations read as unknown.",
+        "Resolves sign-in IP addresses to a country and city, so login history can say where an attempt came from. Needs a local MaxMind database file; without one the feature stays off and locations read as unknown.",
       enabled: "Enable IP geolocation",
       enabledHint:
         "Requires a database file at the path below. Takes effect after a restart.",

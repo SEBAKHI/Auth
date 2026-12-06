@@ -35,9 +35,12 @@ public class TwoFactorCeremonyTests
         }
 
         public Task ResolveTwoFactorCeremonyAsync(
-            Guid challengeId, bool succeeded, string? failureReason, CancellationToken cancellationToken)
+            Guid challengeId, bool succeeded, string? failureReason,
+            string? ipAddress, string? userAgent, CancellationToken cancellationToken)
         {
             // Mirrors the SQL: only an open row is touched, so a repeat is a no-op.
+            // On a success the settling request's address and agent (each when it
+            // has one) replace the opening request's; a refusal moves neither.
             var open = Rows.SingleOrDefault(r =>
                 r.TwoFactorChallengeId == challengeId && !r.IsSuccess && r.FailureReason is null);
 
@@ -49,7 +52,9 @@ public class TwoFactorCeremonyTests
             Rows[Rows.IndexOf(open)] = new LoginAttempt(
                 open.Id, open.UserId, open.Email.Value,
                 succeeded, succeeded ? null : failureReason,
-                open.IpAddress, open.UserAgent, open.Location, open.AttemptedAt,
+                succeeded ? ipAddress ?? open.IpAddress : open.IpAddress,
+                succeeded ? userAgent ?? open.UserAgent : open.UserAgent,
+                open.Location, open.AttemptedAt,
                 open.ApplicationId, open.TwoFactorChallengeId);
 
             return Task.CompletedTask;
@@ -57,22 +62,6 @@ public class TwoFactorCeremonyTests
 
         public Task<IReadOnlyList<SignInHistoryEntry>> GetSignInHistoryAsync(
             Guid userId, int count, CancellationToken cancellationToken) =>
-            throw new NotSupportedException("Not exercised by these tests.");
-
-        public Task<IReadOnlyList<LoginAttempt>> GetRecentByEmailAsync(
-            string email, int count, CancellationToken cancellationToken) =>
-            throw new NotSupportedException("Not exercised by these tests.");
-
-        public Task<IReadOnlyList<LoginAttempt>> GetRecentByIpAsync(
-            string ipAddress, int count, CancellationToken cancellationToken) =>
-            throw new NotSupportedException("Not exercised by these tests.");
-
-        public Task<int> CountFailedAttemptsAsync(
-            string email, TimeSpan window, CancellationToken cancellationToken) =>
-            throw new NotSupportedException("Not exercised by these tests.");
-
-        public Task<int> CountFailedAttemptsByIpAsync(
-            string ipAddress, TimeSpan window, CancellationToken cancellationToken) =>
             throw new NotSupportedException("Not exercised by these tests.");
 
         public Task<int> CountFailedAttemptsForUserFromIpAsync(
@@ -89,6 +78,9 @@ public class TwoFactorCeremonyTests
 
     private const string ChromeOnWindows =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36";
+
+    /// <summary>Where the second step comes from: not the password step's address.</summary>
+    private const string SecondStepAddress = "203.0.113.20";
 
     private readonly InMemoryLoginAttempts _attempts = new();
     private readonly Mock<ITwoFactorChallengeRepository> _challenges = new();
@@ -137,7 +129,7 @@ public class TwoFactorCeremonyTests
         // followed by a success.
         var challengeId = await OpenCeremonyAsync();
 
-        await _attempts.ResolveTwoFactorCeremonyAsync(challengeId, true, null, CancellationToken.None);
+        await _attempts.ResolveTwoFactorCeremonyAsync(challengeId, true, null, SecondStepAddress, ChromeOnWindows, CancellationToken.None);
 
         _attempts.Rows.Should().ContainSingle();
         _attempts.Rows[0].IsSuccess.Should().BeTrue();
@@ -179,7 +171,7 @@ public class TwoFactorCeremonyTests
         var challengeId = await OpenCeremonyAsync();
 
         await _attempts.ResolveTwoFactorCeremonyAsync(
-            challengeId, false, "Too many incorrect verification codes", CancellationToken.None);
+            challengeId, false, "Too many incorrect verification codes", SecondStepAddress, ChromeOnWindows, CancellationToken.None);
 
         var row = _attempts.Rows.Should().ContainSingle().Subject;
         row.IsSuccess.Should().BeFalse();
@@ -194,9 +186,9 @@ public class TwoFactorCeremonyTests
         // arrive at the same row. The first outcome is the one that stands.
         var challengeId = await OpenCeremonyAsync();
 
-        await _attempts.ResolveTwoFactorCeremonyAsync(challengeId, true, null, CancellationToken.None);
+        await _attempts.ResolveTwoFactorCeremonyAsync(challengeId, true, null, SecondStepAddress, ChromeOnWindows, CancellationToken.None);
         await _attempts.ResolveTwoFactorCeremonyAsync(
-            challengeId, false, "Too many incorrect verification codes", CancellationToken.None);
+            challengeId, false, "Too many incorrect verification codes", SecondStepAddress, ChromeOnWindows, CancellationToken.None);
 
         _attempts.Rows.Should().ContainSingle();
         _attempts.Rows[0].IsSuccess.Should().BeTrue();
@@ -209,7 +201,7 @@ public class TwoFactorCeremonyTests
         await OpenCeremonyAsync();
 
         await _attempts.ResolveTwoFactorCeremonyAsync(
-            Guid.NewGuid(), true, null, CancellationToken.None);
+            Guid.NewGuid(), true, null, SecondStepAddress, ChromeOnWindows, CancellationToken.None);
 
         _attempts.Rows.Should().ContainSingle();
         _attempts.Rows[0].IsAwaitingSecondFactor.Should().BeTrue();

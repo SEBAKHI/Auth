@@ -27,8 +27,11 @@ GO
 -- DeviceName: the human label for the email body ("Chrome on Windows"), kept
 -- alongside the hash because the hash cannot be reversed to produce it.
 --
--- LastAlertSentAt: anti-spam floor. A genuinely new device is new exactly once,
--- so this only guards against a burst of concurrent first sign-ins.
+-- LastAlertSentAt: when the new-device email was arranged for this row's first
+-- sighting, written by the insert alone. The anti-spam floor reads the latest
+-- one across the person's rows: at most one email per person per
+-- NewDeviceAlertMinIntervalMinutes, against a browser that renews its identifier
+-- (cleared storage, a new profile) and so looks new at every sign-in.
 --
 -- The FK does not cascade: the hard-delete purge in UserRepository removes
 -- these rows explicitly, and UserHardDeleteSqlTests fails the build if a new
@@ -36,4 +39,5 @@ GO
 
 -- Indexes
 -- The unique constraint above already indexes (UserId, DeviceHash), which
--- serves both reads: the per-device lookup and the "has any device" probe.
+-- serves both reads: the per-device lookup and the per-person floor (a seek on
+-- UserId for the latest LastAlertSentAt).

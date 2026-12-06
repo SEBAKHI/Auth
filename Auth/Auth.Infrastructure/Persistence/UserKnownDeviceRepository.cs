@@ -37,18 +37,6 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
     }
 
     /// <inheritdoc />
-    public async Task<bool> HasAnyAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        return await connection.ExecuteScalarAsync<bool>(@"
-            SELECT CAST(CASE WHEN EXISTS (
-                SELECT 1 FROM [dbo].[UserKnownDevices] WHERE [UserId] = @UserId
-            ) THEN 1 ELSE 0 END AS BIT)",
-            new { UserId = userId });
-    }
-
-    /// <inheritdoc />
     public async Task<DateTime?> GetLastAlertAtAsync(Guid userId, CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
@@ -187,19 +175,21 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // UPDATE-then-INSERT rather than MERGE: two sign-ins from the same
         // device can race, and the loser must land as an update instead of
         // violating UQ_UserKnownDevices_UserDevice and failing the login.
+        //
+        // LastAlertSentAt is written by the INSERT alone. The alert belongs to the
+        // request that discovered the device; a loser that reaches this UPDATE
+        // after the winner's insert sends nothing, so it must stamp nothing.
         var updated = await connection.ExecuteAsync(@"
             UPDATE [dbo].[UserKnownDevices]
             SET [LastSeenAt] = @LastSeenAt,
-                [DeviceName] = COALESCE(@DeviceName, [DeviceName]),
-                [LastAlertSentAt] = COALESCE(@LastAlertSentAt, [LastAlertSentAt])
+                [DeviceName] = COALESCE(@DeviceName, [DeviceName])
             WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash",
             new
             {
                 device.UserId,
                 device.DeviceHash,
                 device.DeviceName,
-                device.LastSeenAt,
-                device.LastAlertSentAt
+                device.LastSeenAt
             });
 
         if (updated > 0)

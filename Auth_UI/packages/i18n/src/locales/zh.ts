@@ -3023,7 +3023,7 @@ export const zh: TranslationResources = {
         "当首次从未使用过的设备登录时，向账户所有者发送邮件。推荐：开启。",
       newDeviceAlertMinIntervalMinutes: "提醒之间的最小间隔（分钟）",
       newDeviceAlertMinIntervalMinutesHint:
-        "避免密集登录产生密集邮件。填 0 则每台新设备都发送一封。推荐：60。",
+        "向同一个人发送两封新设备邮件之间的最短间隔，不论是哪台设备：每次都清除数据的浏览器在每次登录时都像一台新设备。在此间隔内出现的第二台新设备不会单独收到邮件。填 0 则每台新设备都发送一封。推荐：60。",
       title: "通知投递",
       description:
         "外发通知的投递方式：直接发送，或通过可靠发件箱——失败自动重试、重启后不丢失。内容和模板在通知页面管理。",
@@ -3047,7 +3047,7 @@ export const zh: TranslationResources = {
     geoIp: {
       title: "IP 地理定位",
       description:
-        "将登录 IP 地址解析为国家和城市，使登录历史与新设备提醒能够说明尝试来自何处。需要本地的 MaxMind 数据库文件；没有该文件则功能保持关闭，位置显示为未知。",
+        "将登录 IP 地址解析为国家和城市，使登录历史能够说明尝试来自何处。需要本地的 MaxMind 数据库文件；没有该文件则功能保持关闭，位置显示为未知。",
       enabled: "启用 IP 地理定位",
       enabledHint: "需要下方路径处存在数据库文件。重启后生效。",
       databasePath: "数据库文件路径",

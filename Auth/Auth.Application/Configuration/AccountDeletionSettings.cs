@@ -114,7 +114,8 @@ public class AccountDeletionSettings
     public int LoginAttemptRetentionDays { get; set; } = 365;
 
     /// <summary>
-    /// Retention of Sent notification-outbox rows before the sweep purges them.
+    /// Retention of finished notification-outbox rows (Sent, and Dead after their
+    /// retries) before the sweep purges them.
     /// The sweep reads <see cref="EffectiveOutboxRetentionDays"/>.
     /// </summary>
     public int OutboxRetentionDays { get; set; } = 180;

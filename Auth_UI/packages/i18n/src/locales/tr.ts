@@ -3185,7 +3185,7 @@ export const tr: TranslationResources = {
         "Daha önce kullanılmamış bir cihazdan ilk giriş geldiğinde hesap sahibine e-posta gönderir. Önerilen: açık.",
       newDeviceAlertMinIntervalMinutes: "Uyarılar arası en az süre (dakika)",
       newDeviceAlertMinIntervalMinutesHint:
-        "Art arda gelen girişlerin art arda e-postaya dönüşmesini engeller. 0, her yeni cihaz için bir uyarı gönderir. Önerilen: 60.",
+        "Aynı kişiye giden iki yeni cihaz e-postası arasındaki en kısa süre, cihaz hangisi olursa olsun: verileri her seferinde silinen bir tarayıcı her girişte yeni bir cihaz gibi görünür. Bu süre içindeki ikinci yeni cihaz için ayrı bir e-posta gönderilmez. 0, her yeni cihaz için bir uyarı gönderir. Önerilen: 60.",
       title: "Bildirim teslimatı",
       description:
         "Giden bildirimlerin nasıl teslim edildiği: doğrudan ya da hataları yeniden deneyen ve yeniden başlatmalara dayanan kalıcı bir giden kutusu üzerinden. İçerik ve şablonlar Bildirimler sayfalarında yönetilir.",
@@ -3211,7 +3211,7 @@ export const tr: TranslationResources = {
     geoIp: {
       title: "IP coğrafi konumu",
       description:
-        "Oturum açma IP adreslerini ülke ve şehre çevirir; böylece giriş geçmişi ve yeni cihaz uyarıları denemenin nereden geldiğini söyleyebilir. Yerel bir MaxMind veritabanı dosyası gerektirir; o olmadan özellik kapalı kalır ve konumlar bilinmiyor görünür.",
+        "Oturum açma IP adreslerini ülke ve şehre çevirir; böylece giriş geçmişi denemenin nereden geldiğini söyleyebilir. Yerel bir MaxMind veritabanı dosyası gerektirir; o olmadan özellik kapalı kalır ve konumlar bilinmiyor görünür.",
       enabled: "IP coğrafi konumunu etkinleştir",
       enabledHint:
         "Aşağıdaki yolda bir veritabanı dosyası gerektirir. Yeniden başlatmadan sonra geçerli olur.",

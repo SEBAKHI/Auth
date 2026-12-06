@@ -176,7 +176,11 @@ public interface IUserRepository
     /// written at all — a provider, an emailed code or a token exchange proves
     /// nothing about the password.
     /// </summary>
-    Task<AccountLockTransition?> RecordSuccessfulLoginAsync(
+    /// <returns>
+    /// The lock transition and the last sign-in time the statement replaced, both from
+    /// its own OUTPUT; null when no row matched.
+    /// </returns>
+    Task<RecordedSignIn?> RecordSuccessfulLoginAsync(
         Guid userId, string? ipAddress, bool passwordProven, CancellationToken cancellationToken);
 
     /// <summary>
