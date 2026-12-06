@@ -106,6 +106,16 @@ public sealed class P256PrivateKeyPemTests
         AssertSameKey(original, OpensslParametersBlock + original.ExportECPrivateKeyPem());
     }
 
+    [Fact]
+    public void Read_ABerEncodedKey_IsAccepted()
+    {
+        // The outer SEQUENCEs re-encoded with BER's indefinite length (30 80 … 00 00): valid BER, not DER.
+        using var original = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        AssertSameKey(original, Pem("PRIVATE KEY", IndefiniteLength(original.ExportPkcs8PrivateKey())));
+        AssertSameKey(original, Pem("EC PRIVATE KEY", IndefiniteLength(original.ExportECPrivateKey())));
+    }
+
     // --- T4: refusals ---
 
     [Fact]
@@ -205,6 +215,14 @@ public sealed class P256PrivateKeyPemTests
     }
 
     private static byte[] Uncompressed(ECPoint q) => [0x04, .. q.X!, .. q.Y!];
+
+    /// <summary>The same outer SEQUENCE with BER's indefinite length instead of DER's definite one.</summary>
+    private static byte[] IndefiniteLength(byte[] der)
+    {
+        der[0].Should().Be(0x30);
+        var header = der[1] < 0x80 ? 2 : 2 + (der[1] & 0x7F);
+        return [0x30, 0x80, .. der[header..], 0x00, 0x00];
+    }
 
     private static byte[] Sec1(byte[] d, string? curve, byte[]? point, int version = 1)
     {

@@ -21,7 +21,7 @@ namespace Auth.Sdk.TokenManagement;
 /// <para>
 /// A key on another elliptic curve is refused with <see cref="NotSupportedException"/>; anything
 /// else that is not a readable P-256 private key (no such PEM block, an encrypted or a public-only
-/// key, an RSA key, malformed DER or Base64) with <see cref="InvalidDataException"/>,
+/// key, an RSA key, malformed ASN.1 or Base64) with <see cref="InvalidDataException"/>,
 /// <see cref="AsnContentException"/> or <see cref="CryptographicException"/>. No message carries key
 /// bytes. The decoded buffers this class owns are zeroed before it returns.
 /// </para>
@@ -96,10 +96,11 @@ internal static class P256PrivateKeyPem
         throw new InvalidDataException("The text holds no \"PRIVATE KEY\" or \"EC PRIVATE KEY\" PEM block.");
     }
 
+    // Decoded as BER, as .NET's own PKCS#8 and SEC1 readers do; DER is a subset of it.
     // PrivateKeyInfo ::= SEQUENCE { version, AlgorithmIdentifier { id-ecPublicKey, namedCurve }, privateKey OCTET STRING (SEC1), ... }
     private static ECParameters FromPkcs8(byte[] der)
     {
-        var outer = new AsnReader(der, AsnEncodingRules.DER);
+        var outer = new AsnReader(der, AsnEncodingRules.BER);
         var info = outer.ReadSequence();
         outer.ThrowIfNotEmpty();
 
@@ -131,7 +132,7 @@ internal static class P256PrivateKeyPem
     // ECPrivateKey ::= SEQUENCE { version 1, privateKey OCTET STRING, [0] namedCurve OPTIONAL, [1] publicKey BIT STRING OPTIONAL }
     private static ECParameters FromSec1(byte[] der, string? curveFromPkcs8)
     {
-        var outer = new AsnReader(der, AsnEncodingRules.DER);
+        var outer = new AsnReader(der, AsnEncodingRules.BER);
         var key = outer.ReadSequence();
         outer.ThrowIfNotEmpty();
 

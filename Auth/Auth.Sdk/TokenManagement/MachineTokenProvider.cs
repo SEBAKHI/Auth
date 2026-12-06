@@ -282,7 +282,7 @@ public sealed class MachineTokenProvider : IMachineTokenProvider, IDisposable
         {
             ecdsa = P256PrivateKeyPem.Read(_options.MachinePrivateKeyPem!);
         }
-        catch (NotSupportedException ex)
+        catch (NotSupportedException ex) when (ex is not PlatformNotSupportedException)
         {
             throw new InvalidOperationException("The machine private key must be a P-256 key.", ex);
         }
