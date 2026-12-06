@@ -1,0 +1,106 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Auth.Sdk.Authorization;
+
+/// <summary>
+/// Refuses the endpoint, with 403, to every caller whose token carries <c>act</c>: a person's
+/// token that another application's server (an actor, such as an MCP server) obtained through
+/// the AuthSystem's token-exchange grant to act for that person (SDK 2.3). The same person's own
+/// token passes, with whatever else the endpoint requires.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A delegated token carries the person's own permissions in this application, so
+/// <see cref="RequirePermissionAttribute"/> alone lets an actor do everything the person may.
+/// Mark with this attribute every endpoint that must never run for an actor, whatever the person
+/// may do there. On a controller class it covers every action; with other authorization attributes
+/// every one must pass.
+/// </para>
+/// <para>
+/// It is an <see cref="AuthorizeAttribute"/> too: the host's default policy applies (an
+/// authenticated caller), so an anonymous request is challenged (401). As with every
+/// <see cref="AuthorizeAttribute"/>, an <see cref="AllowAnonymousAttribute"/> on the endpoint
+/// switches it off. It needs no registration beyond <c>AddAuthorization()</c>: its requirement
+/// handles itself.
+/// </para>
+/// <para>
+/// For a minimal-API endpoint or a route group, pass an instance:
+/// <c>group.RequireAuthorization(new DenyDelegatedAttribute())</c>.
+/// </para>
+/// </remarks>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
+public sealed class DenyDelegatedAttribute : AuthorizeAttribute, IAuthorizationRequirementData
+{
+    private readonly DenyDelegatedRequirement _requirement = new();
+
+    /// <inheritdoc />
+    public IEnumerable<IAuthorizationRequirement> GetRequirements()
+    {
+        yield return _requirement;
+    }
+}
+
+/// <summary>
+/// The requirement behind <see cref="DenyDelegatedAttribute"/>: met when the caller carries no
+/// <c>act</c> claim (<see cref="DelegationClaims.IsDelegated"/>). It handles itself, so the
+/// framework runs it with no handler registered.
+/// </summary>
+/// <remarks>
+/// It answers one question and does not require an authenticated caller: the attribute's
+/// <see cref="AuthorizeAttribute"/> half does. A policy built by hand that adds this requirement adds
+/// <c>RequireAuthenticatedUser()</c> too. A refusal fails the authorization with an
+/// <see cref="AuthorizationFailureReason"/> whose <see cref="AuthorizationFailureReason.Handler"/> is
+/// this requirement, so a host's <c>IAuthorizationMiddlewareResultHandler</c> can tell it from a
+/// missing permission; the answer itself is the ordinary 403, with no body and no header added.
+/// </remarks>
+public sealed class DenyDelegatedRequirement : AuthorizationHandler<DenyDelegatedRequirement>, IAuthorizationRequirement
+{
+    /// <summary>The message of the failure reason a refusal records.</summary>
+    internal const string FailureMessage =
+        "The caller acts for the person through another application (its token carries act); this endpoint refuses delegated calls.";
+
+    /// <inheritdoc />
+    protected override Task HandleRequirementAsync(
+        AuthorizationHandlerContext context,
+        DenyDelegatedRequirement requirement)
+    {
+        // Every instance in a policy is run by the framework, and each run visits every instance of
+        // this type: answering for itself only keeps one decision, and one log line, per attribute.
+        if (!ReferenceEquals(requirement, this))
+        {
+            return Task.CompletedTask;
+        }
+
+        if (!context.User.IsDelegated())
+        {
+            context.Succeed(requirement);
+            return Task.CompletedTask;
+        }
+
+        LogRefusal(context);
+        context.Fail(new AuthorizationFailureReason(this, FailureMessage));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// One Information line naming the endpoint and the actor's application code, never the token.
+    /// The logger comes from the request's services, since a requirement is built by its attribute,
+    /// not by the container; outside a request nothing is logged.
+    /// </summary>
+    private static void LogRefusal(AuthorizationHandlerContext context)
+    {
+        if (context.Resource is not HttpContext httpContext)
+        {
+            return;
+        }
+
+        var logger = httpContext.RequestServices.GetService<ILoggerFactory>()?.CreateLogger<DenyDelegatedRequirement>();
+        logger?.LogInformation(
+            "Delegated call refused at {Endpoint}: the actor is {Actor}",
+            httpContext.GetEndpoint()?.DisplayName,
+            context.User.GetActor() ?? "(not named)");
+    }
+}

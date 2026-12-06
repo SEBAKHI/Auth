@@ -49,4 +49,22 @@ public class TokenIntrospectionResult
 
     [JsonPropertyName("permissions")]
     public string[]? Permissions { get; set; }
+
+    /// <summary>
+    /// The party acting for the token's subject (RFC 8693 §4.1), SDK 2.3: present only for a token
+    /// the AuthSystem's token-exchange grant issued, naming the application whose server acts for
+    /// the person. Null for the person's own token.
+    /// </summary>
+    [JsonPropertyName("act")]
+    public TokenActor? Act { get; set; }
+}
+
+/// <summary>
+/// An introspected token's <c>act</c> claim (RFC 8693 §4.1), SDK 2.3.
+/// </summary>
+public class TokenActor
+{
+    /// <summary>The acting party: the code of the application whose server acts for the person.</summary>
+    [JsonPropertyName("sub")]
+    public string? Sub { get; set; }
 }
