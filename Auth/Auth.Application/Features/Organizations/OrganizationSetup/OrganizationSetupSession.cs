@@ -193,11 +193,21 @@ public class OrganizationSetupSession
 
         var secondStep = await _applicationMfaPolicy.EvaluateAsync(
             application.RequireTwoFactor, user.Id, signIn.Session.Methods, cancellationToken);
-        if (secondStep != ApplicationMfaRequirement.None)
+        if (secondStep != ApplicationMfaRequirement.None &&
+            _idpSettings.ApplicationMfaEnforcementInForce == ApplicationMfaEnforcementMode.Enforce)
         {
             _logger.LogInformation(
                 "{Step} for client {ClientId} refused: the session of user {UserId} has not met the application's two-step requirement ({Requirement})",
                 Step, application.Code, user.Id, secondStep);
+            return false;
+        }
+
+        if (SessionFreshness.IsTooOld(
+                signIn.Session.CreatedAt, _clock.GetUtcNow().UtcDateTime, application.ReauthenticationMaxAgeMinutes, maxAgeSeconds: null))
+        {
+            _logger.LogInformation(
+                "{Step} for client {ClientId} refused: the sign-in of user {UserId} is older than the application's re-authentication window",
+                Step, application.Code, user.Id);
             return false;
         }
 
