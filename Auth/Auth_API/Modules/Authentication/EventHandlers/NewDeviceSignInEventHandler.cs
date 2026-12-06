@@ -46,7 +46,7 @@ public class NewDeviceSignInEventHandler : INotificationHandler<NewDeviceSignInE
         {
             await SendAsync(notification, cancellationToken);
         }
-        catch (Exception ex) when (ex is ArgumentNullException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex,
                 "Failed to arrange the new-device sign-in notice for user {UserId}", notification.UserId);

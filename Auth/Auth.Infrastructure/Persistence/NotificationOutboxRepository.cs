@@ -183,12 +183,13 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
         {
             deleted = await connection.ExecuteAsync(new CommandDefinition(@"
                 DELETE TOP (@BatchSize) FROM [dbo].[NotificationOutbox]
-                WHERE ([Status] = 2 AND [SentAt] < @CutoffUtc)",
+                WHERE ([Status] = 2 AND [SentAt] < @CutoffUtc)
+                   OR ([Status] = 4 AND [CreatedAt] < @CutoffUtc)",
                 new { CutoffUtc = cutoffUtc, BatchSize = SweepBatchSize },
                 cancellationToken: cancellationToken));
             total += deleted;
         }
-        while (false);
+        while (deleted == SweepBatchSize);
 
         return total;
     }
