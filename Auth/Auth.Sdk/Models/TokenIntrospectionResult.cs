@@ -56,7 +56,6 @@ public class TokenIntrospectionResult
     /// the person. Null for the person's own token.
     /// </summary>
     [JsonPropertyName("act")]
-    [JsonIgnore] // DELIBERATE BREAK B4
     public TokenActor? Act { get; set; }
 }
 
