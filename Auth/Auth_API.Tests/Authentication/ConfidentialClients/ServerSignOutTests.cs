@@ -196,7 +196,7 @@ public sealed class ServerSignOutTests : IDisposable
         new Mock<ICredentialRevocationService>().Object, new Mock<IPublisher>().Object,
         TestHelpers.CreateOptions(_jwtSettings), TestHelpers.CreateOptions(_idpSettings),
         TestHelpers.CreateOptions(new NotificationSettings()), TestHelpers.CreateOptions(new SessionSettings()),
-        TimeProvider.System, TestHelpers.BrowserSignIn(), NullLogger<LoginResponseBuilder>.Instance);
+        TimeProvider.System, TestHelpers.BrowserSignIn(), TestHelpers.ClientAddress(), NullLogger<LoginResponseBuilder>.Instance);
 
     private AuthorizeCommandHandler AuthorizeHandler() => new(
         _applications.Object, _access.Object, Reader(), _codes,

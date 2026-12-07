@@ -44,7 +44,9 @@ public class SystemSettingsDefaultParityTests
         // defaults cannot be resolved by reflection.
         ["SecretManagement"] = new SecretManagementSettings(),
         // S13: the bot check ships Off, per surface, without keys.
-        ["BotDefense"] = new BotDefenseSettings()
+        ["BotDefense"] = new BotDefenseSettings(),
+        // S25 PR B: the sign-in comparison ships with no folder and 90-day windows.
+        ["Risk"] = new RiskSettings()
     };
 
     private static GatewaySettings Normalized(GatewaySettings settings)
@@ -137,6 +139,10 @@ public class SystemSettingsDefaultParityTests
     [InlineData("BotDefense", "FailMode", "PerSurface")]
     [InlineData("BotDefense", "SiteKey", "")]
     [InlineData("BotDefense", "SiteverifyTimeoutMs", "2000")]
+    // S25 PR B: no folder (no IP data) and 90-day windows, in all three places.
+    [InlineData("Risk", "DataDirectory", "")]
+    [InlineData("Risk", "BaselineDays", "90")]
+    [InlineData("Risk", "DormancyDays", "90")]
     public void ProductionDefaults_AgreeInFileClassAndRegistry(
         string configRoot, string fieldPath, string expected)
     {
@@ -150,6 +156,31 @@ public class SystemSettingsDefaultParityTests
         Normalize(field!.DefaultValue).Should().Be(expected, "the registry default");
         Normalize(ResolveProperty(instance, fieldPath)).Should().Be(expected, "the settings-class default");
         ShippedFileValue("appsettings.json", configRoot, fieldPath).Should().Be(expected, "the appsettings.json value");
+    }
+
+    /// <summary>
+    /// S25 PR B (R-SET8, T-B1): the comparison's section holds exactly its three settings, in
+    /// the Security group, all hot. The folder is read-only in the console (a path anyone with
+    /// the settings permission could change would make the server write files wherever its
+    /// process can); the two windows are bounded to 30–365 in the registry and in the values
+    /// read. There is no mode in this release. Deliberate break: make the folder editable, or
+    /// change a bound; red.
+    /// </summary>
+    [Fact]
+    public void RiskSection_HoldsItsThreeSettings_TheFolderReadOnly_TheWindowsBounded()
+    {
+        var section = SystemSettingsRegistry.Sections.Single(s => s.Key == "Risk");
+
+        section.Group.Should().Be(SettingGroups.Security);
+        section.Fields.Select(f => f.Path).Should().Equal("DataDirectory", "BaselineDays", "DormancyDays");
+        section.Fields.Should().OnlyContain(f => !f.RestartRequired, "each is read per sign-in or per refresh");
+        section.Fields.Single(f => f.Path == "DataDirectory").Editable.Should().BeFalse();
+        foreach (var window in section.Fields.Where(f => f.Path != "DataDirectory"))
+        {
+            window.Kind.Should().Be(SettingKind.Int);
+            window.Min.Should().Be(RiskSettings.MinDays).And.Be(30);
+            window.Max.Should().Be(RiskSettings.MaxDays).And.Be(365);
+        }
     }
 
     /// <summary>

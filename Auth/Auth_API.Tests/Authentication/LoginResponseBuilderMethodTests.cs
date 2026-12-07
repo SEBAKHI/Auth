@@ -109,6 +109,7 @@ public sealed class LoginResponseBuilderMethodTests : IDisposable
             TestHelpers.CreateOptions(new SessionSettings()),
             clock,
             TestHelpers.BrowserSignIn(),
+            TestHelpers.ClientAddress(),
             new Mock<ILogger<LoginResponseBuilder>>().Object);
     }
 

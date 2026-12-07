@@ -743,6 +743,36 @@ against known breached passwords (**on** by default, and it needs outbound HTTPS
 [Reference §J](#j-password-protection--pepper-and-breached-password-check). Read it before you go
 live, because enabling the pepper is close to a one-way decision.
 
+### The sign-in comparison's IP data folder (`Risk:DataDirectory`)
+
+Every platform sign-in is compared with the account's own recent sign-ins, and an unusual one is
+written to the log (`risk.anomaly-detected`); nobody is notified and nothing is refused. Two of its
+signals, a new country and a new network, need DB-IP's free country and ASN databases (MaxMind
+format, licence CC BY 4.0, no account and no key). The API downloads them itself, once a month, into
+`Risk:DataDirectory`. Empty (the shipped value) compares no country or network, and the security
+posture writes a `risk.ip-data` Warning in Production until it is set.
+
+Before deploying the API with this feature:
+
+1. **Update the published privacy policy first** (the console's privacy-policy editor, every
+   language): the country and network are derived in memory from the sign-in address to spot
+   unusual sign-ins, and are not stored; the data comes from DB-IP under CC BY 4.0.
+2. **Create a folder outside the site root** (a sibling of it, never under `wwwroot` or any folder
+   the web server serves), grant the application pool identity **Modify** on it, and set its
+   absolute path as `Risk:DataDirectory` in `appsettings.Production.json`. The field is read-only in
+   the console on purpose: a path anyone with the settings permission could change would make the
+   server write files wherever its process can. No restart is needed: the file is watched, and a
+   new folder is loaded in the background.
+3. **Allow outbound HTTPS to `download.db-ip.com`.** If the server cannot reach it, download the two
+   files (`dbip-country-lite-YYYY-MM.mmdb.gz` and `dbip-asn-lite-YYYY-MM.mmdb.gz`) yourself,
+   decompress them, and place them in the folder under the same names without `.gz`; do it again
+   each month, since data older than 40 days is not used.
+
+Check after the deploy: the log's `risk.ip-data` line names the loaded month and both database
+types, and no `risk.evaluation-failed` line follows ordinary sign-ins. The sign-in pages show
+"IP Geolocation by DB-IP" with the licence link, which the licence requires; keep it.
+The design and the measurement's gate: [ADR 0008](../docs/adr/0008-sign-in-risk-signals.md).
+
 ## Phase 4 — Publish and run the Auth API
 
 ### Step 1 — Create `web.config` (this is the only section that owns it)

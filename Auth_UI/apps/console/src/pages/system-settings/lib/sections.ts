@@ -31,6 +31,7 @@ export const SECTION_I18N: Record<string, string> = {
   Passkeys: "passkeys",
   Gateway: "gateway",
   GeoIp: "geoIp",
+  Risk: "risk",
   Cors: "cors",
   RateLimiting: "rateLimiting",
   GatewayRateLimiting: "gatewayRateLimiting",

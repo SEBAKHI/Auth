@@ -182,6 +182,10 @@ internal static class SystemSettingsValueValidator
                 ValidateLockThresholds(values, section, errors, baselineValue ?? effectiveValue);
                 break;
 
+            case "Risk":
+                ValidateBaselineWithinRetention(values, section, errors, liveValue ?? effectiveValue);
+                break;
+
             case "DataRetention":
                 // PolicyVersion is stamped onto every deletion request and
                 // tombstone, where the column is NVARCHAR(20) NOT NULL
@@ -924,6 +928,43 @@ internal static class SystemSettingsValueValidator
     }
 
     private const int MaxIdleMinutes = 1440;
+
+    /// <summary>
+    /// S25 (ARR-0800): the sign-in comparison's baseline window may not be longer than the
+    /// sign-in history is kept, or it would read a window whose rows are already deleted.
+    /// The retention is the other section's value in force now, as the sweep reads it
+    /// (within its bounds); a save of this section does not change it. Checked only when the
+    /// save names the field, so a reset to file values is never refused for a file value (the
+    /// comparison applies the smaller of the two at run time).
+    /// </summary>
+    private static void ValidateBaselineWithinRetention(
+        IReadOnlyList<KeyValuePair<string, JsonElement>> values,
+        SettingSectionDefinition section,
+        List<Error> errors,
+        Func<string, string?> liveValue)
+    {
+        const string field = nameof(RiskSettings.BaselineDays);
+        const string retentionKey = $"{AccountDeletionSettings.SectionName}:{nameof(AccountDeletionSettings.LoginAttemptRetentionDays)}";
+        if (!values.Any(v => v.Key.Equals(field, StringComparison.OrdinalIgnoreCase))
+            || !int.TryParse(PayloadOrEffective(values, section, field, liveValue), NumberStyles.Integer, CultureInfo.InvariantCulture, out var baselineDays))
+        {
+            return;
+        }
+
+        var retention = new AccountDeletionSettings
+        {
+            LoginAttemptRetentionDays = int.TryParse(liveValue(retentionKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var r)
+                ? r
+                : new AccountDeletionSettings().LoginAttemptRetentionDays,
+        }.EffectiveLoginAttemptRetentionDays;
+
+        if (baselineDays > retention)
+        {
+            errors.Add(SystemSettingsErrors.InvalidFieldValue(
+                field,
+                $"must be at most {retentionKey} ({retention}): the sign-in history older than that is already deleted."));
+        }
+    }
 
     /// <summary>
     /// Sign-up without a password needs email sending on (OI-215): such an account signs

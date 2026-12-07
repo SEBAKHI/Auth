@@ -34,19 +34,20 @@ public class TwoFactorCeremonyTests
             return Task.CompletedTask;
         }
 
-        public Task ResolveTwoFactorCeremonyAsync(
+        public Task<Guid?> ResolveTwoFactorCeremonyAsync(
             Guid challengeId, bool succeeded, string? failureReason,
             string? ipAddress, string? userAgent, CancellationToken cancellationToken)
         {
             // Mirrors the SQL: only an open row is touched, so a repeat is a no-op.
             // On a success the settling request's address and agent (each when it
-            // has one) replace the opening request's; a refusal moves neither.
+            // has one) replace the opening request's; a refusal moves neither. The
+            // settled row's id comes back (S25, AD6), and nothing when no row was open.
             var open = Rows.SingleOrDefault(r =>
                 r.TwoFactorChallengeId == challengeId && !r.IsSuccess && r.FailureReason is null);
 
             if (open is null)
             {
-                return Task.CompletedTask;
+                return Task.FromResult<Guid?>(null);
             }
 
             Rows[Rows.IndexOf(open)] = new LoginAttempt(
@@ -57,7 +58,7 @@ public class TwoFactorCeremonyTests
                 open.Location, open.AttemptedAt,
                 open.ApplicationId, open.TwoFactorChallengeId);
 
-            return Task.CompletedTask;
+            return Task.FromResult<Guid?>(open.Id);
         }
 
         public Task<IReadOnlyList<SignInHistoryEntry>> GetSignInHistoryAsync(

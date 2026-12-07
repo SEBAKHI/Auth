@@ -627,6 +627,11 @@ export const tr: TranslationResources = {
     signInSubtitleAccounts: "Hesabınıza giriş yapın.",
     continueToApp: "{{name}} uygulamasına devam edin.",
     securedBy: "{{name}} güvencesiyle",
+    // S25: the attribution DB-IP's licence asks for. The two names inside
+    // the tags stay as they are in every language; only the sentence around
+    // them is translated.
+    ipDataAttribution:
+      "Bu hizmet <provider>IP Geolocation by DB-IP</provider> verilerini <license>CC BY 4.0</license> lisansıyla kullanır.",
     loginDesignTitle: "Oturum açma sayfası tasarımı",
     or: "veya",
     registerTitle: "Hesabınızı oluşturun",
@@ -2298,7 +2303,7 @@ export const tr: TranslationResources = {
     policyToken_loginAttemptRetentionDays:
       "Oturum açma denemesi kayıtlarının saklanma süresi (gün).",
     policyToken_outboxRetentionDays:
-      "Gönderilen e-posta kayıtlarının saklanma süresi (gün).",
+      "E-posta kopyalarının (gönderilen ya da teslim edilemeyen) saklanma süresi (gün).",
     policyToken_identifierReservationDays:
       "Silinen bir e-postanın yeniden kayda kapalı kalma süresi (gün).",
     policyToken_legalName: "Veri sorumlusunun tescilli unvanı.",
@@ -3234,6 +3239,20 @@ export const tr: TranslationResources = {
       databasePathHint:
         "Sunucudaki MaxMind GeoLite2 .mmdb dosyasının tam yolu. Yeniden başlatmadan sonra geçerli olur.",
     },
+    risk: {
+      title: "Oturum açma karşılaştırması",
+      description:
+        "Platforma yapılan her oturum açmayı hesabın kendi son oturum açmalarıyla karşılaştırır: yeni bir cihaz, yeni bir ülke ya da ağ (otonom sistem, ASN), hemen öncesinde hatalı parolalar veya uzun süredir kullanılmayan bir hesap. Olağan dışı bir oturum açma sunucu günlüğüne yazılır; kimseye bildirilmez ve hiçbir şey reddedilmez. Ülke ve ağ, her ay indirilen DB-IP'nin ücretsiz veri dosyalarından gelir.",
+      dataDirectory: "IP verisi klasörü",
+      dataDirectoryHint:
+        "İki DB-IP dosyasının her ay indirildiği sunucu klasörü. Burada değil, sunucunun ayar dosyasında belirlenir: sunucu bu klasöre yazabilmeli, web sunucusu ise onu asla sunmamalıdır. Boş: ülke ve ağ karşılaştırılmaz.",
+      baselineDays: "Olağan yerler penceresi (gün)",
+      baselineDaysHint:
+        "Hesabın olağan ülkelerini ve ağlarını belirleyen başarılı oturum açmaların gün sayısı. Oturum açma geçmişinin saklama süresi daha kısaysa o uygulanır. Önerilen: 90.",
+      dormancyDays: "Hareketsizlik (gün)",
+      dormancyDaysHint:
+        "Oturum açma ya da hâlâ açık bir oturumda etkinlik olmadan geçen ve sonrasında hesabın hareketsiz sayıldığı gün sayısı. Sona ermiş bir oturum (çıkış yapılmış, azami ömrüne ulaşmış ya da süresi dolmuş) sayılmaz, son oturum açma belirler: bu değeri SSO oturum ömründen büyük tutun, aksi halde oturumu sona erene kadar oturumu açık kalan herkes bir sonraki oturum açışında hareketsiz sayılır. Önerilen: 90.",
+    },
     imageStorage: {
       title: "Görsel depolama",
       description:
@@ -3387,7 +3406,7 @@ export const tr: TranslationResources = {
         "Güvenlik günlüğü saklama süresi; gizlilik politikanızla uyumlu tutun. Önerilen: 365.",
       outboxRetentionDays: "Giden kutusu saklama (gün)",
       outboxRetentionDaysHint:
-        "Teslim edilen bildirim günlüğünün saklama süresi. Önerilen: 180.",
+        "Bildirim kopyalarının (teslim edilen ya da edilemeyen) saklama süresi. Önerilen: 180.",
       auditLogRetentionDays: "Denetim kaydı saklama (gün)",
       auditLogRetentionDaysHint:
         "Denetim geçmişinin saklama süresi. Alt sınır, yayımlanan politikanın taahhüt ettiği üç yıldır. Önerilen: 1095.",

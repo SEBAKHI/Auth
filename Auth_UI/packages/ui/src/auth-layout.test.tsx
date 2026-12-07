@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
-import "@authsystem/i18n"
+import i18n from "@authsystem/i18n"
 
 const theme = vi.hoisted(() => ({ resolved: "light" as "light" | "dark" }))
 const branding = vi.hoisted(() => ({
@@ -490,5 +490,45 @@ describe("AuthLayout — the logos' heights", () => {
     )
 
     expect(boxHeight(within(screen.getByRole("main")).getByRole("img", { name: "SHOP" }))).toBe(expected)
+  })
+})
+
+/**
+ * S25 PR B (AD11, B14): every page of the sign-in flow uses DB-IP's data (the sign-in's
+ * country and network are compared), so each carries the attribution its licence (CC BY 4.0)
+ * asks for: inside the page's flow under the card, two links, the names as published in
+ * every language, and no `dir` forced on them. Deliberate break: remove the link to db-ip.com
+ * (or the line); red.
+ */
+describe("AuthLayout — the IP data attribution", () => {
+  it.each(["en", "ar", "zh"] as const)("in %s names DB-IP and the licence, each linked, inside the flow after the footer", async (language) => {
+    await i18n.changeLanguage(language)
+    try {
+      render(
+        <AuthLayout title="Sign in" footer={<a href="/register">Create an account</a>}>
+          <div />
+        </AuthLayout>
+      )
+
+      const main = screen.getByRole("main")
+      const provider = within(main).getByRole("link", { name: "IP Geolocation by DB-IP" })
+      const license = within(main).getByRole("link", { name: "CC BY 4.0" })
+      expect(provider.getAttribute("href")).toBe("https://db-ip.com")
+      expect(license.getAttribute("href")).toBe("https://creativecommons.org/licenses/by/4.0/")
+      for (const link of [provider, license]) {
+        expect(link.getAttribute("rel")).toBe("noopener noreferrer")
+        // A narrow screen must not split a name across two lines (seen at 375px in Arabic).
+        expect(link.className).toContain("whitespace-nowrap")
+        expect(link.closest("[dir]")).toBeNull()
+      }
+
+      const line = provider.closest("[data-slot='ip-data-attribution']")!
+      expect(line).not.toBeNull()
+      expect(line.textContent).not.toMatch(/<\/?(provider|license)>/)
+      const footer = within(main).getByRole("link", { name: "Create an account" })
+      expect(footer.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    } finally {
+      await i18n.changeLanguage("en")
+    }
   })
 })

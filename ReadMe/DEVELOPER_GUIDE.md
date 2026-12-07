@@ -918,6 +918,27 @@ The gateway applies four buckets: a global one across everything, then tighter o
 
 **`path` is relative, and this guide cannot tell you where it lands on a server.** Log files are written relative to wherever the process is running from. On your own machine that is the project folder, so look in `Auth/Auth_API/Logs/`. On a server hosted by IIS it is the content root of the deployed application — to find it, look next to the deployed `Auth_API.dll`.
 
+#### Risk (the sign-in comparison) and GeoIp
+
+Two features read IP data, and they share no file:
+
+| Section | What it does | Its data |
+|---|---|---|
+| `Risk` | Compares every platform sign-in with the account's own recent sign-ins on five signals (new device, new country, new network, refused passwords just before it, a dormant account) and writes an unusual one to the log as `risk.anomaly-detected`. Nobody is notified and nothing is refused. | DB-IP's free country and ASN databases (CC BY 4.0), which the server downloads each month into `Risk:DataDirectory` |
+| `GeoIp` | Shows an approximate city in a session's details. | A MaxMind GeoLite2 City file you supply (below) |
+
+The `Risk` keys, all read per sign-in (no restart):
+
+| Key | Default | Notes |
+|---|---|---|
+| `DataDirectory` | `""` | An absolute path to a folder the server can write and the web server does not serve. Empty: no country or network is compared (the security posture warns in Production). Read-only in the console: set it in the settings file. |
+| `BaselineDays` | `90` | 30–365. The days of successful sign-ins that make up the account's usual places; the smaller of this and `AccountDeletion:LoginAttemptRetentionDays` applies. The console refuses a baseline longer than the retention, but not a retention lowered below the baseline (the smaller value then applies while the console still shows this one). |
+| `DormancyDays` | `90` | 30–365. Days without a sign-in or activity in a session that is still open, after which an account is dormant. A session that has ended (sign-out, the sign-in session's maximum lifetime, expiry) no longer counts, so the last sign-in decides: when `IdentityProvider:IdpSessionLifetimeDays` is at or above this value, everyone who stays signed in until their session's maximum reads as dormant at their next sign-in. |
+
+For local development, leave `DataDirectory` empty, or point it at a folder **outside the repository**: at start the server downloads the two files there over HTTPS from `download.db-ip.com`. Never commit a `.mmdb` file: `.gitignore` excludes them and CI refuses a tracked one. Tests build their small databases in code (`MmdbTestDatabase` in the test project).
+
+What to look for in the log: the posture line `risk.ip-data` (the loaded month, both database types and build dates, or why no data is usable), and the lines `risk.anomaly-detected`, `risk.evaluation-failed` and `risk.ip-data-refresh-failed`. No line carries an address, a country or a network. The design, the thresholds and the measurement's gate: [ADR 0008](../docs/adr/0008-sign-in-risk-signals.md).
+
 #### Sections not expanded here
 
 The base file holds more than the blocks above. These do not need attention on a first run, and each is described where it is actually used:

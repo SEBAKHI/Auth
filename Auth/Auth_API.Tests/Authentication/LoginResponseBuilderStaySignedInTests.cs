@@ -80,6 +80,7 @@ public class LoginResponseBuilderStaySignedInTests
             TestHelpers.CreateOptions(new SessionSettings()),
             new FixedTimeProvider(Now),
             browserSignIn ?? TestHelpers.BrowserSignIn(),
+            TestHelpers.ClientAddress(),
             new Mock<ILogger<LoginResponseBuilder>>().Object);
     }
 

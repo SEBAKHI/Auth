@@ -624,6 +624,11 @@ export const ur: TranslationResources = {
     signInSubtitleAccounts: "اپنے اکاؤنٹ میں سائن ان کریں۔",
     continueToApp: "{{name}} پر جاری رکھنے کے لیے۔",
     securedBy: "{{name}} کے ذریعے محفوظ",
+    // S25: the attribution DB-IP's licence asks for. The two names inside
+    // the tags stay as they are in every language; only the sentence around
+    // them is translated.
+    ipDataAttribution:
+      "یہ سروس <license>CC BY 4.0</license> کے تحت <provider>IP Geolocation by DB-IP</provider> استعمال کرتی ہے۔",
     loginDesignTitle: "سائن اِن صفحے کا ڈیزائن",
     or: "یا",
     registerTitle: "اپنا اکاؤنٹ بنائیں",
@@ -2281,7 +2286,7 @@ export const ur: TranslationResources = {
     policyToken_loginAttemptRetentionDays:
       "سائن اِن کوششوں کے ریکارڈ کی مدتِ حفاظت (دن)۔",
     policyToken_outboxRetentionDays:
-      "بھیجی گئی ای میلز کے ریکارڈ کی مدتِ حفاظت (دن)۔",
+      "ای میلز کی نقول (بھیجی گئی یا نہ پہنچنے والی) کی مدتِ حفاظت (دن)۔",
     policyToken_identifierReservationDays:
       "حذف شدہ ای میل کتنے دن دوبارہ رجسٹریشن سے بند رہتی ہے (دن)۔",
     policyToken_legalName: "ڈیٹا کنٹرولر کا رجسٹرڈ قانونی نام۔",
@@ -3207,6 +3212,20 @@ export const ur: TranslationResources = {
       databasePathHint:
         "سرور پر MaxMind GeoLite2 ‎.mmdb فائل کا مکمل راستہ۔ دوبارہ شروع کرنے کے بعد نافذ ہوتا ہے۔",
     },
+    risk: {
+      title: "سائن اِن کا موازنہ",
+      description:
+        "پلیٹ فارم میں ہر سائن اِن کا موازنہ اکاؤنٹ کے اپنے حالیہ سائن اِنز سے کرتا ہے: نیا آلہ، نیا ملک یا نیٹ ورک (خودمختار نظام، ASN)، اس سے فوراً پہلے غلط پاس ورڈ، یا طویل عرصے سے غیر فعال اکاؤنٹ۔ غیر معمولی سائن اِن سرور لاگ میں لکھا جاتا ہے؛ کسی کو اطلاع نہیں دی جاتی اور کچھ بھی مسترد نہیں ہوتا۔ ملک اور نیٹ ورک DB-IP کی مفت ڈیٹا فائلوں سے آتے ہیں جو ہر ماہ ڈاؤن لوڈ ہوتی ہیں۔",
+      dataDirectory: "IP ڈیٹا فولڈر",
+      dataDirectoryHint:
+        "سرور کا وہ فولڈر جس میں DB-IP کی دونوں فائلیں ہر ماہ ڈاؤن لوڈ ہوتی ہیں۔ یہ یہاں نہیں بلکہ سرور کی سیٹنگز فائل میں سیٹ ہوتا ہے: سرور اس میں لکھ سکے اور ویب سرور اسے کبھی پیش نہ کرے۔ خالی: ملک اور نیٹ ورک کا موازنہ نہیں ہوتا۔",
+      baselineDays: "معمول کی جگہوں کی مدت (دن)",
+      baselineDaysHint:
+        "کامیاب سائن اِنز کے وہ دن جو اکاؤنٹ کے معمول کے ممالک اور نیٹ ورکس طے کرتے ہیں۔ اگر سائن اِن ریکارڈ کی مدتِ حفاظت کم ہو تو وہی لاگو ہوتی ہے۔ تجویز: 90۔",
+      dormancyDays: "غیر فعالی (دن)",
+      dormancyDaysHint:
+        "سائن اِن یا کسی ابھی کھلے سیشن میں سرگرمی کے بغیر دنوں کی تعداد جس کے بعد اکاؤنٹ غیر فعال شمار ہوتا ہے۔ ختم ہو چکا سیشن (سائن آؤٹ، زیادہ سے زیادہ مدت پوری ہونے یا میعاد ختم ہونے پر) شمار نہیں ہوتا، اس لیے آخری سائن اِن فیصلہ کرتا ہے: یہ قدر SSO سیشن کی مدت سے زیادہ رکھیں، ورنہ جو بھی اپنا سیشن ختم ہونے تک سائن اِن رہے وہ اگلے سائن اِن پر غیر فعال شمار ہوگا۔ تجویز: 90۔",
+    },
     imageStorage: {
       title: "تصویری ذخیرہ",
       description:
@@ -3359,7 +3378,7 @@ export const ur: TranslationResources = {
         "سلامتی لاگ کی برقراری؛ اپنی رازداری پالیسی سے ہم آہنگ رکھیں۔ تجویز: 365۔",
       outboxRetentionDays: "آؤٹ باکس کی برقراری (دن)",
       outboxRetentionDaysHint:
-        "پہنچائی گئی اطلاعات کے لاگ کی برقراری۔ تجویز: 180۔",
+        "اطلاعات کی نقول (پہنچائی گئی یا نہ پہنچنے والی) کی برقراری۔ تجویز: 180۔",
       auditLogRetentionDays: "آڈٹ لاگ کی برقراری (دن)",
       auditLogRetentionDaysHint:
         "آڈٹ ہسٹری کی برقراری۔ کم سے کم حد وہی تین سال ہیں جن کا شائع شدہ پالیسی میں وعدہ کیا گیا ہے۔ تجویز: 1095۔",

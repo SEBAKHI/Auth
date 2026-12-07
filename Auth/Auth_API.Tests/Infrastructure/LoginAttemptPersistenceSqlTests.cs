@@ -40,13 +40,36 @@ public class LoginAttemptPersistenceSqlTests
         // overwrite an outcome that was already recorded.
         var resolve = MethodBody(
             ReadLoginAttemptRepository(),
-            "public async Task ResolveTwoFactorCeremonyAsync",
+            "public async Task<Guid?> ResolveTwoFactorCeremonyAsync",
             "public async Task<IReadOnlyList<SignInHistoryEntry>> GetSignInHistoryAsync");
 
         resolve.Should().Contain("UPDATE [dbo].[LoginAttempts]");
         resolve.Should().Contain("WHERE [TwoFactorChallengeId] = @ChallengeId");
         resolve.Should().Contain("AND [IsSuccessful] = 0");
         resolve.Should().Contain("AND [FailureReason] IS NULL");
+    }
+
+    /// <summary>
+    /// S25 PR B (AD6): the settlement returns the row it settled, so the sign-in it
+    /// completed can leave its own row out of the history it is compared with; no row
+    /// back (nothing open) is null, never an empty id. Deliberate break: drop the
+    /// <c>OUTPUT</c> clause; red.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheSettlementReturnsTheSettledRowsId_OrNullWhenNothingWasOpen(bool rowWasOpen)
+    {
+        var settledId = Guid.NewGuid();
+        var db = new RecordingDbConnectionFactory(affectedRows: 0, scalarFor: _ => rowWasOpen ? settledId : null);
+
+        var returned = await new LoginAttemptRepository(db).ResolveTwoFactorCeremonyAsync(
+            Guid.NewGuid(), true, null, "198.51.100.7", "Firefox/121.0", CancellationToken.None);
+
+        var sql = LockSql.Normalize(db.Commands.Should().ContainSingle().Subject.CommandText);
+        sql.Should().Contain("OUTPUT inserted.Id WHERE TwoFactorChallengeId = @ChallengeId",
+            "the id comes from the row the statement itself settled");
+        returned.Should().Be(rowWasOpen ? settledId : null);
     }
 
     /// <summary>
@@ -61,7 +84,7 @@ public class LoginAttemptPersistenceSqlTests
     [InlineData(false, "Too many incorrect verification codes")]
     public async Task TheSettlementWritesTheSettlingRequestsAddressAndAgent_OnlyOnASuccess(bool succeeded, string? reason)
     {
-        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, scalarFor: _ => Guid.NewGuid());
         var challengeId = Guid.NewGuid();
 
         await new LoginAttemptRepository(db).ResolveTwoFactorCeremonyAsync(
@@ -289,6 +312,109 @@ public class LoginAttemptPersistenceSqlTests
         end.Should().BeGreaterThan(-1, $"'{to}' must follow '{from}'");
 
         return text[start..end];
+    }
+
+    /// <summary>
+    /// S25 PR B (AD6, ARR-0785): the sign-in comparison's batch. Its count reads the index
+    /// alone (only <c>UserId</c> and <c>AttemptedAt</c>, the two keys of
+    /// <c>IX_LoginAttempts_UserId</c>), and nothing else runs above the threshold. Its two reads
+    /// of rows' contents leave this sign-in's own row out, count only platform successes as the
+    /// account's history and failures from the floor, and name the refused-password reasons by
+    /// the same constants the handlers write. Deliberate break: drop the
+    /// <c>[Id] &lt;&gt; @CurrentAttemptId</c> exclusion from the baseline; red.
+    /// </summary>
+    [Fact]
+    public void TheRiskBatch_CountsFromTheIndex_AndLeavesThisSignInsRowOut()
+    {
+        var sql = LockSql.Normalize(Auth.Infrastructure.Persistence.SignInRiskReadRepository.AttemptEvidenceSql);
+        var count = sql[..sql.IndexOf("SELECT @Rows;", StringComparison.Ordinal)];
+        var failures = Section(sql, "IF @Rows <= @FloodThreshold BEGIN", "SELECT TOP (200)");
+        var baseline = sql[sql.IndexOf("SELECT TOP (200)", StringComparison.Ordinal)..];
+
+        count.Should().Be(
+            "DECLARE @Rows INT = ( SELECT COUNT(*) FROM ( SELECT TOP (@CountCap) 1 AS x FROM dbo.LoginAttempts "
+            + "WHERE UserId = @UserId AND AttemptedAt >= @Since AND AttemptedAt < @SignInAt) w); ",
+            "the count names only the index's two keys, so it never looks a row up");
+        sql.Should().Contain("SELECT @Rows; IF @Rows <= @FloodThreshold BEGIN", "above the threshold nothing is searched");
+
+        failures.Should().Contain("AND Id <> @CurrentAttemptId AND AttemptedAt < @SignInAt");
+        failures.Should().Contain("AND FailureReason IN (@InvalidPassword, @AccountLocked, @SourceLocked)");
+        failures.Should().Contain("SELECT ISNULL(MAX(AttemptedAt), @FailSince) FROM dbo.LoginAttempts WHERE UserId = @UserId "
+            + "AND IsSuccessful = 1 AND ApplicationId IS NULL AND Id <> @CurrentAttemptId AND AttemptedAt >= @FailSince "
+            + "AND AttemptedAt < @SignInAt)) f;", "the floor is the last platform success before this sign-in, not a concurrent one");
+        failures.Should().Contain("SELECT TOP (3)");
+
+        baseline.Should().Contain("SELECT TOP (500) IpAddress, AttemptedAt FROM dbo.LoginAttempts WHERE UserId = @UserId "
+            + "AND IsSuccessful = 1 AND ApplicationId IS NULL AND Id <> @CurrentAttemptId "
+            + "AND AttemptedAt >= @Since AND AttemptedAt < @SignInAt ORDER BY AttemptedAt DESC");
+        baseline.Should().Contain("GROUP BY r.IpAddress ORDER BY MAX(r.AttemptedAt) DESC");
+    }
+
+    /// <summary>
+    /// S25 PR B (ARR-0786): the dormancy read leaves this sign-in's own session out, or a
+    /// sign-in would always find itself active and no account would ever be dormant; it reads
+    /// live sessions only, the filter of <c>IX_UserSessions_UserId</c>. Deliberate break: drop
+    /// the exclusion; red.
+    /// </summary>
+    [Fact]
+    public void TheDormancyRead_LeavesThisSignInsOwnSessionOut()
+    {
+        LockSql.Normalize(Auth.Infrastructure.Persistence.SignInRiskReadRepository.OtherSessionActivitySql).Should().Be(
+            "SELECT MAX(LastActivityAt) FROM dbo.UserSessions WHERE UserId = @UserId AND EndedAt IS NULL AND Id <> @ExcludedSessionId;");
+    }
+
+    /// <summary>
+    /// S25 PR B (AD10, ARR-0785): the batch binds the three failure reasons from the constants
+    /// the handlers write, sends its times as DATETIME2, takes the caller's deadline and sets no
+    /// command timeout of its own; above the threshold it reads nothing else.
+    /// </summary>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(301, true)]
+    public async Task TheRiskBatch_BindsTheConstantsAndTheDeadline_AndStopsAboveTheThreshold(int rows, bool flooded)
+    {
+        var db = new RecordingDbConnectionFactory(
+            affectedRows: 0,
+            rowFor: _ => flooded
+                ? new ResultSets(new { Rows = rows })
+                : new ResultSets(new { Rows = rows }, new { Failures = 2 }, new { IpAddress = "198.51.100.7" }));
+        var signInAt = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+        var query = new Auth.Domain.ReadModels.Authentication.SignInAttemptQuery(
+            Guid.NewGuid(), Guid.NewGuid(), signInAt, signInAt.AddDays(-90), signInAt.AddHours(-1), FloodThreshold: 300);
+
+        var evidence = await new Auth.Infrastructure.Persistence.SignInRiskReadRepository(db)
+            .GetAttemptEvidenceAsync(query, CancellationToken.None);
+
+        evidence.Flooded.Should().Be(flooded);
+        evidence.RowsInWindow.Should().Be(rows);
+        if (flooded)
+        {
+            evidence.FailuresAfterFloor.Should().Be(0);
+            evidence.BaselineAddresses.Should().BeEmpty();
+        }
+        else
+        {
+            evidence.FailuresAfterFloor.Should().Be(2);
+            evidence.BaselineAddresses.Should().Equal("198.51.100.7");
+        }
+
+        var command = db.Commands.Should().ContainSingle("one round trip").Subject;
+        command.Parameters["InvalidPassword"].Should().Be(Auth.Domain.Constants.LoginFailureReasons.InvalidPassword);
+        command.Parameters["AccountLocked"].Should().Be(Auth.Domain.Constants.LoginFailureReasons.AccountLocked);
+        command.Parameters["SourceLocked"].Should().Be(Auth.Domain.Constants.LoginFailureReasons.SourceLocked);
+        command.Parameters["CountCap"].Should().Be(301);
+        command.Parameters["CurrentAttemptId"].Should().Be(query.CurrentAttemptId);
+        foreach (var time in new[] { "SignInAt", "Since", "FailSince" })
+        {
+            command.ParameterTypes[time].Should().Be(System.Data.DbType.DateTime2, $"{time} must not round to DATETIME");
+        }
+
+        var repository = File.ReadAllText(Path.Combine(
+            SolutionDirectory(), "Auth.Infrastructure", "Persistence", "SignInRiskReadRepository.cs"));
+        repository.Should().NotContain("commandTimeout", "the deadline is the one budget");
+        Regex.Matches(repository, @"CreateConnectionAsync\(cancellationToken\)").Should().HaveCount(2);
+        Regex.Matches(repository, @"cancellationToken: cancellationToken\)\)").Should().HaveCount(2,
+            "both commands carry the caller's deadline");
     }
 
     private static string MethodBody(string source, string signature, string nextSignature)

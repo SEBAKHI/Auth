@@ -631,6 +631,11 @@ export const en = {
     signInSubtitleAccounts: "Sign in to your account.",
     continueToApp: "Continue to {{name}}.",
     securedBy: "Secured by {{name}}",
+    // S25: the attribution DB-IP's licence asks for. The two names inside
+    // the tags stay as they are in every language; only the sentence around
+    // them is translated.
+    ipDataAttribution:
+      "This service uses <provider>IP Geolocation by DB-IP</provider> under <license>CC BY 4.0</license>.",
     loginDesignTitle: "Sign-in page design",
     // Divider above the external providers. Deliberately just "or": each
     // provider button already carries its own "Continue with …" label.
@@ -2315,7 +2320,7 @@ export const en = {
     policyToken_loginAttemptRetentionDays:
       "How long sign-in attempt records are kept, in days.",
     policyToken_outboxRetentionDays:
-      "How long sent-email records are kept, in days.",
+      "How long email copies are kept, sent or undelivered, in days.",
     policyToken_identifierReservationDays:
       "How long a deleted email stays blocked from re-registration, in days.",
     policyToken_legalName: "Registered legal name of the data controller.",
@@ -3245,6 +3250,20 @@ export const en = {
       databasePathHint:
         "Absolute path to the MaxMind GeoLite2 .mmdb file on the server. Takes effect after a restart.",
     },
+    risk: {
+      title: "Sign-in comparison",
+      description:
+        "Compares every sign-in to the platform with the account's own recent sign-ins: a new device, a new country or network (autonomous system, ASN), wrong passwords just before it, or a long-dormant account. An unusual sign-in is written to the server log; nobody is notified and nothing is refused. The country and network come from DB-IP's free data files, downloaded monthly.",
+      dataDirectory: "IP data folder",
+      dataDirectoryHint:
+        "Folder on the server where the two DB-IP files are downloaded each month. Set in the server's settings file, not here: the server must be able to write to it and the web server must never serve it. Empty: countries and networks are not compared.",
+      baselineDays: "Usual places window (days)",
+      baselineDaysHint:
+        "How many days of successful sign-ins define the account's usual countries and networks. If the sign-in history retention is shorter, it applies instead. Recommended: 90.",
+      dormancyDays: "Dormancy (days)",
+      dormancyDaysHint:
+        "Days without a sign-in or activity in a session that is still open, after which the account counts as dormant. A session that has ended (signed out, at its maximum lifetime, or expired) no longer counts, so the last sign-in decides: keep this above the SSO session lifetime, or anyone who stays signed in until their session ends reads as dormant at their next sign-in. Recommended: 90.",
+    },
     imageStorage: {
       title: "Image storage",
       description:
@@ -3398,7 +3417,7 @@ export const en = {
         "Security log retention; align with your privacy policy. Recommended: 365.",
       outboxRetentionDays: "Outbox retention (days)",
       outboxRetentionDaysHint:
-        "Delivered-notification log retention. Recommended: 180.",
+        "Retention of email copies, delivered or undelivered. Recommended: 180.",
       auditLogRetentionDays: "Audit-log retention (days)",
       auditLogRetentionDaysHint:
         "Audit history retention. The floor is the three years the published policy promises. Recommended: 1095.",

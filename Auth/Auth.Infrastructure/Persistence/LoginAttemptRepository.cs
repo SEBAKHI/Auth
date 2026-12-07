@@ -49,7 +49,7 @@ public class LoginAttemptRepository : ILoginAttemptRepository
     }
 
     /// <inheritdoc />
-    public async Task ResolveTwoFactorCeremonyAsync(
+    public async Task<Guid?> ResolveTwoFactorCeremonyAsync(
         Guid challengeId,
         bool succeeded,
         string? failureReason,
@@ -72,7 +72,11 @@ public class LoginAttemptRepository : ILoginAttemptRepository
         // settling request does not have keeps the opening one: an absent header is
         // not evidence, and IpAddress is NOT NULL. Both are cut to their columns: a
         // longer header on the second request must not fail a settled sign-in.
-        await connection.ExecuteAsync(@"
+        //
+        // The settled row's id comes back (S25, AD6): the sign-in it completed is
+        // compared with the account's history, and must never find its own row there.
+        // No row back means no open ceremony matched, and the caller is told so (null).
+        return await connection.ExecuteScalarAsync<Guid?>(@"
             UPDATE [dbo].[LoginAttempts]
             SET [IsSuccessful] = @Succeeded,
                 [FailureReason] = @FailureReason,
@@ -80,6 +84,7 @@ public class LoginAttemptRepository : ILoginAttemptRepository
                     THEN COALESCE(LEFT(@IpAddress, 45), [IpAddress]) ELSE [IpAddress] END,
                 [UserAgent] = CASE WHEN @Succeeded = 1
                     THEN COALESCE(LEFT(@UserAgent, 500), [UserAgent]) ELSE [UserAgent] END
+            OUTPUT inserted.[Id]
             WHERE [TwoFactorChallengeId] = @ChallengeId
               AND [IsSuccessful] = 0
               AND [FailureReason] IS NULL",
