@@ -105,7 +105,7 @@ public sealed class ApplicationDelegationGrant
             ActorApplicationId = actorApplicationId,
             CreatedAt = DateTime.SpecifyKind(createdAtUtc, DateTimeKind.Utc),
             CreatedBy = createdBy == Guid.Empty ? null : createdBy,
-            RequestsPerMinutePerPerson = null,
+            RequestsPerMinutePerPerson = DefaultRequestsPerMinutePerPerson,
         };
     }
 }
