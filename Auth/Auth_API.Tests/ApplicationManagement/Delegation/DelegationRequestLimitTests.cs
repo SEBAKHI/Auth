@@ -189,6 +189,22 @@ public class DelegationRequestLimitTests
     }
 
     [Fact]
+    public async Task Set_WhenTheAuditReadFails_StoresNothing_SoARetryIsAnnounced()
+    {
+        // The actor's code is read before the write: a failed read leaves the limit unchanged, so
+        // the administrator's retry changes it and is audited, never a stored change without a row.
+        _applications.Setup(r => r.GetByIdIncludingDeletedAsync(_actorId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database blip"));
+
+        var set = () => SetAsync(3);
+
+        await set.Should().ThrowAsync<InvalidOperationException>();
+        _grants.Verify(r => r.TrySetRequestLimitAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _publisher.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Set_Null_RemovesTheLimit()
     {
         Stored(before: 60, after: null);

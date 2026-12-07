@@ -114,7 +114,8 @@ public class ApplicationDelegationActorsController : ApiController
     /// exchanges, so a change reaches it within the token's lifetime (5 minutes at most). 204 when
     /// stored or unchanged. Refused with 400 <c>Application.DelegationRequestLimitInvalid</c> out of
     /// range or when the body does not name the limit (never read as "no limit"); 400
-    /// <c>Http.BadRequest</c> for an empty or malformed body; and 409
+    /// <c>Http.BadRequest</c> for an empty or malformed body; 415 <c>Http.UnsupportedMediaType</c>
+    /// for a request without a JSON content type; and 409
     /// <c>Application.DelegationNotOpen</c> when this application is not open to the actor:
     /// setting a limit never opens a pair.
     /// </summary>
@@ -126,6 +127,7 @@ public class ApplicationDelegationActorsController : ApiController
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status415UnsupportedMediaType)]
     public async Task<IActionResult> SetRequestLimit(
         Guid applicationId,
         Guid actorId,

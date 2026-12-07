@@ -44,7 +44,7 @@ import {
 import { Skeleton } from "@authsystem/ui/skeleton"
 import { Switch } from "@authsystem/ui/switch"
 import { api } from "@authsystem/api/client"
-import { getErrorMessage } from "@authsystem/api/errors"
+import { getErrorCodes, getErrorMessage } from "@authsystem/api/errors"
 import { toNumber, unwrap } from "@authsystem/api/helpers"
 import type { Schemas } from "@authsystem/api/types"
 import { useAuth } from "@authsystem/auth/auth-context"
@@ -67,6 +67,25 @@ export const REQUESTS_PER_MINUTE_MAX = 100_000
 export const REQUESTS_PER_MINUTE_DEFAULT = 60
 
 const formatCount = (value: number) => value.toLocaleString(numberLocale())
+
+/**
+ * A count as typed in any of the console's languages, read the way the hints
+ * write it: Arabic-Indic and Persian digits as Latin ones, and spaces and the
+ * language's own group separator ignored ("100.000" in Turkish, "100 000" in
+ * French, "۶۰" in Persian). Null when what is left is not whole digits.
+ */
+function parseCount(value: string): number | null {
+  const group =
+    new Intl.NumberFormat(numberLocale()).formatToParts(1000).find((part) => part.type === "group")
+      ?.value ?? ","
+  const digits = value
+    .replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(/[\s\u066c]/g, "")
+    .split(group)
+    .join("")
+  return /^\d+$/.test(digits) ? Number(digits) : null
+}
 
 /** The row's rate limit, or null for none (the API omits the member then). */
 function rateLimitOf(actor: DelegationActorDto): number | null {
@@ -276,7 +295,11 @@ export function ApplicationDelegationTab({
           key={`request-limit-${limitTarget.actor.applicationId}-${limitTarget.seq}`}
           appId={appId}
           actor={limitTarget.actor}
-          onClose={() => setLimitTarget(null)}
+          // Closes only the dialog that asked: a save still pending when its dialog
+          // was dismissed must not close the next one when it lands.
+          onClose={() =>
+            setLimitTarget((current) => (current?.seq === limitTarget.seq ? null : current))
+          }
           onSaved={() =>
             queryClient.invalidateQueries({ queryKey: delegationActorsQueryKey(appId) })
           }
@@ -315,9 +338,8 @@ function RequestLimitDialog({
       .refine(
         (value) => {
           if (value === "") return true
-          if (!/^\d+$/.test(value)) return false
-          const count = Number(value)
-          return count >= REQUESTS_PER_MINUTE_MIN && count <= REQUESTS_PER_MINUTE_MAX
+          const count = parseCount(value)
+          return count !== null && count >= REQUESTS_PER_MINUTE_MIN && count <= REQUESTS_PER_MINUTE_MAX
         },
         {
           message: t("applications.delegation.rateLimitInvalid", {
@@ -352,7 +374,12 @@ function RequestLimitDialog({
       toast.success(t("applications.delegation.rateLimitSaved", { name }))
       onClose()
     },
-    onError: (error) => toast.error(getErrorMessage(error)),
+    onError: (error) => {
+      toast.error(getErrorMessage(error))
+      // Another administrator closed the pair meanwhile: this dialog can only
+      // fail again, and the list read below shows the row closed.
+      if (getErrorCodes(error).includes("Application.DelegationNotOpen")) onClose()
+    },
     onSettled: async () => {
       inFlight.current = false
       // The stored state, whatever this request did: another administrator may
@@ -364,7 +391,7 @@ function RequestLimitDialog({
   const submit = (values: Values) => {
     if (inFlight.current) return
     inFlight.current = true
-    mutation.mutate(values.limit === "" ? null : Number(values.limit))
+    mutation.mutate(values.limit === "" ? null : parseCount(values.limit))
   }
 
   return (

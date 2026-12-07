@@ -367,6 +367,75 @@ describe("application delegated access, rate limit", () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
     expect(String(toastError.mock.calls[0]?.[0] ?? "").trim()).not.toBe("")
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    // The dialog could only fail again: it closes, and the list shows the row as it is now.
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  })
+
+  it("keeps the dialog open on any other refusal, so the value can be corrected", async () => {
+    const user = userEvent.setup()
+    put.mockResolvedValue({ data: undefined, error: { status: 400, code: "Application.DelegationRequestLimitInvalid" } })
+    renderTab()
+
+    await user.click(await screen.findByRole("button", { name: "Change the rate limit of Helper" }))
+    const dialog = await screen.findByRole("dialog", { name: "Rate limit for Helper" })
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole("dialog", { name: "Rate limit for Helper" })).toBeInTheDocument()
+  })
+
+  it.each([
+    ["tr", "100.000", 100000],
+    ["fr", "100\u202f000", 100000],
+    ["en", "1,000", 1000],
+    ["fa", "\u06f6\u06f0", 60],
+    ["ar", "\u0667", 7],
+  ])("in %s, reads %s the way the hint writes numbers", async (language, typed, sent) => {
+    const user = userEvent.setup()
+    await i18n.changeLanguage(language)
+    renderTab()
+
+    const change = i18n.t("applications.delegation.changeRateLimitFor", { name: "Helper" })
+    await user.click(await screen.findByRole("button", { name: change }))
+    const dialog = await screen.findByRole("dialog")
+    const input = within(dialog).getByRole("textbox")
+    await user.clear(input)
+    await user.type(input, typed)
+    await user.click(within(dialog).getByRole("button", { name: i18n.t("common.save") }))
+
+    await waitFor(() => expect(limitPuts()).toHaveLength(1))
+    expect(limitPuts()[0]?.[1]).toMatchObject({ body: { requestsPerMinutePerPerson: sent } })
+  })
+
+  it("a save that lands after its dialog was dismissed never closes the next dialog", async () => {
+    const user = userEvent.setup()
+    let answer: (value: { data: undefined; error: undefined }) => void = () => {}
+    put.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    renderTab()
+
+    await user.click(await screen.findByRole("button", { name: "Change the rate limit of Helper" }))
+    const first = await screen.findByRole("dialog", { name: "Rate limit for Helper" })
+    const input = within(first).getByRole("textbox", { name: "Rate limit" })
+    await user.clear(input)
+    await user.type(input, "7")
+    await user.click(within(first).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(limitPuts()).toHaveLength(1))
+
+    // Dismissed while the save is pending: the form is changed, so the discard prompt asks first.
+    await user.keyboard("{Escape}")
+    await user.click(await screen.findByRole("button", { name: "Discard" }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Rate limit for Helper" })).not.toBeInTheDocument())
+
+    await user.click(await screen.findByRole("button", { name: "Change the rate limit of Old server" }))
+    const second = await screen.findByRole("dialog", { name: "Rate limit for Old server" })
+    await user.type(within(second).getByRole("textbox", { name: "Rate limit" }), "5")
+
+    answer({ data: undefined, error: undefined })
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+
+    const still = screen.getByRole("dialog", { name: "Rate limit for Old server" })
+    expect(within(still).getByRole("textbox", { name: "Rate limit" })).toHaveValue("5")
   })
 })
 

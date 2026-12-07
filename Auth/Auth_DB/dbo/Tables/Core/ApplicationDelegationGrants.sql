@@ -17,7 +17,8 @@
 -- token it exchanges for the pair, and the actor's server counts and refuses the extra ones; IAM
 -- never sees those requests. NULL means no limit. The API opens a pair at 60 and keeps the value
 -- between 1 and 100,000 (no CHECK and no default here, as above), and closing forgets it with the
--- row. A pair opened before the column existed keeps NULL.
+-- row. A pair opened before the column existed keeps NULL. The API changes the limit with an
+-- UPDATE ... OUTPUT (no INTO), which SQL Server refuses on a table with a trigger: keep it without one.
 CREATE TABLE [dbo].[ApplicationDelegationGrants]
 (
     [TargetApplicationId] UNIQUEIDENTIFIER NOT NULL,

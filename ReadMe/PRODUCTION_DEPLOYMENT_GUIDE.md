@@ -4786,7 +4786,10 @@ actor's server counts and refuses the extra requests. Details: `ReadMe/APPLICATI
 * **Then each actor's server** (an MCP server, for example), updated to a version that reads and counts
   the claim. The limit protects nothing until it does.
 * **After the deploy:** a pair opened from then on starts at 60 requests per minute per person; a pair
-  opened before keeps no limit until an administrator sets one on the **Delegated access** tab.
+  opened before keeps no limit until an administrator sets one on the **Delegated access** tab. A
+  deployment that updates several Auth API instances one at a time: a pair opened through an instance
+  still on the previous version gets no limit (its insert does not name the column); check the tab
+  once every instance runs the new version.
 
 **Rollback:** set «No rate limit» on the rows; it reaches the actor's server at its next exchange,
 within 5 minutes. A code rollback leaves an unused column, which is harmless.

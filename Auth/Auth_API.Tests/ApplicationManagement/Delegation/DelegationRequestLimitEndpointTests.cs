@@ -224,6 +224,18 @@ public sealed class DelegationRequestLimitEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ANumberWrittenAsAString_IsReadAsThatNumber()
+    {
+        // The API's JSON options read numbers from strings (the web defaults), which is why the
+        // generated schema types the member number | string. Pinned, so a change is a decision.
+        await Open(_actor.Id);
+
+        (await PutLimit("""{ "requestsPerMinutePerPerson": "9" }""")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        _pairs.LimitOf(_actor.Id).Should().Be(9);
+    }
+
+    [Fact]
     public async Task Null_RemovesTheLimit_AndTheGetHasNone()
     {
         await Open(_actor.Id);

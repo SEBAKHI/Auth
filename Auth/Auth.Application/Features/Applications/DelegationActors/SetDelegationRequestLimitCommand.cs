@@ -96,6 +96,11 @@ public sealed class SetDelegationRequestLimitCommandHandler
             return limit.Errors;
         }
 
+        // The actor's code is for the audit row only, deleted applications included (null when its
+        // row is gone). Read before the write, so a failed read stores nothing: once the limit is
+        // stored, the event is never skipped (a retry of the same value would announce nothing).
+        var actor = await _applications.GetByIdIncludingDeletedAsync(request.ActorApplicationId, cancellationToken);
+
         var change = await _grants.TrySetRequestLimitAsync(
             target.Id, request.ActorApplicationId, limit.Value, cancellationToken);
         if (change is null)
@@ -113,11 +118,7 @@ public sealed class SetDelegationRequestLimitCommandHandler
             "Rate limit of application {TargetApplicationId} for application {ActorApplicationId} changed from {Before} to {After} requests per minute per person, by {ChangedBy}",
             target.Id, request.ActorApplicationId, change.Before, change.After, request.ChangedBy);
 
-        // The limit is stored: the rest is not cancellable by the client. The actor's code is read
-        // for the audit row only, deleted applications included; the event carries null when the
-        // actor's row is gone.
-        var actor = await _applications.GetByIdIncludingDeletedAsync(request.ActorApplicationId, CancellationToken.None);
-
+        // The limit is stored: the announcement is not cancellable by the client.
         await _publisher.Publish(
             new ApplicationDelegationRequestLimitChangedEvent(
                 Guid.NewGuid(), target.Id, target.Code, request.ActorApplicationId, actor?.Code,

@@ -75,7 +75,9 @@ public class ApplicationDelegationGrantRepository : IApplicationDelegationGrantR
     /// <summary>
     /// The rate limit of an open pair (OI-309), in one statement: the row it updates is the row it
     /// reads back, so the before and after are exact under a race; no row means the pair is not
-    /// open, and nothing is inserted.
+    /// open, and nothing is inserted. <c>OUTPUT</c> without <c>INTO</c> needs a table without an
+    /// enabled trigger (SQL Server error 334 otherwise): a trigger added to the table must come
+    /// with an <c>OUTPUT … INTO</c> here.
     /// </summary>
     internal const string SetRequestLimit = @"
         UPDATE [dbo].[ApplicationDelegationGrants]
