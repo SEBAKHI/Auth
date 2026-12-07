@@ -22,8 +22,8 @@ namespace Auth_API.Tests.Authentication.SignInRisk;
 /// goes. A held email is still raised for its audit row.
 /// </summary>
 /// <remarks>
-/// Deliberate breaks, each seen red: fail closed (answer "held" when the read fails); drop
-/// the read's bound; measure the window as two hours; drop the recipient from the query.
+/// Deliberate breaks, each seen red: fail closed (answer "held" when the read fails); loosen
+/// the read's bound to 2 s; measure the window as two hours; drop the recipient from the query.
 /// </remarks>
 public class UnusualSignInFloorTests
 {
@@ -109,9 +109,12 @@ public class UnusualSignInFloorTests
     public async Task AReadThatNeverAnswers_IsCutAtItsBound_AndTheEmailGoes()
     {
         _log.NeverAnswer = true;
+        // Built, and its mocks generated, before the clock starts: only the sign-in's own wait counts.
+        var handler = Handler();
+        var signIn = Unusual();
         var clock = Stopwatch.StartNew();
 
-        await Handler().Handle(Unusual(), CancellationToken.None);
+        await handler.Handle(signIn, CancellationToken.None);
 
         clock.Elapsed.Should().BeLessThan(SignInRiskEventHandler.FloorBudget + TimeSpan.FromMilliseconds(400),
             "the sign-in waits the floor's bound and no longer (a loaded runner gets a little slack)");

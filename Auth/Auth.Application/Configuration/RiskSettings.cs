@@ -68,16 +68,28 @@ public class RiskSettings
         Math.Min(Math.Clamp(DormancyDays, MinDays, MaxDays), EffectiveBaselineDays(loginAttemptRetentionDays));
 
     /// <summary>
-    /// The <see cref="Mode"/> in force. A name is matched ignoring case and surrounding
-    /// spaces; anything else, a number included, reads as <see cref="RiskMode.Monitor"/>:
-    /// a typo must not start emailing every account. The console offers only the valid names.
+    /// The <see cref="Mode"/> in force. Exactly one name, matched ignoring case and
+    /// surrounding spaces; anything else (a typo, a number, a list such as
+    /// <c>"Monitor,Notify"</c>, which an enum parse would read as flags) reads as
+    /// <see cref="RiskMode.Monitor"/>: a slip in a settings file must not start emailing every
+    /// account. The console offers only the valid names.
     /// </summary>
-    public RiskMode ModeInForce =>
-        Enum.TryParse<RiskMode>(Mode?.Trim(), ignoreCase: true, out var mode)
-        && Enum.IsDefined(mode)
-        && !int.TryParse(Mode, out _)
-            ? mode
-            : RiskMode.Monitor;
+    public RiskMode ModeInForce
+    {
+        get
+        {
+            var name = Mode?.Trim();
+            foreach (var mode in Enum.GetValues<RiskMode>())
+            {
+                if (string.Equals(name, mode.ToString(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return mode;
+                }
+            }
+
+            return RiskMode.Monitor;
+        }
+    }
 }
 
 /// <summary>

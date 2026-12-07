@@ -112,5 +112,46 @@ public sealed class DbIpIntelligence : IIpIntelligence
         }
     }
 
-    private static string? NameOrNull(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+    /// <summary>The longest name an email shows; registered organisation names are far shorter.</summary>
+    internal const int MaxNameLength = 100;
+
+    /// <summary>
+    /// A name as the unusual-sign-in email may show it. The names are third-party text (an
+    /// autonomous system's organisation is whatever its registrant wrote): the email encodes
+    /// them as HTML, and this also drops control and format characters (bidirectional
+    /// overrides and isolates, zero-width characters), so a name cannot reorder or hide the
+    /// text around it, and keeps at most <see cref="MaxNameLength"/> characters. Blank is
+    /// unknown.
+    /// </summary>
+    internal static string? NameOrNull(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        var kept = new System.Text.StringBuilder(Math.Min(name.Length, MaxNameLength));
+        foreach (var c in name)
+        {
+            var category = char.GetUnicodeCategory(c);
+            if (category is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format)
+            {
+                continue;
+            }
+
+            kept.Append(c);
+        }
+
+        var cleaned = kept.ToString().Trim();
+        if (cleaned.Length > MaxNameLength)
+        {
+            cleaned = cleaned[..MaxNameLength].TrimEnd();
+            if (char.IsHighSurrogate(cleaned[^1]))
+            {
+                cleaned = cleaned[..^1];
+            }
+        }
+
+        return cleaned.Length == 0 ? null : cleaned;
+    }
 }

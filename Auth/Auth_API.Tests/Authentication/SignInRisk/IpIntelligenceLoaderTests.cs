@@ -65,6 +65,28 @@ public sealed class IpIntelligenceLoaderTests : IDisposable
         nowhere.NetworkName.Should().BeNull();
     }
 
+    /// <summary>
+    /// S25 PR C (G9 review): a name is third-party text. Control and format characters
+    /// (bidirectional overrides and isolates, zero-width characters) are dropped so a name
+    /// cannot reorder or hide the email's text around it, and a name is kept to 100
+    /// characters. Deliberate break: return the name as the file carries it; red.
+    /// </summary>
+    [Theory]
+    [InlineData("Example\u202ENet\u202C AS", "ExampleNet AS")]
+    [InlineData("Example\u200B Net\u0007", "Example Net")]
+    [InlineData("\u2066\u2069", null)]
+    [InlineData("  Example Net  ", "Example Net")]
+    public void NameOrNull_DropsControlAndFormatCharacters(string raw, string? expected)
+    {
+        DbIpIntelligence.NameOrNull(raw).Should().Be(expected);
+    }
+
+    [Fact]
+    public void NameOrNull_KeepsAtMostAHundredCharacters()
+    {
+        DbIpIntelligence.NameOrNull(new string('x', 300)).Should().HaveLength(DbIpIntelligence.MaxNameLength).And.HaveLength(100);
+    }
+
     [Fact]
     public void LoadNewest_AValidPair_IsLoadedAndAnswersBothFacts()
     {

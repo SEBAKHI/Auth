@@ -13,15 +13,24 @@ namespace Auth_API.Tests.Configuration;
 /// window still counts. The baseline is the running value of the other section. A save that
 /// does not name the field, and a reset to file values, are never refused.
 /// </summary>
-/// <remarks>Deliberate break: remove the rule from the <c>DataRetention</c> case; red.</remarks>
+/// <remarks>
+/// Deliberate breaks: remove the rule from the <c>DataRetention</c> case (the refusal cases
+/// go red); drop the rule's "the save names the field" guard (the two cases that must not be
+/// judged go red).
+/// </remarks>
 public class RetentionCoversRiskBaselineRuleTests
 {
     private const string BaselineKey = "Risk:BaselineDays";
+    private const string RetentionKey = "AccountDeletion:LoginAttemptRetentionDays";
 
-    private static List<Error> Save(string field, int value, string? baseline)
+    private static List<Error> Save(string field, int value, string? baseline, string? runningRetention = null)
     {
         var errors = new List<Error>();
-        var running = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [BaselineKey] = baseline };
+        var running = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            [BaselineKey] = baseline,
+            [RetentionKey] = runningRetention,
+        };
         SystemSettingsValueValidator.ValidateSectionRules(
             SystemSettingsRegistry.TryGet("DataRetention")!,
             [new KeyValuePair<string, JsonElement>(field, JsonDocument.Parse(value.ToString()).RootElement.Clone())],
@@ -57,21 +66,24 @@ public class RetentionCoversRiskBaselineRuleTests
     [Fact]
     public void Save_ThatDoesNotNameTheRetention_IsNotJudged()
     {
-        Save("OutboxRetentionDays", 30, "365").Should().BeEmpty();
+        // The running retention (30) is already below the baseline (365): only the guard on the
+        // payload's fields keeps this save of another field from being refused for it.
+        Save("OutboxRetentionDays", 30, "365", runningRetention: "30").Should().BeEmpty();
     }
 
     [Fact]
     public void Reset_OfTheSection_IsNeverRefused()
     {
         // The reset path validates with an empty payload: the file values come back, and the
-        // comparison applies the smaller of the two windows at run time.
+        // comparison applies the smaller of the two windows at run time. Every lookup answers a
+        // retention below the baseline, so only the guard on the payload keeps this green.
         var errors = new List<Error>();
         SystemSettingsValueValidator.ValidateSectionRules(
             SystemSettingsRegistry.TryGet("DataRetention")!,
             [],
             errors,
-            key => key == "AccountDeletion:LoginAttemptRetentionDays" ? "30" : null,
-            liveValue: key => key == BaselineKey ? "365" : null);
+            key => key == RetentionKey ? "30" : null,
+            liveValue: key => key switch { BaselineKey => "365", RetentionKey => "30", _ => null });
 
         errors.Should().BeEmpty();
     }

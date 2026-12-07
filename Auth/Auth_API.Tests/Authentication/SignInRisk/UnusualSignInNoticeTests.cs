@@ -268,6 +268,8 @@ public class UnusualSignInNoticeTests
     [InlineData(" notify ", RiskMode.Notify)]
     [InlineData("Notfy", RiskMode.Monitor)]
     [InlineData("1", RiskMode.Monitor)]
+    [InlineData("Monitor,Notify", RiskMode.Monitor)]
+    [InlineData("1,0", RiskMode.Monitor)]
     [InlineData("", RiskMode.Monitor)]
     [InlineData(null, RiskMode.Monitor)]
     public void ModeInForce_ReadsAnythingButAValidName_AsMonitor(string? mode, RiskMode expected)
@@ -337,7 +339,13 @@ public class UnusualSignInNoticeTests
     {
         // The builder's fallback reads a failed hand-over as "nothing was decided". A second
         // handler that ran after the decision and then threw would make it send a second notice.
-        var handlers = typeof(SignInRiskEventHandler).Assembly.GetTypes()
+        // Both assemblies MediatR registers handlers from (Program.cs, AddMediatR) are scanned.
+        var handlers = new[]
+            {
+                typeof(SignInRiskEventHandler).Assembly,
+                typeof(Auth.Application.Interfaces.IPasswordHasher).Assembly,
+            }
+            .SelectMany(assembly => assembly.GetTypes())
             .Where(type => type is { IsClass: true, IsAbstract: false }
                 && type.GetInterfaces().Contains(typeof(INotificationHandler<SignInSucceededEvent>)))
             .ToList();
