@@ -1639,6 +1639,7 @@ export const tr: TranslationResources = {
       userLocked: "Hesap kilitlendi",
       userUnlocked: "Hesap kilidi açıldı",
       userHardLocked: "Çok sayıda başarısız girişten sonra hesap kilitlendi",
+      userSignInUnusual: "Olağan dışı oturum açma",
       externalLoginLinked: "Dış oturum açma sağlayıcısı bağlandı",
       sessionEnded: "Oturum sonlandırıldı",
       webhookkeyCreated: "Webhook anahtarı oluşturuldu",
@@ -2071,6 +2072,7 @@ export const tr: TranslationResources = {
       emailSignInCode: "E-postayla oturum açma kodu",
       signInNoAccount: "Hesabı olmayan bir adresle oturum açma girişimi",
       passwordRemoved: "Parola kaldırıldı",
+      unusualSignIn: "Olağan dışı oturum açma",
     },
     application: "Uygulama",
     global: "Genel",
@@ -3242,7 +3244,14 @@ export const tr: TranslationResources = {
     risk: {
       title: "Oturum açma karşılaştırması",
       description:
-        "Platforma yapılan her oturum açmayı hesabın kendi son oturum açmalarıyla karşılaştırır: yeni bir cihaz, yeni bir ülke ya da ağ (otonom sistem, ASN), hemen öncesinde hatalı parolalar veya uzun süredir kullanılmayan bir hesap. Olağan dışı bir oturum açma sunucu günlüğüne yazılır; kimseye bildirilmez ve hiçbir şey reddedilmez. Ülke ve ağ, her ay indirilen DB-IP'nin ücretsiz veri dosyalarından gelir.",
+        "Platforma yapılan her oturum açmayı hesabın kendi son oturum açmalarıyla karşılaştırır: yeni bir cihaz, yeni bir ülke ya da ağ (otonom sistem, ASN), hemen öncesinde hatalı parolalar veya uzun süredir kullanılmayan bir hesap. Olağan dışı bir oturum açma sunucu günlüğüne yazılır ve Bildirim modunda hesap sahibine e-posta gönderilir; hiçbir şey reddedilmez. Ülke ve ağ, her ay indirilen DB-IP'nin ücretsiz veri dosyalarından gelir.",
+      mode: "Olağan dışı oturum açmaya yanıt",
+      modeHint:
+        "Bir oturum açma olağan dışı olduğunda ne olacağı. İzleme: yalnızca sunucu günlüğüne yazılır (risk.anomaly-detected) ve tüm e-postalar olduğu gibi kalır. Bildirim: hesap sahibi ayrıca yeni cihaz e-postası yerine, oturum açmanın geldiği ülkeyi ve ağı belirten bir “olağan dışı oturum açma” e-postası alır (saatte en fazla bir tane) ve bir denetim kaydı yazılır (user.sign-in-unusual). Bildirim gerçek kişilere e-posta gönderir: yalnızca ölçüm, dürüst oturum açmaların çok azının olağan dışı göründüğünü gösterdikten sonra (docs/adr/0008-sign-in-risk-signals.md) ve olağan dışı oturum açma e-posta şablonları kurulduktan sonra seçin. Hiçbir şey reddedilmez. Geri alma yolu İzleme'dir.",
+      modeOptions: {
+        Monitor: "İzleme (yalnızca kayıt)",
+        Notify: "Bildirim (hesap sahibine e-posta)",
+      },
       dataDirectory: "IP verisi klasörü",
       dataDirectoryHint:
         "İki DB-IP dosyasının her ay indirildiği sunucu klasörü. Burada değil, sunucunun ayar dosyasında belirlenir: sunucu bu klasöre yazabilmeli, web sunucusu ise onu asla sunmamalıdır. Boş: ülke ve ağ karşılaştırılmaz.",

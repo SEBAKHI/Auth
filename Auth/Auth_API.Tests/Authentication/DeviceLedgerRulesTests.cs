@@ -68,6 +68,8 @@ public class DeviceLedgerRulesTests
         publisher.Setup(p => p.Publish(It.IsAny<NewDeviceSignInEvent>(), It.IsAny<CancellationToken>()))
             .Callback((NewDeviceSignInEvent alert, CancellationToken _) => _alerts.Add(alert))
             .Returns(Task.CompletedTask);
+        // A platform sign-in's notice is decided by the risk handler (S25 PR C, AD7).
+        SignInRisk.SignInRiskHandOver.Route(publisher);
 
         return new LoginResponseBuilder(
             claims.Object,

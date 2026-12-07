@@ -45,12 +45,18 @@ public class NewDeviceAlertTests
     private readonly Mock<IAccountLockout> _lockoutMock = new();
     private readonly Mock<ILoginAttemptRepository> _attemptsMock = new();
     private readonly CapturingLogger<LoginResponseBuilder> _log = new();
+    private readonly CapturingLogger<Auth_API.Modules.Authentication.EventHandlers.SignInRiskEventHandler> _riskLog = new();
     private readonly User _user = TestHelpers.CreateUser(email: "user@example.com");
 
     public NewDeviceAlertTests()
     {
         // An account that has signed in before, unless a test says otherwise.
         GivenPriorSignIn(PriorSignIn.At(DateTime.UtcNow.AddDays(-3)));
+
+        // Since S25 PR C a platform sign-in's notice is decided by the risk handler (AD7):
+        // the hand-over runs through the real one (Monitor), which publishes the notice
+        // through this same publisher, so every count below still sees it.
+        SignInRisk.SignInRiskHandOver.Route(_publisherMock, log: _riskLog);
     }
 
     /// <summary>Builds the subject with every collaborator stubbed to succeed.</summary>
@@ -448,7 +454,9 @@ public class NewDeviceAlertTests
         var response = await Sign();
 
         response.IsError.Should().BeFalse();
-        _log.Entries.Should().Contain(e =>
+        // A platform sign-in's notice is published by the risk handler since S25 PR C (AD7),
+        // so its failure is that handler's line.
+        _riskLog.Entries.Should().Contain(e =>
             e.Level == LogLevel.Warning && e.Message.Contains("new-device notice", StringComparison.Ordinal));
     }
 

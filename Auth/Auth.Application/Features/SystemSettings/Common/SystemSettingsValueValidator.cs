@@ -194,6 +194,7 @@ internal static class SystemSettingsValueValidator
                 // failure surfaces much later, as a truncation error the first
                 // time a user asks to delete their account.
                 RequireMaxLength(values, "PolicyVersion", 20, errors);
+                ValidateRetentionCoversBaseline(values, section, errors, liveValue ?? effectiveValue);
                 break;
 
             case "Email":
@@ -963,6 +964,47 @@ internal static class SystemSettingsValueValidator
             errors.Add(SystemSettingsErrors.InvalidFieldValue(
                 field,
                 $"must be at most {retentionKey} ({retention}): the sign-in history older than that is already deleted."));
+        }
+    }
+
+    /// <summary>
+    /// S25 (ARR-0800, the other side of <see cref="ValidateBaselineWithinRetention"/>): the
+    /// sign-in history may not be kept for less time than the sign-in comparison reads, or
+    /// the sweep would delete the rows the comparison's window still counts. Judged on the
+    /// two values as they run: this save's retention as the sweep applies it (within its
+    /// bounds), and <c>Risk:BaselineDays</c> as the comparison applies it (within 30–365),
+    /// from the running configuration, which this save does not change. Checked only when the
+    /// save names the field, so a reset to file values is never refused (the comparison
+    /// applies the smaller of the two at run time).
+    /// </summary>
+    private static void ValidateRetentionCoversBaseline(
+        IReadOnlyList<KeyValuePair<string, JsonElement>> values,
+        SettingSectionDefinition section,
+        List<Error> errors,
+        Func<string, string?> liveValue)
+    {
+        const string field = nameof(AccountDeletionSettings.LoginAttemptRetentionDays);
+        const string baselineKey = $"{RiskSettings.SectionName}:{nameof(RiskSettings.BaselineDays)}";
+        if (!values.Any(v => v.Key.Equals(field, StringComparison.OrdinalIgnoreCase))
+            || !int.TryParse(PayloadOrEffective(values, section, field, liveValue), NumberStyles.Integer, CultureInfo.InvariantCulture, out var retentionDays))
+        {
+            return;
+        }
+
+        var retention = new AccountDeletionSettings { LoginAttemptRetentionDays = retentionDays }
+            .EffectiveLoginAttemptRetentionDays;
+        var baseline = Math.Clamp(
+            int.TryParse(liveValue(baselineKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var b)
+                ? b
+                : new RiskSettings().BaselineDays,
+            RiskSettings.MinDays,
+            RiskSettings.MaxDays);
+
+        if (retention < baseline)
+        {
+            errors.Add(SystemSettingsErrors.InvalidFieldValue(
+                field,
+                $"must be at least {baselineKey} ({baseline}): the sign-in comparison reads that many days of sign-in history. Lower {baselineKey} first."));
         }
     }
 

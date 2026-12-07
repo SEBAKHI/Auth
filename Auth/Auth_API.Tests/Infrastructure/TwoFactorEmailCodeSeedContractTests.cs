@@ -41,8 +41,9 @@ public class TwoFactorEmailCodeSeedContractTests
             .Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
 
         ids.Should().Contain(24, "the next free id after X12's 0023");
-        // OI-215: its three types take the next free ids after this one.
-        ids.Max().Should().Be(27, "OI-215's three types take 0025 to 0027");
+        // OI-215: its three types take the next free ids after this one, and S25's
+        // unusual-sign-in the one after those.
+        ids.Max().Should().Be(28, "OI-215's three types take 0025 to 0027, and S25's unusual-sign-in 0028");
         ids.Should().OnlyHaveUniqueItems();
 
         var block = TypeBlock(seed);

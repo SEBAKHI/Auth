@@ -565,4 +565,27 @@ BEGIN
         1, GETUTCDATE(), @SystemUserId);
     PRINT 'Created password-removed notification type';
 END
+
+-- unusual-sign-in (security notice, S25)
+-- Sent only while Risk:Mode is Notify, when a platform sign-in was unusual (a new
+-- country, wrong passwords just before it, a dormant account, or a new device on a
+-- new network), in place of that sign-in's new-device notice and at most once per
+-- person per hour. Names the country and network DB-IP gives for the address (CC BY
+-- 4.0, attributed in the body). No secret; the one link is the ordinary password-reset
+-- page, never a one-click action a mail scanner's prefetch could fire. The reasons are
+-- booleans, so each template words them in its own language.
+IF NOT EXISTS (SELECT 1 FROM [dbo].[NotificationTypes] WHERE [Id] = '40000000-0000-0000-0000-000000000028')
+BEGIN
+    INSERT INTO [dbo].[NotificationTypes] ([Id], [Code], [Name], [Description], [IsSystem], [VariablesJson], [SampleDataJson], [IsActive], [CreatedAt], [CreatedBy])
+    VALUES (
+        '40000000-0000-0000-0000-000000000028',
+        N'unusual-sign-in',
+        N'Unusual Sign-In',
+        N'Security notice that a sign-in to the account was unusual (a new country, wrong passwords just before it, a dormant account, or a new device on a new network), naming where it came from',
+        1,
+        N'[{"name":"UserName","description":"Recipient display name","example":"Jane Doe","required":true},{"name":"NewCountry","description":"true when the sign-in came from a country the account had not signed in from recently","example":"true","required":true},{"name":"NewDeviceOnNewNetwork","description":"true when a new device signed in from a network the account had not used recently","example":"false","required":true},{"name":"AfterFailures","description":"true when wrong passwords were entered for the account just before the sign-in","example":"true","required":true},{"name":"Dormant","description":"true when the account had not been used for a long time before the sign-in","example":"false","required":true},{"name":"CountryName","description":"Country of the address (English name from DB-IP); empty when unknown","example":"Germany","required":false},{"name":"NetworkName","description":"Network (autonomous system) of the address, as DB-IP names it; empty when unknown","example":"Example Telecom","required":false},{"name":"IpAddress","description":"Address the sign-in came from","example":"203.0.113.42","required":false},{"name":"DeviceName","description":"Browser and operating system, or a dash when unrecognised","example":"Chrome on Windows","required":false},{"name":"SignedInAt","description":"When the sign-in happened (UTC, yyyy-MM-dd HH:mm:ssZ)","example":"2026-12-07 14:05:00Z","required":true},{"name":"SecureAccountLink","description":"Absolute URL of the password-reset page","example":"https://example.com/forgot-password","required":true}]',
+        N'{"UserName":"Jane Doe","NewCountry":true,"NewDeviceOnNewNetwork":false,"AfterFailures":true,"Dormant":false,"CountryName":"Germany","NetworkName":"Example Telecom","IpAddress":"203.0.113.42","DeviceName":"Chrome on Windows","SignedInAt":"2026-12-07 14:05:00Z","SecureAccountLink":"https://example.com/forgot-password"}',
+        1, GETUTCDATE(), @SystemUserId);
+    PRINT 'Created unusual-sign-in notification type';
+END
 GO

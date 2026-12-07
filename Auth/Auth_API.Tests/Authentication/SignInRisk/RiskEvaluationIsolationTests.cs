@@ -42,11 +42,14 @@ public class RiskEvaluationIsolationTests
     private readonly RiskSettings _risk = new();
     private readonly AccountDeletionSettings _retention = new();
 
-    private SignInRiskEventHandler Handler(IIpIntelligence? data = null) => new(
+    private SignInRiskEventHandler Handler(IIpIntelligence? data = null, IPublisher? publisher = null) => new(
         _reads,
         Evaluator(data),
         TestHelpers.CreateOptions(_risk),
         TestHelpers.CreateOptions(_retention),
+        new Mock<INotificationOutboxRepository>().Object,
+        data ?? Data(),
+        publisher ?? new Mock<IPublisher>().Object,
         TimeProvider.System,
         _log);
 
@@ -239,7 +242,7 @@ public class RiskEvaluationIsolationTests
         _reads.AttemptsHang = true;
         var published = new List<INotification>();
         var publisher = new Mock<IPublisher>();
-        var handler = Handler();
+        var handler = Handler(publisher: publisher.Object);
         publisher
             .Setup(p => p.Publish(It.IsAny<INotification>(), It.IsAny<CancellationToken>()))
             .Returns<INotification, CancellationToken>(async (notification, token) =>
@@ -259,10 +262,11 @@ public class RiskEvaluationIsolationTests
 
         result.IsError.Should().BeFalse("the sign-in never fails for its comparison");
         clock.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(700) + TimeSpan.FromMilliseconds(400));
-        published.OfType<NewDeviceSignInEvent>().Should().ContainSingle("the notice is decided and sent before the comparison");
+        // Since S25 PR C the notice is decided by the comparison's handler, after the reads
+        // (AD7): the comparison ran out of time, so the new-device notice goes, once.
+        published.OfType<NewDeviceSignInEvent>().Should().ContainSingle("the notice still goes out once");
         published.OfType<SignInSucceededEvent>().Should().ContainSingle();
-        published.IndexOf(published.OfType<NewDeviceSignInEvent>().Single())
-            .Should().BeLessThan(published.IndexOf(published.OfType<SignInSucceededEvent>().Single()));
+        published.OfType<UnusualSignInDetectedEvent>().Should().BeEmpty("Monitor raises nothing");
         FailureLines().Should().ContainSingle().Which.Values.Should().Contain("TimedOut",
             "the read was cut at the deadline: the sign-in's own row was handed over (not NoAttemptRow)");
     }
@@ -276,7 +280,8 @@ public class RiskEvaluationIsolationTests
         foreach (var entry in entries)
         {
             var text = entry.Message + " " + string.Join(" ", entry.Values);
-            text.Should().NotContainAny(Berlin, BerlinMobile, Paris, "\"DE\"", " DE ", " FR ", "64500", "64501", "64502");
+            text.Should().NotContainAny(Berlin, BerlinMobile, Paris, "\"DE\"", " DE ", " FR ", "64500", "64501", "64502",
+                "Germany", "France", "Example Net", "Example Mobile", "owner@example.com");
         }
     }
 

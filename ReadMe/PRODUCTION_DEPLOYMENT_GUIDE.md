@@ -746,7 +746,8 @@ live, because enabling the pepper is close to a one-way decision.
 ### The sign-in comparison's IP data folder (`Risk:DataDirectory`)
 
 Every platform sign-in is compared with the account's own recent sign-ins, and an unusual one is
-written to the log (`risk.anomaly-detected`); nobody is notified and nothing is refused. Two of its
+written to the log (`risk.anomaly-detected`); under the shipped `Risk:Mode = Monitor` nobody is
+notified, and in no mode is anything refused. Two of its
 signals, a new country and a new network, need DB-IP's free country and ASN databases (MaxMind
 format, licence CC BY 4.0, no account and no key). The API downloads them itself, once a month, into
 `Risk:DataDirectory`. Empty (the shipped value) compares no country or network, and the security
@@ -772,6 +773,31 @@ Check after the deploy: the log's `risk.ip-data` line names the loaded month and
 types, and no `risk.evaluation-failed` line follows ordinary sign-ins. The sign-in pages show
 "IP Geolocation by DB-IP" with the licence link, which the licence requires; keep it.
 The design and the measurement's gate: [ADR 0008](../docs/adr/0008-sign-in-risk-signals.md).
+
+#### Emailing the owner of an unusual sign-in (`Risk:Mode = Notify`)
+
+`Risk:Mode` ships as `Monitor`. `Notify` emails the account's owner an "unusual sign-in" notice in
+place of that sign-in's new-device email (at most one per person per hour) and writes a
+`user.sign-in-unusual` audit row; the email names the country and network of the sign-in address.
+On each existing deployment, in this order:
+
+1. **Publish the database seeds first** (a DACPAC release whose DeployReport shows no schema
+   operation): they add the `unusual-sign-in` notification type and its seven templates. Check the
+   type and its seven translations exist before going further; the API starts without them, but a
+   switch to `Notify` without them sends no email for an unusual sign-in.
+2. **Deploy the console, then the API**, still on `Monitor`. Nothing anyone sees changes: one new
+   browser on a test account still receives exactly one new-device email.
+3. **Update the published privacy policy** in every language before switching: the warning email
+   names the country and network derived from the sign-in address, its copy is kept like any
+   delivered email (the delivery log's retention), administrators can read it in the delivery log,
+   and it is deleted with the account; the data comes from DB-IP under CC BY 4.0.
+4. **Switch to `Notify` only after the measurement's gate** in ADR 0008 has passed (or the owner's
+   dated decision recorded there), from the console's settings, with no restart. Then check that one
+   sign-in from another country on a test account produces one unusual-sign-in email and no
+   new-device email, rendered right to left in an Arabic, Urdu or Persian inbox.
+
+`Monitor` is the rollback, at once and without a restart. The hour floor reads the delivery log, so
+it needs `Notifications:UseOutbox` on (the shipped value).
 
 ## Phase 4 — Publish and run the Auth API
 

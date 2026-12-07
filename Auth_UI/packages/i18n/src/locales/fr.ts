@@ -1662,6 +1662,7 @@ export const fr: TranslationResources = {
       userLocked: "Compte verrouillé",
       userUnlocked: "Compte déverrouillé",
       userHardLocked: "Compte verrouillé après trop d’échecs de connexion",
+      userSignInUnusual: "Connexion inhabituelle",
       externalLoginLinked: "Fournisseur de connexion externe lié",
       sessionEnded: "Session terminée",
       webhookkeyCreated: "Clé de webhook créée",
@@ -2098,6 +2099,7 @@ export const fr: TranslationResources = {
       emailSignInCode: "Code de connexion par e-mail",
       signInNoAccount: "Tentative de connexion avec une adresse sans compte",
       passwordRemoved: "Mot de passe supprimé",
+      unusualSignIn: "Connexion inhabituelle",
     },
     application: "Application",
     global: "Global",
@@ -3297,7 +3299,14 @@ export const fr: TranslationResources = {
     risk: {
       title: "Comparaison des connexions",
       description:
-        "Compare chaque connexion à la plateforme avec les connexions récentes du compte : un nouvel appareil, un nouveau pays ou réseau (système autonome, ASN), des mots de passe erronés juste avant, ou un compte inactif depuis longtemps. Une connexion inhabituelle est écrite dans le journal du serveur ; personne n'est averti et rien n'est refusé. Le pays et le réseau proviennent des fichiers de données gratuits de DB-IP, téléchargés chaque mois.",
+        "Compare chaque connexion à la plateforme avec les connexions récentes du compte : un nouvel appareil, un nouveau pays ou réseau (système autonome, ASN), des mots de passe erronés juste avant, ou un compte inactif depuis longtemps. Une connexion inhabituelle est écrite dans le journal du serveur et, en mode Notification, son titulaire reçoit un e-mail ; rien n'est refusé. Le pays et le réseau proviennent des fichiers de données gratuits de DB-IP, téléchargés chaque mois.",
+      mode: "Réponse à une connexion inhabituelle",
+      modeHint:
+        "Ce qui se passe quand une connexion est inhabituelle. Surveillance : elle est seulement écrite dans le journal du serveur (risk.anomaly-detected), et chaque e-mail reste exactement comme avant. Notification : le titulaire du compte reçoit aussi un e-mail « connexion inhabituelle » à la place de l’e-mail de nouvel appareil, au plus un par heure, qui indique le pays et le réseau d’où vient la connexion, et une entrée d’audit est écrite (user.sign-in-unusual). La notification écrit à de vraies personnes : ne la choisissez qu’après que la mesure a montré que peu de connexions honnêtes paraissent inhabituelles (docs/adr/0008-sign-in-risk-signals.md), et une fois installés les modèles d’e-mail de connexion inhabituelle. Rien n’est jamais refusé. La surveillance est le retour arrière.",
+      modeOptions: {
+        Monitor: "Surveillance (journal seulement)",
+        Notify: "Notification (e-mail au titulaire)",
+      },
       dataDirectory: "Dossier des données IP",
       dataDirectoryHint:
         "Dossier du serveur où les deux fichiers DB-IP sont téléchargés chaque mois. Défini dans le fichier de configuration du serveur, pas ici : le serveur doit pouvoir y écrire et le serveur web ne doit jamais le servir. Vide : pays et réseaux ne sont pas comparés.",

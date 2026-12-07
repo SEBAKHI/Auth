@@ -155,6 +155,16 @@ public static class NotificationTypeCodes
     public const string PasswordRemoved = "password-removed";
 
     /// <summary>
+    /// Tells the owner that a platform sign-in to the account was unusual (S25, AD7):
+    /// a new country, wrong passwords just before it, an account dormant for months, or a
+    /// new device on a new network. Sent only while <c>Risk:Mode</c> is <c>Notify</c>, in
+    /// place of that sign-in's new-device notice, at most once per person per hour. Names
+    /// the country and network the IP data gives for the address; no secret, and no link
+    /// but the ordinary password-reset page.
+    /// </summary>
+    public const string UnusualSignIn = "unusual-sign-in";
+
+    /// <summary>
     /// System types that back critical auth flows; their global templates must
     /// always have a published version and cannot be unpublished or deleted.
     /// </summary>
@@ -209,7 +219,12 @@ public static class NotificationTypeCodes
             // the notice is the only answer an address without an account gets
             // (OI-215). Neither is an operator's to switch off.
             EmailSignInCode,
-            SignInNoAccount
+            SignInNoAccount,
+            // The notice of an unusual sign-in (S25) replaces the new-device notice under
+            // Notify: unpublishing it would leave that sign-in with no notice at all. Not in
+            // SensitiveContentCodes: it carries no secret, and an administrator must be able
+            // to read what an owner was told (AD11).
+            UnusualSignIn
         ];
 
     /// <summary>

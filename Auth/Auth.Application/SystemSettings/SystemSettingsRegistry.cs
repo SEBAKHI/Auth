@@ -745,7 +745,7 @@ public static class SystemSettingsRegistry
             ]),
 
         // S25: the comparison of each platform sign-in with the account's history. All
-        // three are hot: read per sign-in and per refresh. The folder is read-only here,
+        // four are hot: read per sign-in and per refresh. The folder is read-only here,
         // as the image folder is: it describes the server's disk, and a path anyone with
         // this permission could change would make the server download and write files
         // wherever its process can. It is set in the settings file.
@@ -756,6 +756,11 @@ public static class SystemSettingsRegistry
             Editable: true,
             Fields:
             [
+                // What an unusual sign-in does. Monitor writes the log line only and leaves
+                // every email as it was; Notify also emails the owner in place of the
+                // new-device email, at most once an hour. Monitor stays the default and the
+                // rollback; Notify only after the measurement's gate (ADR 0008).
+                new SettingFieldDefinition("Mode", SettingKind.Enum, AllowedValues: ["Monitor", "Notify"], DefaultValue: "Monitor"),
                 new SettingFieldDefinition("DataDirectory", SettingKind.String, ReadOnly: true, DefaultValue: ""),
                 // Never above the sign-in history's retention: the save is refused, and the
                 // value read is the smaller of the two in any case.

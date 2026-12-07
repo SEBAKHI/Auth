@@ -51,9 +51,9 @@ public sealed class DbIpIntelligence : IIpIntelligence
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var country = now - pair.CountryBuiltAt <= IpDataFiles.MaxAge ? CountryOf(pair.Country, address) : null;
-        var network = now - pair.AsnBuiltAt <= IpDataFiles.MaxAge ? NetworkOf(pair.Asn, address) : null;
-        return new IpFacts(country, network);
+        var country = now - pair.CountryBuiltAt <= IpDataFiles.MaxAge ? CountryOf(pair.Country, address) : default;
+        var network = now - pair.AsnBuiltAt <= IpDataFiles.MaxAge ? NetworkOf(pair.Asn, address) : default;
+        return new IpFacts(country.Code, network.Number, country.Name, network.Name);
     }
 
     private bool ServesConfiguredFolder(IpDataPair pair)
@@ -77,28 +77,40 @@ public sealed class DbIpIntelligence : IIpIntelligence
             Path.TrimEndingDirectorySeparator(b.Trim()),
             StringComparison.OrdinalIgnoreCase);
 
-    private static string? CountryOf(DatabaseReader reader, IPAddress address)
+    /// <summary>
+    /// The country's code, and its name in the reader's language (English, the reader's
+    /// default): the name the data file carries, never translated here. A blank name is
+    /// unknown.
+    /// </summary>
+    private static (string? Code, string? Name) CountryOf(DatabaseReader reader, IPAddress address)
     {
         try
         {
-            return reader.TryCountry(address, out var response) ? response?.Country?.IsoCode : null;
+            return reader.TryCountry(address, out var response) && response?.Country is { } country
+                ? (country.IsoCode, NameOrNull(country.Name))
+                : default;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // An IPv6 address in a database without IPv6, a damaged record: nothing known.
-            return null;
+            return default;
         }
     }
 
-    private static long? NetworkOf(DatabaseReader reader, IPAddress address)
+    /// <summary>The network's number, and the organisation the data file names for it.</summary>
+    private static (long? Number, string? Name) NetworkOf(DatabaseReader reader, IPAddress address)
     {
         try
         {
-            return reader.TryAsn(address, out var response) ? response?.AutonomousSystemNumber : null;
+            return reader.TryAsn(address, out var response) && response is not null
+                ? (response.AutonomousSystemNumber, NameOrNull(response.AutonomousSystemOrganization))
+                : default;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return null;
+            return default;
         }
     }
+
+    private static string? NameOrNull(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim();
 }

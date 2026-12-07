@@ -1577,6 +1577,7 @@ export const zh: TranslationResources = {
       userLocked: "锁定账户",
       userUnlocked: "解锁账户",
       userHardLocked: "登录失败次数过多，账户已锁定",
+      userSignInUnusual: "异常登录",
       externalLoginLinked: "关联外部登录提供方",
       sessionEnded: "结束会话",
       webhookkeyCreated: "创建 Webhook 密钥",
@@ -1969,6 +1970,7 @@ export const zh: TranslationResources = {
       emailSignInCode: "邮件登录验证码",
       signInNoAccount: "使用无账户地址的登录尝试",
       passwordRemoved: "已移除密码",
+      unusualSignIn: "异常登录",
     },
     application: "应用程序",
     global: "全局",
@@ -3075,7 +3077,14 @@ export const zh: TranslationResources = {
     risk: {
       title: "登录比对",
       description:
-        "将每次登录平台与该账户近期的登录进行比对：新设备、新国家或新网络（自治系统，ASN）、登录前刚出现的错误密码，或长期未活动的账户。异常登录会写入服务器日志；不会通知任何人，也不会拒绝任何操作。国家和网络信息来自每月下载的 DB-IP 免费数据文件。",
+        "将每次登录平台与该账户近期的登录进行比对：新设备、新国家或新网络（自治系统，ASN）、登录前刚出现的错误密码，或长期未活动的账户。异常登录会写入服务器日志，在“通知”模式下还会向账户所有者发送邮件；不会拒绝任何操作。国家和网络信息来自每月下载的 DB-IP 免费数据文件。",
+      mode: "异常登录的处理方式",
+      modeHint:
+        "登录异常时的处理方式。监视：只写入服务器日志（risk.anomaly-detected），所有邮件保持原样。通知：账户所有者还会收到一封“异常登录”邮件，取代新设备邮件，每小时最多一封，邮件写明登录来自的国家和网络，并写入一条审计记录（user.sign-in-unusual）。“通知”会向真实的人发送邮件：只有在测量表明正常登录很少被判为异常之后（docs/adr/0008-sign-in-risk-signals.md），并且在安装异常登录邮件模板之后，才选择它。任何操作都不会被拒绝。“监视”即回滚方式。",
+      modeOptions: {
+        Monitor: "监视（仅记录）",
+        Notify: "通知（向账户所有者发送邮件）",
+      },
       dataDirectory: "IP 数据文件夹",
       dataDirectoryHint:
         "服务器上每月下载两个 DB-IP 文件的文件夹。在服务器的设置文件中设置，而不是在这里：服务器必须能写入该文件夹，且 Web 服务器绝不能对外提供它。留空：不比对国家和网络。",

@@ -72,6 +72,22 @@ public interface INotificationOutboxRepository
     /// </summary>
     Task<bool> HasDueWorkAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether a message of type <paramref name="notificationTypeCode"/> for the account
+    /// <paramref name="recipientUserId"/> was written at or after <paramref name="sinceUtc"/>,
+    /// in any status (S25, ARR-0801: the unusual-sign-in email's hour floor). A seek on the
+    /// newest rows only: the window is short and the read is bounded by its caller.
+    /// </summary>
+    /// <param name="notificationTypeCode">The type, as <c>NotificationTypeCodes</c> names it.</param>
+    /// <param name="recipientUserId">The account the message was for.</param>
+    /// <param name="sinceUtc">The start of the window (UTC), inclusive.</param>
+    /// <param name="cancellationToken">The caller's deadline, passed to the connection and the command.</param>
+    Task<bool> HasMessageSinceAsync(
+        string notificationTypeCode,
+        Guid recipientUserId,
+        DateTime sinceUtc,
+        CancellationToken cancellationToken);
+
     #region Admin delivery log
 
     /// <summary>
