@@ -246,7 +246,9 @@ public class NewDeviceAlertTests
             .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(known);
 
-        await Sign();
+        // A recognised device names itself (OI-305, rule 2: a platform sign-in without an
+        // identifier is a new device whatever row it matches).
+        await Sign(deviceId: "device-abc");
 
         VerifyAlerted(Times.Never());
         _devicesMock.Verify(
@@ -469,12 +471,12 @@ public class NewDeviceAlertTests
 
     // ===== the answer the ledger gives (read by PR B's evaluator) =====
 
-    private Task<DeviceSighting> Track(string? deviceId, PriorSignIn? prior = null)
+    private Task<DeviceSighting> Track(string? deviceId, PriorSignIn? prior = null, bool platformSignIn = true)
     {
         var hash = UserKnownDevice.ComputeHash(deviceId, "Chrome", "Windows");
         var legacy = deviceId is null ? null : UserKnownDevice.ComputeHash(null, "Chrome", "Windows");
         return CreateBuilder().TrackDeviceAsync(
-            _user, hash, legacy, "Chrome on Windows", prior ?? PriorSignIn.At(DateTime.UtcNow.AddDays(-1)),
+            _user, hash, legacy, "Chrome on Windows", platformSignIn, prior ?? PriorSignIn.At(DateTime.UtcNow.AddDays(-1)),
             DateTime.UtcNow, CancellationToken.None);
     }
 
@@ -488,16 +490,187 @@ public class NewDeviceAlertTests
         (await Track("device-abc")).Should().Be(new DeviceSighting(DeviceNovelty.Known, AlertEligible: false));
     }
 
+    /// <summary>
+    /// T1 of OI-305, replacing <c>AMatchWithoutAnIdentifier_IsNew_ButStaysQuiet</c> by the owner's
+    /// rule 2 (D-199-1, 2026-12-06): a platform sign-in without an identifier is a new device. Its
+    /// signature is the browser family and system alone, which anyone can match by sending that
+    /// user agent; it used to spare the email, and so spared it for whoever held the password.
+    /// </summary>
     [Fact]
-    public async Task AMatchWithoutAnIdentifier_IsNew_ButStaysQuiet()
+    public async Task AMatchWithoutAnIdentifier_OnThePlatform_IsNew_AndDue()
     {
-        // The signature is then the browser family and system alone: it spares an
-        // email, it identifies nothing.
+        GivenAnIdentifierlessRow();
+        GivenTheStampLands();
+
+        (await Track(deviceId: null)).Should().Be(new DeviceSighting(DeviceNovelty.New, AlertEligible: true));
+    }
+
+    // ===== rule 2: a platform sign-in without an identifier is a new device (OI-305) =====
+
+    private static readonly string IdentifierlessChrome = UserKnownDevice.ComputeHash(null, "Chrome", "Windows");
+
+    private UserKnownDevice GivenAnIdentifierlessRow()
+    {
+        var row = UserKnownDevice.Create(_user.Id, IdentifierlessChrome, "Chrome on Windows");
         _devicesMock
             .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(UserKnownDevice.Create(_user.Id, "hash", "Chrome on Windows"));
+            .ReturnsAsync(row);
+        return row;
+    }
 
-        (await Track(deviceId: null)).Should().Be(new DeviceSighting(DeviceNovelty.New, AlertEligible: false));
+    /// <summary>The row is outside the floor, so the conditional stamp writes and says so.</summary>
+    private void GivenTheStampLands() =>
+        _devicesMock
+            .Setup(r => r.StampAlertAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+    private void VerifyStamped(Times times) =>
+        _devicesMock.Verify(
+            r => r.StampAlertAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            times);
+
+    [Fact]
+    public async Task APlatformSignInWithoutAnIdentifier_MatchingARow_SendsTheNotice_AndStampsThatRow()
+    {
+        var row = GivenAnIdentifierlessRow();
+        DateTime? alertedAt = null;
+        DateTime? floorStartsAt = null;
+        _devicesMock
+            .Setup(r => r.StampAlertAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, string, DateTime, DateTime, CancellationToken>((_, _, at, floor, _) =>
+            {
+                alertedAt = at;
+                floorStartsAt = floor;
+            })
+            .ReturnsAsync(true);
+
+        await Sign(notifications: new NotificationSettings { NewDeviceAlertMinIntervalMinutes = 60 });
+
+        _publisherMock.Verify(
+            p => p.Publish(
+                It.Is<NewDeviceSignInEvent>(e => e.UserId == _user.Id && e.DeviceName == "Chrome on Windows" && e.IpAddress == Address),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+        _devicesMock.Verify(
+            r => r.StampAlertAsync(_user.Id, IdentifierlessChrome, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        (alertedAt - floorStartsAt).Should().Be(TimeSpan.FromMinutes(60), "the stamp refuses a row stamped inside the floor");
+        _devicesMock.Verify(r => r.UpsertAsync(row, It.IsAny<CancellationToken>()), Times.Once, "the row is touched as well");
+    }
+
+    [Fact]
+    public async Task APlatformSignInWithoutAnIdentifier_InsideTheFloor_IsQuiet_AndStampsNothing()
+    {
+        GivenAnIdentifierlessRow();
+        GivenTheStampLands();
+        _devicesMock
+            .Setup(r => r.GetLastAlertAtAsync(_user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DateTime.UtcNow.AddMinutes(-5));
+
+        await Sign(notifications: new NotificationSettings { NewDeviceAlertMinIntervalMinutes = 60 });
+
+        VerifyAlerted(Times.Never());
+        VerifyStamped(Times.Never());
+    }
+
+    [Fact]
+    public async Task APlatformSignInWithoutAnIdentifier_OnTheAccountsFirstSignIn_IsQuiet()
+    {
+        GivenPriorSignIn(PriorSignIn.Never);
+        GivenAnIdentifierlessRow();
+        GivenTheStampLands();
+
+        await Sign();
+
+        VerifyAlerted(Times.Never());
+        VerifyStamped(Times.Never());
+    }
+
+    [Fact]
+    public async Task APlatformSignInWithoutAnIdentifier_WithAlertsOff_IsQuiet_ButTheRowIsStillTouched()
+    {
+        var row = GivenAnIdentifierlessRow();
+        GivenTheStampLands();
+
+        await Sign(notifications: new NotificationSettings { NewDeviceAlertEnabled = false });
+
+        VerifyAlerted(Times.Never());
+        VerifyStamped(Times.Never());
+        _devicesMock.Verify(r => r.UpsertAsync(row, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// T3: two such sign-ins of one signature, both past their read of the floor before either
+    /// stamps. The read alone would send two notices; the conditional stamp, modelled here as the
+    /// database applies it, lets one through. The SQL condition is pinned by
+    /// <c>UserKnownDeviceRuleSqlTests</c>.
+    /// </summary>
+    [Fact]
+    public async Task TwoPlatformSignInsWithoutAnIdentifier_ThatBothReadTheFloorAsClear_SendOneNotice()
+    {
+        GivenAnIdentifierlessRow();
+        var reads = 0;
+        var bothRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _devicesMock
+            .Setup(r => r.GetLastAlertAtAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                if (Interlocked.Increment(ref reads) == 2)
+                {
+                    bothRead.SetResult();
+                }
+
+                // Bounded: a regression where only one sign-in reads the floor goes red
+                // (the reads count below) instead of hanging the run.
+                await bothRead.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                return (DateTime?)null;
+            });
+        var gate = new object();
+        DateTime? stamp = null;
+        _devicesMock
+            .Setup(r => r.StampAlertAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, string _, DateTime at, DateTime floorStartsAt, CancellationToken _) =>
+            {
+                lock (gate)
+                {
+                    if (stamp is { } previous && previous > floorStartsAt)
+                    {
+                        return false;
+                    }
+
+                    stamp = at;
+                    return true;
+                }
+            });
+
+        await Task.WhenAll(Sign(), Sign());
+
+        reads.Should().Be(2, "both sign-ins read the floor before either stamped");
+        VerifyStamped(Times.Exactly(2));
+        VerifyAlerted(Times.Once());
+    }
+
+    /// <summary>
+    /// T4: an application's sign-in (the code exchange) without an identifier keeps today's
+    /// silence. Rule 2 is the owner's rule for the platform's own sign-in; the stamp would land
+    /// here, so only that condition keeps it quiet.
+    /// </summary>
+    [Fact]
+    public async Task AnApplicationSignInWithoutAnIdentifier_MatchingARow_StaysQuiet_AsBefore()
+    {
+        GivenAnIdentifierlessRow();
+        GivenTheStampLands();
+
+        await Sign(applicationId: Guid.NewGuid());
+
+        VerifyAlerted(Times.Never());
+        VerifyStamped(Times.Never());
+        (await Track(deviceId: null, platformSignIn: false))
+            .Should().Be(new DeviceSighting(DeviceNovelty.New, AlertEligible: false));
     }
 
     [Fact]
@@ -631,7 +804,7 @@ public class NewDeviceAlertTests
     private void GivenLegacyRowIsAdopted() =>
         _devicesMock
             .Setup(r => r.AdoptLegacySignatureAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
@@ -662,8 +835,31 @@ public class NewDeviceAlertTests
 
         _devicesMock.Verify(
             r => r.AdoptLegacySignatureAsync(
-                _user.Id, expected, current, It.IsAny<CancellationToken>()),
+                _user.Id, expected, current, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    /// <summary>
+    /// T5 of OI-305, rule 3: adoption is asked only for rows first seen before the identifier
+    /// header shipped, and the builder passes exactly the domain's cutoff. The condition itself
+    /// is the repository's (<c>UserKnownDeviceRuleSqlTests</c>; <c>DeviceLedgerRulesTests</c>
+    /// for a row on each side of it).
+    /// </summary>
+    [Fact]
+    public async Task TheAdoption_IsAskedOnlyForRowsFirstSeenBeforeTheHeaderShipped()
+    {
+        GivenDeviceIsUnknown();
+        GivenLegacyRowIsAdopted();
+
+        await Sign(deviceId: "device-abc");
+
+        _devicesMock.Verify(
+            r => r.AdoptLegacySignatureAsync(
+                _user.Id, It.IsAny<string>(), It.IsAny<string>(), UserKnownDevice.IdentifierHeaderShippedAtUtc,
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+        UserKnownDevice.IdentifierHeaderShippedAtUtc.Should().Be(new DateTime(2026, 8, 11, 0, 0, 0, DateTimeKind.Utc));
+        UserKnownDevice.IdentifierHeaderShippedAtUtc.Kind.Should().Be(DateTimeKind.Utc);
     }
 
     [Fact]
@@ -677,7 +873,7 @@ public class NewDeviceAlertTests
 
         _devicesMock.Verify(
             r => r.AdoptLegacySignatureAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
         VerifyAlerted(Times.Once());
@@ -690,7 +886,7 @@ public class NewDeviceAlertTests
         GivenDeviceIsUnknown();
         _devicesMock
             .Setup(r => r.AdoptLegacySignatureAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
@@ -713,7 +909,7 @@ public class NewDeviceAlertTests
 
         _devicesMock.Verify(
             r => r.AdoptLegacySignatureAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
     }

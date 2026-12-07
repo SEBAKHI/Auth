@@ -224,6 +224,42 @@ public class AuthorizationCode : EntityBase
             : tokenRequest;
 
     /// <summary>
+    /// The browser that names this sign-in's device, when <see cref="OriginFor"/> does not
+    /// (OI-305, owner decision D-305-1 (b)): a public redemption whose token request carries
+    /// no device identifier, of a code that carries the identifier of the person's own
+    /// sign-in. Null in every other case, where the origin already names the device.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A public client's token request comes from wherever the application runs: the browser
+    /// for a web application, but the application's own HTTP stack for a mobile app, and the
+    /// server for a server application without a key. None of them sends this server's
+    /// identifier, so the device would be the request's browser family and system alone, a
+    /// signature that identifies nothing. The browser that signed in and asked for the code
+    /// is the device the person used: its identifier and the user agent the authorize request
+    /// sent, or the token request's when that one sent none.
+    /// </para>
+    /// <para>
+    /// For the device ledger and the new-device notice only. The address, the session's own
+    /// description and the sign-in history keep <see cref="OriginFor"/>.
+    /// </para>
+    /// <para>
+    /// Null, as before: an authenticated redemption (<see cref="OriginFor"/> answers from the
+    /// code), a token request with its own identifier, a code without one, and a code written
+    /// before the columns.
+    /// </para>
+    /// </remarks>
+    /// <param name="tokenRequest">The token request's own address, user agent and device id.</param>
+    /// <param name="clientAuthenticated">Whether the redeeming request authenticated an application key.</param>
+    public SignInDevice? DeviceFor(SignInOrigin tokenRequest, bool clientAuthenticated) =>
+        clientAuthenticated
+        || UserAgent is null
+        || !string.IsNullOrWhiteSpace(tokenRequest.DeviceId)
+        || string.IsNullOrWhiteSpace(DeviceId)
+            ? null
+            : new SignInDevice(DeviceId, UserAgent.Length == 0 ? tokenRequest.UserAgent : UserAgent);
+
+    /// <summary>
     /// Checks if the code has expired.
     /// </summary>
     public bool IsExpired()

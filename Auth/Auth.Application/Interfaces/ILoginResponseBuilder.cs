@@ -88,6 +88,15 @@ public interface ILoginResponseBuilder
     /// exchange passes true when the request authenticated the application. Every other
     /// caller leaves it false.
     /// </param>
+    /// <param name="device">
+    /// The browser that names this sign-in's device when it is not the one
+    /// <paramref name="userAgent"/> and <paramref name="deviceId"/> describe (OI-305,
+    /// D-305-1 (b)): the code exchange passes <see cref="AuthorizationCode.DeviceFor"/>.
+    /// Used for the device ledger, the session row's device signature (the key that
+    /// files the session under that device) and the new-device notice. The session's
+    /// address, user agent, identifier and label, and the sign-in history, keep the
+    /// request's. Null, for every other caller: the request names its own device.
+    /// </param>
     /// <returns>
     /// The login response with tokens and user info, or
     /// <c>Session.MaxSessionsReached</c> when the account is at its concurrent
@@ -111,5 +120,6 @@ public interface ILoginResponseBuilder
         Guid? twoFactorChallengeId = null,
         bool persistent = false,
         Guid? linkedIdpSessionId = null,
-        bool requiresClientAuthentication = false);
+        bool requiresClientAuthentication = false,
+        SignInDevice? device = null);
 }

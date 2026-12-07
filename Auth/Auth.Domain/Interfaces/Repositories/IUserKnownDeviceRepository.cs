@@ -49,12 +49,20 @@ public interface IUserKnownDeviceRepository
     /// detach the sessions already filed under it. When the current signature is
     /// already present the older row is removed instead of renamed, which is
     /// what makes calling this twice harmless.
+    ///
+    /// Only an older row first seen before <paramref name="firstSeenBefore"/> is
+    /// adopted (OI-305, rule 3): the decision and both writes carry the condition,
+    /// inside one transaction, so they cannot disagree.
     /// </summary>
+    /// <param name="firstSeenBefore">
+    /// The adoption cutoff, <see cref="UserKnownDevice.IdentifierHeaderShippedAtUtc"/>.
+    /// </param>
     /// <returns>True when an older row was found and adopted.</returns>
     Task<bool> AdoptLegacySignatureAsync(
         Guid userId,
         string legacyHash,
         string currentHash,
+        DateTime firstSeenBefore,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -65,4 +73,25 @@ public interface IUserKnownDeviceRepository
     /// is written only by the insert: refreshing a row never stamps an alert.
     /// </summary>
     Task<bool> UpsertAsync(UserKnownDevice device, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stamps <see cref="UserKnownDevice.LastAlertSentAt"/> on an existing row, unless the
+    /// row's own stamp is later than <paramref name="floorStartsAt"/>. Returns true only
+    /// when this call wrote the stamp: two concurrent sign-ins of one signature both
+    /// reach here, the database serialises them on the row, and the second meets the
+    /// first one's stamp and writes nothing. That answer, not the earlier read of the
+    /// floor, decides which of them sends the notice. With the floor set to zero minutes
+    /// no stamp is inside it, so both write: the floor is off.
+    /// </summary>
+    /// <param name="alertedAt">The sign-in's instant, written as the stamp.</param>
+    /// <param name="floorStartsAt">
+    /// <paramref name="alertedAt"/> less the per-person floor: a stamp at or before it is
+    /// outside the floor.
+    /// </param>
+    Task<bool> StampAlertAsync(
+        Guid userId,
+        string deviceHash,
+        DateTime alertedAt,
+        DateTime floorStartsAt,
+        CancellationToken cancellationToken);
 }

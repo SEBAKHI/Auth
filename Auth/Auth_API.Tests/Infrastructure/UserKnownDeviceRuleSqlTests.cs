@@ -1,0 +1,148 @@
+using System.Data;
+using Auth.Domain.Entities;
+using Auth.Infrastructure.Persistence;
+using Auth_API.Tests.Helpers;
+
+namespace Auth_API.Tests.Infrastructure;
+
+/// <summary>
+/// OI-305, T6: the two conditions the ledger's rules rest on, as the statements carry them.
+/// Rule 3: adoption takes only a row first seen before the identifier header shipped, and the
+/// probe, the DELETE and the UPDATE all say so, inside one transaction. Rule 2: the stamp of a
+/// platform sign-in without an identifier refuses a row already stamped inside the floor, so of
+/// two such sign-ins only one sends the notice.
+/// </summary>
+/// <remarks>
+/// Deliberate breaks, each seen red: drop the <c>FirstSeenAt</c> condition from the probe; send
+/// the cutoff without <c>DbType.DateTime2</c>; drop the floor condition from the stamp.
+/// </remarks>
+public class UserKnownDeviceRuleSqlTests
+{
+    private const string FirstSeenCondition = "AND [FirstSeenAt] < @FirstSeenBefore";
+
+    private static readonly Guid UserId = Guid.NewGuid();
+    private static readonly DateTime AlertedAt = new(2026, 12, 7, 9, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>The database, answering the two probes: the older row's, then the current one's.</summary>
+    private static RecordingDbConnectionFactory Database(bool legacyExists, bool currentExists) => new(
+        affectedRows: 1,
+        scalarFor: command => command.CommandText.Contains("@LegacyHash", StringComparison.Ordinal)
+            ? legacyExists
+            : currentExists);
+
+    private static Task<bool> Adopt(RecordingDbConnectionFactory db) =>
+        new UserKnownDeviceRepository(db).AdoptLegacySignatureAsync(
+            UserId, "legacy", "current", UserKnownDevice.IdentifierHeaderShippedAtUtc, CancellationToken.None);
+
+    [Fact]
+    public async Task TheProbe_TakesOnlyARowFirstSeenBeforeTheCutoff_SentAsDateTime2()
+    {
+        var db = Database(legacyExists: true, currentExists: false);
+
+        (await Adopt(db)).Should().BeTrue();
+
+        var probe = db.Commands[0];
+        probe.CommandText.Should().Contain("[DeviceHash] = @LegacyHash").And.Contain(FirstSeenCondition);
+        probe.Parameters["FirstSeenBefore"].Should().Be(UserKnownDevice.IdentifierHeaderShippedAtUtc);
+        probe.ParameterTypes["FirstSeenBefore"].Should().Be(DbType.DateTime2, "Dapper's default DATETIME rounds to about 3 ms");
+        db.Commands.Should().OnlyContain(c => c.InTransaction, "the decision and the writes are one transaction");
+    }
+
+    [Fact]
+    public async Task TheRename_CarriesTheSameCondition()
+    {
+        var db = Database(legacyExists: true, currentExists: false);
+
+        await Adopt(db);
+
+        var rename = db.Commands.Single(c => c.CommandText.Contains("SET [DeviceHash] = @CurrentHash", StringComparison.Ordinal)
+            && c.CommandText.Contains("[dbo].[UserKnownDevices]", StringComparison.Ordinal));
+        rename.CommandText.Should().Contain(FirstSeenCondition);
+        db.LastTransaction!.Committed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TheDelete_CarriesTheSameCondition()
+    {
+        // The current signature is already there: the older row goes instead of moving.
+        var db = Database(legacyExists: true, currentExists: true);
+
+        await Adopt(db);
+
+        var delete = db.Commands.Single(c => c.CommandText.Contains("DELETE FROM [dbo].[UserKnownDevices]", StringComparison.Ordinal));
+        delete.CommandText.Should().Contain(FirstSeenCondition);
+    }
+
+    [Fact]
+    public async Task NoRowBeforeTheCutoff_AdoptsNothing_AndRefilesNoSession()
+    {
+        var db = Database(legacyExists: false, currentExists: false);
+
+        (await Adopt(db)).Should().BeFalse();
+
+        db.Commands.Should().ContainSingle("the probe alone: no write, no session re-filed");
+        db.LastTransaction!.RolledBack.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// REVIEW 201, F2: the probe found the older row, but a concurrent adoption or "forget this
+    /// device" took it before the write. Nothing moved, so nothing was adopted: the answer is
+    /// false, the transaction rolls back and no session is re-filed. Answering true sent the
+    /// builder down the silent adoption path with no row written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)] // the rename finds nothing
+    [InlineData(true)]  // the delete finds nothing
+    public async Task AWriteThatMovedNoRow_AdoptsNothing_AndRefilesNoSession(bool currentExists)
+    {
+        var db = new RecordingDbConnectionFactory(
+            affectedRows: 1,
+            scalarFor: command => command.CommandText.Contains("@LegacyHash", StringComparison.Ordinal)
+                && command.CommandText.Contains("EXISTS", StringComparison.Ordinal)
+                && !command.CommandText.Contains("@CurrentHash", StringComparison.Ordinal)
+                    ? true
+                    : currentExists,
+            affectedFor: command => command.CommandText.Contains("[dbo].[UserKnownDevices]", StringComparison.Ordinal)
+                && !command.CommandText.Contains("EXISTS", StringComparison.Ordinal)
+                    ? 0
+                    : 1);
+
+        (await Adopt(db)).Should().BeFalse("the older row was gone by the time of the write");
+
+        db.Commands.Should().HaveCount(3, "the two probes and the write that moved nothing");
+        db.Commands.Should().NotContain(c => c.CommandText.Contains("[dbo].[UserSessions]", StringComparison.Ordinal));
+        db.LastTransaction!.RolledBack.Should().BeTrue();
+        db.LastTransaction.Committed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TheStamp_RefusesARowStampedInsideTheFloor()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+
+        var stamped = await new UserKnownDeviceRepository(db).StampAlertAsync(
+            UserId, "signature", AlertedAt, AlertedAt.AddHours(-1), CancellationToken.None);
+
+        stamped.Should().BeTrue();
+        var update = db.Commands.Should().ContainSingle().Subject;
+        update.CommandText.Should().Contain("SET [LastAlertSentAt] = @AlertedAt")
+            .And.Contain("[UserId] = @UserId AND [DeviceHash] = @DeviceHash")
+            .And.Contain("AND ([LastAlertSentAt] IS NULL OR [LastAlertSentAt] <= @FloorStartsAt)");
+        update.Parameters["AlertedAt"].Should().Be(AlertedAt);
+        update.Parameters["FloorStartsAt"].Should().Be(AlertedAt.AddHours(-1));
+        update.ParameterTypes["AlertedAt"].Should().Be(DbType.DateTime2);
+        update.ParameterTypes["FloorStartsAt"].Should().Be(DbType.DateTime2);
+    }
+
+    [Fact]
+    public async Task AStampThatChangedNoRow_SaysSo()
+    {
+        // The other sign-in stamped first: the condition refused this one.
+        var db = new RecordingDbConnectionFactory(affectedRows: 0);
+
+        var stamped = await new UserKnownDeviceRepository(db).StampAlertAsync(
+            UserId, "signature", AlertedAt, AlertedAt.AddHours(-1), CancellationToken.None);
+
+        stamped.Should().BeFalse();
+    }
+}

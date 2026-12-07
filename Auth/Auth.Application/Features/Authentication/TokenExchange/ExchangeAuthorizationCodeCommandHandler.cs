@@ -319,9 +319,13 @@ public class ExchangeAuthorizationCodeCommandHandler
         var grantedScopes = code.GrantedScopes.Intersect(application.AllowedScopes);
         // Where the person is: the browser that asked for the code, when a server
         // redeems it; this request, when the browser does (OI-178).
-        var origin = code.OriginFor(
-            new SignInOrigin(request.IpAddress, request.UserAgent, request.DeviceId),
-            clientAuthenticated: client is not null);
+        var tokenRequest = new SignInOrigin(request.IpAddress, request.UserAgent, request.DeviceId);
+        var origin = code.OriginFor(tokenRequest, clientAuthenticated: client is not null);
+        // And which browser names the device, for the ledger and the new-device notice: a
+        // public redemption without an identifier of its own is named by the browser that
+        // signed in and asked for the code, whatever runs the application (OI-305, D-305-1
+        // (b)). Null when the origin already names it.
+        var device = code.DeviceFor(tokenRequest, clientAuthenticated: client is not null);
         // The session row records what the sign-in proved, so the application's refreshes
         // can ask it (AM6); the application token itself carries no amr or auth_time
         // (LoginResponseBuilder, AM10). A redemption proves nothing about the password
@@ -337,7 +341,8 @@ public class ExchangeAuthorizationCodeCommandHandler
             // An authenticated exchange binds its refresh token to the application's key
             // (OI-171): a code issued to a server-side URI is never redeemed otherwise, and a
             // public code redeemed with a valid assertion upgrades its chain (CA5).
-            requiresClientAuthentication: client is not null);
+            requiresClientAuthentication: client is not null,
+            device: device);
 
         if (built.IsError)
         {

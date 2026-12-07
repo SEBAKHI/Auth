@@ -47,9 +47,10 @@ public class AccountDeletionRecovererEmailTests
             .Setup(b => b.BuildAsync(
                 It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
-                It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>(), It.IsAny<bool>()))
-            .Callback<User, string?, string?, string?, AuthenticationMethods, bool, CancellationToken, bool, string?, Guid?, string?, Guid?, bool, Guid?, bool>(
-                (_, _, _, _, methods, _, _, _, _, _, _, _, _, _, _) => _signedInWith = methods)
+                It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>(), It.IsAny<bool>(),
+                It.IsAny<SignInDevice?>()))
+            .Callback<User, string?, string?, string?, AuthenticationMethods, bool, CancellationToken, bool, string?, Guid?, string?, Guid?, bool, Guid?, bool, SignInDevice?>(
+                (_, _, _, _, methods, _, _, _, _, _, _, _, _, _, _, _) => _signedInWith = methods)
             .ReturnsAsync(new LoginResponse());
         _totp.Setup(t => t.VerifyRecoveryCode(RecoveryCode, "h1")).Returns(true);
     }
