@@ -148,9 +148,10 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
             ) THEN 1 ELSE 0 END AS BIT)",
             parameters, transaction);
 
+        int moved;
         if (currentExists)
         {
-            await connection.ExecuteAsync(@"
+            moved = await connection.ExecuteAsync(@"
                 DELETE FROM [dbo].[UserKnownDevices]
                 WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash
                   AND [FirstSeenAt] < @FirstSeenBefore",
@@ -160,12 +161,23 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         {
             // Renamed rather than replaced, so FirstSeenAt keeps saying when this
             // browser was actually first seen.
-            await connection.ExecuteAsync(@"
+            moved = await connection.ExecuteAsync(@"
                 UPDATE [dbo].[UserKnownDevices]
                 SET [DeviceHash] = @CurrentHash
                 WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash
                   AND [FirstSeenAt] < @FirstSeenBefore",
                 parameters, transaction);
+        }
+
+        // The write is the answer, not the probe: a concurrent adoption of the same
+        // browser, or "forget this device", can take the older row between the two.
+        // Nothing moved means nothing was adopted, so the caller treats the browser
+        // as it would any other: an existing current row is refreshed in silence, and
+        // a missing one is a new device.
+        if (moved == 0)
+        {
+            transaction.Rollback();
+            return false;
         }
 
         // Sessions filed under the old signature follow the row, or they would

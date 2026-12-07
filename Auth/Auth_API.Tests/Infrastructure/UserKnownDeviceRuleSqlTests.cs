@@ -84,6 +84,37 @@ public class UserKnownDeviceRuleSqlTests
         db.LastTransaction!.RolledBack.Should().BeTrue();
     }
 
+    /// <summary>
+    /// REVIEW 201, F2: the probe found the older row, but a concurrent adoption or "forget this
+    /// device" took it before the write. Nothing moved, so nothing was adopted: the answer is
+    /// false, the transaction rolls back and no session is re-filed. Answering true sent the
+    /// builder down the silent adoption path with no row written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)] // the rename finds nothing
+    [InlineData(true)]  // the delete finds nothing
+    public async Task AWriteThatMovedNoRow_AdoptsNothing_AndRefilesNoSession(bool currentExists)
+    {
+        var db = new RecordingDbConnectionFactory(
+            affectedRows: 1,
+            scalarFor: command => command.CommandText.Contains("@LegacyHash", StringComparison.Ordinal)
+                && command.CommandText.Contains("EXISTS", StringComparison.Ordinal)
+                && !command.CommandText.Contains("@CurrentHash", StringComparison.Ordinal)
+                    ? true
+                    : currentExists,
+            affectedFor: command => command.CommandText.Contains("[dbo].[UserKnownDevices]", StringComparison.Ordinal)
+                && !command.CommandText.Contains("EXISTS", StringComparison.Ordinal)
+                    ? 0
+                    : 1);
+
+        (await Adopt(db)).Should().BeFalse("the older row was gone by the time of the write");
+
+        db.Commands.Should().HaveCount(3, "the two probes and the write that moved nothing");
+        db.Commands.Should().NotContain(c => c.CommandText.Contains("[dbo].[UserSessions]", StringComparison.Ordinal));
+        db.LastTransaction!.RolledBack.Should().BeTrue();
+        db.LastTransaction.Committed.Should().BeFalse();
+    }
+
     [Fact]
     public async Task TheStamp_RefusesARowStampedInsideTheFloor()
     {
