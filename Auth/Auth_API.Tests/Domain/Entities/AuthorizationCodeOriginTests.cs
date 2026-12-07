@@ -84,4 +84,53 @@ public class AuthorizationCodeOriginTests
         Code(withoutDevice).OriginFor(TokenRequest, clientAuthenticated: true).Should().Be(withoutDevice,
             "the server's own device header, if any, is never mixed in");
     }
+
+    // ===== DeviceFor: which browser names the device (OI-305, D-305-1 (b)) =====
+
+    // A public client's token request without this server's identifier: a mobile app's HTTP stack.
+    private static readonly SignInOrigin AnonymousTokenRequest = new("203.0.113.7", "okhttp/4.12.0", null);
+
+    [Fact]
+    public void APublicRedemptionWithoutAnIdentifier_IsNamedByTheBrowserThatAskedForTheCode()
+    {
+        Code(Browser).DeviceFor(AnonymousTokenRequest, clientAuthenticated: false)
+            .Should().Be(new SignInDevice(Browser.DeviceId, Browser.UserAgent));
+        Code(Browser).OriginFor(AnonymousTokenRequest, clientAuthenticated: false).Should().Be(AnonymousTokenRequest,
+            "the address and the session's own description stay the token request's");
+    }
+
+    [Fact]
+    public void ABrowserThatSentNoUserAgentAtAuthorize_TakesTheTokenRequestsAgent()
+    {
+        var withoutAgent = new SignInOrigin(Browser.IpAddress, string.Empty, Browser.DeviceId);
+
+        Code(withoutAgent).DeviceFor(AnonymousTokenRequest, clientAuthenticated: false)
+            .Should().Be(new SignInDevice(Browser.DeviceId, AnonymousTokenRequest.UserAgent));
+    }
+
+    [Fact]
+    public void ATokenRequestWithItsOwnIdentifier_NamesItsOwnDevice_AsBefore()
+    {
+        Code(Browser).DeviceFor(TokenRequest, clientAuthenticated: false).Should().BeNull();
+    }
+
+    [Fact]
+    public void ACodeWithoutAnIdentifier_LeavesTheDeviceToTheTokenRequest_AsBefore()
+    {
+        Code(new SignInOrigin(Browser.IpAddress, Browser.UserAgent, null))
+            .DeviceFor(AnonymousTokenRequest, clientAuthenticated: false).Should().BeNull();
+    }
+
+    [Fact]
+    public void ACodeWrittenBeforeTheColumns_LeavesTheDeviceToTheTokenRequest_AsBefore()
+    {
+        PreColumnCode().DeviceFor(AnonymousTokenRequest, clientAuthenticated: false).Should().BeNull();
+    }
+
+    [Fact]
+    public void AnAuthenticatedRedemption_IsNamedByItsOrigin_AsBefore()
+    {
+        // OriginFor already answers from the code there.
+        Code(Browser).DeviceFor(AnonymousTokenRequest, clientAuthenticated: true).Should().BeNull();
+    }
 }

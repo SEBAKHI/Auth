@@ -8,9 +8,11 @@ namespace Auth.Application.Features.Authentication.Common;
 /// </summary>
 /// <param name="Novelty">Whether the ledger already held this browser.</param>
 /// <param name="AlertEligible">
-/// True when the new-device notice is due: alerts on, this request inserted the
-/// ledger row (no adoption, no known signature), outside the per-user floor, and the
-/// account has signed in before. The row's <c>LastAlertSentAt</c> is stamped exactly then.
+/// True when the new-device notice is due: alerts on, outside the per-user floor, the
+/// account has signed in before, and this request either inserted the ledger row (no
+/// adoption, no known signature) or, for a platform sign-in that sent no identifier,
+/// stamped the existing row (OI-305, rule 2). The row's <c>LastAlertSentAt</c> is
+/// stamped exactly then.
 /// </param>
 public readonly record struct DeviceSighting(DeviceNovelty Novelty, bool AlertEligible)
 {

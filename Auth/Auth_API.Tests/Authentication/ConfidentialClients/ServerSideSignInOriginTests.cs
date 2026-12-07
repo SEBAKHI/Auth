@@ -457,40 +457,68 @@ public sealed class ServerSideSignInOriginTests : IDisposable
         IsFamiliarAddress(BrowserAddress).Should().BeTrue("the browser that asked for the code");
     }
 
+    // ===== TA10-TA12: a public redemption is named by the browser that signed in (OI-305) =====
+
     /// <summary>
-    /// The UserKnownDevices table as the Dapper repository keeps it: one row per (user, signature),
-    /// and the insert decides who discovered a device.
+    /// OI-305, D-305-1 (b), the owner's decision of 2026-12-06: a public client's token request
+    /// carries no identifier of this server's, so its device is the browser that signed in and
+    /// asked for the code, for the ledger and the notice. Before, the exchange keyed the device on
+    /// the token request's browser family and system alone, and left an identifier-less row that
+    /// silenced the notice for anyone sending that browser and system.
     /// </summary>
-    private sealed class InMemoryKnownDevices : IUserKnownDeviceRepository
+    [Fact]
+    public async Task TA10_APublicRedemptionWithoutAnIdentifier_FromTheBrowserThatSignedIn_IsKnown_AndWritesNoIdentifierlessRow()
     {
-        private readonly Dictionary<(Guid, string), UserKnownDevice> _rows = [];
+        const string SpaAddress = "198.51.100.40";
+        var idpToken = await SignInInteractively();
+        var interactive = _sessions.Single(s => s.ApplicationId is null);
 
-        public IReadOnlyCollection<UserKnownDevice> Rows => _rows.Values;
+        await Exchange(await Authorize(idpToken, PublicUri), PublicUri, withKey: false, SpaAddress, ChromeOnWindows, deviceId: null);
 
-        public Task<UserKnownDevice?> GetAsync(Guid userId, string deviceHash, CancellationToken cancellationToken) =>
-            Task.FromResult(_rows.GetValueOrDefault((userId, deviceHash)));
+        _alerts.Should().BeEmpty("the person signed in from this browser moments ago");
+        _devices.InsertedSignatures.Should().ContainSingle("only the sign-in wrote a row")
+            .Which.Should().Be(interactive.DeviceHash);
+        _devices.Rows.Should().NotContain(r => r.DeviceHash == UserKnownDevice.ComputeHash(null, "Chrome", "Windows"),
+            "no identifier-less row for the browser family and system");
+        var session = ApplicationSession();
+        session.DeviceHash.Should().Be(interactive.DeviceHash, "the session is filed under the browser that signed in");
+        session.IpAddress.Should().Be(SpaAddress, "the address stays the token request's");
+        session.DeviceId.Should().BeNull("the session keeps what its request sent");
+    }
 
-        public Task<DateTime?> GetLastAlertAtAsync(Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(_rows.Values.Where(r => r.UserId == userId).Max(r => r.LastAlertSentAt));
+    [Fact]
+    public async Task TA11_InPublicMode_ASignInCookieReplayedFromAnotherBrowserFamily_RaisesOneAlert_NamingThatBrowser()
+    {
+        // TA3 in public mode: the cookie's owner signed in with Chrome on Windows; whoever replays
+        // the cookie from Firefox on Linux enters a web application from there.
+        const string FirefoxOnLinux = "Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0";
+        const string OtherAddress = "192.0.2.99";
+        var idpToken = await SignInInteractively();
+        await Exchange(await Authorize(idpToken, PublicUri), PublicUri, withKey: false, BrowserAddress, ChromeOnWindows, deviceId: null);
 
-        public Task<IReadOnlyList<UserKnownDevice>> GetForUserAsync(Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<UserKnownDevice>>(_rows.Values.Where(r => r.UserId == userId).ToList());
+        await Exchange(await Authorize(idpToken, PublicUri, OtherAddress, FirefoxOnLinux), PublicUri, withKey: false,
+            OtherAddress, FirefoxOnLinux, deviceId: null);
 
-        public Task<UserKnownDevice?> GetByIdAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken) =>
-            Task.FromResult(_rows.Values.SingleOrDefault(r => r.UserId == userId && r.Id == deviceId));
+        var alert = _alerts.Should().ContainSingle().Subject;
+        alert.DeviceName.Should().Be("Firefox on Linux");
+        alert.IpAddress.Should().Be(OtherAddress);
+    }
 
-        public Task<bool> DeleteAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException("Not part of the OI-178 flows.");
+    [Fact]
+    public async Task TA12_AMobileAppsLibraryAtTheTokenRequest_WithTheBrowserAtAuthorize_IsKnown()
+    {
+        // A mobile app opens the sign-in page in the phone's browser and redeems the code from its
+        // own HTTP stack. Before, that stack's agent was a device the ledger had never seen.
+        const string MobileLibrary = "okhttp/4.12.0";
+        var idpToken = await SignInInteractively();
+        var interactive = _sessions.Single(s => s.ApplicationId is null);
 
-        public Task<bool> AdoptLegacySignatureAsync(
-            Guid userId, string legacyHash, string currentHash, CancellationToken cancellationToken) =>
-            Task.FromResult(false);
+        await Exchange(await Authorize(idpToken, PublicUri), PublicUri, withKey: false, BrowserAddress, MobileLibrary, deviceId: null);
 
-        public Task<bool> UpsertAsync(UserKnownDevice device, CancellationToken cancellationToken)
-        {
-            var inserted = !_rows.ContainsKey((device.UserId, device.DeviceHash));
-            _rows[(device.UserId, device.DeviceHash)] = device;
-            return Task.FromResult(inserted);
-        }
+        _alerts.Should().BeEmpty("the browser that signed in asked for the code");
+        _devices.Rows.Should().ContainSingle("no pseudo-device for the app's library joins the person's list");
+        var session = ApplicationSession();
+        session.UserAgent.Should().Be(MobileLibrary, "the session keeps its request's agent");
+        session.DeviceHash.Should().Be(interactive.DeviceHash);
     }
 }

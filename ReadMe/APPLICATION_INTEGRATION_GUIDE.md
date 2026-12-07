@@ -2719,19 +2719,28 @@ where the sign-in came from.
   of the person's own sign-in. Your server's address and user agent are not used, so it does not need
   to forward the browser's `User-Agent` or address, and anything it forwards is ignored.
 - In public mode (no client assertion), it is whoever called the token endpoint: for a BFF, your
-  server.
+  server. One exception: when that request sends no device identifier (`X-Device-Id`), the
+  new-device e-mail and the person's list of known devices name the browser that signed in and asked
+  for the code, as in confidential mode: the device of the person's own sign-in, with the `User-Agent`
+  the authorize step saw. A web application, a mobile app that opens the sign-in page in the phone's
+  browser, and a server without a key are then all recognised as the browser the person used, so the
+  token request's own HTTP library never reads as a new device. The session's address and description
+  and the sign-in history stay the token request's.
 
 Your server's renewals change only the session's "last active" time. A BFF that refreshes ahead of
 time, while the person is idle, moves it too.
 
-Two limits, in confidential mode:
+Two limits:
 - The new-device e-mail is not a defence against a stolen sign-in cookie. On this path the device is
   the person's own sign-in, so anyone holding the person's sign-in cookie who sends a browser header of
-  the same family and operating system raises no new-device e-mail.
-- The device identifier on a server-side session also counts in the lock's familiar-source check (the
-  check that lets a person through a temporary lock from a place they signed in from before) while your
-  server keeps renewing. That check reads an identifier the client supplies, and is planned for removal.
-*In code:* `Auth/Auth.Domain/Entities/AuthorizationCode.cs` (`OriginFor`), called from
+  the same family and operating system raises no new-device e-mail. This holds in confidential mode,
+  and in public mode when the token request sends no device identifier.
+- In confidential mode, the device identifier on a server-side session also counts in the lock's
+  familiar-source check (the check that lets a person through a temporary lock from a place they signed
+  in from before) while your server keeps renewing. That check reads an identifier the client supplies,
+  and is planned for removal.
+*In code:* `Auth/Auth.Domain/Entities/AuthorizationCode.cs` (`OriginFor`, and `DeviceFor` for the device
+in public mode), called from
 `Auth/Auth.Application/Features/Authentication/TokenExchange/ExchangeAuthorizationCodeCommandHandler.cs`.
 
 ### Confidential mode: bind the tokens to your server's key

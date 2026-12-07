@@ -1,3 +1,4 @@
+using System.Data;
 using Auth.Domain.Entities;
 using Auth.Domain.Interfaces.Repositories;
 using Dapper;
@@ -105,6 +106,7 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         Guid userId,
         string legacyHash,
         string currentHash,
+        DateTime firstSeenBefore,
         CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
@@ -112,12 +114,21 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // throws, and the failure surfaces far from here.
         using var transaction = connection.BeginTransaction();
 
-        var parameters = new { UserId = userId, LegacyHash = legacyHash, CurrentHash = currentHash };
+        var parameters = new DynamicParameters();
+        parameters.Add("UserId", userId);
+        parameters.Add("LegacyHash", legacyHash);
+        parameters.Add("CurrentHash", currentHash);
+        // DATETIME2, as the column is: Dapper's default DATETIME would round the cutoff.
+        parameters.Add("FirstSeenBefore", firstSeenBefore, DbType.DateTime2);
 
+        // Only a row first seen before the identifier header shipped (OI-305, rule 3).
+        // The probe, the DELETE and the UPDATE all carry the condition, so the decision
+        // and the write agree inside the transaction.
         var legacyExists = await connection.ExecuteScalarAsync<bool>(@"
             SELECT CAST(CASE WHEN EXISTS (
                 SELECT 1 FROM [dbo].[UserKnownDevices]
                 WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash
+                  AND [FirstSeenAt] < @FirstSeenBefore
             ) THEN 1 ELSE 0 END AS BIT)",
             parameters, transaction);
 
@@ -141,7 +152,8 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         {
             await connection.ExecuteAsync(@"
                 DELETE FROM [dbo].[UserKnownDevices]
-                WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash",
+                WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash
+                  AND [FirstSeenAt] < @FirstSeenBefore",
                 parameters, transaction);
         }
         else
@@ -151,7 +163,8 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
             await connection.ExecuteAsync(@"
                 UPDATE [dbo].[UserKnownDevices]
                 SET [DeviceHash] = @CurrentHash
-                WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash",
+                WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash
+                  AND [FirstSeenAt] < @FirstSeenBefore",
                 parameters, transaction);
         }
 
@@ -176,9 +189,12 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // device can race, and the loser must land as an update instead of
         // violating UQ_UserKnownDevices_UserDevice and failing the login.
         //
-        // LastAlertSentAt is written by the INSERT alone. The alert belongs to the
-        // request that discovered the device; a loser that reaches this UPDATE
-        // after the winner's insert sends nothing, so it must stamp nothing.
+        // LastAlertSentAt is written by the INSERT here, never by this UPDATE. The
+        // alert belongs to the request that discovered the device; a loser that
+        // reaches this UPDATE after the winner's insert sends nothing, so it must
+        // stamp nothing. The one other writer is StampAlertAsync, for a platform
+        // sign-in that sent no identifier (OI-305, rule 2), and it decides by its
+        // own condition.
         var updated = await connection.ExecuteAsync(@"
             UPDATE [dbo].[UserKnownDevices]
             SET [LastSeenAt] = @LastSeenAt,
@@ -229,6 +245,38 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
 
             return false;
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> StampAlertAsync(
+        Guid userId,
+        string deviceHash,
+        DateTime alertedAt,
+        DateTime floorStartsAt,
+        CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        var parameters = new DynamicParameters();
+        parameters.Add("UserId", userId);
+        parameters.Add("DeviceHash", deviceHash);
+        // DATETIME2, as the column is: the stamp is compared with later floors, and
+        // Dapper's default DATETIME would round both values.
+        parameters.Add("AlertedAt", alertedAt, DbType.DateTime2);
+        parameters.Add("FloorStartsAt", floorStartsAt, DbType.DateTime2);
+
+        // The condition is the decision. Two sign-ins of one signature that both read
+        // the floor as clear reach this statement together; the row lock serialises
+        // them, the second re-reads the row after the first commits, finds its stamp
+        // inside the floor, and changes nothing.
+        var stamped = await connection.ExecuteAsync(@"
+            UPDATE [dbo].[UserKnownDevices]
+            SET [LastAlertSentAt] = @AlertedAt
+            WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash
+              AND ([LastAlertSentAt] IS NULL OR [LastAlertSentAt] <= @FloorStartsAt)",
+            parameters);
+
+        return stamped > 0;
     }
 
     private record UserKnownDeviceDto

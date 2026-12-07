@@ -111,7 +111,8 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         Guid? twoFactorChallengeId = null,
         bool persistent = false,
         Guid? linkedIdpSessionId = null,
-        bool requiresClientAuthentication = false)
+        bool requiresClientAuthentication = false,
+        SignInDevice? device = null)
     {
         // The one place the administrator's StaySignedInMode applies (OI-165):
         // every exit that mints a session comes through here. Read only now, at
@@ -185,17 +186,30 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // as a second, unexplained sign-in.
         var parsedAgent = UserAgentParser.Parse(userAgent);
         var deviceName = parsedAgent.Describe();
-        var deviceHash = UserKnownDevice.ComputeHash(deviceId, parsedAgent.Browser, parsedAgent.Os);
+
+        // The browser the ledger and the notice tell this sign-in apart by: the
+        // request's own, unless the caller names another (OI-305, D-305-1 (b)). A
+        // public client's code exchange without an identifier is named by the browser
+        // that signed in and asked for the code, whatever runs the application. The
+        // session row's signature follows it, because that signature is the key that
+        // files the session under its device (UserSessions.DeviceHash): the device
+        // list and "forget this device" reach the session through it. The session's
+        // address, agent, identifier and label stay the request's.
+        var deviceAgent = device is null ? parsedAgent : UserAgentParser.Parse(device.Value.UserAgent);
+        var signatureId = device is null ? deviceId : device.Value.DeviceId;
+        var deviceLabel = device is null ? deviceName : deviceAgent.Describe();
+        var deviceHash = UserKnownDevice.ComputeHash(signatureId, deviceAgent.Browser, deviceAgent.Os);
 
         // What this browser's signature would have been before the client sent
         // its identifier on every request. Accounts created while verify-email
         // omitted it hold a row under exactly this value, and the ledger would
         // otherwise record the same browser a second time — with a "new device"
-        // email announcing it. Null when there is nothing to reconcile: no id
+        // email announcing it. Only rows first seen before the header shipped are
+        // adopted (OI-305, rule 3). Null when there is nothing to reconcile: no id
         // was sent, so the current signature already IS the legacy one.
-        var legacySignature = string.IsNullOrWhiteSpace(deviceId)
+        var legacySignature = string.IsNullOrWhiteSpace(signatureId)
             ? null
-            : UserKnownDevice.ComputeHash(null, parsedAgent.Browser, parsedAgent.Os);
+            : UserKnownDevice.ComputeHash(null, deviceAgent.Browser, deviceAgent.Os);
 
         // amr and auth_time for platform tokens only. An application's access token
         // never carries them (S23, AM10, D-T5 A): it stays the same across refreshes,
@@ -359,12 +373,15 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // decision of 2026-12-06). The sign-in's own instant (auth_time, read once)
         // is the alert stamp, the floor's clock and the notice's; the ledger row's
         // FirstSeenAt and LastSeenAt keep the entity's own reading of the clock.
+        // Whether this is a platform sign-in is the caller's own answer (OI-305, rule 2):
+        // the application id it passed, never re-derived from the request.
         var sighting = await TrackDeviceAsync(
-            user, deviceHash, legacySignature, deviceName, prior, now.UtcDateTime, cancellationToken);
+            user, deviceHash, legacySignature, deviceLabel, platformSignIn: applicationId is null,
+            prior, now.UtcDateTime, cancellationToken);
 
         if (sighting.AlertEligible)
         {
-            await PublishNewDeviceNoticeAsync(user, deviceName, ipAddress, now.UtcDateTime);
+            await PublishNewDeviceNoticeAsync(user, deviceLabel, ipAddress, now.UtcDateTime);
         }
 
         // Build response
@@ -507,6 +524,10 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     /// exchange) and none may fail because a notice could not be arranged.
     /// </para>
     /// </remarks>
+    /// <param name="platformSignIn">
+    /// Whether the sign-in is the platform's own (no application id): one that sent no
+    /// identifier is then a new device every time (OI-305, rule 2).
+    /// </param>
     /// <param name="prior">The account's previous sign-in, from the statement that recorded this one.</param>
     /// <param name="nowUtc">The sign-in's instant: the floor is measured from it and the stamp takes it.</param>
     internal async Task<DeviceSighting> TrackDeviceAsync(
@@ -514,6 +535,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         string deviceHash,
         string? legacySignature,
         string? deviceName,
+        bool platformSignIn,
         PriorSignIn prior,
         DateTime nowUtc,
         CancellationToken cancellationToken)
@@ -521,7 +543,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         try
         {
             return await RecordSightingAsync(
-                user, deviceHash, legacySignature, deviceName, prior, nowUtc, cancellationToken);
+                user, deviceHash, legacySignature, deviceName, platformSignIn, prior, nowUtc, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -543,14 +565,15 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         string deviceHash,
         string? legacySignature,
         string? deviceName,
+        bool platformSignIn,
         PriorSignIn prior,
         DateTime nowUtc,
         CancellationToken cancellationToken)
     {
         // Known only when the browser named itself. A signature built without its
         // identifier is the browser family and the system alone, which many people
-        // share; it can still spare the owner an email, but it identifies nothing.
-        // legacySignature is null exactly when no identifier was sent.
+        // share, so it identifies nothing. legacySignature is null exactly when no
+        // identifier was sent.
         var identified = legacySignature is not null;
 
         var known = await _knownDeviceRepository.GetAsync(user.Id, deviceHash, cancellationToken);
@@ -558,16 +581,47 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         {
             known.Touch(deviceName);
             await _knownDeviceRepository.UpsertAsync(known, cancellationToken);
-            return new DeviceSighting(
-                identified ? DeviceNovelty.Known : DeviceNovelty.New, AlertEligible: false);
+
+            if (identified)
+            {
+                return new DeviceSighting(DeviceNovelty.Known, AlertEligible: false);
+            }
+
+            // An application's sign-in (the code exchange) without an identifier keeps
+            // its silence: rule 2 is the owner's rule for the platform's own sign-in
+            // (D-199-1), the password-holder's path runs through a platform sign-in,
+            // and rule 3 closes the adoption door, so this silence protects no
+            // attacker of that path. Since D-305-1 (b) a public exchange whose code
+            // carries an identifier is named by it and never reaches here.
+            if (!platformSignIn)
+            {
+                return new DeviceSighting(DeviceNovelty.New, AlertEligible: false);
+            }
+
+            // A platform sign-in that sent no identifier is a new device, every time
+            // (OI-305, rule 2, the owner's decision D-199-1): a row under the same
+            // browser family and system, which anyone can match by sending that user
+            // agent, must never silence the notice. Same rules as a new device: alerts
+            // on, the account signed in before, outside the per-person floor. The
+            // conditional stamp decides, not the read of the floor: of two such sign-ins
+            // arriving together, only the one whose stamp lands sends the notice.
+            // Across different signatures the race stays the insert's, as before.
+            var due = await IsNoticeDueAsync(user.Id, prior, nowUtc, cancellationToken);
+            var stamped = due && await _knownDeviceRepository.StampAlertAsync(
+                user.Id, deviceHash, nowUtc,
+                nowUtc - _notificationSettings.NewDeviceAlertMinInterval, cancellationToken);
+
+            return new DeviceSighting(DeviceNovelty.New, AlertEligible: stamped);
         }
 
         // Before treating this as a browser we have never seen, check whether it
-        // is one we recorded under its pre-header signature. Only reached on a
-        // miss, so a recognised browser still costs a single lookup.
+        // is one we recorded under its pre-header signature: only a row first seen
+        // before the header shipped (OI-305, rule 3). Only reached on a miss, so a
+        // recognised browser still costs a single lookup.
         if (legacySignature is not null
             && await _knownDeviceRepository.AdoptLegacySignatureAsync(
-                user.Id, legacySignature, deviceHash, cancellationToken))
+                user.Id, legacySignature, deviceHash,
+                UserKnownDevice.IdentifierHeaderShippedAtUtc, cancellationToken))
         {
             var adopted = await _knownDeviceRepository.GetAsync(
                 user.Id, deviceHash, cancellationToken);
@@ -585,20 +639,12 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             return new DeviceSighting(DeviceNovelty.New, AlertEligible: false);
         }
 
-        // The account's very first sign-in stays quiet: it would be reporting the
-        // sign-in being performed right now, moments after registering. "First" is
-        // the database's own record of the previous sign-in, never an empty ledger:
-        // a ledger left empty by alerts that were off, or by an account older than
-        // the ledger, must not hide the next new device. An unknown reading counts
-        // as signed in before.
-        var mayAlert = _notificationSettings.NewDeviceAlertEnabled
-            && prior.HasSignedInBefore
-            && !await IsWithinAlertFloorAsync(user.Id, nowUtc, cancellationToken);
+        var mayAlert = await IsNoticeDueAsync(user.Id, prior, nowUtc, cancellationToken);
 
         // The insert decides: two concurrent sign-ins from the same new device
         // both reach here, and only the one that actually created the row is the
-        // discovery. The stamp travels with the insert alone, so LastAlertSentAt
-        // is written exactly when the notice is due.
+        // discovery. The stamp travels with the insert, so LastAlertSentAt is
+        // written exactly when the notice is due.
         var inserted = await _knownDeviceRepository.UpsertAsync(
             UserKnownDevice.Create(
                 user.Id,
@@ -609,6 +655,20 @@ public class LoginResponseBuilder : ILoginResponseBuilder
 
         return new DeviceSighting(DeviceNovelty.New, AlertEligible: mayAlert && inserted);
     }
+
+    /// <summary>
+    /// Whether a new device's notice is due, before the write that decides which request
+    /// sends it. The account's very first sign-in stays quiet: it would be reporting the
+    /// sign-in being performed right now, moments after registering. "First" is the
+    /// database's own record of the previous sign-in, never an empty ledger: a ledger left
+    /// empty by alerts that were off, or by an account older than the ledger, must not hide
+    /// the next new device. An unknown reading counts as signed in before.
+    /// </summary>
+    private async Task<bool> IsNoticeDueAsync(
+        Guid userId, PriorSignIn prior, DateTime nowUtc, CancellationToken cancellationToken) =>
+        _notificationSettings.NewDeviceAlertEnabled
+            && prior.HasSignedInBefore
+            && !await IsWithinAlertFloorAsync(userId, nowUtc, cancellationToken);
 
     /// <summary>
     /// Whether the account was told about a new device within the last
