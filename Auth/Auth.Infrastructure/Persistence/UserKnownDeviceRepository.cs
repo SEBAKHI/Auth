@@ -268,7 +268,8 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // The condition is the decision. Two sign-ins of one signature that both read
         // the floor as clear reach this statement together; the row lock serialises
         // them, the second re-reads the row after the first commits, finds its stamp
-        // inside the floor, and changes nothing.
+        // inside the floor, and changes nothing. With the floor set to zero minutes
+        // no stamp is inside it, and both write: the floor is off.
         var stamped = await connection.ExecuteAsync(@"
             UPDATE [dbo].[UserKnownDevices]
             SET [LastAlertSentAt] = @AlertedAt

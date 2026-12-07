@@ -94,8 +94,9 @@ public class UserKnownDevice : EntityBase
     /// update themselves, and an alert on every update trains the user to
     /// ignore the alert. The client-supplied device id is what makes two
     /// machines running the same browser distinguishable; without it the
-    /// signature is coarse and under-reports, which is the safer direction to
-    /// be wrong in for a notification.
+    /// signature is the browser family and system alone, which anyone can
+    /// match by sending that user agent. So it identifies nothing: a platform
+    /// sign-in without an id is a new device every time (OI-305, rule 2).
     /// </summary>
     public static string ComputeHash(string? deviceId, string? browser, string? os)
     {

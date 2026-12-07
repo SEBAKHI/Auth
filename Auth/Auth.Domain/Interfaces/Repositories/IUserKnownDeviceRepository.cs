@@ -80,7 +80,8 @@ public interface IUserKnownDeviceRepository
     /// when this call wrote the stamp: two concurrent sign-ins of one signature both
     /// reach here, the database serialises them on the row, and the second meets the
     /// first one's stamp and writes nothing. That answer, not the earlier read of the
-    /// floor, decides which of them sends the notice.
+    /// floor, decides which of them sends the notice. With the floor set to zero minutes
+    /// no stamp is inside it, so both write: the floor is off.
     /// </summary>
     /// <param name="alertedAt">The sign-in's instant, written as the stamp.</param>
     /// <param name="floorStartsAt">

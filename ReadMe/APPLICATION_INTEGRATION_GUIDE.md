@@ -2719,13 +2719,15 @@ where the sign-in came from.
   of the person's own sign-in. Your server's address and user agent are not used, so it does not need
   to forward the browser's `User-Agent` or address, and anything it forwards is ignored.
 - In public mode (no client assertion), it is whoever called the token endpoint: for a BFF, your
-  server. One exception: when that request sends no device identifier (`X-Device-Id`), the
-  new-device e-mail and the person's list of known devices name the browser that signed in and asked
-  for the code, as in confidential mode: the device of the person's own sign-in, with the `User-Agent`
-  the authorize step saw. A web application, a mobile app that opens the sign-in page in the phone's
-  browser, and a server without a key are then all recognised as the browser the person used, so the
-  token request's own HTTP library never reads as a new device. The session's address and description
-  and the sign-in history stay the token request's.
+  server. One exception: when that request sends no device identifier (`X-Device-Id`) and the
+  person's own sign-in sent one, the new-device e-mail and the person's list of known devices name
+  the browser that signed in and asked for the code, as in confidential mode: the device of the
+  person's own sign-in, with the `User-Agent` the authorize step saw. A web application, a mobile app
+  that opens the sign-in page in the phone's browser, and a server without a key are then all
+  recognised as the browser the person used, so the token request's own HTTP library never reads as
+  a new device. The session's address and description and the sign-in history stay the token
+  request's; the session is listed under that browser in the person's devices, and forgetting that
+  browser also ends it.
 
 Your server's renewals change only the session's "last active" time. A BFF that refreshes ahead of
 time, while the person is idle, moves it too.

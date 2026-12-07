@@ -623,7 +623,9 @@ public class NewDeviceAlertTests
                     bothRead.SetResult();
                 }
 
-                await bothRead.Task;
+                // Bounded: a regression where only one sign-in reads the floor goes red
+                // (the reads count below) instead of hanging the run.
+                await bothRead.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 return (DateTime?)null;
             });
         var gate = new object();
