@@ -128,6 +128,7 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
             SELECT CAST(CASE WHEN EXISTS (
                 SELECT 1 FROM [dbo].[UserKnownDevices]
                 WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash
+                  AND [FirstSeenAt] < @FirstSeenBefore
             ) THEN 1 ELSE 0 END AS BIT)",
             parameters, transaction);
 
