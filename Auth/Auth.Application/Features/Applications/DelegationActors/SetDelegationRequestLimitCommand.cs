@@ -97,12 +97,16 @@ public sealed class SetDelegationRequestLimitCommandHandler
         }
 
         // The actor's code is for the audit row only, deleted applications included (null when its
-        // row is gone). Read before the write, so a failed read stores nothing: once the limit is
-        // stored, the event is never skipped (a retry of the same value would announce nothing).
+        // row is gone). Read before the write, with the request's token: a failed or cancelled read
+        // stores nothing.
         var actor = await _applications.GetByIdIncludingDeletedAsync(request.ActorApplicationId, cancellationToken);
 
+        // From the write on, nothing is cancellable by the client: a cancelled write could be
+        // committed by the database and still throw here, leaving a stored change without its
+        // event (a retry of the same value announces nothing). Once reached, it completes and is
+        // announced.
         var change = await _grants.TrySetRequestLimitAsync(
-            target.Id, request.ActorApplicationId, limit.Value, cancellationToken);
+            target.Id, request.ActorApplicationId, limit.Value, CancellationToken.None);
         if (change is null)
         {
             return ApplicationErrors.DelegationNotOpen;

@@ -4779,7 +4779,8 @@ actor's server counts and refuses the extra requests. Details: `ReadMe/APPLICATI
   nothing else. Existing pairs keep NULL, which means no limit.
 * **Order, for each existing deployment: the DACPAC first, then the Auth API, then the console.** Every
   token exchange reads the column with the pair: an Auth API deployed before the DACPAC refuses every
-  exchange and fails the delegated-access list, and `/ready` names
+  exchange, and fails the delegated-access list, opening a pair and setting a limit (each names the
+  column), and `/ready` names
   "ApplicationDelegationGrants.RequestsPerMinutePerPerson column". The console then shows each open
   pair's limit with its **Change** button, and the audit label of
   `application.delegation.request_limit.changed`.
@@ -4788,11 +4789,14 @@ actor's server counts and refuses the extra requests. Details: `ReadMe/APPLICATI
 * **After the deploy:** a pair opened from then on starts at 60 requests per minute per person; a pair
   opened before keeps no limit until an administrator sets one on the **Delegated access** tab. A
   deployment that updates several Auth API instances one at a time: a pair opened through an instance
-  still on the previous version gets no limit (its insert does not name the column); check the tab
-  once every instance runs the new version.
+  still on the previous version gets no limit (its insert does not name the column), and a token
+  exchanged by such an instance carries no limit, for up to 5 minutes after the last such instance
+  stops; check the tab once every instance runs the new version.
 
 **Rollback:** set «No rate limit» on the rows; it reaches the actor's server at its next exchange,
-within 5 minutes. A code rollback leaves an unused column, which is harmless.
+within 5 minutes. A code rollback leaves an unused column, which is harmless. Roll the console back
+together with the Auth API: the new console on the previous Auth API shows «No rate limit» on every
+row, and its **Change** button answers 404.
 
 ---
 

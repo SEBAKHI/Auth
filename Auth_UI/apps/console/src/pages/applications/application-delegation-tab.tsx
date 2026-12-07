@@ -68,23 +68,36 @@ export const REQUESTS_PER_MINUTE_DEFAULT = 60
 
 const formatCount = (value: number) => value.toLocaleString(numberLocale())
 
+/** The characters of a count that are not ASCII, built from their code points. */
+const ARABIC_INDIC_ZERO = 0x0660
+const PERSIAN_ZERO = 0x06f0
+const ARABIC_GROUP = String.fromCharCode(0x066c)
+const SPACES = [" ", String.fromCharCode(0x00a0), String.fromCharCode(0x202f)]
+const nativeDigits = (zero: number) =>
+  new RegExp(`[${String.fromCharCode(zero)}-${String.fromCharCode(zero + 9)}]`, "g")
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
 /**
  * A count as typed in any of the console's languages, read the way the hints
- * write it: Arabic-Indic and Persian digits as Latin ones, and spaces and the
- * language's own group separator ignored ("100.000" in Turkish, "100 000" in
- * French, "۶۰" in Persian). Null when what is left is not whole digits.
+ * write it: Arabic-Indic and Persian digits as Latin ones, and either plain
+ * digits or digits grouped by threes with the language's own group separator
+ * ("100.000" in Turkish, "100 000" in French, "6,000" in English; the Arabic
+ * group separator too). Anything else is null, so a mistyped decimal ("2.5"
+ * in Turkish, "1,5" in English) is refused, never read ten times higher.
  */
 function parseCount(value: string): number | null {
   const group =
     new Intl.NumberFormat(numberLocale()).formatToParts(1000).find((part) => part.type === "group")
       ?.value ?? ","
+  // A language that groups with a space accepts any of the spaces people type.
+  const separators = /\s/.test(group) ? [group, ARABIC_GROUP, ...SPACES] : [group, ARABIC_GROUP]
+  const separator = `(?:${separators.map(escapeRegExp).join("|")})`
   const digits = value
-    .replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
-    .replace(/[\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
-    .replace(/[\s\u066c]/g, "")
-    .split(group)
-    .join("")
-  return /^\d+$/.test(digits) ? Number(digits) : null
+    .trim()
+    .replace(nativeDigits(ARABIC_INDIC_ZERO), (digit) => String(digit.charCodeAt(0) - ARABIC_INDIC_ZERO))
+    .replace(nativeDigits(PERSIAN_ZERO), (digit) => String(digit.charCodeAt(0) - PERSIAN_ZERO))
+  const plainOrGrouped = new RegExp(`^(?:\\d+|\\d{1,3}(?:${separator}\\d{3})+)$`)
+  return plainOrGrouped.test(digits) ? Number(digits.replace(/\D/g, "")) : null
 }
 
 /** The row's rate limit, or null for none (the API omits the member then). */
@@ -370,21 +383,25 @@ function RequestLimitDialog({
       )
       if (error) throw error
     },
-    onSuccess: () => {
+    // Each path reads the list again before the dialog closes, and the mutation
+    // stays pending (Save disabled) until it has: no click lands on the state
+    // from before the change, and a reopened dialog shows the stored value.
+    onSuccess: async () => {
       toast.success(t("applications.delegation.rateLimitSaved", { name }))
+      await onSaved()
       onClose()
     },
-    onError: (error) => {
+    onError: async (error) => {
       toast.error(getErrorMessage(error))
-      // Another administrator closed the pair meanwhile: this dialog can only
-      // fail again, and the list read below shows the row closed.
-      if (getErrorCodes(error).includes("Application.DelegationNotOpen")) onClose()
-    },
-    onSettled: async () => {
-      inFlight.current = false
       // The stored state, whatever this request did: another administrator may
       // have changed the limit or closed the pair meanwhile.
       await onSaved()
+      // A pair closed meanwhile: this dialog can only fail again, and the list
+      // now shows the row closed.
+      if (getErrorCodes(error).includes("Application.DelegationNotOpen")) onClose()
+    },
+    onSettled: () => {
+      inFlight.current = false
     },
   })
 

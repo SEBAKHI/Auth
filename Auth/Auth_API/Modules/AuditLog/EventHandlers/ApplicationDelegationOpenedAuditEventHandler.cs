@@ -40,6 +40,8 @@ public class ApplicationDelegationOpenedAuditEventHandler : INotificationHandler
                 applicationId: notification.TargetApplicationId,
                 entityType: "Application",
                 entityId: notification.TargetApplicationId,
+                // The rate limit the pair opened with, shown in the audit log's detail.
+                newValues: JsonSerializer.Serialize(new { requestsPerMinutePerPerson = notification.RequestsPerMinutePerPerson }),
                 additionalData: JsonSerializer.Serialize(new
                 {
                     applicationCode = notification.TargetApplicationCode,

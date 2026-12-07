@@ -147,6 +147,8 @@ public class DelegationRequestLimitTests
         var details = JsonDocument.Parse(written()!.AdditionalData!).RootElement;
         details.GetProperty("requestsPerMinutePerPerson").ValueKind.Should().Be(JsonValueKind.Number);
         details.GetProperty("requestsPerMinutePerPerson").GetInt32().Should().Be(60);
+        // What the console's audit detail shows: the limit the pair opened with, as its new value.
+        JsonDocument.Parse(written()!.NewValues!).RootElement.GetProperty("requestsPerMinutePerPerson").GetInt32().Should().Be(60);
     }
 
     // ===== T2 at the handler: setting the limit =====
@@ -177,8 +179,10 @@ public class DelegationRequestLimitTests
 
         result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
         order.Should().Equal("write", "publish");
-        _grants.Verify(r => r.TrySetRequestLimitAsync(_target.Id, _actorId, 3, cancellation.Token), Times.Once,
-            "the write takes the request's token");
+        _applications.Verify(r => r.GetByIdIncludingDeletedAsync(_actorId, cancellation.Token), Times.Once,
+            "the read before the write takes the request's token");
+        _grants.Verify(r => r.TrySetRequestLimitAsync(_target.Id, _actorId, 3, CancellationToken.None), Times.Once,
+            "once reached, the write is not cancellable by the client");
         _publisher.Verify(p => p.Publish(
             It.Is<ApplicationDelegationRequestLimitChangedEvent>(e =>
                 e.TargetApplicationId == _target.Id && e.TargetApplicationCode == "CRM"
@@ -186,6 +190,30 @@ public class DelegationRequestLimitTests
                 && e.RequestsPerMinutePerPersonBefore == 60 && e.RequestsPerMinutePerPersonAfter == 3
                 && e.TriggeredBy == _admin && e.EventId != Guid.Empty),
             CancellationToken.None), Times.Once, "the limit is stored; the client cannot cancel its audit");
+    }
+
+    [Fact]
+    public async Task Set_WhenTheClientGoesAwayAfterTheRead_TheWriteCompletes_AndIsAnnounced()
+    {
+        // The cancel lands after the actor's read and before the write. A write that honoured the
+        // request's token could be committed by the database and still throw here, leaving a
+        // stored change with no event and no audit row; this one never sees the token.
+        using var cancellation = new CancellationTokenSource();
+        _applications.Setup(r => r.GetByIdIncludingDeletedAsync(_actorId, It.IsAny<CancellationToken>()))
+            .Callback(() => cancellation.Cancel())
+            .ReturnsAsync(TestHelpers.CreateApplication(id: _actorId, code: "ASSISTANT"));
+        _grants.Setup(r => r.TrySetRequestLimitAsync(_target.Id, _actorId, 3, It.Is<CancellationToken>(token => token.CanBeCanceled)))
+            .ThrowsAsync(new OperationCanceledException());
+        _grants.Setup(r => r.TrySetRequestLimitAsync(_target.Id, _actorId, 3, CancellationToken.None))
+            .ReturnsAsync(new DelegationRequestLimitChange { Before = 60, After = 3 });
+
+        var result = await SetAsync(3, cancellationToken: cancellation.Token);
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
+        _publisher.Verify(p => p.Publish(
+            It.Is<ApplicationDelegationRequestLimitChangedEvent>(e =>
+                e.RequestsPerMinutePerPersonBefore == 60 && e.RequestsPerMinutePerPersonAfter == 3),
+            CancellationToken.None), Times.Once);
     }
 
     [Fact]
@@ -337,6 +365,25 @@ public class DelegationRequestLimitTests
         details.GetProperty("actorApplicationCode").GetString().Should().Be(changed.ActorApplicationCode, "a quote in the value cannot break the JSON");
         details.GetProperty("requestsPerMinutePerPersonBefore").ValueKind.Should().Be(JsonValueKind.Null, "no limit before");
         details.GetProperty("requestsPerMinutePerPersonAfter").GetInt32().Should().Be(3);
+        // What the console's audit detail shows: the old and new values.
+        JsonDocument.Parse(log.OldValues!).RootElement.GetProperty("requestsPerMinutePerPerson").ValueKind
+            .Should().Be(JsonValueKind.Null, "no limit before");
+        JsonDocument.Parse(log.NewValues!).RootElement.GetProperty("requestsPerMinutePerPerson").GetInt32().Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ChangedAuditHandler_ShowsAChangeFromSixtyToThree_InOldAndNewValues()
+    {
+        var (audit, written) = Audit();
+
+        await new ApplicationDelegationRequestLimitChangedAuditEventHandler(
+                audit.Object, NullLogger<ApplicationDelegationRequestLimitChangedAuditEventHandler>.Instance)
+            .Handle(new ApplicationDelegationRequestLimitChangedEvent(
+                Guid.NewGuid(), _target.Id, "CRM", _actorId, "ASSISTANT", 60, 3, _admin, DateTimeOffset.UtcNow), CancellationToken.None);
+
+        var log = written()!;
+        JsonDocument.Parse(log.OldValues!).RootElement.GetProperty("requestsPerMinutePerPerson").GetInt32().Should().Be(60);
+        JsonDocument.Parse(log.NewValues!).RootElement.GetProperty("requestsPerMinutePerPerson").GetInt32().Should().Be(3);
     }
 
     [Fact]

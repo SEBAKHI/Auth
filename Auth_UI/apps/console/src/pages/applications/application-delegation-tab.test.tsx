@@ -388,9 +388,12 @@ describe("application delegated access, rate limit", () => {
   it.each([
     ["tr", "100.000", 100000],
     ["fr", "100\u202f000", 100000],
+    ["fr", "100 000", 100000],
     ["en", "1,000", 1000],
+    ["en", "6,000", 6000],
     ["fa", "\u06f6\u06f0", 60],
     ["ar", "\u0667", 7],
+    ["ar", "\u0666\u0660", 60],
   ])("in %s, reads %s the way the hint writes numbers", async (language, typed, sent) => {
     const user = userEvent.setup()
     await i18n.changeLanguage(language)
@@ -406,6 +409,56 @@ describe("application delegated access, rate limit", () => {
 
     await waitFor(() => expect(limitPuts()).toHaveLength(1))
     expect(limitPuts()[0]?.[1]).toMatchObject({ body: { requestsPerMinutePerPerson: sent } })
+  })
+
+  it.each([
+    ["en", "1,5"],
+    ["en", "6,0"],
+    ["en", "6 0"],
+    ["tr", "2.5"],
+    ["tr", "6.0"],
+  ])("in %s, refuses %s before sending: a mistyped decimal is never read ten times higher", async (language, typed) => {
+    const user = userEvent.setup()
+    await i18n.changeLanguage(language)
+    renderTab()
+
+    const change = i18n.t("applications.delegation.changeRateLimitFor", { name: "Helper" })
+    await user.click(await screen.findByRole("button", { name: change }))
+    const dialog = await screen.findByRole("dialog")
+    const input = within(dialog).getByRole("textbox")
+    await user.clear(input)
+    await user.type(input, typed)
+    await user.click(within(dialog).getByRole("button", { name: i18n.t("common.save") }))
+
+    await waitFor(() => expect(input).toHaveAttribute("aria-invalid", "true"))
+    expect(limitPuts()).toHaveLength(0)
+  })
+
+  it("closes only after the list was read again, so reopening shows the stored value", async () => {
+    const user = userEvent.setup()
+    renderTab()
+    await user.click(await screen.findByRole("button", { name: "Change the rate limit of Helper" }))
+    const dialog = await screen.findByRole("dialog", { name: "Rate limit for Helper" })
+    const input = within(dialog).getByRole("textbox", { name: "Rate limit" })
+
+    // The list's second read is held, as a slow network would hold it.
+    let reread: (value: { data: typeof actors }) => void = () => {}
+    get.mockReturnValueOnce(new Promise((resolve) => (reread = resolve)))
+    await user.clear(input)
+    await user.type(input, "7")
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+
+    expect(screen.getByRole("dialog", { name: "Rate limit for Helper" })).toBeInTheDocument()
+    // Pending: the Save button carries its spinner and stays disabled.
+    expect(within(dialog).getByRole("button", { name: /Save/ })).toBeDisabled()
+
+    reread({ data: actors.map((row) => (row.applicationId === HELPER ? { ...row, requestsPerMinutePerPerson: 7 } : row)) })
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+    await user.click(await screen.findByRole("button", { name: "Change the rate limit of Helper" }))
+    const reopened = await screen.findByRole("dialog", { name: "Rate limit for Helper" })
+    expect(within(reopened).getByRole("textbox", { name: "Rate limit" })).toHaveValue("7")
   })
 
   it("a save that lands after its dialog was dismissed never closes the next dialog", async () => {

@@ -41,6 +41,9 @@ public class ApplicationDelegationRequestLimitChangedAuditEventHandler
                 applicationId: notification.TargetApplicationId,
                 entityType: "Application",
                 entityId: notification.TargetApplicationId,
+                // The audit log's detail shows these two; null is no limit.
+                oldValues: JsonSerializer.Serialize(new { requestsPerMinutePerPerson = notification.RequestsPerMinutePerPersonBefore }),
+                newValues: JsonSerializer.Serialize(new { requestsPerMinutePerPerson = notification.RequestsPerMinutePerPersonAfter }),
                 additionalData: JsonSerializer.Serialize(new
                 {
                     applicationCode = notification.TargetApplicationCode,
