@@ -593,7 +593,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             // and rule 3 closes the adoption door, so this silence protects no
             // attacker of that path. Since D-305-1 (b) a public exchange whose code
             // carries an identifier is named by it and never reaches here.
-            if (!platformSignIn)
+            if (!platformSignIn && identified)
             {
                 return new DeviceSighting(DeviceNovelty.New, AlertEligible: false);
             }
