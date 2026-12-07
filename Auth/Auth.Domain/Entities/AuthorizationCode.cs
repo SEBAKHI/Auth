@@ -255,7 +255,7 @@ public class AuthorizationCode : EntityBase
         clientAuthenticated
         || UserAgent is null
         || !string.IsNullOrWhiteSpace(tokenRequest.DeviceId)
-        || !string.IsNullOrWhiteSpace(DeviceId) || string.IsNullOrWhiteSpace(DeviceId)
+        || string.IsNullOrWhiteSpace(DeviceId)
             ? null
             : new SignInDevice(DeviceId, UserAgent.Length == 0 ? tokenRequest.UserAgent : UserAgent);
 
