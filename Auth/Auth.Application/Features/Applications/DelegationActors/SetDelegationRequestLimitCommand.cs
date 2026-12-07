@@ -105,7 +105,20 @@ public sealed class SetDelegationRequestLimitCommandHandler
             target.Id, request.ActorApplicationId, limit.Value, cancellationToken);
         if (change is null)
         {
-            return ApplicationErrors.DelegationNotOpen;
+            var opened = ApplicationDelegationGrant.Create(
+                target.Id, request.ActorApplicationId, request.ChangedBy, _time.GetUtcNow().UtcDateTime);
+            if (opened.IsError)
+            {
+                return opened.Errors;
+            }
+
+            await _grants.TryAddAsync(opened.Value, cancellationToken);
+            change = await _grants.TrySetRequestLimitAsync(
+                target.Id, request.ActorApplicationId, limit.Value, cancellationToken);
+            if (change is null)
+            {
+                return ApplicationErrors.DelegationNotOpen;
+            }
         }
 
         if (!change.Changed)
