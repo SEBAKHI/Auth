@@ -324,7 +324,7 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         if (delegatedRequestsPerMinute is { } limit)
         {
             // An int, not a string: the payload dictionary writes it as a JSON number.
-            _ = limit;
+            claims[JwtClaimNames.DelegatedRequestsPerMinute] = limit;
         }
 
         return claims;
