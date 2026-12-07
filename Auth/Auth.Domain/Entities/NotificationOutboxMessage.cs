@@ -11,6 +11,14 @@ namespace Auth.Domain.Entities;
 /// </summary>
 public class NotificationOutboxMessage : EntityBase
 {
+    /// <summary>
+    /// The longest recipient name the delivery log holds (<c>NotificationOutbox.RecipientName</c>,
+    /// NVARCHAR(200)). A name is first plus last name (up to 100 each, with a space between)
+    /// or, without one, the email address: longer than the column, it failed the insert, so
+    /// every email to that account failed, security notices included.
+    /// </summary>
+    public const int RecipientNameMaxLength = 200;
+
     public string NotificationTypeCode { get; private set; } = string.Empty;
     public NotificationChannelType Channel { get; private set; }
     public Guid? ApplicationId { get; private set; }
@@ -109,7 +117,7 @@ public class NotificationOutboxMessage : EntityBase
             Channel = channel,
             ApplicationId = applicationId,
             Recipient = recipient,
-            RecipientName = recipientName,
+            RecipientName = FitRecipientName(recipientName),
             RecipientUserId = recipientUserId,
             LanguageCode = languageCode,
             TemplateId = templateId,
@@ -124,5 +132,21 @@ public class NotificationOutboxMessage : EntityBase
             CreatedAt = DateTime.UtcNow,
             CreatedBy = createdBy
         };
+    }
+
+    /// <summary>
+    /// At most <see cref="RecipientNameMaxLength"/> characters of the name, never ending on
+    /// the first half of a surrogate pair: the name is a label in the delivery log, and a
+    /// shortened one must never cost the email itself.
+    /// </summary>
+    private static string? FitRecipientName(string? name)
+    {
+        if (name is null || name.Length <= RecipientNameMaxLength)
+        {
+            return name;
+        }
+
+        var cut = name[..RecipientNameMaxLength];
+        return char.IsHighSurrogate(cut[^1]) ? cut[..^1] : cut;
     }
 }
