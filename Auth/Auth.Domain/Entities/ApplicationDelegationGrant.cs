@@ -65,7 +65,7 @@ public sealed class ApplicationDelegationGrant
     /// <returns>The limit, or <see cref="ApplicationErrors.DelegationRequestLimitInvalid"/>.</returns>
     public static ErrorOr<int?> CheckRequestsPerMinutePerPerson(int? requestsPerMinutePerPerson)
     {
-        if (requestsPerMinutePerPerson is < 0 or > MaxRequestsPerMinutePerPerson)
+        if (requestsPerMinutePerPerson is < MinRequestsPerMinutePerPerson or > MaxRequestsPerMinutePerPerson)
         {
             return ApplicationErrors.DelegationRequestLimitInvalid;
         }
