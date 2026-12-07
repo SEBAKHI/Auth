@@ -622,6 +622,11 @@ export const ar: TranslationResources = {
     signInSubtitleAccounts: "سجّل الدخول إلى حسابك.",
     continueToApp: "للمتابعة إلى {{name}}.",
     securedBy: "محمي بواسطة {{name}}",
+    // S25: the attribution DB-IP's licence asks for. The two names inside
+    // the tags stay as they are in every language; only the sentence around
+    // them is translated.
+    ipDataAttribution:
+      "تستخدم هذه الخدمة <provider>IP Geolocation by DB-IP</provider> بموجب ترخيص <license>CC BY 4.0</license>.",
     loginDesignTitle: "قالب صفحة الدخول",
     or: "أو",
     registerTitle: "أنشئ حسابك",
@@ -2255,7 +2260,7 @@ export const ar: TranslationResources = {
     policyToken_loginAttemptRetentionDays:
       "مدة الاحتفاظ بسجلات محاولات تسجيل الدخول، بالأيام.",
     policyToken_outboxRetentionDays:
-      "مدة الاحتفاظ بسجلات الرسائل المرسلة، بالأيام.",
+      "مدة الاحتفاظ بنسخ الرسائل، المرسلة منها وغير المسلَّمة، بالأيام.",
     policyToken_identifierReservationDays:
       "المدة التي يظل فيها البريد المحذوف ممنوعًا من إعادة التسجيل، بالأيام.",
     policyToken_legalName: "الاسم القانوني المسجَّل للمتحكم بالبيانات.",
@@ -3173,6 +3178,20 @@ export const ar: TranslationResources = {
       databasePathHint:
         "المسار المطلق لملف MaxMind GeoLite2 بامتداد ‎.mmdb على الخادم. يسري بعد إعادة التشغيل.",
     },
+    risk: {
+      title: "مقارنة الدخول",
+      description:
+        "يقارن كل دخولٍ إلى المنصّة بعمليات الدخول الأخيرة للحساب نفسه: جهازٌ جديد، أو بلدٌ أو شبكةٌ (نظامٌ مستقلّ، ASN) جديدان، أو كلمات مرور خاطئة قبله مباشرةً، أو حسابٌ خامل منذ مدة طويلة. يُكتب الدخول غير المعتاد في سجلّ الخادم، ولا يُبلَّغ أحد ولا يُرفض شيء. يأتي البلد والشبكة من ملفات DB-IP المجانية التي تُنزَّل شهريًّا.",
+      dataDirectory: "مجلّد بيانات IP",
+      dataDirectoryHint:
+        "المجلّد على الخادم الذي يُنزَّل إليه ملفّا DB-IP كل شهر. يُضبط في ملف إعدادات الخادم لا هنا: يجب أن يستطيع الخادم الكتابة فيه، وألّا يقدّمه خادم الويب أبدًا. فارغًا: لا يُقارَن البلد ولا الشبكة.",
+      baselineDays: "نافذة الأماكن المعتادة (بالأيام)",
+      baselineDaysHint:
+        "عدد أيام عمليات الدخول الناجحة التي تحدّد بلدان الحساب وشبكاته المعتادة. لا تتجاوز مدة الاحتفاظ بسجل الدخول. الموصى به: 90.",
+      dormancyDays: "الخمول (بالأيام)",
+      dormancyDaysHint:
+        "عدد الأيام بلا دخول ولا نشاط في أي جلسة، يُعدّ الحساب بعدها خاملًا. الموصى به: 90.",
+    },
     imageStorage: {
       title: "تخزين الصور",
       description:
@@ -3323,7 +3342,7 @@ export const ar: TranslationResources = {
         "مدة الاحتفاظ بالسجل الأمني؛ وائمها مع سياسة الخصوصية لديك. الموصى به: 365.",
       outboxRetentionDays: "الاحتفاظ بالصندوق الصادر (أيام)",
       outboxRetentionDaysHint:
-        "مدة الاحتفاظ بسجل الإشعارات المسلَّمة. الموصى به: 180.",
+        "مدة الاحتفاظ بنسخ الإشعارات، المسلَّمة منها وغير المسلَّمة. الموصى به: 180.",
       auditLogRetentionDays: "الاحتفاظ بسجل التدقيق (أيام)",
       auditLogRetentionDaysHint:
         "مدة الاحتفاظ بسجل التدقيق. الحد الأدنى هو السنوات الثلاث التي تعِد بها السياسة المنشورة. الموصى به: 1095.",

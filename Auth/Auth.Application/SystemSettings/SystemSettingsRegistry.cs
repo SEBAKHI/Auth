@@ -1,3 +1,4 @@
+using Auth.Application.Configuration;
 using Auth.Domain.Constants;
 
 namespace Auth.Application.SystemSettings;
@@ -741,6 +742,27 @@ public static class SystemSettingsRegistry
                 // startup, so changing either at runtime would leave the loaded
                 // database and the configured one describing different things.
                 new SettingFieldDefinition("DatabasePath", SettingKind.String, RestartRequired: true, DefaultValue: "")
+            ]),
+
+        // S25: the comparison of each platform sign-in with the account's history. All
+        // three are hot: read per sign-in and per refresh. The folder is read-only here,
+        // as the image folder is: it describes the server's disk, and a path anyone with
+        // this permission could change would make the server download and write files
+        // wherever its process can. It is set in the settings file.
+        new SettingSectionDefinition(
+            Key: "Risk",
+            ConfigRoot: "Risk",
+            Group: SettingGroups.Security,
+            Editable: true,
+            Fields:
+            [
+                new SettingFieldDefinition("DataDirectory", SettingKind.String, ReadOnly: true, DefaultValue: ""),
+                // Never above the sign-in history's retention: the save is refused, and the
+                // value read is the smaller of the two in any case.
+                new SettingFieldDefinition("BaselineDays", SettingKind.Int,
+                    Min: RiskSettings.MinDays, Max: RiskSettings.MaxDays, DefaultValue: 90),
+                new SettingFieldDefinition("DormancyDays", SettingKind.Int,
+                    Min: RiskSettings.MinDays, Max: RiskSettings.MaxDays, DefaultValue: 90)
             ]),
 
         new SettingSectionDefinition(

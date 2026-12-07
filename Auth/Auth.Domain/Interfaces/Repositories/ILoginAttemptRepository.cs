@@ -36,7 +36,12 @@ public interface ILoginAttemptRepository
     /// the opening one.
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task ResolveTwoFactorCeremonyAsync(
+    /// <returns>
+    /// The settled row's id, so the sign-in it completed can tell its own row from the
+    /// account's history (S25, AD6); null when no open row matched (already settled, or
+    /// never opened).
+    /// </returns>
+    Task<Guid?> ResolveTwoFactorCeremonyAsync(
         Guid challengeId,
         bool succeeded,
         string? failureReason,

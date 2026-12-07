@@ -152,6 +152,19 @@ jobs:
             exit 1
           fi
 
+      # S25 (AD13): the IP data files (DB-IP's Lite databases, CC BY 4.0) are downloaded
+      # by each server into its own folder, never committed: a copy in the tree would go
+      # stale unseen, and its licence asks for an attribution wherever it is copied. The
+      # tests build their small databases in code. Compressed copies are refused too.
+      - name: Refuse committed IP data files
+        run: |
+          tracked=$(git ls-files | grep -iE '\.mmdb(\.gz)?$' || true)
+          if [ -n "$tracked" ]; then
+            echo "$tracked"
+            echo "::error::MaxMind-format database files must not be committed. Remove them from the index (git rm --cached) and let the server download its own."
+            exit 1
+          fi
+
       - name: Refuse populated crown-jewel settings values
         run: |
           # Empty strings and {{PLACEHOLDER}} values are the shipped, correct state.

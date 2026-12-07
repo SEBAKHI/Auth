@@ -89,6 +89,7 @@ public class DeviceLedgerRulesTests
             TestHelpers.CreateOptions(new SessionSettings()),
             TimeProvider.System,
             TestHelpers.BrowserSignIn(),
+            TestHelpers.ClientAddress(),
             NullLogger<LoginResponseBuilder>.Instance);
     }
 

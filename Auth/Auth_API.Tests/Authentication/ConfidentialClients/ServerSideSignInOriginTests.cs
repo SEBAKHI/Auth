@@ -176,7 +176,7 @@ public sealed class ServerSideSignInOriginTests : IDisposable
         new Mock<ICredentialRevocationService>().Object, _publisher.Object,
         TestHelpers.CreateOptions(_jwtSettings), TestHelpers.CreateOptions(_idpSettings),
         TestHelpers.CreateOptions(new NotificationSettings()), TestHelpers.CreateOptions(new SessionSettings()),
-        TimeProvider.System, TestHelpers.BrowserSignIn(), NullLogger<LoginResponseBuilder>.Instance);
+        TimeProvider.System, TestHelpers.BrowserSignIn(), TestHelpers.ClientAddress(), NullLogger<LoginResponseBuilder>.Instance);
 
     private ClientAuthenticator Authenticator() => new(
         _keys.Object, _jtis.Object, new ClientAssertionVerifier(TimeProvider.System),

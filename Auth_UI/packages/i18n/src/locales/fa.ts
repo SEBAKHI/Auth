@@ -623,6 +623,11 @@ export const fa: TranslationResources = {
     signInSubtitleAccounts: "به حساب خود وارد شوید.",
     continueToApp: "برای ادامه به {{name}}.",
     securedBy: "محافظت‌شده توسط {{name}}",
+    // S25: the attribution DB-IP's licence asks for. The two names inside
+    // the tags stay as they are in every language; only the sentence around
+    // them is translated.
+    ipDataAttribution:
+      "این سرویس از <provider>IP Geolocation by DB-IP</provider> تحت مجوز <license>CC BY 4.0</license> استفاده می‌کند.",
     loginDesignTitle: "طرح صفحهٔ ورود",
     or: "یا",
     registerTitle: "حساب خود را بسازید",
@@ -2277,7 +2282,7 @@ export const fa: TranslationResources = {
     policyToken_otpValidityMinutes: "مدت اعتبار کد تأیید حذف (دقیقه).",
     policyToken_loginAttemptRetentionDays: "مدت نگهداری سوابق تلاش ورود (روز).",
     policyToken_outboxRetentionDays:
-      "مدت نگهداری سوابق ایمیل‌های ارسال‌شده (روز).",
+      "مدت نگهداری نسخه‌های ایمیل (ارسال‌شده یا تحویل‌نشده) (روز).",
     policyToken_identifierReservationDays:
       "مدتی که ایمیل حذف‌شده از ثبت مجدد مسدود می‌ماند (روز).",
     policyToken_legalName: "نام حقوقی ثبت‌شده کنترل‌کننده داده.",
@@ -3204,6 +3209,20 @@ export const fa: TranslationResources = {
       databasePathHint:
         "مسیر مطلق فایل MaxMind GeoLite2 با پسوند ‎.mmdb روی سرور. پس از راه‌اندازی مجدد اعمال می‌شود.",
     },
+    risk: {
+      title: "مقایسهٔ ورود",
+      description:
+        "هر ورود به پلتفرم را با ورودهای اخیر خود حساب مقایسه می‌کند: دستگاه جدید، کشور یا شبکهٔ جدید (سامانهٔ خودمختار، ASN)، گذرواژه‌های نادرست درست پیش از آن، یا حسابی که مدت‌ها غیرفعال بوده است. ورود غیرعادی در گزارش سرور نوشته می‌شود؛ به کسی اطلاع داده نمی‌شود و چیزی رد نمی‌شود. کشور و شبکه از فایل‌های داده رایگان DB-IP می‌آیند که هر ماه بارگیری می‌شوند.",
+      dataDirectory: "پوشهٔ داده‌های IP",
+      dataDirectoryHint:
+        "پوشه‌ای در سرور که دو فایل DB-IP هر ماه در آن بارگیری می‌شوند. در فایل تنظیمات سرور تعیین می‌شود، نه اینجا: سرور باید بتواند در آن بنویسد و وب‌سرور هرگز نباید آن را ارائه کند. خالی: کشور و شبکه مقایسه نمی‌شوند.",
+      baselineDays: "بازهٔ مکان‌های معمول (روز)",
+      baselineDaysHint:
+        "تعداد روزهای ورودهای موفق که کشورها و شبکه‌های معمول حساب را تعیین می‌کند. حداکثر به اندازهٔ مدت نگهداری سابقهٔ ورود. پیشنهاد: ۹۰.",
+      dormancyDays: "غیرفعال بودن (روز)",
+      dormancyDaysHint:
+        "تعداد روزهای بدون ورود یا هرگونه فعالیت نشست که پس از آن حساب غیرفعال شمرده می‌شود. پیشنهاد: ۹۰.",
+    },
     imageStorage: {
       title: "ذخیره‌سازی تصاویر",
       description:
@@ -3356,7 +3375,7 @@ export const fa: TranslationResources = {
         "مدت نگهداری گزارش‌های امنیتی؛ آن را با سیاست حریم خصوصی خود هماهنگ کنید. پیشنهاد: ۳۶۵.",
       outboxRetentionDays: "نگهداری صندوق خروجی (روز)",
       outboxRetentionDaysHint:
-        "مدت نگهداری سابقه اعلان‌های تحویل‌شده. پیشنهاد: ۱۸۰.",
+        "مدت نگهداری نسخه‌های اعلان (تحویل‌شده یا تحویل‌نشده). پیشنهاد: ۱۸۰.",
       auditLogRetentionDays: "نگهداری گزارش ممیزی (روز)",
       auditLogRetentionDaysHint:
         "مدت نگهداری تاریخچه ممیزی. کف آن همان سه سالی است که سیاست منتشرشده تعهد کرده است. پیشنهاد: ۱۰۹۵.",

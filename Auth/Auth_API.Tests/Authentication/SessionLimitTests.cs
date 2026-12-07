@@ -82,6 +82,7 @@ public class SessionLimitTests
             TestHelpers.CreateOptions(session),
             TimeProvider.System,
             TestHelpers.BrowserSignIn(),
+            TestHelpers.ClientAddress(),
             new Mock<ILogger<LoginResponseBuilder>>().Object);
     }
 

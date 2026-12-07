@@ -928,6 +928,17 @@ public static class TestHelpers
         => Mock.Of<Auth.Application.Interfaces.IBrowserSignInContext>(context => context.IsBrowserSignIn == fromBrowser);
 
     /// <summary>
+    /// The request's client address as a builder reads it for the sign-in comparison (S25,
+    /// AD2): none by default, which is never compared; a test about the comparison passes the
+    /// address and where it was learned.
+    /// </summary>
+    public static Auth.Application.Interfaces.IRequestClientAddress ClientAddress(
+        string? address = null,
+        Auth.Domain.Enums.ClientAddressProvenance provenance = Auth.Domain.Enums.ClientAddressProvenance.Socket)
+        => Mock.Of<Auth.Application.Interfaces.IRequestClientAddress>(port =>
+            port.Current == new Auth.Application.Interfaces.ClientAddress(address, provenance));
+
+    /// <summary>
     /// The request's access token, issued at <paramref name="issuedAtUtc"/> (its <c>iat</c>), or
     /// one naming no time when null. For a guard whose test takes no proof inside the session, the
     /// value does not matter (REVIEW-FIXES 152 F23).

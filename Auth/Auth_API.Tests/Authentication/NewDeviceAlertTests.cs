@@ -100,6 +100,7 @@ public class NewDeviceAlertTests
             TestHelpers.CreateOptions(new SessionSettings()),
             TimeProvider.System,
             TestHelpers.BrowserSignIn(),
+            TestHelpers.ClientAddress(),
             _log);
     }
 

@@ -809,6 +809,7 @@ public class IdpSessionIdleTimelineTests
             TestHelpers.CreateOptions(new SessionSettings()),
             _clock,
             TestHelpers.BrowserSignIn(fromABrowserPage),
+            TestHelpers.ClientAddress(),
             NullLogger<LoginResponseBuilder>.Instance);
     }
 

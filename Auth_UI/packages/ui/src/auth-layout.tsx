@@ -1,5 +1,6 @@
 import * as React from "react"
 import { ShieldCheck } from "lucide-react"
+import { Trans } from "react-i18next"
 
 import { LanguageToggle } from "@authsystem/ui/common/language-toggle"
 import { ThemeToggle } from "@authsystem/ui/common/theme-toggle"
@@ -231,6 +232,8 @@ export function AuthLayout({
                 {footer}
               </div>
             ) : null}
+
+            <IpDataAttribution />
           </div>
         </main>
 
@@ -263,5 +266,51 @@ export function AuthLayout({
         </div>
       ) : null}
     </div>
+  )
+}
+
+/** DB-IP's page, which its licence asks the attribution to link to. */
+const IP_DATA_PROVIDER_URL = "https://db-ip.com"
+
+/** The licence of DB-IP's Lite data. */
+const IP_DATA_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
+
+/**
+ * The attribution the IP data's licence (CC BY 4.0) asks for wherever the data is used
+ * (S25): every page of the sign-in flow compares the sign-in's country and network, so
+ * every one of them says whose data that is. In the flow under the card, at the size and
+ * colour of the page's other fine print. The two names stay as published in every
+ * language; only the sentence around them is translated, and neither name breaks across
+ * lines (at 375px an Arabic sentence otherwise split "CC BY 4.0"). No `dir`: the browser
+ * lays the Latin names out correctly inside an Arabic sentence on its own.
+ */
+function IpDataAttribution() {
+  return (
+    <p
+      data-slot="ip-data-attribution"
+      className="mt-4 text-center text-xs text-muted-foreground"
+    >
+      <Trans
+        i18nKey="auth.ipDataAttribution"
+        components={{
+          provider: (
+            <a
+              href={IP_DATA_PROVIDER_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="whitespace-nowrap underline underline-offset-4"
+            />
+          ),
+          license: (
+            <a
+              href={IP_DATA_LICENSE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="whitespace-nowrap underline underline-offset-4"
+            />
+          ),
+        }}
+      />
+    </p>
   )
 }

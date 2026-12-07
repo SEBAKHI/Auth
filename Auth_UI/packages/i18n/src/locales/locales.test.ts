@@ -104,3 +104,18 @@ describe("translation key usage", () => {
     expect([...missing].sort()).toEqual([])
   })
 })
+
+describe("IP data attribution (S25)", () => {
+  // CC BY 4.0 asks for the attribution as published: the two names, each the
+  // text of its link, are the same in every language; only the sentence around
+  // them is translated. A translation that drops a tag drops a link.
+  it.each(Object.entries({ en, ...locales }))(
+    "%s keeps both linked names exactly as published",
+    (_, catalog) => {
+      const line = leafAt(catalog, "auth.ipDataAttribution") ?? ""
+      expect(line).toContain("<provider>IP Geolocation by DB-IP</provider>")
+      expect(line).toContain("<license>CC BY 4.0</license>")
+      expect(line.match(/<\/?[a-z]+>/g)).toHaveLength(4)
+    }
+  )
+})

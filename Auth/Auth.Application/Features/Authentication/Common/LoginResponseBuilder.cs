@@ -43,6 +43,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     private readonly SessionSettings _sessionSettings;
     private readonly TimeProvider _timeProvider;
     private readonly IBrowserSignInContext _browserSignIn;
+    private readonly IRequestClientAddress _requestClientAddress;
     private readonly ILogger<LoginResponseBuilder> _logger;
 
     /// <summary>
@@ -71,6 +72,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         IOptionsSnapshot<SessionSettings> sessionSettings,
         TimeProvider timeProvider,
         IBrowserSignInContext browserSignIn,
+        IRequestClientAddress requestClientAddress,
         ILogger<LoginResponseBuilder> logger)
     {
         _tokenClaimsResolver = tokenClaimsResolver;
@@ -92,6 +94,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         _sessionSettings = sessionSettings.Value;
         _timeProvider = timeProvider;
         _browserSignIn = browserSignIn;
+        _requestClientAddress = requestClientAddress;
         _logger = logger;
     }
 
@@ -352,8 +355,9 @@ public class LoginResponseBuilder : ILoginResponseBuilder
 
         // The agent is recorded so the user's own sign-in history can name the
         // client. It used to be dropped here, which left every successful entry
-        // in that history describing nothing.
-        await RecordOutcomeAsync(
+        // in that history describing nothing. Its id is this sign-in's own row, which
+        // the comparison below must never count as the account's history.
+        var currentAttemptId = await RecordOutcomeAsync(
             user, ipAddress, userAgent, applicationId, twoFactorChallengeId,
             succeeded: true,
             failureReason: null,
@@ -382,6 +386,17 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         if (sighting.AlertEligible)
         {
             await PublishNewDeviceNoticeAsync(user, deviceLabel, ipAddress, now.UtcDateTime);
+        }
+
+        // The comparison with the account's history (S25, AD1, AD10): a platform sign-in
+        // only, whatever the caller does with the IdP session. The code exchange is an
+        // application's sign-in and is never compared; it keeps its device step and notice
+        // above (D-S25-2 (a)). Last, once every row and the notice are done, so nothing the
+        // comparison does can delay or undo them.
+        if (applicationId is null)
+        {
+            await PublishSignInSucceededAsync(
+                user, ipAddress, sighting.Novelty, prior, currentAttemptId, sessionId, now);
         }
 
         // Build response
@@ -475,7 +490,11 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     /// through this method so the two branches cannot drift into disagreeing
     /// about how many rows a single sign-in produces.
     /// </summary>
-    private async Task RecordOutcomeAsync(
+    /// <returns>
+    /// The row's id (S25, AD6): the new row's own, or the settled ceremony's; null when
+    /// no open ceremony row was found to settle.
+    /// </returns>
+    private async Task<Guid?> RecordOutcomeAsync(
         User user,
         string? ipAddress,
         string? userAgent,
@@ -487,9 +506,8 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     {
         if (twoFactorChallengeId.HasValue)
         {
-            await _loginAttemptRepository.ResolveTwoFactorCeremonyAsync(
+            return await _loginAttemptRepository.ResolveTwoFactorCeremonyAsync(
                 twoFactorChallengeId.Value, succeeded, failureReason, ipAddress, userAgent, cancellationToken);
-            return;
         }
 
         var attempt = succeeded
@@ -498,6 +516,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                 user.Email, failureReason!, ipAddress, userAgent, user.Id, applicationId: applicationId);
 
         await _loginAttemptRepository.CreateAsync(attempt, cancellationToken);
+        return attempt.Id;
     }
 
     /// <summary>
@@ -709,6 +728,52 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         {
             _logger.LogWarning(ex,
                 "Failed to publish the new-device notice for user {UserId}", user.Id);
+        }
+    }
+
+    /// <summary>
+    /// Publishes the platform sign-in for its comparison with the account's history (S25,
+    /// AD10), after every row and the new-device notice. Not cancellable by the caller, for
+    /// the same reason as the notice. The handler is the isolation boundary and bounds its
+    /// own time; this guard only meets a fault in dispatch itself, and the sign-in stands.
+    /// </summary>
+    /// <remarks>
+    /// The address the caller passed is compared only when it is the address the gateway
+    /// stated for this request: a caller that passes another one gets
+    /// <see cref="ClientAddressProvenance.Socket"/>, and its address is never compared.
+    /// </remarks>
+    private async Task PublishSignInSucceededAsync(
+        User user,
+        string? ipAddress,
+        DeviceNovelty novelty,
+        PriorSignIn prior,
+        Guid? currentAttemptId,
+        Guid sessionId,
+        DateTimeOffset signedInAt)
+    {
+        try
+        {
+            await _publisher.Publish(
+                new SignInSucceededEvent(
+                    EventId: Guid.NewGuid(),
+                    UserId: user.Id,
+                    Novelty: novelty,
+                    IpAddress: ipAddress,
+                    Provenance: _requestClientAddress.Current.ProvenanceOf(ipAddress),
+                    SignInAt: signedInAt.UtcDateTime,
+                    SessionId: sessionId,
+                    CurrentAttemptId: currentAttemptId,
+                    PriorSignInKnown: prior.IsKnown,
+                    PriorLastLoginUtc: prior.LastLoginUtc,
+                    AccountCreatedAt: user.CreatedAt,
+                    TriggeredBy: user.Id,
+                    OccurredAt: signedInAt),
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to publish the sign-in for its comparison with the history of user {UserId}", user.Id);
         }
     }
 }

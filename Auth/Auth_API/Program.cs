@@ -140,6 +140,8 @@ builder.Services.AddOptions<EmailSettings>()
     .ValidateOnStart();
 builder.Services.Configure<NotificationSettings>(builder.Configuration.GetSection(NotificationSettings.SectionName));
 builder.Services.Configure<GeoIpSettings>(builder.Configuration.GetSection(GeoIpSettings.SectionName));
+// S25: read per sign-in and per refresh (IOptionsMonitor), so every value is hot.
+builder.Services.Configure<RiskSettings>(builder.Configuration.GetSection(RiskSettings.SectionName));
 builder.Services.Configure<ExternalAuthSettings>(builder.Configuration.GetSection(ExternalAuthSettings.SectionName));
 // S13: the bot check. Every field is read per request (IOptionsMonitor), so the console's
 // changes apply without a restart; the secret reaches configuration from the encrypted secrets
@@ -638,6 +640,39 @@ builder.Services.AddScoped<IUserKnownDeviceRepository, UserKnownDeviceRepository
 // Singleton: the GeoLite2 reader memory-maps its file once and is thread-safe
 // for reads, so opening it per request would only add I/O to the sign-in path.
 builder.Services.AddSingleton<IGeoIpLookup, GeoIpLookup>();
+// S25 PR B: the comparison of each platform sign-in with the account's history (AD5, AD10).
+// The reads are scoped like every repository; the IP data is one in-memory pair per process,
+// loaded and refreshed in the background (never on a sign-in, ARR-0804); the rules are pure.
+builder.Services.AddScoped<ISignInRiskReadRepository, SignInRiskReadRepository>();
+builder.Services.AddSingleton<Auth.Infrastructure.IpIntelligence.DbIpIntelligence>();
+builder.Services.AddSingleton<IIpIntelligence>(sp => sp.GetRequiredService<Auth.Infrastructure.IpIntelligence.DbIpIntelligence>());
+builder.Services.AddSingleton<Auth.Application.Features.Authentication.SignInRisk.IRiskSignalRule, Auth.Application.Features.Authentication.SignInRisk.NewDeviceRiskRule>();
+builder.Services.AddSingleton<Auth.Application.Features.Authentication.SignInRisk.IRiskSignalRule, Auth.Application.Features.Authentication.SignInRisk.NewCountryRiskRule>();
+builder.Services.AddSingleton<Auth.Application.Features.Authentication.SignInRisk.IRiskSignalRule, Auth.Application.Features.Authentication.SignInRisk.NewNetworkRiskRule>();
+builder.Services.AddSingleton<Auth.Application.Features.Authentication.SignInRisk.IRiskSignalRule, Auth.Application.Features.Authentication.SignInRisk.AfterFailuresRiskRule>();
+builder.Services.AddSingleton<Auth.Application.Features.Authentication.SignInRisk.IRiskSignalRule, Auth.Application.Features.Authentication.SignInRisk.DormantRiskRule>();
+builder.Services.AddSingleton<Auth.Application.Features.Authentication.SignInRisk.ISignInRiskEvaluator, Auth.Application.Features.Authentication.SignInRisk.SignInRiskEvaluator>();
+// The monthly download of DB-IP's two Lite files (AD13): a fixed host, one budget per file,
+// one retry written by hand. No redirect is followed, no cookie kept, and the handler
+// decompresses nothing: the client reads the gzip itself, so its size is bounded.
+builder.Services.AddHttpClient<Auth.Infrastructure.IpIntelligence.IpDataDownloadClient>(client =>
+{
+    client.Timeout = Auth.Infrastructure.IpIntelligence.IpDataDownloadClient.Budget + TimeSpan.FromSeconds(5);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("AuthSystem-IpData/1.0");
+})
+// Held by a singleton (the refresher), so the factory never rotates its handler: a pooled
+// connection lives at most two minutes instead, and the host is resolved again after that.
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    AllowAutoRedirect = false,
+    UseCookies = false,
+    AutomaticDecompression = System.Net.DecompressionMethods.None,
+    PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+})
+// The address is fixed and public; the factory's own lines would only repeat it every cycle.
+.RemoveAllLoggers();
+builder.Services.AddSingleton<Auth.Infrastructure.IpIntelligence.IpDataRefresher>();
+builder.Services.AddHostedService<Auth.Infrastructure.IpIntelligence.IpDataRefreshService>();
 builder.Services.AddScoped<IApplicationRepository, ApplicationRepository>();
 // The single authority on "may this user sign in to this application?", asked by
 // the authorize, token-exchange and refresh paths alike.
@@ -989,6 +1024,8 @@ builder.Services.AddSingleton<ISecurityPostureContributor, RetentionBoundsPostur
 builder.Services.AddSingleton<ISecurityPostureContributor, GoogleSignInPostureContributor>();
 // S13: the bot check's mode, keys, reachability, pass rate and token-missing share.
 builder.Services.AddSingleton<ISecurityPostureContributor, BotDefensePostureContributor>();
+// S25: the IP data behind the sign-in comparison: the loaded pair, or why none is usable.
+builder.Services.AddSingleton<ISecurityPostureContributor, RiskPostureContributor>();
 builder.Services.AddHostedService<SecurityPostureCheck>();
 
 // External Authentication
@@ -1105,6 +1142,8 @@ builder.Services.AddScoped<IIdpSessionIdleLimitChange, IdpSessionIdleLimitChange
 builder.Services.AddScoped<IPasskeyRpIdChange, PasskeyRpIdChange>();
 // Whether a sign-in came from a browser page: only then is it tied to its IAM session.
 builder.Services.AddScoped<IBrowserSignInContext, RequestOriginBrowserSignInContext>();
+// S25 (AD2): the request's client address and where it was learned, for the sign-in comparison.
+builder.Services.AddScoped<IRequestClientAddress, RequestClientAddress>();
 builder.Services.AddScoped<IAccountLockout, AccountLockout>();
 // S13 (D7): the one place a password reset link is issued, for the anonymous request and the
 // two signed-in ones.

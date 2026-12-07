@@ -436,3 +436,8 @@ nul
 /Auth/Auth_API/secrets/dp-cert.pfx
 /Auth/Auth_API/web.config
 /Auth/API_Gateway/web.config
+
+# S25: the IP data files (DB-IP Lite, MaxMind format) are downloaded by each server
+# into its own folder, never committed. CI refuses a tracked one as well.
+*.mmdb
+*.mmdb.gz

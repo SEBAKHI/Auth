@@ -1,0 +1,96 @@
+using System.Net;
+using Auth.Application.Configuration;
+using Auth.Application.Interfaces;
+using MaxMind.GeoIP2;
+using Microsoft.Extensions.Options;
+
+namespace Auth.Infrastructure.IpIntelligence;
+
+/// <summary>
+/// The country and network of an address from DB-IP's Lite databases, held in memory (S25,
+/// AD4). One instance per process; the refresher installs each newly loaded pair.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A lookup reads the installed state once and answers from that one pair, so a swap in
+/// the middle of it cannot mix two months. It never opens a file, never waits for a load and
+/// never calls out (ARR-0804): with nothing installed yet, or the folder changed and not yet
+/// reloaded, it answers unknown.
+/// </para>
+/// <para>
+/// Unknown, too: no folder configured (emptying it drops the data at the next lookup, before
+/// the background notices), a database older than <see cref="IpDataFiles.MaxAge"/>, an
+/// address the database does not hold, and any fault of the reader.
+/// </para>
+/// </remarks>
+public sealed class DbIpIntelligence : IIpIntelligence
+{
+    private readonly IOptionsMonitor<RiskSettings> _settings;
+    private readonly TimeProvider _timeProvider;
+    private IpDataState _state = IpDataState.Pending;
+
+    public DbIpIntelligence(IOptionsMonitor<RiskSettings> settings, TimeProvider timeProvider)
+    {
+        _settings = settings;
+        _timeProvider = timeProvider;
+    }
+
+    /// <summary>What is installed now.</summary>
+    public IpDataState State => Volatile.Read(ref _state);
+
+    /// <summary>Replaces what is installed, in one reference write.</summary>
+    public void Install(IpDataState state) => Volatile.Write(ref _state, state);
+
+    /// <inheritdoc />
+    public IpFacts Lookup(IPAddress address)
+    {
+        var state = State;
+        if (state.Pair is not { } pair || !ServesConfiguredFolder(pair))
+        {
+            return IpFacts.Unknown;
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var country = now - pair.CountryBuiltAt <= IpDataFiles.MaxAge ? CountryOf(pair.Country, address) : null;
+        var network = now - pair.AsnBuiltAt <= IpDataFiles.MaxAge ? NetworkOf(pair.Asn, address) : null;
+        return new IpFacts(country, network);
+    }
+
+    private bool ServesConfiguredFolder(IpDataPair pair)
+    {
+        var configured = _settings.CurrentValue.DataDirectory?.Trim();
+        return !string.IsNullOrEmpty(configured) && SameFolder(pair.Directory, configured);
+    }
+
+    /// <summary>Whether two folder settings name the same folder, as Windows compares them.</summary>
+    public static bool SameFolder(string a, string b) =>
+        string.Equals(
+            Path.TrimEndingDirectorySeparator(a.Trim()),
+            Path.TrimEndingDirectorySeparator(b.Trim()),
+            StringComparison.OrdinalIgnoreCase);
+
+    private static string? CountryOf(DatabaseReader reader, IPAddress address)
+    {
+        try
+        {
+            return reader.TryCountry(address, out var response) ? response?.Country?.IsoCode : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // An IPv6 address in a database without IPv6, a damaged record: nothing known.
+            return null;
+        }
+    }
+
+    private static long? NetworkOf(DatabaseReader reader, IPAddress address)
+    {
+        try
+        {
+            return reader.TryAsn(address, out var response) ? response?.AutonomousSystemNumber : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+}

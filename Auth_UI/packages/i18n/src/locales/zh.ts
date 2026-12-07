@@ -616,6 +616,11 @@ export const zh: TranslationResources = {
     signInSubtitleAccounts: "登录您的账户。",
     continueToApp: "继续前往 {{name}}。",
     securedBy: "由 {{name}} 保障安全",
+    // S25: the attribution DB-IP's licence asks for. The two names inside
+    // the tags stay as they are in every language; only the sentence around
+    // them is translated.
+    ipDataAttribution:
+      "本服务依据 <license>CC BY 4.0</license> 许可使用 <provider>IP Geolocation by DB-IP</provider>。",
     loginDesignTitle: "登录页设计",
     or: "或",
     registerTitle: "创建您的账户",
@@ -2176,7 +2181,7 @@ export const zh: TranslationResources = {
     policyToken_graceDays: "删除生效前的恢复期（天）。",
     policyToken_otpValidityMinutes: "删除验证码的有效期（分钟）。",
     policyToken_loginAttemptRetentionDays: "登录尝试记录的保存期（天）。",
-    policyToken_outboxRetentionDays: "已发送邮件记录的保存期（天）。",
+    policyToken_outboxRetentionDays: "邮件副本（已发送或未投递）的保存期（天）。",
     policyToken_identifierReservationDays:
       "已删除邮箱禁止重新注册的时长（天）。",
     policyToken_legalName: "数据控制者的注册法律名称。",
@@ -3067,6 +3072,20 @@ export const zh: TranslationResources = {
       databasePathHint:
         "服务器上 MaxMind GeoLite2 .mmdb 文件的绝对路径。重启后生效。",
     },
+    risk: {
+      title: "登录比对",
+      description:
+        "将每次登录平台与该账户近期的登录进行比对：新设备、新国家或新网络（自治系统，ASN）、登录前刚出现的错误密码，或长期未活动的账户。异常登录会写入服务器日志；不会通知任何人，也不会拒绝任何操作。国家和网络信息来自每月下载的 DB-IP 免费数据文件。",
+      dataDirectory: "IP 数据文件夹",
+      dataDirectoryHint:
+        "服务器上每月下载两个 DB-IP 文件的文件夹。在服务器的设置文件中设置，而不是在这里：服务器必须能写入该文件夹，且 Web 服务器绝不能对外提供它。留空：不比对国家和网络。",
+      baselineDays: "常用地点窗口（天）",
+      baselineDaysHint:
+        "用于确定账户常用国家和网络的成功登录天数。不超过登录记录的保留期。推荐：90。",
+      dormancyDays: "休眠（天）",
+      dormancyDaysHint:
+        "没有登录也没有任何会话活动的天数，超过后账户被视为休眠。推荐：90。",
+    },
     imageStorage: {
       title: "图片存储",
       description:
@@ -3200,7 +3219,7 @@ export const zh: TranslationResources = {
       loginAttemptRetentionDaysHint:
         "安全日志的保留时长；请与您的隐私政策保持一致。推荐：365。",
       outboxRetentionDays: "发件箱保留（天）",
-      outboxRetentionDaysHint: "已投递通知日志的保留时长。推荐：180。",
+      outboxRetentionDaysHint: "通知副本（已投递或未投递）的保留时长。推荐：180。",
       auditLogRetentionDays: "审计日志保留（天）",
       auditLogRetentionDaysHint:
         "审计历史的保留时长。下限为已发布隐私政策承诺的三年。推荐：1095。",

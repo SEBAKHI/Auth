@@ -633,6 +633,11 @@ export const fr: TranslationResources = {
     signInSubtitleAccounts: "Connectez-vous à votre compte.",
     continueToApp: "Continuer vers {{name}}.",
     securedBy: "Sécurisé par {{name}}",
+    // S25: the attribution DB-IP's licence asks for. The two names inside
+    // the tags stay as they are in every language; only the sentence around
+    // them is translated.
+    ipDataAttribution:
+      "Ce service utilise <provider>IP Geolocation by DB-IP</provider> sous licence <license>CC BY 4.0</license>.",
     loginDesignTitle: "Modèle de page de connexion",
     or: "ou",
     registerTitle: "Créez votre compte",
@@ -2331,7 +2336,7 @@ export const fr: TranslationResources = {
     policyToken_loginAttemptRetentionDays:
       "Durée de conservation des tentatives de connexion, en jours.",
     policyToken_outboxRetentionDays:
-      "Durée de conservation des e-mails envoyés, en jours.",
+      "Durée de conservation des copies d'e-mails, envoyés ou non distribués, en jours.",
     policyToken_identifierReservationDays:
       "Durée pendant laquelle un e-mail supprimé reste bloqué au réenregistrement, en jours.",
     policyToken_legalName: "Dénomination sociale du responsable du traitement.",
@@ -3289,6 +3294,20 @@ export const fr: TranslationResources = {
       databasePathHint:
         "Chemin absolu du fichier MaxMind GeoLite2 .mmdb sur le serveur. Prend effet après un redémarrage.",
     },
+    risk: {
+      title: "Comparaison des connexions",
+      description:
+        "Compare chaque connexion à la plateforme avec les connexions récentes du compte : un nouvel appareil, un nouveau pays ou réseau (système autonome, ASN), des mots de passe erronés juste avant, ou un compte inactif depuis longtemps. Une connexion inhabituelle est écrite dans le journal du serveur ; personne n'est averti et rien n'est refusé. Le pays et le réseau proviennent des fichiers de données gratuits de DB-IP, téléchargés chaque mois.",
+      dataDirectory: "Dossier des données IP",
+      dataDirectoryHint:
+        "Dossier du serveur où les deux fichiers DB-IP sont téléchargés chaque mois. Défini dans le fichier de configuration du serveur, pas ici : le serveur doit pouvoir y écrire et le serveur web ne doit jamais le servir. Vide : pays et réseaux ne sont pas comparés.",
+      baselineDays: "Fenêtre des lieux habituels (jours)",
+      baselineDaysHint:
+        "Nombre de jours de connexions réussies qui définissent les pays et réseaux habituels du compte. Au plus la durée de conservation de l'historique de connexion. Recommandé : 90.",
+      dormancyDays: "Inactivité (jours)",
+      dormancyDaysHint:
+        "Nombre de jours sans connexion ni activité de session après lequel le compte est considéré comme inactif. Recommandé : 90.",
+    },
     imageStorage: {
       title: "Stockage des images",
       description:
@@ -3446,7 +3465,7 @@ export const fr: TranslationResources = {
         "Conservation des journaux de sécurité ; alignez-la sur votre politique de confidentialité. Recommandé : 365.",
       outboxRetentionDays: "Conservation de la boîte d'envoi (jours)",
       outboxRetentionDaysHint:
-        "Conservation du journal des notifications livrées. Recommandé : 180.",
+        "Conservation des copies de notifications, livrées ou non. Recommandé : 180.",
       auditLogRetentionDays: "Conservation du journal d'audit (jours)",
       auditLogRetentionDaysHint:
         "Conservation de l'historique d'audit. Le minimum correspond aux trois ans promis par la politique publiée. Recommandé : 1095.",
