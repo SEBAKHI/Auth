@@ -1121,6 +1121,12 @@
   <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
     <value>این برنامه ورود اخیر را الزامی می‌کند، بنابراین تا وقتی مدت احراز هویت مجدد (re-authentication window) آن تنظیم شده است، نمی‌توان آن را برای دسترسی واگذارشده (delegated access) باز کرد.</value>
   </data>
+  <data name="Application.DelegationNotOpen" xml:space="preserve">
+    <value>این برنامه برای برنامهٔ عامل باز نیست، پس محدودیت درخواستی (rate limit) برای تغییر ندارد. ابتدا آن را باز کنید.</value>
+  </data>
+  <data name="Application.DelegationRequestLimitInvalid" xml:space="preserve">
+    <value>محدودیت درخواست (rate limit) باید عددی صحیح از درخواست‌ها در دقیقه، از 1 تا 100,000، باشد، یا برای نبود محدودیت خالی بماند.</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>آدرس URL نباید بیش از ۵۰۰ کاراکتر باشد.</value>
   </data>

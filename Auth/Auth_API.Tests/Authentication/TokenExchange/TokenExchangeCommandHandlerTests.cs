@@ -9,6 +9,7 @@ using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Domain.ValueObjects;
 using Auth_API.Common.Authentication;
 using Auth_API.Tests.Authentication.OidcUserInfo;
@@ -33,6 +34,9 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     private const string ActorCode = "MCP";
     private const string TargetCode = "CRM";
     private const string Assertion = "assertion.header.signature";
+
+    /// <summary>The rate limit of the pair the fixture opens (OI-309): the limit a pair opens with.</summary>
+    private const int PairLimit = ApplicationDelegationGrant.DefaultRequestsPerMinutePerPerson;
 
     private readonly UserInfoTokens _tokens = new();
     private readonly Mock<IClientAuthenticator> _authenticator = new();
@@ -69,7 +73,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _users.Setup(r => r.GetByIdAsync(_user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_user);
         _applications.Setup(r => r.GetByCodeAsync(TargetCode, It.IsAny<CancellationToken>())).ReturnsAsync(_target);
         _applications.Setup(r => r.GetByCodeAsync(ActorCode, It.IsAny<CancellationToken>())).ReturnsAsync(_actor);
-        _pairs.Setup(r => r.ExistsAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _pairs.Setup(r => r.FindOpenPairAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPair());
         // The person agreed on the consent page (OI-293 P5), through some program address of the actor.
         _consents.Setup(r => r.ExistsForAnyOriginAsync(_user.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _access.Setup(r => r.IsUserEntitledAsync(_user.Id, _target.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
@@ -86,6 +90,9 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     }
 
     public void Dispose() => _tokens.Dispose();
+
+    /// <summary>An open pair as step 11 reads it, with <paramref name="limit"/>.</summary>
+    private static DelegationPairRow OpenPair(int? limit = PairLimit) => new() { RequestsPerMinutePerPerson = limit };
 
     private TokenExchangeCommandHandler Handler(JwtSettings? savedJwtSettings = null) => new(
         _authenticator.Object,
@@ -116,7 +123,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     private string ExchangedSubjectToken() =>
         _tokens.Service.GenerateDelegatedAccessToken(
             _user, new TokenClaims(["mcp-user"], ["mcp:use"], [], null), _session.Id, ActorCode, "openid", "OTHER",
-            DateTime.UtcNow.AddMinutes(5));
+            DateTime.UtcNow.AddMinutes(5), requestsPerMinutePerPerson: null);
 
     /// <summary>A subject token of the actor with only <paramref name="left"/> to live.</summary>
     private string SubjectTokenEndingIn(TimeSpan left) =>
@@ -289,6 +296,62 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         _log.Lines.Should().NotBeEmpty();
         _log.Lines.Should().NotContain(line => line.Contains(subjectToken) || line.Contains(Assertion) || line.Contains(issued.AccessToken));
         _log.Lines.Should().NotContain(line => line.Contains("UNKNOWN"), "the audience as sent is attacker-chosen text");
+    }
+
+    // ===== OI-309: the pair's rate limit rides in the issued token =====
+
+    [Theory]
+    [InlineData(PairLimit)]
+    [InlineData(1)]
+    [InlineData(100_000)]
+    public async Task Handle_WithAPairThatHasARateLimit_TheTokenCarriesIt_AsATopLevelJsonNumber(int limit)
+    {
+        _pairs.Setup(r => r.FindOpenPairAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPair(limit));
+
+        var result = await Exchange();
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
+        var payload = Payload(result.Value.AccessToken);
+        var claim = payload.GetProperty("delegated_requests_per_minute");
+        claim.ValueKind.Should().Be(JsonValueKind.Number, "a JSON number, never a string");
+        claim.GetRawText().Should().Be(limit.ToString(System.Globalization.CultureInfo.InvariantCulture), "an integer, as written");
+        JwtClaimNames.DelegatedRequestsPerMinute.Should().Be("delegated_requests_per_minute");
+        payload.GetProperty("act").EnumerateObject().Select(member => member.Name).Should().Equal(["sub"],
+            "RFC 8693 §4.1 keeps act for the actor's identity; the limit is top-level");
+        var validated = await UserInfoTokens.ValidateAsync(result.Value.AccessToken, _tokens.UserInfoParameters);
+        validated.IsValid.Should().BeTrue("the target application reads nothing new and still accepts the token");
+    }
+
+    [Fact]
+    public async Task Handle_WithAPairWithoutARateLimit_TheTokenHasNoClaim()
+    {
+        _pairs.Setup(r => r.FindOpenPairAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPair(null));
+
+        var result = await Exchange();
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
+        Payload(result.Value.AccessToken).TryGetProperty(JwtClaimNames.DelegatedRequestsPerMinute, out _)
+            .Should().BeFalse("absent means no limit, never a null or a zero");
+    }
+
+    [Fact]
+    public void ATokenNotFromTheExchange_NeverCarriesTheRateLimit()
+    {
+        // GenerateAccessToken has no way to write it: every sign-in, refresh and platform token.
+        Payload(SubjectToken()).TryGetProperty(JwtClaimNames.DelegatedRequestsPerMinute, out _).Should().BeFalse();
+        Payload(_tokens.Service.GenerateAccessToken(_user, ["p"], ["r"], AccessTokenAuthentication.Unrecorded))
+            .TryGetProperty(JwtClaimNames.DelegatedRequestsPerMinute, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_Step11_ReadsThePairAndItsLimit_InOneRead_AndNeverAsksWhetherItExists()
+    {
+        var result = await Exchange();
+
+        result.IsError.Should().BeFalse(result.IsError ? result.FirstError.Code : null);
+        _pairs.Verify(r => r.FindOpenPairAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _pairs.Verify(r => r.ExistsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
+            "the opening and its limit come from one statement, not a check and a second read");
     }
 
     // ===== Step 2: the client =====
@@ -522,7 +585,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         IssuedNothing(await Exchange(), AuthErrors.DelegationConsentRequired);
         _applications.Verify(r => r.GetByCodeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
             "the refusal comes before step 10, so it tells nothing about which applications exist");
-        _pairs.Verify(r => r.ExistsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _pairs.Verify(r => r.FindOpenPairAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         _access.Verify(r => r.IsUserEntitledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         _log.Lines.Should().Contain(line => line.Contains(AuthErrors.DelegationConsentRequired.Code)
             && line.Contains(_user.Id.ToString()) && line.Contains(_actor.Id.ToString()));
@@ -587,11 +650,11 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     public async Task Handle_WithTheActorAsItsOwnTarget_IsInvalidTarget()
     {
         // Open to itself and the person entitled to it, so only the actor check can refuse it.
-        _pairs.Setup(r => r.ExistsAsync(_actor.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _pairs.Setup(r => r.FindOpenPairAsync(_actor.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPair());
         _access.Setup(r => r.IsUserEntitledAsync(_user.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         IssuedNothing(await Exchange(Command(SubjectToken(), audience: ActorCode)), AuthErrors.InvalidTarget);
-        _pairs.Verify(r => r.ExistsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
+        _pairs.Verify(r => r.FindOpenPairAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
             "the actor is refused as its own target before any pair is read");
     }
 
@@ -602,7 +665,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         // the grant never mints a token the platform's own API would take.
         var platform = TestHelpers.CreateApplication(code: UserInfoTokens.CodeShapedPlatformAudience.ToUpperInvariant());
         _applications.Setup(r => r.GetByCodeAsync(platform.Code, It.IsAny<CancellationToken>())).ReturnsAsync(platform);
-        _pairs.Setup(r => r.ExistsAsync(platform.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _pairs.Setup(r => r.FindOpenPairAsync(platform.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPair());
         _access.Setup(r => r.IsUserEntitledAsync(_user.Id, platform.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         IssuedNothing(await Exchange(Command(SubjectToken(), audience: platform.Code)), AuthErrors.InvalidTarget);
@@ -615,7 +678,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         // validates, and the token service still mints, with the running one.
         var platform = TestHelpers.CreateApplication(code: UserInfoTokens.CodeShapedPlatformAudience.ToUpperInvariant());
         _applications.Setup(r => r.GetByCodeAsync(platform.Code, It.IsAny<CancellationToken>())).ReturnsAsync(platform);
-        _pairs.Setup(r => r.ExistsAsync(platform.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _pairs.Setup(r => r.FindOpenPairAsync(platform.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPair());
         _access.Setup(r => r.IsUserEntitledAsync(_user.Id, platform.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var saved = new JwtSettings { Issuer = _tokens.Settings.Issuer, Audience = "renamed-api" };
 
@@ -632,7 +695,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         // (REVIEW 194 F1).
         var target = TestHelpers.CreateApplication(code: "CRM-API");
         _applications.Setup(r => r.GetByCodeAsync(target.Code, It.IsAny<CancellationToken>())).ReturnsAsync(target);
-        _pairs.Setup(r => r.ExistsAsync(target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _pairs.Setup(r => r.FindOpenPairAsync(target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPair());
         _access.Setup(r => r.IsUserEntitledAsync(_user.Id, target.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var saved = new JwtSettings { Issuer = _tokens.Settings.Issuer, Audience = "crm-api" };
 
@@ -645,7 +708,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     [Fact]
     public async Task Handle_WithATargetNotOpenToTheActor_IsInvalidTarget()
     {
-        _pairs.Setup(r => r.ExistsAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _pairs.Setup(r => r.FindOpenPairAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync((DelegationPairRow?)null);
 
         IssuedNothing(await Exchange(), AuthErrors.InvalidTarget);
     }
@@ -662,9 +725,9 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
     public async Task Handle_TheThreeTargetRefusals_AnswerTheSameCode_SoNoneTellsWhichApplicationsExistOrAreOpen()
     {
         var unknown = await Exchange(Command(SubjectToken(), audience: "UNKNOWN"));
-        _pairs.Setup(r => r.ExistsAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _pairs.Setup(r => r.FindOpenPairAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync((DelegationPairRow?)null);
         var closed = await Exchange();
-        _pairs.Setup(r => r.ExistsAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _pairs.Setup(r => r.FindOpenPairAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPair());
         _access.Setup(r => r.IsUserEntitledAsync(_user.Id, _target.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
         var notEntitled = await Exchange();
 
@@ -723,7 +786,7 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
         // The demands are read only after the three target checks, so they tell nothing to an
         // actor that is not paired.
         Demand(_target, twoSteps: true, window: 15);
-        _pairs.Setup(r => r.ExistsAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _pairs.Setup(r => r.FindOpenPairAsync(_target.Id, _actor.Id, It.IsAny<CancellationToken>())).ReturnsAsync((DelegationPairRow?)null);
 
         IssuedNothing(await Exchange(), AuthErrors.InvalidTarget);
     }

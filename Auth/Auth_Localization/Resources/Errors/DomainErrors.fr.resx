@@ -1121,6 +1121,12 @@
   <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
     <value>Cette application exige une connexion récente : elle ne peut donc pas être ouverte à l'accès délégué (delegated access) tant que sa durée de réauthentification (re-authentication window) est définie.</value>
   </data>
+  <data name="Application.DelegationNotOpen" xml:space="preserve">
+    <value>Cette application n'est pas ouverte à l'application agissante : elle n'a donc aucune limite de débit (rate limit) à modifier. Ouvrez-la d'abord.</value>
+  </data>
+  <data name="Application.DelegationRequestLimitInvalid" xml:space="preserve">
+    <value>La limite de débit (rate limit) doit être un nombre entier de requêtes par minute compris entre 1 et 100 000, ou vide pour aucune limite.</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>L'URL ne doit pas dépasser 500 caractères.</value>
   </data>

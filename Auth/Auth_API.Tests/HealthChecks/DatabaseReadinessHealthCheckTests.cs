@@ -174,6 +174,16 @@ public class DatabaseReadinessHealthCheckTests
             "ahead of its DACPAC fails them with 'Invalid object name' while /ready must say why");
     }
 
+    [Fact]
+    public void TheSchemaExpectations_CoverTheDelegationRateLimitColumn()
+    {
+        DatabaseReadinessHealthCheck.SchemaExpectations.Should().ContainSingle(
+            expectation => expectation.Sql.Contains("COL_LENGTH('dbo.ApplicationDelegationGrants', 'RequestsPerMinutePerPerson')")
+                           && expectation.Name == "ApplicationDelegationGrants.RequestsPerMinutePerPerson column",
+            "OI-309: every token exchange reads the column with the pair, so an API ahead of its DACPAC " +
+            "refuses every exchange with 'Invalid column name' while /ready must name what is missing");
+    }
+
     [Theory]
     [InlineData("TwoFactorAuth", "EmailCodeEnabledAt")]
     [InlineData("TwoFactorAuth", "EmailFailedAttempts")]

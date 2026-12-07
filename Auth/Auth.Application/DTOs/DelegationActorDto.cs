@@ -23,4 +23,10 @@ public class DelegationActorDto
     /// False only for a row the target is still open to, listed so it can be closed.
     /// </summary>
     public bool IsActor { get; set; }
+
+    /// <summary>
+    /// The rate limit (OI-309): how many requests the actor's server may send this application for
+    /// one person in one minute. Null for a closed row, and for an open one without a limit.
+    /// </summary>
+    public int? RequestsPerMinutePerPerson { get; set; }
 }

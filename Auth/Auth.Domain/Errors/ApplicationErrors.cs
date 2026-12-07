@@ -185,6 +185,18 @@ public static class ApplicationErrors
         code: "Application.DelegationBlockedByReauthenticationWindow",
         description: "This application demands a recent sign-in, so it cannot be opened to delegated access while its re-authentication window is set.");
 
+    // OI-309: a pair's rate limit, the requests per minute the actor's server may send for one
+    // person, is a whole number from 1 to 100,000, or null for no limit.
+    public static readonly Error DelegationRequestLimitInvalid = Error.Validation(
+        code: "Application.DelegationRequestLimitInvalid",
+        description: "The rate limit must be a whole number of requests per minute from 1 to 100,000, or empty for no limit.");
+
+    // OI-309: a rate limit is set on an open pair only. Setting one never opens a pair, so a limit
+    // saved from a stale page cannot re-open a pair another administrator has just closed.
+    public static readonly Error DelegationNotOpen = Error.Conflict(
+        code: "Application.DelegationNotOpen",
+        description: "This application is not open to the acting application, so it has no rate limit to change. Open it first.");
+
     public static readonly Error InitiateLoginUriTooLong = Error.Validation(
         code: "Application.InitiateLoginUriTooLong",
         description: "URL must not exceed 500 characters.");

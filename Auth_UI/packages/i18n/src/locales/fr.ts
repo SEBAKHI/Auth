@@ -1126,7 +1126,7 @@ export const fr: TranslationResources = {
         "L’accès délégué (OAuth token exchange) permet à une autre application d’agir ici pour les personnes qui y sont connectées, chacune avec exactement ses propres permissions dans cette application. Cette application reste fermée à toute autre application jusqu’à ce que vous l’ouvriez, et la fermeture s’applique à tout jeton demandé ensuite.",
       switchLabel: "Permettre à {{name}} d’agir ici pour les utilisateurs connectés (OAuth token exchange)",
       switchHint:
-        "Chaque personne garde exactement ses propres permissions dans cette application. Demander à la personne avant une modification ou une suppression incombe à l’application qui agit pour elle ; ce serveur ne le vérifie pas. L'ouvrir atteint aussitôt chaque personne qui a déjà autorisé l'application qui agit à agir pour elle ; elle n'est pas redemandée.",
+        "Chaque personne garde exactement ses propres permissions dans cette application. Demander à la personne avant une modification ou une suppression incombe à l’application qui agit pour elle ; ce serveur ne le vérifie pas. L'ouvrir atteint aussitôt chaque personne qui a déjà autorisé l'application qui agit à agir pour elle ; elle n'est pas redemandée. L'ouverture fixe une limite de débit (rate limit) de {{limit}} requêtes par minute et par personne, que vous pouvez modifier ou supprimer.",
       notActor:
         "Elle ne peut plus agir : elle n’a plus de clé de délégation active, ou elle a été désactivée ou supprimée. Vous pouvez toujours la fermer.",
       emptyTitle: "Aucune application ne peut encore agir pour les utilisateurs",
@@ -1137,6 +1137,21 @@ export const fr: TranslationResources = {
       readOnly: "Seule une personne autorisée à modifier les applications peut changer ces interrupteurs.",
       opened: "{{name}} peut désormais agir ici pour les utilisateurs connectés",
       closed: "{{name}} ne peut plus agir ici pour les utilisateurs connectés",
+      rateLimit:
+        "Limite de débit (rate limit) : {{limit}} requêtes par minute et par personne",
+      noRateLimit: "Aucune limite de débit",
+      changeRateLimit: "Modifier",
+      changeRateLimitFor: "Modifier la limite de débit de {{name}}",
+      rateLimitTitle: "Limite de débit de {{name}}",
+      rateLimitDescription:
+        "Une limite de débit (rate limit) plafonne le nombre de requêtes que le serveur de {{name}} peut envoyer à cette application pour chaque personne en une minute. Ce serveur compte les requêtes de chaque personne et refuse celles en trop par un message qui indique la limite et l'attente.",
+      rateLimitField: "Limite de débit",
+      rateLimitUnit: "requêtes par minute, par personne",
+      rateLimitHint:
+        "De {{min}} à {{max}}. Laissez vide pour aucune limite. Une modification atteint le serveur qui agit en moins de 5 minutes (la durée de vie des jetons qu'il détient). Fermer l'interrupteur efface le nombre.",
+      rateLimitInvalid:
+        "Saisissez un nombre entier de {{min}} à {{max}}, ou laissez vide pour aucune limite.",
+      rateLimitSaved: "La limite de débit de {{name}} est enregistrée",
     },
     logoUrlDark: "URL du logo en mode sombre",
     logoUrlDarkHint: "Affiché à la place du logo lorsque le visiteur utilise le mode sombre. Laissez vide pour afficher le même logo dans les deux modes.",
@@ -1681,6 +1696,7 @@ export const fr: TranslationResources = {
         "Exigence d’authentification à deux facteurs d’une application modifiée",
       applicationDelegationOpened: "Application ouverte à l’accès délégué",
       applicationDelegationClosed: "Application fermée à l’accès délégué",
+      applicationDelegationRequestLimitChanged: "Limite de débit de l'accès délégué modifiée",
       applicationDefaultMemberRoleChanged:
         "Rôle par défaut des membres de l’application modifié",
       applicationAccessModeChanged:

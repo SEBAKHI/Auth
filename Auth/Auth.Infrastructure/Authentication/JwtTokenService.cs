@@ -81,7 +81,8 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         MintAccessToken(
             user, permissions, roles, authentication, sessionId, organizationPermissions, audience, scope, organization,
             actor: null,
-            expiresAtUtc: DateTime.UtcNow.Add((_liveSettings?.CurrentValue ?? _settings).AccessTokenLifetime));
+            expiresAtUtc: DateTime.UtcNow.Add((_liveSettings?.CurrentValue ?? _settings).AccessTokenLifetime),
+            delegatedRequestsPerMinute: null);
 
     /// <inheritdoc />
     public string GenerateDelegatedAccessToken(
@@ -91,7 +92,8 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         string audience,
         string scope,
         string actor,
-        DateTime expiresAtUtc)
+        DateTime expiresAtUtc,
+        int? requestsPerMinutePerPerson)
     {
         ArgumentNullException.ThrowIfNull(claims);
         ArgumentException.ThrowIfNullOrWhiteSpace(audience);
@@ -99,13 +101,15 @@ public class JwtTokenService : IJwtTokenService, IDisposable
 
         return MintAccessToken(
             user, claims.Permissions, claims.RoleCodes, AccessTokenAuthentication.Unrecorded, sessionId,
-            claims.OrganizationPermissions, audience, scope, claims.Organization, actor, expiresAtUtc);
+            claims.OrganizationPermissions, audience, scope, claims.Organization, actor, expiresAtUtc,
+            requestsPerMinutePerPerson);
     }
 
     /// <summary>
     /// The one mint of every user access token: <see cref="GenerateAccessToken"/> and
-    /// <see cref="GenerateDelegatedAccessToken"/> differ only in <paramref name="actor"/> and in
-    /// where <paramref name="expiresAtUtc"/> comes from.
+    /// <see cref="GenerateDelegatedAccessToken"/> differ only in <paramref name="actor"/> and
+    /// <paramref name="delegatedRequestsPerMinute"/>, and in where <paramref name="expiresAtUtc"/>
+    /// comes from.
     /// </summary>
     private string MintAccessToken(
         User user,
@@ -118,7 +122,8 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         string? scope,
         TokenOrganization? organization,
         string? actor,
-        DateTime expiresAtUtc)
+        DateTime expiresAtUtc,
+        int? delegatedRequestsPerMinute)
     {
         var claims = new List<Claim>
         {
@@ -207,7 +212,7 @@ public class JwtTokenService : IJwtTokenService, IDisposable
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims),
-            Claims = PayloadClaims(authentication, actor),
+            Claims = PayloadClaims(authentication, actor, delegatedRequestsPerMinute),
             // Issuer/audience stay on the startup snapshot: validation captured
             // them at boot, and issuing with newer values would break every new
             // token. The key is the key set's current one at this moment (S12).
@@ -301,9 +306,12 @@ public class JwtTokenService : IJwtTokenService, IDisposable
     /// The access token's payload members that are not plain strings: <see cref="AuthenticationClaims"/>,
     /// and <c>act</c> when an actor is named (RFC 8693 §4.1: a JSON object whose <c>sub</c> names
     /// the acting party; through the payload dictionary, as <c>amr</c>, because a subject
-    /// <see cref="Claim"/> would serialize as a string). Null when there are none.
+    /// <see cref="Claim"/> would serialize as a string). With an actor and a rate limit, also
+    /// <c>delegated_requests_per_minute</c> (OI-309), a JSON number, top-level beside <c>act</c>:
+    /// RFC 8693 keeps <c>act</c> for the actor's identity. Null when there are none.
     /// </summary>
-    private static Dictionary<string, object>? PayloadClaims(AccessTokenAuthentication authentication, string? actor)
+    private static Dictionary<string, object>? PayloadClaims(
+        AccessTokenAuthentication authentication, string? actor, int? delegatedRequestsPerMinute)
     {
         var claims = AuthenticationClaims(authentication);
         if (string.IsNullOrEmpty(actor))
@@ -313,6 +321,12 @@ public class JwtTokenService : IJwtTokenService, IDisposable
 
         claims ??= [];
         claims[JwtClaimNames.Act] = new Dictionary<string, object> { [JwtClaimNames.Subject] = actor };
+        if (delegatedRequestsPerMinute is { } limit)
+        {
+            // An int, not a string: the payload dictionary writes it as a JSON number.
+            claims[JwtClaimNames.DelegatedRequestsPerMinute] = limit;
+        }
+
         return claims;
     }
 

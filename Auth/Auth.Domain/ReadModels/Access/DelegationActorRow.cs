@@ -27,4 +27,10 @@ public sealed record DelegationActorRow
 
     /// <summary>Whether this application is an actor application now (see the remarks).</summary>
     public bool IsActor { get; init; }
+
+    /// <summary>
+    /// The pair's rate limit (OI-309): requests per minute the actor's server may send the target
+    /// for one person. Null for a closed pair, and for an open one without a limit.
+    /// </summary>
+    public int? RequestsPerMinutePerPerson { get; init; }
 }

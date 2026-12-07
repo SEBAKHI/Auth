@@ -26,7 +26,8 @@ public class ApplicationDelegationGrantRepository : IApplicationDelegationGrantR
     internal const string ListActors = $@"
         SELECT a.[Id] AS [ApplicationId], a.[Code], a.[Name],
                CAST(CASE WHEN g.[ActorApplicationId] IS NULL THEN 0 ELSE 1 END AS BIT) AS [IsOpen],
-               CAST(CASE WHEN {ActorPredicate} THEN 1 ELSE 0 END AS BIT) AS [IsActor]
+               CAST(CASE WHEN {ActorPredicate} THEN 1 ELSE 0 END AS BIT) AS [IsActor],
+               g.[RequestsPerMinutePerPerson]
         FROM [dbo].[Applications] a
         LEFT JOIN [dbo].[ApplicationDelegationGrants] g
             ON g.[TargetApplicationId] = @TargetApplicationId AND g.[ActorApplicationId] = a.[Id]
@@ -58,17 +59,39 @@ public class ApplicationDelegationGrantRepository : IApplicationDelegationGrantR
     /// <summary>
     /// The insert, only while the pair is absent. The existence check holds an update range lock to
     /// the end of the statement, so two concurrent openings of one pair serialize and the second
-    /// writes nothing; the primary key is the backstop.
+    /// writes nothing, its rate limit included; the primary key is the backstop.
     /// </summary>
     internal const string InsertIfAbsent = @"
-        INSERT INTO [dbo].[ApplicationDelegationGrants] ([TargetApplicationId], [ActorApplicationId], [CreatedAt], [CreatedBy])
-        SELECT @TargetApplicationId, @ActorApplicationId, @CreatedAt, @CreatedBy
+        INSERT INTO [dbo].[ApplicationDelegationGrants] ([TargetApplicationId], [ActorApplicationId], [CreatedAt], [CreatedBy], [RequestsPerMinutePerPerson])
+        SELECT @TargetApplicationId, @ActorApplicationId, @CreatedAt, @CreatedBy, @RequestsPerMinutePerPerson
         WHERE NOT EXISTS (
             SELECT 1 FROM [dbo].[ApplicationDelegationGrants] WITH (UPDLOCK, HOLDLOCK)
             WHERE [TargetApplicationId] = @TargetApplicationId AND [ActorApplicationId] = @ActorApplicationId)";
 
     internal const string Delete = @"
         DELETE FROM [dbo].[ApplicationDelegationGrants]
+        WHERE [TargetApplicationId] = @TargetApplicationId AND [ActorApplicationId] = @ActorApplicationId";
+
+    /// <summary>
+    /// The rate limit of an open pair (OI-309), in one statement: the row it updates is the row it
+    /// reads back, so the before and after are exact under a race; no row means the pair is not
+    /// open, and nothing is inserted. <c>OUTPUT</c> without <c>INTO</c> needs a table without an
+    /// enabled trigger (SQL Server error 334 otherwise): a trigger added to the table must come
+    /// with an <c>OUTPUT … INTO</c> here.
+    /// </summary>
+    internal const string SetRequestLimit = @"
+        UPDATE [dbo].[ApplicationDelegationGrants]
+        SET [RequestsPerMinutePerPerson] = @RequestsPerMinutePerPerson
+        OUTPUT deleted.[RequestsPerMinutePerPerson] AS [Before], inserted.[RequestsPerMinutePerPerson] AS [After]
+        WHERE [TargetApplicationId] = @TargetApplicationId AND [ActorApplicationId] = @ActorApplicationId";
+
+    /// <summary>
+    /// The token exchange's step 11 (OI-309): the open pair and its rate limit, in one read. No
+    /// row means the pair is not open.
+    /// </summary>
+    internal const string FindOpenPair = @"
+        SELECT [RequestsPerMinutePerPerson]
+        FROM [dbo].[ApplicationDelegationGrants]
         WHERE [TargetApplicationId] = @TargetApplicationId AND [ActorApplicationId] = @ActorApplicationId";
 
     internal const string Exists = @"
@@ -134,6 +157,7 @@ public class ApplicationDelegationGrantRepository : IApplicationDelegationGrantR
         // DATETIME2, not Dapper's default DATETIME, which rounds to about 3 ms.
         parameters.Add("CreatedAt", grant.CreatedAt, DbType.DateTime2);
         parameters.Add("CreatedBy", grant.CreatedBy);
+        parameters.Add("RequestsPerMinutePerPerson", grant.RequestsPerMinutePerPerson, DbType.Int32);
 
         try
         {
@@ -161,6 +185,34 @@ public class ApplicationDelegationGrantRepository : IApplicationDelegationGrantR
             cancellationToken: cancellationToken));
 
         return removed > 0;
+    }
+
+    /// <inheritdoc />
+    public async Task<DelegationRequestLimitChange?> TrySetRequestLimitAsync(
+        Guid targetApplicationId, Guid actorApplicationId, int? requestsPerMinutePerPerson, CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        var parameters = new DynamicParameters();
+        parameters.Add("TargetApplicationId", targetApplicationId);
+        parameters.Add("ActorApplicationId", actorApplicationId);
+        // Typed, so a null is sent as an INT NULL rather than an untyped one.
+        parameters.Add("RequestsPerMinutePerPerson", requestsPerMinutePerPerson, DbType.Int32);
+
+        return await connection.QuerySingleOrDefaultAsync<DelegationRequestLimitChange>(new CommandDefinition(
+            SetRequestLimit, parameters, cancellationToken: cancellationToken));
+    }
+
+    /// <inheritdoc />
+    public async Task<DelegationPairRow?> FindOpenPairAsync(
+        Guid targetApplicationId, Guid actorApplicationId, CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        return await connection.QuerySingleOrDefaultAsync<DelegationPairRow>(new CommandDefinition(
+            FindOpenPair,
+            new { TargetApplicationId = targetApplicationId, ActorApplicationId = actorApplicationId },
+            cancellationToken: cancellationToken));
     }
 
     /// <inheritdoc />

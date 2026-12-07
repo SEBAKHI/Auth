@@ -1121,6 +1121,12 @@
   <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
     <value>Bu uygulama yakın zamanda oturum açılmış olmasını gerektirir; yeniden kimlik doğrulama süresi (re-authentication window) ayarlı olduğu sürece devredilmiş erişime (delegated access) açılamaz.</value>
   </data>
+  <data name="Application.DelegationNotOpen" xml:space="preserve">
+    <value>Bu uygulama, işlem yapan uygulamaya açık değil; bu nedenle değiştirilecek bir istek sınırı (rate limit) yok. Önce açın.</value>
+  </data>
+  <data name="Application.DelegationRequestLimitInvalid" xml:space="preserve">
+    <value>İstek sınırı (rate limit), dakikada 1 ile 100.000 arasında tam sayı bir istek sayısı olmalı ya da sınır olmaması için boş bırakılmalıdır.</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL 500 karakteri aşmamalıdır.</value>
   </data>

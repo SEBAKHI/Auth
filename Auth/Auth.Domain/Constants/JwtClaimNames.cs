@@ -212,4 +212,13 @@ public static class JwtClaimNames
     /// application whose server acts for the person (OI-293).
     /// </summary>
     public const string Act = "act";
+
+    /// <summary>
+    /// The target application's per-person rate limit on the actor (OI-309): how many requests the
+    /// actor's server may send the token's audience for the token's subject in one minute, a JSON
+    /// number (an integer from 1 to 100,000). The actor counts and enforces it; the target and IAM
+    /// do not. Only a token the token-exchange grant issued carries it, top-level beside
+    /// <see cref="Act"/>, and only when the pair has a limit: absent means no limit.
+    /// </summary>
+    public const string DelegatedRequestsPerMinute = "delegated_requests_per_minute";
 }

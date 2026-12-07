@@ -1110,7 +1110,7 @@ export const tr: TranslationResources = {
         "Devredilmiş erişim (OAuth token exchange), başka bir uygulamanın kendisinde oturum açmış kişiler adına burada, her biri bu uygulamadaki tam olarak kendi izinleriyle işlem yapmasını sağlar. Siz açana kadar bu uygulama diğer tüm uygulamalara kapalı kalır; kapatma, sonrasında istenen her belirteç için geçerlidir.",
       switchLabel: "{{name}} burada oturum açmış kullanıcılar adına işlem yapabilsin (OAuth token exchange)",
       switchHint:
-        "Her kişi bu uygulamada tam olarak kendi izinlerini korur. Bir değişiklik veya silmeden önce kişiye sormak, onun adına işlem yapan uygulamanın görevidir; bu sunucu bunu denetlemez. Açmak, işlem yapan uygulamaya kendi adına işlem yapma izni vermiş herkese hemen ulaşır; onlara yeniden sorulmaz.",
+        "Her kişi bu uygulamada tam olarak kendi izinlerini korur. Bir değişiklik veya silmeden önce kişiye sormak, onun adına işlem yapan uygulamanın görevidir; bu sunucu bunu denetlemez. Açmak, işlem yapan uygulamaya kendi adına işlem yapma izni vermiş herkese hemen ulaşır; onlara yeniden sorulmaz. Açıldığında kişi başına dakikada {{limit}} isteklik bir istek sınırıyla (rate limit) başlar; bunu değiştirebilir veya kaldırabilirsiniz.",
       notActor:
         "Artık işlem yapamaz: etkin bir yetki devri anahtarı yok ya da kapatıldı veya silindi. Yine de kapatabilirsiniz.",
       emptyTitle: "Henüz kullanıcılar adına işlem yapabilen bir uygulama yok",
@@ -1121,6 +1121,20 @@ export const tr: TranslationResources = {
       readOnly: "Bu anahtarları yalnızca uygulamaları düzenleyebilen biri değiştirebilir.",
       opened: "{{name}} artık burada oturum açmış kullanıcılar adına işlem yapabilir",
       closed: "{{name}} artık burada oturum açmış kullanıcılar adına işlem yapamaz",
+      rateLimit: "İstek sınırı (rate limit): kişi başına dakikada {{limit}} istek",
+      noRateLimit: "İstek sınırı yok",
+      changeRateLimit: "Değiştir",
+      changeRateLimitFor: "{{name}} için istek sınırını değiştir",
+      rateLimitTitle: "{{name}} için istek sınırı",
+      rateLimitDescription:
+        "İstek sınırı (rate limit), {{name}} sunucusunun bu uygulamaya her kişi için bir dakikada gönderebileceği istek sayısını sınırlar. O sunucu her kişinin isteklerini sayar ve fazlasını, sınırı ve bekleme süresini belirten bir mesajla reddeder.",
+      rateLimitField: "İstek sınırı",
+      rateLimitUnit: "istek / dakika, kişi başına",
+      rateLimitHint:
+        "{{min}} ile {{max}} arası. Sınır olmaması için boş bırakın. Bir değişiklik, işlem yapan sunucuya 5 dakika içinde ulaşır (tuttuğu belirteçlerin ömrü). Anahtarı kapatmak sayıyı siler.",
+      rateLimitInvalid:
+        "{{min}} ile {{max}} arasında bir tam sayı girin ya da sınır olmaması için boş bırakın.",
+      rateLimitSaved: "{{name}} için istek sınırı kaydedildi",
     },
     logoUrlDark: "Koyu mod logo URL'si",
     logoUrlDarkHint: "Ziyaretçi koyu modu kullandığında logonun yerine gösterilir. Her iki modda aynı logoyu göstermek için boş bırakın.",
@@ -1658,6 +1672,7 @@ export const tr: TranslationResources = {
         "Uygulama iki faktörlü zorunluluğu değiştirildi",
       applicationDelegationOpened: "Uygulama devredilmiş erişime açıldı",
       applicationDelegationClosed: "Uygulama devredilmiş erişime kapatıldı",
+      applicationDelegationRequestLimitChanged: "Devredilmiş erişimin istek sınırı değiştirildi",
       applicationDefaultMemberRoleChanged:
         "Uygulamanın üyeler için varsayılan rolü değiştirildi",
       applicationAccessModeChanged:

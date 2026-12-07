@@ -1123,6 +1123,12 @@
   <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
     <value>هذا التطبيق يشترط دخولًا حديثًا، فلا يمكن فتحه للوصول المفوَّض (delegated access) ما دامت مدة إعادة المصادقة (re-authentication window) مضبوطة.</value>
   </data>
+  <data name="Application.DelegationNotOpen" xml:space="preserve">
+    <value>هذا التطبيق غير مفتوح للتطبيق المفوَّض، فلا حدّ طلبات (rate limit) لتغييره. افتحه أولًا.</value>
+  </data>
+  <data name="Application.DelegationRequestLimitInvalid" xml:space="preserve">
+    <value>حدّ الطلبات (rate limit) يجب أن يكون عددًا صحيحًا من الطلبات في الدقيقة من 1 إلى 100,000، أو فارغًا لإلغاء الحدّ.</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>يجب ألا يتجاوز الرابط 500 حرفًا.</value>
   </data>

@@ -102,7 +102,7 @@ public class ApplicationDelegationGrantRepositorySqlTests
         command.Parameters["CreatedBy"].Should().Be(admin);
         command.ParameterTypes["CreatedAt"].Should().Be(DbType.DateTime2, "Dapper's default DATETIME rounds to about 3 ms");
         Collapse(command.CommandText).Should().Contain(
-            "INSERT INTO [dbo].[ApplicationDelegationGrants] ([TargetApplicationId], [ActorApplicationId], [CreatedAt], [CreatedBy])");
+            "INSERT INTO [dbo].[ApplicationDelegationGrants] ([TargetApplicationId], [ActorApplicationId], [CreatedAt], [CreatedBy], [RequestsPerMinutePerPerson])");
         Collapse(command.CommandText).Should().Contain("WHERE NOT EXISTS ( SELECT 1 FROM [dbo].[ApplicationDelegationGrants] WITH (UPDLOCK, HOLDLOCK)");
     }
 

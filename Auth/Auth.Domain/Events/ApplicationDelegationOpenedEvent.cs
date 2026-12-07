@@ -13,6 +13,9 @@ namespace Auth.Domain.Events;
 /// <param name="TargetApplicationCode">The target's code, for the audit row.</param>
 /// <param name="ActorApplicationId">The application allowed to act there.</param>
 /// <param name="ActorApplicationCode">The actor's code, for the audit row.</param>
+/// <param name="RequestsPerMinutePerPerson">
+/// The rate limit the pair was opened with (OI-309, owner decision D-309-1 (b)); null for no limit.
+/// </param>
 /// <param name="TriggeredBy">The administrator who opened it.</param>
 /// <param name="OccurredAt">When the opening was stored.</param>
 public sealed record ApplicationDelegationOpenedEvent(
@@ -21,5 +24,6 @@ public sealed record ApplicationDelegationOpenedEvent(
     string TargetApplicationCode,
     Guid ActorApplicationId,
     string? ActorApplicationCode,
+    int? RequestsPerMinutePerPerson,
     Guid? TriggeredBy,
     DateTimeOffset OccurredAt) : IDomainEvent;

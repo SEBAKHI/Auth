@@ -4766,6 +4766,38 @@ token-exchange grant itself (Part 3). Details for application developers:
 **Rollback:** close the switches and revoke the delegation keys. The previous Auth API can be redeployed
 with the table in place; it never reads it.
 
+### The per-person rate limit on delegated access (OI-309)
+
+Each open pair carries a rate limit: how many requests the actor's server may send the target for one
+person in one minute. IAM writes it into each exchanged token (`delegated_requests_per_minute`), and the
+actor's server counts and refuses the extra requests. Details: `ReadMe/APPLICATION_INTEGRATION_GUIDE.md`,
+«Delegated access», item 5, and «The rate limit: what the actor's server must do».
+
+* **The schema:** one nullable column, `ApplicationDelegationGrants.RequestsPerMinutePerPerson`
+  (`INT NULL`, no default, no check). The generated script must show one
+  `ALTER TABLE [dbo].[ApplicationDelegationGrants] ADD [RequestsPerMinutePerPerson] INT NULL` and
+  nothing else. Existing pairs keep NULL, which means no limit.
+* **Order, for each existing deployment: the DACPAC first, then the Auth API, then the console.** Every
+  token exchange reads the column with the pair: an Auth API deployed before the DACPAC refuses every
+  exchange, and fails the delegated-access list, opening a pair and setting a limit (each names the
+  column), and `/ready` names
+  "ApplicationDelegationGrants.RequestsPerMinutePerPerson column". The console then shows each open
+  pair's limit with its **Change** button, and the audit label of
+  `application.delegation.request_limit.changed`.
+* **Then each actor's server** (an MCP server, for example), updated to a version that reads and counts
+  the claim. The limit protects nothing until it does.
+* **After the deploy:** a pair opened from then on starts at 60 requests per minute per person; a pair
+  opened before keeps no limit until an administrator sets one on the **Delegated access** tab. A
+  deployment that updates several Auth API instances one at a time: a pair opened through an instance
+  still on the previous version gets no limit (its insert does not name the column), and a token
+  exchanged by such an instance carries no limit, for up to 5 minutes after the last such instance
+  stops; check the tab once every instance runs the new version.
+
+**Rollback:** set «No rate limit» on the rows; it reaches the actor's server at its next exchange,
+within 5 minutes. A code rollback leaves an unused column, which is harmless. Roll the console back
+together with the Auth API: the new console on the previous Auth API shows «No rate limit» on every
+row, and its **Change** button answers 404.
+
 ---
 
 ## X. The default role for members of an open application (OI-293 Part 4)

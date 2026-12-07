@@ -40,13 +40,31 @@ public interface IApplicationDelegationGrantRepository
     Task<IReadOnlyList<DelegationTargetRow>> ListTargetsForUserAsync(
         Guid actorApplicationId, Guid userId, CancellationToken cancellationToken);
 
-    /// <summary>Stores <paramref name="grant"/> unless the pair is already there.</summary>
+    /// <summary>
+    /// Stores <paramref name="grant"/>, its rate limit included, unless the pair is already there;
+    /// an open pair keeps the limit it has.
+    /// </summary>
     /// <returns>True when a row was written now; false when the pair was already open.</returns>
     Task<bool> TryAddAsync(ApplicationDelegationGrant grant, CancellationToken cancellationToken);
 
     /// <summary>Removes the pair, whatever became of its actor.</summary>
     /// <returns>True when a row was removed now; false when the pair was not open.</returns>
     Task<bool> TryRemoveAsync(Guid targetApplicationId, Guid actorApplicationId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets the rate limit of an open pair (OI-309) in one statement that reads back the value it
+    /// replaced, so concurrent writes each see their own before and after. Never opens a pair.
+    /// </summary>
+    /// <param name="targetApplicationId">The target application.</param>
+    /// <param name="actorApplicationId">The actor application.</param>
+    /// <param name="requestsPerMinutePerPerson">
+    /// The new limit, already checked by <see cref="ApplicationDelegationGrant.CheckRequestsPerMinutePerPerson"/>;
+    /// null for no limit.
+    /// </param>
+    /// <param name="cancellationToken">The request's token.</param>
+    /// <returns>The value before and after the write; null when the pair is not open.</returns>
+    Task<DelegationRequestLimitChange?> TrySetRequestLimitAsync(
+        Guid targetApplicationId, Guid actorApplicationId, int? requestsPerMinutePerPerson, CancellationToken cancellationToken);
 
     /// <summary>Whether <paramref name="targetApplicationId"/> is open to <paramref name="actorApplicationId"/>.</summary>
     /// <remarks>
@@ -57,4 +75,15 @@ public interface IApplicationDelegationGrantRepository
     /// decides on access checks each of those itself; a row is never enough on its own.
     /// </remarks>
     Task<bool> ExistsAsync(Guid targetApplicationId, Guid actorApplicationId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The open pair <paramref name="targetApplicationId"/> → <paramref name="actorApplicationId"/>
+    /// with its rate limit, read in one statement (OI-309, the token exchange's step 11); null when
+    /// the pair is not open.
+    /// </summary>
+    /// <remarks>
+    /// The row alone, as <see cref="ExistsAsync"/> says: a caller that decides on access checks the
+    /// target, its re-authentication window and the actor itself; a row is never enough on its own.
+    /// </remarks>
+    Task<DelegationPairRow?> FindOpenPairAsync(Guid targetApplicationId, Guid actorApplicationId, CancellationToken cancellationToken);
 }
