@@ -37,7 +37,8 @@ WHERE [UserId] = @UserId
     // (UserId, AttemptedAt DESC) alone, capped one above the threshold: no key lookup, so a
     // flood of refused rows costs an index range and nothing more. Above the threshold
     // nothing else runs. (1) Refused passwords after the floor: the later of an hour before
-    // this sign-in and the account's last platform success. (2) The distinct addresses of
+    // this sign-in and the account's last platform success before it (a concurrent sign-in
+    // of the same account does not move the floor). (2) The distinct addresses of
     // the latest 500 platform successes in the window, newest first. This sign-in's own row
     // is excluded from all three reads that look at rows' contents.
     internal const string AttemptEvidenceSql = @"
@@ -67,7 +68,8 @@ BEGIN
                 AND [IsSuccessful] = 1
                 AND [ApplicationId] IS NULL
                 AND [Id] <> @CurrentAttemptId
-                AND [AttemptedAt] >= @FailSince)) f;
+                AND [AttemptedAt] >= @FailSince
+                AND [AttemptedAt] < @SignInAt)) f;
 
     SELECT TOP (200) r.[IpAddress]
     FROM (

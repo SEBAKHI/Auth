@@ -85,9 +85,19 @@ public sealed class AfterFailuresRiskRule : IRiskSignalRule
 /// months is active, not dormant (ARR-0786). This sign-in's own session is never counted.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Only live sessions count (the filtered index on <c>UserSessions.UserId</c>): a session that
+/// has ended, by sign-out, at the sign-in session's maximum lifetime, by expiry, or on a password
+/// change, an eviction or a lock, no longer counts, and the previous sign-in decides. This can
+/// only overstate dormancy: when <c>IdentityProvider:IdpSessionLifetimeDays</c> is at or above
+/// <c>Risk:DormancyDays</c>, a person who stays signed in until the session's maximum reads as
+/// dormant at the next sign-in (ADR 0008 §2).
+/// </para>
+/// <para>
 /// Unknown when the previous sign-in could not be read (never read as "never"), when the
 /// other sessions could not be read, or when this sign-in's own attempt row is unknown
 /// (ARR-0799).
+/// </para>
 /// </remarks>
 public sealed class DormantRiskRule : IRiskSignalRule
 {

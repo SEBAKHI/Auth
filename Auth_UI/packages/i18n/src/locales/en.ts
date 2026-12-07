@@ -3259,10 +3259,10 @@ export const en = {
         "Folder on the server where the two DB-IP files are downloaded each month. Set in the server's settings file, not here: the server must be able to write to it and the web server must never serve it. Empty: countries and networks are not compared.",
       baselineDays: "Usual places window (days)",
       baselineDaysHint:
-        "How many days of successful sign-ins define the account's usual countries and networks. At most the sign-in history retention. Recommended: 90.",
+        "How many days of successful sign-ins define the account's usual countries and networks. If the sign-in history retention is shorter, it applies instead. Recommended: 90.",
       dormancyDays: "Dormancy (days)",
       dormancyDaysHint:
-        "Days without a sign-in or any session activity after which the account counts as dormant. Recommended: 90.",
+        "Days without a sign-in or activity in a session that is still open, after which the account counts as dormant. A session that has ended (signed out, at its maximum lifetime, or expired) no longer counts, so the last sign-in decides: keep this above the SSO session lifetime, or anyone who stays signed in until their session ends reads as dormant at their next sign-in. Recommended: 90.",
     },
     imageStorage: {
       title: "Image storage",

@@ -372,6 +372,100 @@ public sealed class IpDataRefreshServiceTests : IDisposable
         await service.StopAsync(CancellationToken.None);
     }
 
+    [Fact]
+    public async Task Service_AChangedDataDirectory_IsLoadedAtOnce_NotAtTheNextDailyCycle()
+    {
+        // B13, R-SET8: a change of Risk:DataDirectory reloads in the background, without waiting
+        // for the 24-hour cycle. Deliberate break: drop the OnChange subscription; red.
+        Publish(December, new DateTime(2026, 12, 1, 6, 0, 0, DateTimeKind.Utc));
+        var settings = new ChangeableSettings(new RiskSettings { DataDirectory = string.Empty });
+        var intelligence = new DbIpIntelligence(settings, _clock);
+        var refresher = new IpDataRefresher(
+            intelligence, new RecordingDownloadClient(new HttpClient(_network), _clock, IpDataDownloadClient.MaxDecompressedBytes),
+            settings, _clock, _log);
+        var service = new IpDataRefreshService(
+            refresher, settings, TimeProvider.System, new CapturingLogger<IpDataRefreshService>());
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            // The first cycle has run (no folder: off) and the service now waits on its daily timer.
+            (await Eventually(() => intelligence.State.Status == IpDataStatus.Off)).Should().BeTrue();
+
+            settings.Set(new RiskSettings { DataDirectory = _folder.Path });
+
+            (await Eventually(() => intelligence.State.Status == IpDataStatus.Loaded)).Should().BeTrue(
+                "the new folder is loaded when it is set, not 24 hours later");
+            intelligence.State.Pair!.Month.Should().Be(December);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task<bool> Eventually(Func<bool> condition)
+    {
+        // A loaded runner gets slack; the alternative is a 24-hour wait.
+        for (var waited = TimeSpan.Zero; waited < TimeSpan.FromSeconds(10); waited += TimeSpan.FromMilliseconds(20))
+        {
+            if (condition())
+            {
+                return true;
+            }
+
+            await Task.Delay(20);
+        }
+
+        return condition();
+    }
+
+    /// <summary>Settings an operator changes while the host runs, as a reloaded file would.</summary>
+    private sealed class ChangeableSettings(RiskSettings initial) : Microsoft.Extensions.Options.IOptionsMonitor<RiskSettings>
+    {
+        private readonly List<Action<RiskSettings, string?>> _listeners = [];
+
+        public RiskSettings CurrentValue { get; private set; } = initial;
+
+        public RiskSettings Get(string? name) => CurrentValue;
+
+        public IDisposable? OnChange(Action<RiskSettings, string?> listener)
+        {
+            lock (_listeners)
+            {
+                _listeners.Add(listener);
+            }
+
+            return new Subscription(() =>
+            {
+                lock (_listeners)
+                {
+                    _listeners.Remove(listener);
+                }
+            });
+        }
+
+        public void Set(RiskSettings next)
+        {
+            CurrentValue = next;
+            Action<RiskSettings, string?>[] listeners;
+            lock (_listeners)
+            {
+                listeners = [.. _listeners];
+            }
+
+            foreach (var listener in listeners)
+            {
+                listener(next, Microsoft.Extensions.Options.Options.DefaultName);
+            }
+        }
+
+        private sealed class Subscription(Action dispose) : IDisposable
+        {
+            public void Dispose() => dispose();
+        }
+    }
+
     /// <summary>Settings whose value the binder cannot read, as a mistyped number would leave them.</summary>
     private sealed class UnreadableSettings : Microsoft.Extensions.Options.IOptionsMonitor<RiskSettings>
     {

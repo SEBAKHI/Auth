@@ -3248,10 +3248,10 @@ export const tr: TranslationResources = {
         "İki DB-IP dosyasının her ay indirildiği sunucu klasörü. Burada değil, sunucunun ayar dosyasında belirlenir: sunucu bu klasöre yazabilmeli, web sunucusu ise onu asla sunmamalıdır. Boş: ülke ve ağ karşılaştırılmaz.",
       baselineDays: "Olağan yerler penceresi (gün)",
       baselineDaysHint:
-        "Hesabın olağan ülkelerini ve ağlarını belirleyen başarılı oturum açmaların gün sayısı. En fazla oturum açma geçmişinin saklama süresi kadar. Önerilen: 90.",
+        "Hesabın olağan ülkelerini ve ağlarını belirleyen başarılı oturum açmaların gün sayısı. Oturum açma geçmişinin saklama süresi daha kısaysa o uygulanır. Önerilen: 90.",
       dormancyDays: "Hareketsizlik (gün)",
       dormancyDaysHint:
-        "Oturum açma ya da herhangi bir oturum etkinliği olmadan geçen ve sonrasında hesabın hareketsiz sayıldığı gün sayısı. Önerilen: 90.",
+        "Oturum açma ya da hâlâ açık bir oturumda etkinlik olmadan geçen ve sonrasında hesabın hareketsiz sayıldığı gün sayısı. Sona ermiş bir oturum (çıkış yapılmış, azami ömrüne ulaşmış ya da süresi dolmuş) sayılmaz, son oturum açma belirler: bu değeri SSO oturum ömründen büyük tutun, aksi halde oturumu sona erene kadar oturumu açık kalan herkes bir sonraki oturum açışında hareketsiz sayılır. Önerilen: 90.",
     },
     imageStorage: {
       title: "Görsel depolama",

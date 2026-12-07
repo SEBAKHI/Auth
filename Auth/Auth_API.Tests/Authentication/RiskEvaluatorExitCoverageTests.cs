@@ -167,6 +167,32 @@ public class RiskEvaluatorExitCoverageTests
     }
 
     [Fact]
+    public async Task APasswordSignIn_HandsOverTheIdOfTheRowItWrote()
+    {
+        // Most sign-ins settle no two-step ceremony: their success row is inserted, and its id
+        // is the only thing that keeps the sign-in's own row out of the history it is compared
+        // with (the failure floor reads the latest platform success with no upper time bound).
+        var (publisher, published) = Recording();
+        var written = new List<LoginAttempt>();
+        var attempts = new Mock<ILoginAttemptRepository>();
+        attempts.Setup(a => a.CreateAsync(It.IsAny<LoginAttempt>(), It.IsAny<CancellationToken>()))
+            .Callback<LoginAttempt, CancellationToken>((attempt, _) => written.Add(attempt))
+            .Returns(Task.CompletedTask);
+
+        var result = await SignInRiskBuilder.Builder(
+                publisher, TestHelpers.ClientAddress(SignInRiskTestData.Paris, ClientAddressProvenance.Gateway),
+                PriorSignIn.At(SignInRiskTestData.SignInAt.AddDays(-3)), attempts.Object)
+            .BuildAsync(TestHelpers.CreateUser(email: "user@example.com"), SignInRiskTestData.Paris, "Firefox/121.0",
+                "browser-1", AuthenticationMethods.Password, passwordProven: true, CancellationToken.None,
+                establishIdpSession: false);
+
+        result.IsError.Should().BeFalse();
+        var row = written.Should().ContainSingle(a => a.IsSuccess, "one success row per sign-in").Subject;
+        published.OfType<SignInSucceededEvent>().Should().ContainSingle()
+            .Which.CurrentAttemptId.Should().Be(row.Id, "the row this sign-in wrote is the one its comparison leaves out");
+    }
+
+    [Fact]
     public async Task TheCodeExchange_IsNotHandedOver_ButStillTracksTheDeviceAndMayNotify()
     {
         var (publisher, published) = Recording();

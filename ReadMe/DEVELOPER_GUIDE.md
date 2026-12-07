@@ -932,8 +932,8 @@ The `Risk` keys, all read per sign-in (no restart):
 | Key | Default | Notes |
 |---|---|---|
 | `DataDirectory` | `""` | An absolute path to a folder the server can write and the web server does not serve. Empty: no country or network is compared (the security posture warns in Production). Read-only in the console: set it in the settings file. |
-| `BaselineDays` | `90` | 30–365. The days of successful sign-ins that make up the account's usual places; never longer than `AccountDeletion:LoginAttemptRetentionDays` (the console refuses a longer value). |
-| `DormancyDays` | `90` | 30–365. Days without a sign-in or a session's activity after which an account is dormant. |
+| `BaselineDays` | `90` | 30–365. The days of successful sign-ins that make up the account's usual places; the smaller of this and `AccountDeletion:LoginAttemptRetentionDays` applies. The console refuses a baseline longer than the retention, but not a retention lowered below the baseline (the smaller value then applies while the console still shows this one). |
+| `DormancyDays` | `90` | 30–365. Days without a sign-in or activity in a session that is still open, after which an account is dormant. A session that has ended (sign-out, the sign-in session's maximum lifetime, expiry) no longer counts, so the last sign-in decides: when `IdentityProvider:IdpSessionLifetimeDays` is at or above this value, everyone who stays signed in until their session's maximum reads as dormant at their next sign-in. |
 
 For local development, leave `DataDirectory` empty, or point it at a folder **outside the repository**: at start the server downloads the two files there over HTTPS from `download.db-ip.com`. Never commit a `.mmdb` file: `.gitignore` excludes them and CI refuses a tracked one. Tests build their small databases in code (`MmdbTestDatabase` in the test project).
 

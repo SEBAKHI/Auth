@@ -340,7 +340,8 @@ public class LoginAttemptPersistenceSqlTests
         failures.Should().Contain("AND Id <> @CurrentAttemptId AND AttemptedAt < @SignInAt");
         failures.Should().Contain("AND FailureReason IN (@InvalidPassword, @AccountLocked, @SourceLocked)");
         failures.Should().Contain("SELECT ISNULL(MAX(AttemptedAt), @FailSince) FROM dbo.LoginAttempts WHERE UserId = @UserId "
-            + "AND IsSuccessful = 1 AND ApplicationId IS NULL AND Id <> @CurrentAttemptId AND AttemptedAt >= @FailSince");
+            + "AND IsSuccessful = 1 AND ApplicationId IS NULL AND Id <> @CurrentAttemptId AND AttemptedAt >= @FailSince "
+            + "AND AttemptedAt < @SignInAt)) f;", "the floor is the last platform success before this sign-in, not a concurrent one");
         failures.Should().Contain("SELECT TOP (3)");
 
         baseline.Should().Contain("SELECT TOP (500) IpAddress, AttemptedAt FROM dbo.LoginAttempts WHERE UserId = @UserId "

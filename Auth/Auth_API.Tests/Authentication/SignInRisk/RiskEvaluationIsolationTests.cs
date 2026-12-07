@@ -263,7 +263,8 @@ public class RiskEvaluationIsolationTests
         published.OfType<SignInSucceededEvent>().Should().ContainSingle();
         published.IndexOf(published.OfType<NewDeviceSignInEvent>().Single())
             .Should().BeLessThan(published.IndexOf(published.OfType<SignInSucceededEvent>().Single()));
-        FailureLines().Should().ContainSingle();
+        FailureLines().Should().ContainSingle().Which.Values.Should().Contain("TimedOut",
+            "the read was cut at the deadline: the sign-in's own row was handed over (not NoAttemptRow)");
     }
 
     private static LoginResponseBuilder NewDeviceBuilder(IPublisher publisher) =>

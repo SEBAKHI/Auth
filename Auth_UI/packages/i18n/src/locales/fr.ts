@@ -3303,10 +3303,10 @@ export const fr: TranslationResources = {
         "Dossier du serveur où les deux fichiers DB-IP sont téléchargés chaque mois. Défini dans le fichier de configuration du serveur, pas ici : le serveur doit pouvoir y écrire et le serveur web ne doit jamais le servir. Vide : pays et réseaux ne sont pas comparés.",
       baselineDays: "Fenêtre des lieux habituels (jours)",
       baselineDaysHint:
-        "Nombre de jours de connexions réussies qui définissent les pays et réseaux habituels du compte. Au plus la durée de conservation de l'historique de connexion. Recommandé : 90.",
+        "Nombre de jours de connexions réussies qui définissent les pays et réseaux habituels du compte. Si la durée de conservation de l'historique de connexion est plus courte, c'est elle qui s'applique. Recommandé : 90.",
       dormancyDays: "Inactivité (jours)",
       dormancyDaysHint:
-        "Nombre de jours sans connexion ni activité de session après lequel le compte est considéré comme inactif. Recommandé : 90.",
+        "Nombre de jours sans connexion ni activité dans une session encore ouverte après lequel le compte est considéré comme inactif. Une session terminée (déconnexion, durée maximale atteinte ou expiration) ne compte plus, c'est la dernière connexion qui décide : gardez cette valeur au-dessus de la durée de vie de la session SSO, sinon toute personne restée connectée jusqu'à la fin de sa session est considérée comme inactive à sa connexion suivante. Recommandé : 90.",
     },
     imageStorage: {
       title: "Stockage des images",
