@@ -17,6 +17,7 @@ internal sealed class MmdbTestDatabase
 {
     private const int Empty = -1;
     private readonly List<(byte[] Network, int PrefixLength, Dictionary<string, object> Data)> _entries = [];
+    private readonly Dictionary<string, object> _metadataOverrides = [];
 
     public MmdbTestDatabase(string databaseType, DateTime buildDateUtc)
     {
@@ -63,6 +64,13 @@ internal sealed class MmdbTestDatabase
     {
         File.WriteAllBytes(path, Build());
         return path;
+    }
+
+    /// <summary>Replaces one metadata value, to build a file whose metadata is damaged.</summary>
+    public MmdbTestDatabase WithMetadata(string key, object value)
+    {
+        _metadataOverrides[key] = value;
+        return this;
     }
 
     public byte[] Build()
@@ -121,7 +129,7 @@ internal sealed class MmdbTestDatabase
         file.AddRange(data);
         file.AddRange([0xAB, 0xCD, 0xEF]);
         file.AddRange(Encoding.ASCII.GetBytes("MaxMind.com"));
-        Encode(file, new Dictionary<string, object>
+        var metadata = new Dictionary<string, object>
         {
             ["binary_format_major_version"] = (ushort)2,
             ["binary_format_minor_version"] = (ushort)0,
@@ -132,7 +140,13 @@ internal sealed class MmdbTestDatabase
             ["languages"] = new object[] { "en" },
             ["node_count"] = (uint)nodeCount,
             ["record_size"] = (ushort)24,
-        });
+        };
+        foreach (var (key, value) in _metadataOverrides)
+        {
+            metadata[key] = value;
+        }
+
+        Encode(file, metadata);
 
         return file.ToArray();
     }

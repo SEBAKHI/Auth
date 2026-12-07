@@ -101,6 +101,24 @@ public sealed class IpIntelligenceLoaderTests : IDisposable
     }
 
     [Fact]
+    public void LoadNewest_ANewerMonthWithDamagedMetadata_FallsBackToTheOlderPair()
+    {
+        // A metadata field of the wrong type throws the library's DeserializationException,
+        // which is neither a database nor an I/O exception: it must refuse that file only
+        // (review F2). Deliberate break: catch only the database and I/O types again; red.
+        var older = Month.AddMonths(-1);
+        _folder.WritePair(older, Built.AddMonths(-1), country: "FR");
+        _folder.Write(IpDataKind.Country, Month,
+            MmdbTestDatabase.Country(Built).WithCountry("198.51.100.0/24", "DE").WithMetadata("database_type", (uint)7));
+        _folder.Write(IpDataKind.Asn, Month, MmdbTestDatabase.Asn(Built).WithNetwork("198.51.100.0/24", 64500));
+
+        var intelligence = Loaded();
+
+        intelligence.State.Pair!.Month.Should().Be(older);
+        intelligence.State.Problem.Should().Contain("could not be read as a database");
+    }
+
+    [Fact]
     public void LoadNewest_AMonthWithOneFile_IsNotAPair()
     {
         _folder.Write(IpDataKind.Country, Month, MmdbTestDatabase.Country(Built).WithCountry("198.51.100.0/24", "DE"));

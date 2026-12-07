@@ -305,6 +305,91 @@ public sealed class IpDataRefreshServiceTests : IDisposable
         _network.Requests.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Refresh_TheSameMonthAgain_ReadsNothingAgain()
+    {
+        // Each load copies both files into memory: a daily reload would pile up copies
+        // (review F4). Deliberate break: load before checking the pair in memory; red.
+        Publish(December, new DateTime(2026, 12, 1, 6, 0, 0, DateTimeKind.Utc));
+        var (refresher, intelligence, _) = Create();
+        await refresher.RefreshAsync(CancellationToken.None);
+        var first = intelligence.State.Pair;
+
+        _clock.Advance(TimeSpan.FromDays(1));
+        await refresher.RefreshAsync(CancellationToken.None);
+
+        intelligence.State.Pair.Should().BeSameAs(first);
+        _network.Requests.Should().HaveCount(2, "the first refresh only");
+    }
+
+    [Fact]
+    public async Task Refresh_AReplacedPair_IsDisposedAtALaterRefresh_NotAtOnce()
+    {
+        _folder.WritePair(November, new DateTime(2026, 11, 1, 6, 0, 0, DateTimeKind.Utc));
+        Publish(December, new DateTime(2026, 12, 1, 6, 0, 0, DateTimeKind.Utc));
+        var (refresher, intelligence, _) = Create();
+
+        await refresher.RefreshAsync(CancellationToken.None);
+        intelligence.State.Pair!.Month.Should().Be(December);
+        refresher.RetiredCount.Should().Be(1, "November is kept a while for a lookup that took it before the swap");
+
+        _clock.Advance(IpDataRefresher.RetiredPairGrace);
+        await refresher.RefreshAsync(CancellationToken.None);
+        refresher.RetiredCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Refresh_AFolderTheServerCannotWrite_IsAFailure_NotAFault()
+    {
+        // Review F3: the refresh must say so, in the posture and the failure line.
+        var intelligence = new DbIpIntelligence(TestHelpers.CreateOptions(_settings), _clock);
+        var refresher = new IpDataRefresher(
+            intelligence, new RefusingDownloadClient(_clock), TestHelpers.CreateOptions(_settings), _clock, _log);
+
+        await refresher.RefreshAsync(CancellationToken.None);
+
+        intelligence.State.Status.Should().Be(IpDataStatus.Unavailable);
+        intelligence.State.Problem.Should().Contain("UnauthorizedAccessException");
+        FailureLines().Should().ContainSingle().Which.Message.Should().Contain("could not be read or written");
+    }
+
+    [Fact]
+    public async Task Service_ASettingTheBinderCannotRead_DoesNotStopTheHost()
+    {
+        // Review F1: a mistyped number in the file must not fault the service, which would
+        // stop the whole host. Deliberate break: read the folder outside the catch; red.
+        var settings = new UnreadableSettings();
+        var intelligence = new DbIpIntelligence(settings, _clock);
+        var refresher = new IpDataRefresher(
+            intelligence, new RefusingDownloadClient(_clock), settings, _clock, _log);
+        var service = new IpDataRefreshService(
+            refresher, settings, TimeProvider.System, new CapturingLogger<IpDataRefreshService>());
+
+        await service.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+
+        service.ExecuteTask!.IsFaulted.Should().BeFalse();
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>Settings whose value the binder cannot read, as a mistyped number would leave them.</summary>
+    private sealed class UnreadableSettings : Microsoft.Extensions.Options.IOptionsMonitor<RiskSettings>
+    {
+        public RiskSettings CurrentValue => throw new InvalidOperationException("Failed to convert configuration value");
+
+        public RiskSettings Get(string? name) => CurrentValue;
+
+        public IDisposable? OnChange(Action<RiskSettings, string?> listener) => null;
+    }
+
+    /// <summary>A disk that refuses the server: every write is an access refusal.</summary>
+    private sealed class RefusingDownloadClient(TimeProvider clock)
+        : IpDataDownloadClient(new HttpClient(), clock, TimeSpan.Zero, IpDataDownloadClient.MaxDecompressedBytes)
+    {
+        public override Task<IpDataDownloadResult> DownloadAsync(Uri source, string destination, CancellationToken cancellationToken) =>
+            throw new UnauthorizedAccessException("Access to the path is denied.");
+    }
+
     /// <summary>The download client as production builds it, remembering where it was told to write.</summary>
     private sealed class RecordingDownloadClient(HttpClient http, TimeProvider clock, long maxDecompressedBytes)
         : IpDataDownloadClient(http, clock, TimeSpan.FromMilliseconds(10), maxDecompressedBytes)

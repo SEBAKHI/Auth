@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using MaxMind.Db;
 using MaxMind.GeoIP2;
@@ -36,45 +37,54 @@ public static class IpDataLoader
             throw new IpDataRejectedException($"{name} is {length} bytes, above the {MaxFileBytes} allowed");
         }
 
+        // Any fault of the reader is a refusal of this file, not of the folder: a damaged
+        // metadata field throws the library's DeserializationException, which is none of the
+        // database or I/O types, and must still let the month before be tried.
         DatabaseReader reader;
         try
         {
             reader = new DatabaseReader(path, FileAccessMode.Memory);
         }
-        catch (Exception ex) when (ex is InvalidDatabaseException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             throw new IpDataRejectedException($"{name} could not be read as a database: {ex.GetType().Name}", ex);
         }
 
-        var type = reader.Metadata.DatabaseType ?? string.Empty;
-        var expected = ExpectedType(kind);
-        if (!type.Contains(expected, StringComparison.Ordinal))
-        {
-            reader.Dispose();
-            throw new IpDataRejectedException($"{name} has database type '{type}', which is not a '{expected}' database");
-        }
-
-        if (reader.Metadata.BuildDate > nowUtc.UtcDateTime)
-        {
-            reader.Dispose();
-            throw new IpDataRejectedException($"{name} was built {reader.Metadata.BuildDate:O}, after now");
-        }
-
         try
         {
-            // The library refuses a type it does not accept by throwing, not by answering
-            // false: one lookup here turns that into a refusal at load.
-            _ = kind == IpDataKind.Country
-                ? reader.TryCountry(Probe, out _)
-                : reader.TryAsn(Probe, out _);
+            var type = reader.Metadata.DatabaseType ?? string.Empty;
+            var expected = ExpectedType(kind);
+            if (!type.Contains(expected, StringComparison.Ordinal))
+            {
+                throw new IpDataRejectedException($"{name} has database type '{type}', which is not a '{expected}' database");
+            }
+
+            if (reader.Metadata.BuildDate > nowUtc.UtcDateTime)
+            {
+                throw new IpDataRejectedException(
+                    $"{name} was built {reader.Metadata.BuildDate.ToString("O", CultureInfo.InvariantCulture)}, after now");
+            }
+
+            try
+            {
+                // The library refuses a type it does not accept by throwing, not by answering
+                // false: one lookup here turns that into a refusal at load.
+                _ = kind == IpDataKind.Country
+                    ? reader.TryCountry(Probe, out _)
+                    : reader.TryAsn(Probe, out _);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                throw new IpDataRejectedException($"{name} (type '{type}') is refused by the reader: {ex.GetType().Name}", ex);
+            }
+
+            return reader;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or InvalidDatabaseException)
+        catch
         {
             reader.Dispose();
-            throw new IpDataRejectedException($"{name} (type '{type}') is refused by the reader: {ex.GetType().Name}", ex);
+            throw;
         }
-
-        return reader;
     }
 
     /// <summary>

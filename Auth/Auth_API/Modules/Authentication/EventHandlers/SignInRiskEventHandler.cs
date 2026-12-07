@@ -121,8 +121,9 @@ public sealed class SignInRiskEventHandler : INotificationHandler<SignInSucceede
         DateTime? activity = null;
         try
         {
-            activity = await _repository.GetLatestOtherSessionActivityAsync(
-                signIn.UserId, signIn.SessionId, deadline.Token);
+            activity = await WithinDeadlineAsync(
+                _repository.GetLatestOtherSessionActivityAsync(signIn.UserId, signIn.SessionId, deadline.Token),
+                deadline.Token);
             activityKnown = true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -141,14 +142,16 @@ public sealed class SignInRiskEventHandler : INotificationHandler<SignInSucceede
         {
             try
             {
-                attempts = await _repository.GetAttemptEvidenceAsync(
-                    new SignInAttemptQuery(
-                        signIn.UserId,
-                        currentAttemptId,
-                        signIn.SignInAt,
-                        signIn.SignInAt.AddDays(-baselineDays),
-                        signIn.SignInAt - FailureWindow,
-                        FloodRowsPerDay * baselineDays),
+                attempts = await WithinDeadlineAsync(
+                    _repository.GetAttemptEvidenceAsync(
+                        new SignInAttemptQuery(
+                            signIn.UserId,
+                            currentAttemptId,
+                            signIn.SignInAt,
+                            signIn.SignInAt.AddDays(-baselineDays),
+                            signIn.SignInAt - FailureWindow,
+                            FloodRowsPerDay * baselineDays),
+                        deadline.Token),
                     deadline.Token);
 
                 if (attempts.Flooded)
@@ -179,6 +182,30 @@ public sealed class SignInRiskEventHandler : INotificationHandler<SignInSucceede
             _logger.LogInformation(
                 "Sign-in signals for user {UserId}: {Signals} (unknown: {UnknownSignals}), not unusual",
                 signIn.UserId, assessment.Present, assessment.Unknown);
+        }
+    }
+
+    /// <summary>
+    /// The read's answer, or the deadline, whichever comes first. A read is given the deadline
+    /// as its token, but a command already running ends only when the server acknowledges the
+    /// cancellation, which a broken connection may never do: the sign-in does not wait for
+    /// that. The abandoned read finishes on its own and closes its own connection; its fault,
+    /// if any, is observed here so it is never an unobserved task exception.
+    /// </summary>
+    private static async Task<T> WithinDeadlineAsync<T>(Task<T> read, CancellationToken deadline)
+    {
+        try
+        {
+            return await read.WaitAsync(deadline);
+        }
+        catch (OperationCanceledException) when (!read.IsCompleted)
+        {
+            _ = read.ContinueWith(
+                static abandoned => _ = abandoned.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
         }
     }
 

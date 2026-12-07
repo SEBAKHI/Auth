@@ -44,7 +44,9 @@ public sealed class IpDataRefreshService : BackgroundService
         // Off the startup path: loading a file copies it into memory.
         await Task.Yield();
 
-        var folder = _settings.CurrentValue.DataDirectory?.Trim() ?? string.Empty;
+        // A value the binder cannot read (a mistyped number in the file) must not stop the host:
+        // the cycle below meets it inside its own catch and writes it.
+        var folder = CurrentFolder();
         using var subscription = _settings.OnChange(changed =>
         {
             var next = changed.DataDirectory?.Trim() ?? string.Empty;
@@ -77,6 +79,18 @@ public sealed class IpDataRefreshService : BackgroundService
             {
                 break;
             }
+        }
+    }
+
+    private string CurrentFolder()
+    {
+        try
+        {
+            return _settings.CurrentValue.DataDirectory?.Trim() ?? string.Empty;
+        }
+        catch (InvalidOperationException)
+        {
+            return string.Empty;
         }
     }
 

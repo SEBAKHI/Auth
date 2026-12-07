@@ -9,8 +9,9 @@ namespace Auth.Infrastructure.IpIntelligence;
 /// <remarks>
 /// The readers hold a copy of their file in memory (<c>FileAccessMode.Memory</c>): nothing
 /// keeps the files open, so the next month's download can replace them on Windows too, and
-/// a lookup never touches the disk. A replaced pair is left to the garbage collector rather
-/// than disposed: a lookup that took it a moment before the swap finishes on it.
+/// a lookup never touches the disk. A replaced pair is disposed by the refresher a minute or
+/// more after the swap, never at once: a lookup that took it a moment before the swap finishes
+/// on it.
 /// </remarks>
 public sealed record IpDataPair(
     string Directory,

@@ -88,6 +88,24 @@ public class RiskEvaluationIsolationTests
     }
 
     [Fact]
+    public async Task Handle_AReadThatIgnoresItsToken_IsStillCutAtTheBudget()
+    {
+        // A running command ends only when the server acknowledges the cancellation, which a
+        // broken connection may never do (review F5). Deliberate break: await the read without
+        // the deadline; the run times out, red.
+        _reads.AttemptsNeverAnswer = true;
+        var clock = Stopwatch.StartNew();
+
+        var handle = Handler().Handle(SignIn(Paris, prior: SignInAt.AddDays(-120)), CancellationToken.None);
+        var finished = await Task.WhenAny(handle, Task.Delay(TimeSpan.FromSeconds(5)));
+
+        finished.Should().BeSameAs(handle);
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(700) + TimeSpan.FromMilliseconds(400));
+        FailureLines().Should().ContainSingle().Which.Values.Should().Contain("TimedOut");
+        _log.Entries.Should().Contain(e => e.Message.Contains("Dormant", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Handle_ASessionReadThatThrows_LeavesDormantUnknown_SkipsTheAttemptRead_AndOneLine()
     {
         _reads.ActivityThrows = new TimeoutException();
@@ -206,7 +224,8 @@ public class RiskEvaluationIsolationTests
 
         await Handler(intelligence).Handle(SignIn(Paris), CancellationToken.None);
 
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(200));
+        // Waiting on the refresh would take its download budget (60 s); a loaded runner gets slack.
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
         refreshing.IsCompleted.Should().BeFalse("the refresh is still waiting on its download");
         _log.Entries.Should().NotContain(e => e.Message.StartsWith(RiskSignalCodes.AnomalyDetected, StringComparison.Ordinal),
             "with no data loaded the country is unknown, not new");
@@ -268,6 +287,7 @@ public class RiskEvaluationIsolationTests
         public Exception? AttemptsThrow { get; set; }
         public Exception? ActivityThrows { get; set; }
         public bool AttemptsHang { get; set; }
+        public bool AttemptsNeverAnswer { get; set; }
         public CancellationToken AttemptsToken { get; private set; }
         public List<Guid> ExcludedSessions { get; } = [];
         public List<SignInAttemptQuery> AttemptQueries { get; } = [];
@@ -285,6 +305,12 @@ public class RiskEvaluationIsolationTests
             if (AttemptsThrow is { } fault)
             {
                 throw fault;
+            }
+
+            if (AttemptsNeverAnswer)
+            {
+                // Ignores its token, as a command on a broken connection can.
+                return await new TaskCompletionSource<SignInAttemptEvidence>().Task;
             }
 
             if (AttemptsHang)

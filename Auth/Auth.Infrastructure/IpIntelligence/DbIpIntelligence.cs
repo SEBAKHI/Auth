@@ -58,8 +58,16 @@ public sealed class DbIpIntelligence : IIpIntelligence
 
     private bool ServesConfiguredFolder(IpDataPair pair)
     {
-        var configured = _settings.CurrentValue.DataDirectory?.Trim();
-        return !string.IsNullOrEmpty(configured) && SameFolder(pair.Directory, configured);
+        try
+        {
+            var configured = _settings.CurrentValue.DataDirectory?.Trim();
+            return !string.IsNullOrEmpty(configured) && SameFolder(pair.Directory, configured);
+        }
+        catch (InvalidOperationException)
+        {
+            // A settings value the binder cannot read: nothing is vouched for.
+            return false;
+        }
     }
 
     /// <summary>Whether two folder settings name the same folder, as Windows compares them.</summary>

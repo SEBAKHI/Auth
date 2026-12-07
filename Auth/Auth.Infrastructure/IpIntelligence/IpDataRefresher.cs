@@ -1,3 +1,4 @@
+using System.Globalization;
 using Auth.Application.Configuration;
 using Auth.Domain.Constants;
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,9 @@ public class IpDataRefresher
     /// <summary>The shortest gap between two refresh-failed lines.</summary>
     public static readonly TimeSpan FailureLineInterval = TimeSpan.FromDays(1);
 
+    /// <summary>How long a replaced pair is kept before it is disposed: far beyond any lookup.</summary>
+    public static readonly TimeSpan RetiredPairGrace = TimeSpan.FromMinutes(1);
+
     private const string TemporarySuffix = ".download";
 
     private readonly DbIpIntelligence _intelligence;
@@ -39,6 +43,7 @@ public class IpDataRefresher
     private readonly IOptionsMonitor<RiskSettings> _settings;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<IpDataRefresher> _logger;
+    private readonly List<(IpDataPair Pair, DateTimeOffset RetiredAt)> _retired = [];
     private DateTimeOffset? _lastFailureLineAt;
 
     public IpDataRefresher(
@@ -55,17 +60,37 @@ public class IpDataRefresher
         _logger = logger;
     }
 
-    /// <summary>Runs one refresh. Only the caller's cancellation, and faults of the disk itself, leave it.</summary>
+    /// <summary>
+    /// Runs one refresh. Only the caller's cancellation leaves it: a folder the server cannot
+    /// read or write is a failure like any other, installed and written.
+    /// </summary>
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
+        var now = _timeProvider.GetUtcNow();
+        DisposeRetired(now);
+
         var directory = _settings.CurrentValue.DataDirectory?.Trim() ?? string.Empty;
         if (directory.Length == 0)
         {
-            _intelligence.Install(IpDataState.Off);
+            Install(IpDataState.Off);
             return;
         }
 
-        var now = _timeProvider.GetUtcNow();
+        try
+        {
+            await RefreshFolderAsync(directory, now, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Most often the application pool's identity has no Modify right on the folder.
+            Install(new IpDataState(
+                IpDataStatus.Unavailable, directory, null, $"the folder could not be read or written ({ex.GetType().Name})"));
+            ReportFailure(now, $"the folder Risk:DataDirectory names could not be read or written ({ex.GetType().Name})");
+        }
+    }
+
+    private async Task RefreshFolderAsync(string directory, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         if (!Directory.Exists(directory))
         {
             Install(new IpDataState(IpDataStatus.Unavailable, directory, null, "the folder does not exist"));
@@ -74,9 +99,19 @@ public class IpDataRefresher
         }
 
         RemoveStaleTemporaries(directory, now);
-        Load(directory, now);
 
+        // The pair in memory already serves this folder and this month: nothing is read again.
+        // Reading it every day would copy both files into memory once a day.
         var target = IpDataFiles.TargetMonth(now);
+        if (_intelligence.State.Pair is { } current
+            && DbIpIntelligence.SameFolder(current.Directory, directory)
+            && current.Month >= target)
+        {
+            RemoveOlderMonths(directory, current.Month);
+            return;
+        }
+
+        Load(directory, now);
         if (_intelligence.State.Pair is { } loaded && loaded.Month >= target)
         {
             RemoveOlderMonths(directory, loaded.Month);
@@ -100,7 +135,8 @@ public class IpDataRefresher
 
         if (fetch.Outcome != IpDataDownloadOutcome.Downloaded)
         {
-            ReportFailure(now, fetch.Problem ?? $"the files of {target:yyyy-MM} are not published");
+            ReportFailure(now, fetch.Problem
+                ?? $"the files of {target.ToString("yyyy-MM", CultureInfo.InvariantCulture)} are not published");
             return;
         }
 
@@ -115,19 +151,41 @@ public class IpDataRefresher
 
     /// <summary>
     /// Installs <paramref name="state"/>, except that a failed load never removes a pair that
-    /// is loaded from the same folder: it keeps serving until its age turns it unknown.
+    /// is loaded from the same folder: it keeps serving until its age turns it unknown. A pair
+    /// that is replaced is disposed at a later refresh, once no lookup can still hold it: the
+    /// library keeps each database outside the managed heap, which only a dispose (or, much
+    /// later, a finalizer) gives back.
     /// </summary>
     private void Install(IpDataState state)
     {
+        var installed = _intelligence.State;
         if (state.Pair is null
-            && _intelligence.State is { Pair: { } current } loaded
+            && installed is { Pair: { } current }
             && DbIpIntelligence.SameFolder(current.Directory, state.Directory))
         {
-            _intelligence.Install(loaded with { Problem = state.Problem });
+            _intelligence.Install(installed with { Problem = state.Problem });
             return;
         }
 
         _intelligence.Install(state);
+        if (installed.Pair is { } replaced && !ReferenceEquals(replaced, state.Pair))
+        {
+            _retired.Add((replaced, _timeProvider.GetUtcNow()));
+        }
+    }
+
+    /// <summary>Disposes the pairs replaced more than <see cref="RetiredPairGrace"/> ago.</summary>
+    /// <summary>How many replaced pairs wait to be disposed; for tests.</summary>
+    internal int RetiredCount => _retired.Count;
+
+    private void DisposeRetired(DateTimeOffset now)
+    {
+        foreach (var entry in _retired.Where(entry => now - entry.RetiredAt >= RetiredPairGrace).ToList())
+        {
+            entry.Pair.Country.Dispose();
+            entry.Pair.Asn.Dispose();
+            _retired.Remove(entry);
+        }
     }
 
     /// <summary>

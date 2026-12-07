@@ -115,7 +115,7 @@ public class IpDataDownloadClient
         {
             return Failed($"the file is not valid gzip ({ex.GetType().Name})");
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Failed($"the file could not be written ({ex.GetType().Name})");
         }
