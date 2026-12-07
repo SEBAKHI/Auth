@@ -32,7 +32,11 @@ public class UnusualSignInSeedContractTests
     private const string ResetLink = "https://example.com/forgot-password";
 
     private static readonly string[] Reasons = ["NewCountry", "NewDeviceOnNewNetwork", "AfterFailures", "Dormant"];
-    private static readonly string[] IsolatedValues = ["CountryName", "NetworkName", "IpAddress", "DeviceName", "SignedInAt"];
+    /// <summary>
+    /// Every value the email shows, the greeting's name included (REVIEW 211 F7: the name falls
+    /// back to the email address). Deliberate break: remove the span from <c>fa</c>'s greeting.
+    /// </summary>
+    private static readonly string[] IsolatedValues = ["UserName", "CountryName", "NetworkName", "IpAddress", "DeviceName", "SignedInAt"];
 
     private readonly FluidTemplateRenderer _renderer = new(TimeProvider.System);
 

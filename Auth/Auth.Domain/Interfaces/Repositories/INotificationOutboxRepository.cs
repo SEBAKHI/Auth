@@ -75,8 +75,9 @@ public interface INotificationOutboxRepository
     /// <summary>
     /// Whether a message of type <paramref name="notificationTypeCode"/> for the account
     /// <paramref name="recipientUserId"/> was written at or after <paramref name="sinceUtc"/>,
-    /// in any status (S25, ARR-0801: the unusual-sign-in email's hour floor). A seek on the
-    /// newest rows only: the window is short and the read is bounded by its caller.
+    /// in any status but Dead (S25, ARR-0801: the unusual-sign-in email's hour floor; an email
+    /// that died at delivery never reached its owner and must not hold the next one). A seek
+    /// on the newest rows only: the window is short and the read is bounded by its caller.
     /// </summary>
     /// <param name="notificationTypeCode">The type, as <c>NotificationTypeCodes</c> names it.</param>
     /// <param name="recipientUserId">The account the message was for.</param>

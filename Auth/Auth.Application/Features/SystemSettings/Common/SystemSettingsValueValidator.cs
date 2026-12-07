@@ -935,8 +935,10 @@ internal static class SystemSettingsValueValidator
     /// sign-in history is kept, or it would read a window whose rows are already deleted.
     /// The retention is the other section's value in force now, as the sweep reads it
     /// (within its bounds); a save of this section does not change it. Checked only when the
-    /// save names the field, so a reset to file values is never refused for a file value (the
-    /// comparison applies the smaller of the two at run time).
+    /// save CHANGES the field: the console sends every override of the section on each save,
+    /// so a pair already in force is not re-judged when another field (the mode, for one) is
+    /// saved, and a reset to file values is never refused for a file value (the comparison
+    /// applies the smaller of the two at run time).
     /// </summary>
     private static void ValidateBaselineWithinRetention(
         IReadOnlyList<KeyValuePair<string, JsonElement>> values,
@@ -947,7 +949,8 @@ internal static class SystemSettingsValueValidator
         const string field = nameof(RiskSettings.BaselineDays);
         const string retentionKey = $"{AccountDeletionSettings.SectionName}:{nameof(AccountDeletionSettings.LoginAttemptRetentionDays)}";
         if (!values.Any(v => v.Key.Equals(field, StringComparison.OrdinalIgnoreCase))
-            || !int.TryParse(PayloadOrEffective(values, section, field, liveValue), NumberStyles.Integer, CultureInfo.InvariantCulture, out var baselineDays))
+            || !int.TryParse(PayloadOrEffective(values, section, field, liveValue), NumberStyles.Integer, CultureInfo.InvariantCulture, out var baselineDays)
+            || IsUnchanged(baselineDays, liveValue(section.FullKey(field)), new RiskSettings().BaselineDays, RiskSettings.MinDays, RiskSettings.MaxDays))
         {
             return;
         }
@@ -974,8 +977,10 @@ internal static class SystemSettingsValueValidator
     /// two values as they run: this save's retention as the sweep applies it (within its
     /// bounds), and <c>Risk:BaselineDays</c> as the comparison applies it (within 30–365),
     /// from the running configuration, which this save does not change. Checked only when the
-    /// save names the field, so a reset to file values is never refused (the comparison
-    /// applies the smaller of the two at run time).
+    /// save CHANGES the field (the console sends every override of the section on each save,
+    /// so a retention already in force is not re-judged when another field is saved), and a
+    /// reset to file values is never refused (the comparison applies the smaller of the two
+    /// at run time).
     /// </summary>
     private static void ValidateRetentionCoversBaseline(
         IReadOnlyList<KeyValuePair<string, JsonElement>> values,
@@ -986,7 +991,10 @@ internal static class SystemSettingsValueValidator
         const string field = nameof(AccountDeletionSettings.LoginAttemptRetentionDays);
         const string baselineKey = $"{RiskSettings.SectionName}:{nameof(RiskSettings.BaselineDays)}";
         if (!values.Any(v => v.Key.Equals(field, StringComparison.OrdinalIgnoreCase))
-            || !int.TryParse(PayloadOrEffective(values, section, field, liveValue), NumberStyles.Integer, CultureInfo.InvariantCulture, out var retentionDays))
+            || !int.TryParse(PayloadOrEffective(values, section, field, liveValue), NumberStyles.Integer, CultureInfo.InvariantCulture, out var retentionDays)
+            || IsUnchanged(
+                retentionDays, liveValue(section.FullKey(field)), new AccountDeletionSettings().LoginAttemptRetentionDays,
+                AccountDeletionSettings.MinLoginAttemptRetentionDays, AccountDeletionSettings.MaxRetentionDays))
         {
             return;
         }
@@ -1006,6 +1014,18 @@ internal static class SystemSettingsValueValidator
                 field,
                 $"must be at least {baselineKey} ({baseline}): the sign-in comparison reads that many days of sign-in history. Lower {baselineKey} first."));
         }
+    }
+
+    /// <summary>
+    /// Whether a saved day count is the one already in force, compared as the bounded value
+    /// the running code applies: the payload's, and the running configuration's (the class
+    /// default when no layer sets it). A value already in force is not re-judged by a rule
+    /// that compares it with another section.
+    /// </summary>
+    private static bool IsUnchanged(int saved, string? runningText, int defaultValue, int min, int max)
+    {
+        var running = int.TryParse(runningText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var r) ? r : defaultValue;
+        return Math.Clamp(saved, min, max) == Math.Clamp(running, min, max);
     }
 
     /// <summary>

@@ -56,4 +56,41 @@ public class RiskBaselineWithinRetentionRuleTests
     {
         Save("DormancyDays", 365, "30").Should().BeEmpty();
     }
+
+    /// <summary>
+    /// S25 PR C, REVIEW 211 F1: the console sends every override of the section on each save,
+    /// so the gate's switch to <c>Notify</c> carries a baseline already in force. A pair that
+    /// is already running (here a baseline above a retention lowered later) must not refuse
+    /// that switch; changing the baseline to that value still is refused.
+    /// Deliberate break: drop the "changed" condition; the first case goes red.
+    /// </summary>
+    [Theory]
+    [InlineData("120", true)]
+    [InlineData("90", false)]
+    public void Save_OfTheModeSwitch_JudgesTheBaselineOnlyWhenItChanges(string runningBaseline, bool accepted)
+    {
+        var errors = new List<Error>();
+        var running = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            [RetentionKey] = "90",
+            ["Risk:BaselineDays"] = runningBaseline,
+        };
+        SystemSettingsValueValidator.ValidateSectionRules(
+            SystemSettingsRegistry.TryGet("Risk")!,
+            [
+                new KeyValuePair<string, JsonElement>("Mode", JsonDocument.Parse("\"Notify\"").RootElement.Clone()),
+                new KeyValuePair<string, JsonElement>("BaselineDays", JsonDocument.Parse("120").RootElement.Clone()),
+            ],
+            errors,
+            key => running.TryGetValue(key, out var v) ? v : null);
+
+        if (accepted)
+        {
+            errors.Should().BeEmpty("the baseline of 120 is already in force; only the mode changed");
+        }
+        else
+        {
+            errors.Should().ContainSingle().Which.Code.Should().Be("SystemSettings.InvalidFieldValue");
+        }
+    }
 }

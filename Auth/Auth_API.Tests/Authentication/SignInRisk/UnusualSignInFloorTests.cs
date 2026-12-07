@@ -92,6 +92,20 @@ public class UnusualSignInFloorTests
     }
 
     [Fact]
+    public async Task AnEmailThatDiedAtDelivery_DoesNotHoldThisOne()
+    {
+        // REVIEW 211 F6: a notice that never reached its owner must not silence the next one.
+        // The query's own predicate is pinned by the exact statement below.
+        var signIn = Unusual();
+        _log.Add(NotificationTypeCodes.UnusualSignIn, signIn.UserId, signIn.SignInAt.AddMinutes(-5), NotificationDeliveryStatus.Dead);
+
+        await Handler().Handle(signIn, CancellationToken.None);
+
+        EmailWent().Should().BeTrue();
+        ((int)NotificationDeliveryStatus.Dead).Should().Be(4, "the statement excludes Status 4");
+    }
+
+    [Fact]
     public async Task AReadThatFails_SendsTheEmail_AndSaysSoOnce()
     {
         _log.Throw = new InvalidOperationException("the database is gone");
@@ -143,10 +157,13 @@ public class UnusualSignInFloorTests
         command.Parameters["Since"].Should().Be(since);
         command.ParameterTypes["Since"].Should().Be(DbType.DateTime2, "a row written in the same millisecond must not round out of the window");
 
-        var sql = Regex.Replace(NotificationOutboxRepository.MessageSinceSql, @"\s+", " ");
-        sql.Should().Contain("[CreatedAt] >= @Since", "the newest rows only, through IX_NotificationOutbox_CreatedAt")
-            .And.Contain("[NotificationTypeCode] = @NotificationTypeCode")
-            .And.Contain("[RecipientUserId] = @RecipientUserId");
+        // REVIEW 211 F2: the whole statement, operators included: an AND turned into an OR
+        // would let anyone's unusual email of the last hour hold everyone's.
+        Regex.Replace(NotificationOutboxRepository.MessageSinceSql, @"\s+", " ").Trim().Should().Be(
+            "SELECT CASE WHEN EXISTS ( SELECT 1 FROM [dbo].[NotificationOutbox] WHERE [CreatedAt] >= @Since"
+            + " AND [NotificationTypeCode] = @NotificationTypeCode AND [RecipientUserId] = @RecipientUserId"
+            + " AND [Status] <> 4 ) THEN 1 ELSE 0 END",
+            "the newest rows only (IX_NotificationOutbox_CreatedAt), of this type, for this person, never a Dead one");
 
         var repository = MethodBody(File.ReadAllText(Path.Combine(
             Infrastructure.ApiSourceScan.SolutionDirectory(), "Auth.Infrastructure", "Persistence", "NotificationOutboxRepository.cs")));
@@ -174,17 +191,18 @@ public class UnusualSignInFloorTests
             Task.FromResult(History(Berlin));
     }
 
-    /// <summary>The delivery log, as rows of a type, a recipient and a time, answering the floor's question.</summary>
+    /// <summary>The delivery log, as rows of a type, a recipient, a time and a status, answering the floor's question.</summary>
     private sealed class DeliveryLog : INotificationOutboxRepository
     {
-        private readonly List<(string Type, Guid Recipient, DateTime CreatedAt)> _rows = [];
+        private readonly List<(string Type, Guid Recipient, DateTime CreatedAt, NotificationDeliveryStatus Status)> _rows = [];
 
         public Exception? Throw { get; set; }
         public bool NeverAnswer { get; set; }
         public List<DateTime> Since { get; } = [];
         public CancellationToken Token { get; private set; }
 
-        public void Add(string type, Guid recipient, DateTime createdAt) => _rows.Add((type, recipient, createdAt));
+        public void Add(string type, Guid recipient, DateTime createdAt, NotificationDeliveryStatus status = NotificationDeliveryStatus.Sent) =>
+            _rows.Add((type, recipient, createdAt, status));
 
         public Task<bool> HasMessageSinceAsync(string notificationTypeCode, Guid recipientUserId, DateTime sinceUtc, CancellationToken cancellationToken)
         {
@@ -202,7 +220,8 @@ public class UnusualSignInFloorTests
             }
 
             return Task.FromResult(_rows.Any(row =>
-                row.Type == notificationTypeCode && row.Recipient == recipientUserId && row.CreatedAt >= sinceUtc));
+                row.Type == notificationTypeCode && row.Recipient == recipientUserId && row.CreatedAt >= sinceUtc
+                && row.Status != NotificationDeliveryStatus.Dead));
         }
 
         public Task EnqueueAsync(Auth.Domain.Entities.NotificationOutboxMessage message, CancellationToken cancellationToken) => throw new NotSupportedException();

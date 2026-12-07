@@ -228,6 +228,74 @@ public class UnusualSignInNoticeTests
         raised.IpAddress.Should().Be(Paris, "the address itself is shown, as the new-device notice shows it");
     }
 
+    /// <summary>
+    /// REVIEW 211 F3: until every hop states the address, the first forwarded entry is text a
+    /// caller wrote. The unusual email shows an address in its canonical form, or a dash;
+    /// never words or a link. Deliberate break: pass the recorded text through unchanged.
+    /// </summary>
+    [Theory]
+    [InlineData("203.0.113.9 visit evil.example", null)]
+    [InlineData("  2001:0DB8:0:0::1  ", "2001:db8::1")]
+    [InlineData("203.0.113.9", "203.0.113.9")]
+    public async Task Notify_TheRaisedAddress_IsAnAddressOrNothing(string recorded, string? shown)
+    {
+        _risk.Mode = "Notify";
+        _reads.Attempts = History(Berlin);
+
+        await Handler().Handle(
+            SignIn(recorded, ClientAddressProvenance.Socket, alertEligible: true, prior: SignInAt.AddDays(-120)), CancellationToken.None);
+
+        Published<UnusualSignInDetectedEvent>().Should().ContainSingle().Which.IpAddress.Should().Be(shown);
+    }
+
+    /// <summary>
+    /// REVIEW 211 F4: a mode the settings file mistyped reads Monitor, and says so in one
+    /// Warning line without an event code, from the same reading. Deliberate break: drop the
+    /// check; the mistyped case goes red.
+    /// </summary>
+    [Theory]
+    [InlineData("Notfiy", 1)]
+    [InlineData("Notify,Monitor", 1)]
+    [InlineData("Notify", 0)]
+    [InlineData(" notify ", 0)]
+    [InlineData("", 0)]
+    public async Task AMistypedMode_ReadsMonitor_AndSaysSoOnce(string configured, int warnings)
+    {
+        _risk.Mode = configured;
+
+        await Handler().Handle(Unusual(), CancellationToken.None);
+
+        var lines = _log.Entries.Where(e => e.Message.StartsWith("Risk:Mode", StringComparison.Ordinal)).ToList();
+        lines.Should().HaveCount(warnings);
+        if (warnings == 1)
+        {
+            lines[0].Level.Should().Be(LogLevel.Warning);
+            lines[0].Message.Should().Contain("Monitor is in force").And.NotContain("risk.", "no new event code (T-C5)");
+            Published<UnusualSignInDetectedEvent>().Should().BeEmpty("a mistyped mode is Monitor");
+        }
+    }
+
+    /// <summary>
+    /// REVIEW 211 F8: settings the binder cannot read when the mode is read give Monitor, with
+    /// one Warning line: the unusual sign-in sends today's new-device email only. Deliberate
+    /// break: answer Notify from that catch; the comparison still runs (the later read
+    /// succeeds), so the unusual sign-in would be raised.
+    /// </summary>
+    [Fact]
+    public async Task SettingsThatCannotBeRead_GiveMonitor_AndOneWarning()
+    {
+        var settings = new ThrowsOnFirstRead(new RiskSettings { Mode = "Notify" });
+
+        await Handler(settings).Handle(Unusual(), CancellationToken.None);
+
+        Published<NewDeviceSignInEvent>().Should().ContainSingle();
+        Published<UnusualSignInDetectedEvent>().Should().BeEmpty();
+        _log.Entries.Should().ContainSingle(e => e.Message.Contains("settings were not read", StringComparison.Ordinal))
+            .Which.Level.Should().Be(LogLevel.Warning);
+        _log.Entries.Should().ContainSingle(e => e.Message.StartsWith(RiskSignalCodes.AnomalyDetected, StringComparison.Ordinal))
+            .Which.Values.Should().Contain("Monitor");
+    }
+
     [Fact]
     public async Task EveryFollowOnPublication_GetsNone_NeverTheComparisonsDeadlineOrTheCallersToken()
     {
@@ -389,6 +457,20 @@ public class UnusualSignInNoticeTests
         public Auth.Application.Features.Authentication.SignInRisk.RiskAssessment Evaluate(
             Auth.Application.Features.Authentication.SignInRisk.SignInRiskInput input) =>
             throw new InvalidOperationException("a rule faulted");
+    }
+
+    /// <summary>A settings monitor whose first read fails (the mode's), and whose later reads answer.</summary>
+    private sealed class ThrowsOnFirstRead(RiskSettings value) : IOptionsMonitor<RiskSettings>
+    {
+        private int _reads;
+
+        public RiskSettings CurrentValue => Interlocked.Increment(ref _reads) == 1
+            ? throw new InvalidOperationException("Failed to convert configuration value at 'Risk:BaselineDays'")
+            : value;
+
+        public RiskSettings Get(string? name) => CurrentValue;
+
+        public IDisposable? OnChange(Action<RiskSettings, string?> listener) => null;
     }
 
     /// <summary>Answers one mode at its first read and another at every later one.</summary>

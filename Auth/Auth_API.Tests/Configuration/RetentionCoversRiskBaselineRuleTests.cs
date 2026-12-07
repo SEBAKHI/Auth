@@ -63,6 +63,42 @@ public class RetentionCoversRiskBaselineRuleTests
         ((string)args[1]).Should().Contain($"{BaselineKey} ({effective})", "the baseline as the comparison applies it, within its bounds");
     }
 
+    /// <summary>
+    /// REVIEW 211 F1: the console sends every override of the section on each save. A
+    /// retention already in force, below the baseline (legal before this rule), must not make
+    /// every later save of the section fail; changing it to that value still does.
+    /// Deliberate break: drop the "changed" condition; the first case goes red.
+    /// </summary>
+    [Theory]
+    [InlineData("60", true)]
+    [InlineData("365", false)]
+    public void Save_OfTheWholeSection_JudgesTheRetentionOnlyWhenItChanges(string runningRetention, bool accepted)
+    {
+        var errors = new List<Error>();
+        var running = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            [BaselineKey] = "90",
+            [RetentionKey] = runningRetention,
+        };
+        SystemSettingsValueValidator.ValidateSectionRules(
+            SystemSettingsRegistry.TryGet("DataRetention")!,
+            [
+                new KeyValuePair<string, JsonElement>("LoginAttemptRetentionDays", JsonDocument.Parse("60").RootElement.Clone()),
+                new KeyValuePair<string, JsonElement>("OutboxRetentionDays", JsonDocument.Parse("120").RootElement.Clone()),
+            ],
+            errors,
+            key => running.TryGetValue(key, out var v) ? v : null);
+
+        if (accepted)
+        {
+            errors.Should().BeEmpty("60 days is already in force; the administrator changed another field");
+        }
+        else
+        {
+            errors.Should().ContainSingle().Which.Code.Should().Be("SystemSettings.InvalidFieldValue");
+        }
+    }
+
     [Fact]
     public void Save_ThatDoesNotNameTheRetention_IsNotJudged()
     {

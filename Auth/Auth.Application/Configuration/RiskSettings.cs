@@ -74,7 +74,17 @@ public class RiskSettings
     /// <see cref="RiskMode.Monitor"/>: a slip in a settings file must not start emailing every
     /// account. The console offers only the valid names.
     /// </summary>
-    public RiskMode ModeInForce
+    public RiskMode ModeInForce => NamedMode ?? RiskMode.Monitor;
+
+    /// <summary>
+    /// Whether <see cref="Mode"/> holds something that is not one of its names (blank is the
+    /// default, not a mistake): <see cref="ModeInForce"/> then reads <see cref="RiskMode.Monitor"/>,
+    /// and the comparison says so in its log, so a slip in a settings file is not silent.
+    /// </summary>
+    public bool ModeIsUnrecognised => !string.IsNullOrWhiteSpace(Mode) && NamedMode is null;
+
+    /// <summary>The mode <see cref="Mode"/> names exactly, ignoring case and surrounding spaces; null otherwise.</summary>
+    private RiskMode? NamedMode
     {
         get
         {
@@ -87,7 +97,7 @@ public class RiskSettings
                 }
             }
 
-            return RiskMode.Monitor;
+            return null;
         }
     }
 }

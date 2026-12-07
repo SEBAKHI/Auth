@@ -5126,7 +5126,7 @@ N'<div class="header">
     <p class="eyebrow">Security alert</p>
     <h1>Unusual sign-in to your account</h1>
 </div>
-<p class="message">Hello {{ UserName }},</p>
+<p class="message">Hello <span dir="auto">{{ UserName }}</span>,</p>
 <p class="message">Your {{ Platform.Name }} account was just signed into, and this sign-in was not like your recent ones.</p>
 <div class="notice">
     <p class="notice-title">What was unusual</p>
@@ -5152,7 +5152,7 @@ N'<div class="header">
     <p class="eyebrow">تنبيه أمني</p>
     <h1>تسجيل دخول غير معتاد إلى حسابك</h1>
 </div>
-<p class="message">مرحبًا {{ UserName }}،</p>
+<p class="message">مرحبًا <span dir="auto">{{ UserName }}</span>،</p>
 <p class="message">تم تسجيل الدخول للتو إلى حسابك في {{ Platform.Name }}، ولم يكن هذا الدخول مثل عمليات دخولك الأخيرة.</p>
 <div class="notice">
     <p class="notice-title">ما الذي كان غير معتاد</p>
@@ -5178,7 +5178,7 @@ N'<div class="header">
     <p class="eyebrow">Güvenlik uyarısı</p>
     <h1>Hesabınızda olağan dışı oturum açma</h1>
 </div>
-<p class="message">Merhaba {{ UserName }},</p>
+<p class="message">Merhaba <span dir="auto">{{ UserName }}</span>,</p>
 <p class="message">{{ Platform.Name }} hesabınızda az önce oturum açıldı ve bu oturum açma son oturum açmalarınıza benzemiyordu.</p>
 <div class="notice">
     <p class="notice-title">Olağan dışı olan</p>
@@ -5204,7 +5204,7 @@ N'<div class="header">
     <p class="eyebrow">Alerte de sécurité</p>
     <h1>Connexion inhabituelle à votre compte</h1>
 </div>
-<p class="message">Bonjour {{ UserName }},</p>
+<p class="message">Bonjour <span dir="auto">{{ UserName }}</span>,</p>
 <p class="message">Une connexion vient d''avoir lieu sur votre compte {{ Platform.Name }}, et elle ne ressemblait pas à vos connexions récentes.</p>
 <div class="notice">
     <p class="notice-title">Ce qui était inhabituel</p>
@@ -5230,7 +5230,7 @@ N'<div class="header">
     <p class="eyebrow">安全提醒</p>
     <h1>您的账户有一次异常登录</h1>
 </div>
-<p class="message">您好 {{ UserName }}，</p>
+<p class="message">您好 <span dir="auto">{{ UserName }}</span>，</p>
 <p class="message">您的 {{ Platform.Name }} 账户刚刚完成了一次登录，这次登录与您近期的登录不同。</p>
 <div class="notice">
     <p class="notice-title">异常之处</p>
@@ -5256,7 +5256,7 @@ N'<div class="header">
     <p class="eyebrow">سیکیورٹی انتباہ</p>
     <h1>آپ کے اکاؤنٹ میں غیر معمولی سائن اِن</h1>
 </div>
-<p class="message">سلام {{ UserName }}،</p>
+<p class="message">سلام <span dir="auto">{{ UserName }}</span>،</p>
 <p class="message">ابھی آپ کے {{ Platform.Name }} اکاؤنٹ میں سائن اِن ہوا ہے، اور یہ سائن اِن آپ کے حالیہ سائن اِنز جیسا نہیں تھا۔</p>
 <div class="notice">
     <p class="notice-title">کیا غیر معمولی تھا</p>
@@ -5282,7 +5282,7 @@ N'<div class="header">
     <p class="eyebrow">هشدار امنیتی</p>
     <h1>ورود غیرعادی به حساب شما</h1>
 </div>
-<p class="message">سلام {{ UserName }}،</p>
+<p class="message">سلام <span dir="auto">{{ UserName }}</span>،</p>
 <p class="message">هم‌اکنون به حساب {{ Platform.Name }} شما ورودی انجام شد و این ورود شبیه ورودهای اخیر شما نبود.</p>
 <div class="notice">
     <p class="notice-title">چه چیزی غیرعادی بود</p>

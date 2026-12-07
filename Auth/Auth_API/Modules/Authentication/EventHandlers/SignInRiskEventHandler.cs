@@ -144,21 +144,38 @@ public sealed class SignInRiskEventHandler : INotificationHandler<SignInSucceede
         await DecideNoticeAsync(notification, assessment, mode);
     }
 
+    /// <summary>The longest part of a mistyped mode the warning repeats.</summary>
+    private const int MaxEchoedMode = 40;
+
     /// <summary>
     /// The mode in force, read once per sign-in. A section the binder cannot read is
-    /// <see cref="RiskMode.Monitor"/>: a broken settings file must not start emailing.
+    /// <see cref="RiskMode.Monitor"/>: a broken settings file must not start emailing. A mode
+    /// that names neither value is <see cref="RiskMode.Monitor"/> too, and one Warning line
+    /// (no event code) from the same reading says so, so an operator who mistyped the switch
+    /// is not left believing the notice is on.
     /// </summary>
     private RiskMode ModeInForce()
     {
+        RiskSettings settings;
         try
         {
-            return _riskSettings.CurrentValue.ModeInForce;
+            settings = _riskSettings.CurrentValue;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "The sign-in comparison's settings were not read; the mode is Monitor");
             return RiskMode.Monitor;
         }
+
+        if (settings.ModeIsUnrecognised)
+        {
+            var configured = settings.Mode.Trim();
+            _logger.LogWarning(
+                "Risk:Mode '{Configured}' is not Monitor or Notify; Monitor is in force",
+                configured.Length > MaxEchoedMode ? configured[..MaxEchoedMode] : configured);
+        }
+
+        return settings.ModeInForce;
     }
 
     private async Task<SignInRiskInput> ReadAsync(
@@ -318,7 +335,7 @@ public sealed class SignInRiskEventHandler : INotificationHandler<SignInSucceede
                     Email: signIn.Email,
                     DisplayName: signIn.DisplayName,
                     DeviceName: signIn.DeviceName,
-                    IpAddress: signIn.IpAddress,
+                    IpAddress: CanonicalAddress(signIn.IpAddress),
                     CountryName: place.CountryName,
                     NetworkName: place.NetworkName,
                     SignedInAt: signIn.SignInAt,
@@ -334,6 +351,16 @@ public sealed class SignInRiskEventHandler : INotificationHandler<SignInSucceede
             return false;
         }
     }
+
+    /// <summary>
+    /// The address as the unusual-sign-in email may show it: parsed, in its canonical form,
+    /// or nothing (the email then shows a dash). Until every hop states the address, the first
+    /// forwarded entry is text a caller wrote; only an address, never words or a link, goes
+    /// into the owner's security email. The new-device notice keeps the address as it was
+    /// recorded, unchanged by this release.
+    /// </summary>
+    private static string? CanonicalAddress(string? address) =>
+        System.Net.IPAddress.TryParse(address?.Trim(), out var parsed) ? parsed.ToString() : null;
 
     /// <summary>
     /// The new-device notice, exactly as the device ledger decided it: its stamp is already

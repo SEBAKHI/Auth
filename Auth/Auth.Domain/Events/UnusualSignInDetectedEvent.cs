@@ -49,4 +49,16 @@ public sealed record UnusualSignInDetectedEvent(
     DateTime SignedInAt,
     bool EmailHeld,
     Guid? TriggeredBy,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent
+{
+    /// <summary>
+    /// What <c>ToString()</c> prints: the ids only. The record carries the email address,
+    /// the client address, the country and the network, none of which may reach a log line
+    /// (AD11), even through an event written whole by mistake.
+    /// </summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("EventId = ").Append(EventId).Append(", UserId = ").Append(UserId);
+        return true;
+    }
+}

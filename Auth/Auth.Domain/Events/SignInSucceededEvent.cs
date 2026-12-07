@@ -74,4 +74,16 @@ public sealed record SignInSucceededEvent(
     DateTime? PriorLastLoginUtc,
     DateTime AccountCreatedAt,
     Guid? TriggeredBy,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent
+{
+    /// <summary>
+    /// What <c>ToString()</c> prints: the ids only. The record carries the email address and
+    /// the client address, which no log line may hold (AD11), even through an event written
+    /// whole by mistake.
+    /// </summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("EventId = ").Append(EventId).Append(", UserId = ").Append(UserId);
+        return true;
+    }
+}

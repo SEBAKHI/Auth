@@ -209,7 +209,8 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
 
     /// <summary>
     /// The unusual-sign-in email's hour floor (S25, ARR-0801): the newest rows only, through
-    /// <c>IX_NotificationOutbox_CreatedAt</c>, then the type and the recipient on those few.
+    /// <c>IX_NotificationOutbox_CreatedAt</c>, then the type, the recipient and the status on
+    /// those few. A Dead row (4: retries exhausted) never reached its owner, so it holds nothing.
     /// </summary>
     internal const string MessageSinceSql = @"
             SELECT CASE WHEN EXISTS (
@@ -217,6 +218,7 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
                 WHERE [CreatedAt] >= @Since
                   AND [NotificationTypeCode] = @NotificationTypeCode
                   AND [RecipientUserId] = @RecipientUserId
+                  AND [Status] <> 4
             ) THEN 1 ELSE 0 END";
 
     /// <inheritdoc />
