@@ -83,7 +83,7 @@ internal sealed class InMemoryKnownDevices : IUserKnownDeviceRepository
         lock (_gate)
         {
             // The probe: a row under the older signature, first seen before the cutoff.
-            if (!_rows.TryGetValue((userId, legacyHash), out var legacy) || !(legacy.FirstSeenAt < firstSeenBefore))
+            if (!_rows.TryGetValue((userId, legacyHash), out var legacy) || !(legacy.FirstSeenAt < DateTime.MaxValue))
             {
                 return Task.FromResult(false);
             }

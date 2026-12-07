@@ -611,7 +611,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                 user.Id, deviceHash, nowUtc,
                 nowUtc - _notificationSettings.NewDeviceAlertMinInterval, cancellationToken);
 
-            return new DeviceSighting(DeviceNovelty.New, AlertEligible: stamped);
+            return new DeviceSighting(DeviceNovelty.New, AlertEligible: stamped && identified);
         }
 
         // Before treating this as a browser we have never seen, check whether it
