@@ -50,7 +50,7 @@ public sealed class IntrospectExchangedTokenTests : IDisposable
             sessionId: Guid.NewGuid(), audience: TargetCode, scope: "openid")
         : _tokens.Service.GenerateDelegatedAccessToken(
             _user, new TokenClaims(["crm-agent"], ["crm:contacts:read"], [], null), Guid.NewGuid(), TargetCode, "openid", actor,
-            DateTime.UtcNow.AddMinutes(5));
+            DateTime.UtcNow.AddMinutes(5), requestsPerMinutePerPerson: 60);
 
     private async Task<IntrospectTokenResponse> Introspect(string token) =>
         (await _handler.Handle(
@@ -68,6 +68,8 @@ public sealed class IntrospectExchangedTokenTests : IDisposable
         var json = JsonSerializer.SerializeToElement(response);
         json.GetProperty("act").ValueKind.Should().Be(JsonValueKind.Object);
         json.GetProperty("act").GetProperty("sub").GetString().Should().Be("MCP");
+        json.TryGetProperty(JwtClaimNames.DelegatedRequestsPerMinute, out _).Should().BeFalse(
+            "OI-309: introspection is unchanged; the rate limit is the actor's to read from the token");
     }
 
     [Fact]

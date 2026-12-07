@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using Auth_API.Authorization;
 using Auth_API.Common;
+using Auth_API.Modules.ApplicationManagement.Contracts;
 using Auth.Application.DTOs;
 using Auth.Application.Features.Applications.DelegationActors;
 using Auth.Domain.Constants;
@@ -97,6 +98,44 @@ public class ApplicationDelegationActorsController : ApiController
         var command = new CloseApplicationDelegationCommand(applicationId, actorId)
         {
             ClosedBy = GetCurrentUserId()
+        };
+
+        var result = await _sender.Send(command, cancellationToken);
+
+        return result.Match<IActionResult>(
+            _ => NoContent(),
+            errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Set the rate limit of this application's opening to <paramref name="actorId"/> (OI-309): how
+    /// many requests the actor's server may send here for one person in one minute, from 1 to
+    /// 100,000, or <c>null</c> for no limit. The actor's server reads it from each token it
+    /// exchanges, so a change reaches it within the token's lifetime (5 minutes at most). 204 when
+    /// stored or unchanged. Refused with 400 <c>Application.DelegationRequestLimitInvalid</c> out of
+    /// range or when the body does not name the limit (never read as "no limit"); 400
+    /// <c>Http.BadRequest</c> for an empty or malformed body; and 409
+    /// <c>Application.DelegationNotOpen</c> when this application is not open to the actor:
+    /// setting a limit never opens a pair.
+    /// </summary>
+    [HttpPut("{actorId:guid}/request-limit")]
+    [RequirePermission(PermissionCodes.Applications.Update)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SetRequestLimit(
+        Guid applicationId,
+        Guid actorId,
+        [FromBody] SetDelegationRequestLimitRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new SetDelegationRequestLimitCommand(applicationId, actorId, request.RequestsPerMinutePerPerson)
+        {
+            ChangedBy = GetCurrentUserId(),
+            IsLimitStated = request.IsRequestsPerMinutePerPersonStated
         };
 
         var result = await _sender.Send(command, cancellationToken);

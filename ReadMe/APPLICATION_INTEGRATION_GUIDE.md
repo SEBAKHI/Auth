@@ -790,22 +790,36 @@ and deploy, before the application is opened (see
    application's page, tab **Delegated access**, one switch per actor application (an application that
    is active and holds an active delegation key) opens it. Opening means: the actor may obtain, for a
    person signed in to it, a short-lived token for this application carrying that person's own
-   permissions here, and no more.
+   permissions here, and no more. An application opens with a rate limit of **60** requests per minute
+   for each person (item 5), which the administrator can change or remove on the same tab.
 3. **Closing** is always possible, whatever happened to the actor (its key revoked, the application
-   switched off or deleted), and applies to every token requested afterwards.
+   switched off or deleted), and applies to every token requested afterwards. Closing also forgets
+   the rate limit: opening again starts at 60.
 4. **An application that demands a recent sign-in** (a re-authentication window) cannot be opened while
    the window is set (`Application.DelegationBlockedByReauthenticationWindow`, 409): a delegated token
    never proves how recently the person signed in. Setting a window later closes nothing, but no actor
    can act there while it is set.
+5. **A per-person rate limit.** A *rate limit* caps how many requests the actor's server may send this
+   application for one person in one minute, from 1 to 100,000, or no limit. On an open row of the
+   **Delegated access** tab, **Change** sets it (`PUT …/request-limit`, below); an empty value removes
+   it. IAM never sees the actor's calls to the application, so it does not count them: it writes the
+   number into every token it exchanges for the pair (`delegated_requests_per_minute`, in the table of
+   the issued token below), and the actor's server counts and refuses the extra requests
+   ([the actor's duty](#the-rate-limit-what-the-actors-server-must-do)). A change reaches the actor
+   at its next exchange, within the 5 minutes a token lives. An application opened before this limit
+   existed has none until an administrator sets one.
 
 | Method and path | Required permission | Success | Notes |
 |---|---|---|---|
-| `GET /api/v1/applications/{applicationId}/delegation-actors` | `applications:read` | 200 | Every actor application other than this one, `{ applicationId, code, name, isOpen, isActor }`, plus every application this one is still open to that can no longer act (`isActor` false), so it can be closed. |
+| `GET /api/v1/applications/{applicationId}/delegation-actors` | `applications:read` | 200 | Every actor application other than this one, `{ applicationId, code, name, isOpen, isActor, requestsPerMinutePerPerson }`, plus every application this one is still open to that can no longer act (`isActor` false), so it can be closed. `requestsPerMinutePerPerson` is the open pair's rate limit (item 5); the member is absent for a closed row and for an open one without a limit. |
 | `PUT /api/v1/applications/{applicationId}/delegation-actors/{actorId}` | `applications:update` | 204 | Opens; 204 when it was already open. `Application.DelegationActorInvalid` (400) when the actor is this application or is missing, inactive, deleted or without an active delegation key; 409 as in item 4. |
 | `DELETE /api/v1/applications/{applicationId}/delegation-actors/{actorId}` | `applications:update` | 204 | Closes; never refused for an existing application. |
+| `PUT /api/v1/applications/{applicationId}/delegation-actors/{actorId}/request-limit` | `applications:update` | 204 | Body `{ "requestsPerMinutePerPerson": 60 }`, or `null` to remove the limit; 204 when stored or unchanged. `Application.DelegationRequestLimitInvalid` (400) outside 1 to 100,000, and for a body that does not name the member (never read as "no limit"); `Http.BadRequest` (400) for an empty or malformed body; `Application.DelegationNotOpen` (409) when this application is not open to the actor: setting a limit never opens a pair. |
 
-Each opening and closing writes one audit row (`application.delegation.opened`,
-`application.delegation.closed`) naming the target, the actor and the administrator.
+Each opening and closing writes one audit row (`application.delegation.opened`, which also names the
+rate limit it opened with, and `application.delegation.closed`) naming the target, the actor and the
+administrator. Each change of a rate limit writes one row, `application.delegation.request_limit.changed`,
+with the value before and after (null for no limit); setting the value already stored writes none.
 
 *In code:* `Auth/Auth_API/Modules/ApplicationManagement/Controllers/ApplicationDelegationActorsController.cs`,
 `Auth/Auth.Application/Features/Applications/DelegationActors/`, the table
@@ -900,6 +914,7 @@ What the issued token is:
 | `sid` | The person's session **in the actor**: ending that session (a sign-out, a session ended from the list) ends what was exchanged from it. |
 | `scope` | The subject token's scope, narrowed to the scopes the target allows. |
 | `exp` | At most **5 minutes** after issue, and never later than the subject token's own `exp`. |
+| `delegated_requests_per_minute` | The target's rate limit on the actor for this person: a JSON number, an integer from 1 to 100,000, top-level (not inside `act`, which RFC 8693 keeps for the actor's identity). Present only when the pair has a limit: absent means no limit. For the actor's server to enforce ([the actor's duty](#the-rate-limit-what-the-actors-server-must-do)); the target and IAM do not. Introspection does not return it. |
 
 There is no refresh token and no session in the target: when the token runs out, the actor exchanges
 again, with a subject token that is still alive. An issued token cannot be revoked on its own, so
@@ -930,6 +945,39 @@ person's sessions into each target writes one audit row, `token.exchanged`, unde
 target, naming the actor.
 
 *In code:* `Auth/Auth.Application/Features/Authentication/TokenExchange/TokenExchangeCommandHandler.cs`.
+
+#### The rate limit: what the actor's server must do
+
+An application's rate limit (item 5) is enforced by the actor's server, an MCP server for example, not
+by IAM: IAM never sees the requests the actor sends the application with an exchanged token. Every
+actor's server must therefore:
+
+1. **Read the number from each exchanged token**, once, when the token arrives from the token
+   endpoint: the top-level claim `delegated_requests_per_minute` of its payload. The token came
+   straight from IAM over TLS, so the server needs no second validation of it to read the number;
+   keep the number with the token for as long as the token is used.
+2. **Treat an absent claim as no limit**, and a claim that is not an integer from 1 to 100,000 (a
+   string, a fraction, zero, a negative number) as a reason to **refuse**: send nothing to the
+   application with that token.
+3. **Count every request sent to the application with an exchanged token**, per person (`sub`) and
+   application (`aud`), in fixed one-minute windows, at the one place every such request passes, so
+   a tool added later cannot skip the count. The token exchange itself is not counted here: IAM
+   limits it.
+4. **Refuse the extra requests before sending them**, with a message the person can act on, naming
+   the limit and the wait, for example: "You reached the rate limit this application set for you
+   through this assistant: 60 requests per minute. Try again in 23 seconds."
+5. **Share one counter between instances.** Several instances of one server, each counting alone,
+   multiply the limit by their number. Count in one shared store (an atomic increment of a key made
+   of the person, the application and the window, expiring with the window) once a second instance
+   runs.
+
+What this does not do: it protects an application from one person's volume through a well-behaved
+actor, a runaway loop or mass reading at machine speed. It does not hold back a broken or hostile
+actor, which can ignore the number; against that, use the token endpoint's own limits, revoke the
+actor's delegation key, close the application to it, and keep the application's own limits. A fixed
+window lets up to twice the limit through across a minute boundary, and a change reaches the actor
+within the 5 minutes a token lives. The person's own requests to the application, with their own
+sign-in, are not counted here.
 
 ### The default role for members of an open application
 

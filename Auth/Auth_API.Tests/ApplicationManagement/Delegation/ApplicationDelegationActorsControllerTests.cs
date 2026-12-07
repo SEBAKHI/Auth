@@ -31,6 +31,7 @@ public class ApplicationDelegationActorsControllerTests
     [InlineData(nameof(ApplicationDelegationActorsController.GetDelegationActors), PermissionCodes.Applications.Read)]
     [InlineData(nameof(ApplicationDelegationActorsController.OpenDelegation), PermissionCodes.Applications.Update)]
     [InlineData(nameof(ApplicationDelegationActorsController.CloseDelegation), PermissionCodes.Applications.Update)]
+    [InlineData(nameof(ApplicationDelegationActorsController.SetRequestLimit), PermissionCodes.Applications.Update)]
     public void EachAction_DemandsItsApplicationPermission(string action, string permission)
     {
         Action(action).GetCustomAttributes<RequirePermissionAttribute>()
@@ -46,7 +47,8 @@ public class ApplicationDelegationActorsControllerTests
             .Should().BeEquivalentTo(
                 nameof(ApplicationDelegationActorsController.GetDelegationActors),
                 nameof(ApplicationDelegationActorsController.OpenDelegation),
-                nameof(ApplicationDelegationActorsController.CloseDelegation));
+                nameof(ApplicationDelegationActorsController.CloseDelegation),
+                nameof(ApplicationDelegationActorsController.SetRequestLimit));
 
         var authorize = typeof(ApplicationDelegationActorsController).GetCustomAttribute<AuthorizeAttribute>();
         authorize.Should().NotBeNull();
@@ -120,7 +122,7 @@ public class ApplicationDelegationActorsControllerTests
     {
         var (audit, written) = Audit();
         var opened = new ApplicationDelegationOpenedEvent(
-            Guid.NewGuid(), Guid.NewGuid(), "CRM", Guid.NewGuid(), "ASSIST\"}, \"x\":1", Guid.NewGuid(), DateTimeOffset.UtcNow);
+            Guid.NewGuid(), Guid.NewGuid(), "CRM", Guid.NewGuid(), "ASSIST\"}, \"x\":1", 60, Guid.NewGuid(), DateTimeOffset.UtcNow);
 
         await new ApplicationDelegationOpenedAuditEventHandler(audit.Object, NullLogger<ApplicationDelegationOpenedAuditEventHandler>.Instance)
             .Handle(opened, CancellationToken.None);
@@ -163,7 +165,7 @@ public class ApplicationDelegationActorsControllerTests
             .ThrowsAsync(new InvalidOperationException("database down"));
 
         var open = () => new ApplicationDelegationOpenedAuditEventHandler(audit.Object, NullLogger<ApplicationDelegationOpenedAuditEventHandler>.Instance)
-            .Handle(new ApplicationDelegationOpenedEvent(Guid.NewGuid(), Guid.NewGuid(), "CRM", Guid.NewGuid(), "A", null, DateTimeOffset.UtcNow), CancellationToken.None);
+            .Handle(new ApplicationDelegationOpenedEvent(Guid.NewGuid(), Guid.NewGuid(), "CRM", Guid.NewGuid(), "A", 60, null, DateTimeOffset.UtcNow), CancellationToken.None);
         var close = () => new ApplicationDelegationClosedAuditEventHandler(audit.Object, NullLogger<ApplicationDelegationClosedAuditEventHandler>.Instance)
             .Handle(new ApplicationDelegationClosedEvent(Guid.NewGuid(), Guid.NewGuid(), "CRM", Guid.NewGuid(), "A", null, DateTimeOffset.UtcNow), CancellationToken.None);
 

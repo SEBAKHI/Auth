@@ -46,6 +46,8 @@ export const PUBLISHED_ERROR_CODES = {
   "Application.DefaultMemberRoleInvalid": "#/defaultMemberRoleId",
   "Application.DelegationActorInvalid": "catalog",
   "Application.DelegationBlockedByReauthenticationWindow": "catalog",
+  "Application.DelegationNotOpen": "catalog",
+  "Application.DelegationRequestLimitInvalid": "#/requestsPerMinutePerPerson",
   "Application.DuplicateCode": "catalog",
   "Application.HasActiveOrganizations": "catalog",
   "Application.HasActiveUsers": "catalog",

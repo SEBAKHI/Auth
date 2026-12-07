@@ -1,5 +1,8 @@
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -28,7 +31,12 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: (...args: unknown[]) => toastError(...args) },
 }))
 
-import { ApplicationDelegationTab } from "./application-delegation-tab"
+import {
+  ApplicationDelegationTab,
+  REQUESTS_PER_MINUTE_DEFAULT,
+  REQUESTS_PER_MINUTE_MAX,
+  REQUESTS_PER_MINUTE_MIN,
+} from "./application-delegation-tab"
 
 const APP_ID = "11111111-1111-1111-1111-111111111111"
 const ASSISTANT = "22222222-2222-2222-2222-222222222222"
@@ -38,7 +46,7 @@ const PATH = "/api/v1/applications/{applicationId}/delegation-actors/{actorId}"
 
 const actors = [
   { applicationId: ASSISTANT, code: "ASSISTANT", name: "Assistant", isOpen: false, isActor: true },
-  { applicationId: HELPER, code: "HELPER", name: "Helper", isOpen: true, isActor: true },
+  { applicationId: HELPER, code: "HELPER", name: "Helper", isOpen: true, isActor: true, requestsPerMinutePerPerson: 60 },
   { applicationId: FORMER, code: "OLD", name: "Old server", isOpen: true, isActor: false },
 ]
 
@@ -209,5 +217,186 @@ describe("application delegated access", () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
     // The 409's own feedback, not an empty toast.
     expect(String(toastError.mock.calls[0]?.[0] ?? "").trim()).not.toBe("")
+  })
+})
+
+// ===== OI-309: the rate limit of an open row =====
+
+const LIMIT_PATH = "/api/v1/applications/{applicationId}/delegation-actors/{actorId}/request-limit"
+
+/** The request-limit PUTs, apart from the switch's own PUTs. */
+const limitPuts = () => put.mock.calls.filter(([path]) => path === LIMIT_PATH)
+
+describe("application delegated access, rate limit", () => {
+  beforeEach(async () => {
+    get.mockReset()
+    put.mockReset()
+    del.mockReset()
+    hasPermission.mockReset()
+    hasPermission.mockReturnValue(true)
+    toastError.mockReset()
+    get.mockResolvedValue({ data: actors })
+    put.mockResolvedValue({ data: undefined, error: undefined })
+    await i18n.changeLanguage("en")
+  })
+
+  afterEach(() => cleanup())
+
+  it("shows an open row's limit, says when an open row has none, and shows nothing on a closed row", async () => {
+    renderTab()
+
+    expect(await screen.findByText("Rate limit: 60 requests per minute per person")).toBeInTheDocument()
+    // Old server is open without a limit: the API leaves the member out.
+    expect(screen.getByText("No rate limit")).toBeInTheDocument()
+    // Assistant is closed: two open rows, two limit lines, two buttons.
+    expect(screen.getAllByText(/^Rate limit: |^No rate limit$/)).toHaveLength(2)
+    expect(screen.getAllByRole("button", { name: /^Change the rate limit of / })).toHaveLength(2)
+    expect(screen.queryByRole("button", { name: "Change the rate limit of Assistant" })).not.toBeInTheDocument()
+  })
+
+  it("says in every language that opening starts at the default limit, and shows the limit line", async () => {
+    for (const language of ["en", "ar", "tr", "fr", "zh", "ur", "fa"]) {
+      await i18n.changeLanguage(language)
+      const { container, unmount } = renderTab()
+      await screen.findAllByRole("switch")
+
+      const text = container.textContent ?? ""
+      expect(text, language).not.toMatch(/applications\.delegation\./)
+      // The switch hint of each actor row names the starting limit, and the open
+      // row with a limit names its own: three hints and one line carry 60.
+      expect(text.split(String(REQUESTS_PER_MINUTE_DEFAULT)).length - 1, language).toBeGreaterThanOrEqual(3)
+      expect(text, language).toContain(i18n.t("applications.delegation.rateLimit", { limit: "60" }))
+      expect(text, language).toContain(i18n.t("applications.delegation.noRateLimit"))
+      unmount()
+    }
+  })
+
+  it("is shown without a button to someone who may not edit applications", async () => {
+    hasPermission.mockImplementation((permission) => permission !== "applications:update")
+    renderTab()
+
+    expect(await screen.findByText("Rate limit: 60 requests per minute per person")).toBeInTheDocument()
+    expect(screen.queryAllByRole("button", { name: /rate limit/i })).toHaveLength(0)
+  })
+
+  it("changes it in a dialog with a title, sends the new limit, and reads the list again", async () => {
+    const user = userEvent.setup()
+    renderTab()
+
+    await user.click(await screen.findByRole("button", { name: "Change the rate limit of Helper" }))
+    const dialog = await screen.findByRole("dialog", { name: "Rate limit for Helper" })
+    const input = within(dialog).getByRole("textbox", { name: "Rate limit" })
+    expect(input).toHaveValue("60")
+    expect(within(dialog).getByText("requests per minute, per person")).toBeInTheDocument()
+    expect(within(dialog).getByText(/within 5 minutes/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Closing the switch forgets the number/)).toBeInTheDocument()
+
+    await user.clear(input)
+    await user.type(input, "7")
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(limitPuts()).toHaveLength(1))
+    expect(limitPuts()[0]).toEqual([
+      LIMIT_PATH,
+      { params: { path: { applicationId: APP_ID, actorId: HELPER } }, body: { requestsPerMinutePerPerson: 7 } },
+    ])
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  })
+
+  it("sends null when the field is left empty: no limit", async () => {
+    const user = userEvent.setup()
+    renderTab()
+
+    await user.click(await screen.findByRole("button", { name: "Change the rate limit of Helper" }))
+    const dialog = await screen.findByRole("dialog", { name: "Rate limit for Helper" })
+    await user.clear(within(dialog).getByRole("textbox", { name: "Rate limit" }))
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(limitPuts()).toHaveLength(1))
+    expect(limitPuts()[0]?.[1]).toMatchObject({ body: { requestsPerMinutePerPerson: null } })
+  })
+
+  it.each(["0", "100001", "-1", "2.5", "abc"])("refuses %s before sending anything", async (value) => {
+    const user = userEvent.setup()
+    renderTab()
+
+    await user.click(await screen.findByRole("button", { name: "Change the rate limit of Helper" }))
+    const dialog = await screen.findByRole("dialog", { name: "Rate limit for Helper" })
+    const input = within(dialog).getByRole("textbox", { name: "Rate limit" })
+    await user.clear(input)
+    await user.type(input, value)
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+
+    expect(
+      await within(dialog).findByText("Enter a whole number from 1 to 100,000, or leave it empty for no limit.")
+    ).toBeInTheDocument()
+    expect(input).toHaveAttribute("aria-invalid", "true")
+    expect(limitPuts()).toHaveLength(0)
+  })
+
+  it("accepts the bounds themselves", async () => {
+    const user = userEvent.setup()
+    renderTab()
+
+    for (const value of ["1", "100000"]) {
+      await user.click(await screen.findByRole("button", { name: "Change the rate limit of Helper" }))
+      const dialog = await screen.findByRole("dialog", { name: "Rate limit for Helper" })
+      const input = within(dialog).getByRole("textbox", { name: "Rate limit" })
+      await user.clear(input)
+      await user.type(input, value)
+      await user.click(within(dialog).getByRole("button", { name: "Save" }))
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    }
+
+    expect(limitPuts().map(([, options]) => (options as { body: unknown }).body)).toEqual([
+      { requestsPerMinutePerPerson: 1 },
+      { requestsPerMinutePerPerson: 100000 },
+    ])
+  })
+
+  it("shows the server's refusal when the pair was closed meanwhile, and reads the list again", async () => {
+    const user = userEvent.setup()
+    put.mockResolvedValue({ data: undefined, error: { status: 409, code: "Application.DelegationNotOpen" } })
+    renderTab()
+
+    await user.click(await screen.findByRole("button", { name: "Change the rate limit of Helper" }))
+    const dialog = await screen.findByRole("dialog", { name: "Rate limit for Helper" })
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(String(toastError.mock.calls[0]?.[0] ?? "").trim()).not.toBe("")
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+  })
+})
+
+/**
+ * The console words the hints and spares a round trip with the pair's rule; the
+ * rule itself is `ApplicationDelegationGrant.cs`'s. This reads that file and
+ * holds the two sides equal, so a bound changed server-side fails here instead
+ * of shipping a dialog that refuses what the API accepts.
+ */
+function grantSource(): string {
+  let dir = process.cwd()
+  for (let i = 0; i < 8; i++) {
+    const candidate = join(dir, "Auth/Auth.Domain/Entities/ApplicationDelegationGrant.cs")
+    if (existsSync(candidate)) return readFileSync(candidate, "utf8")
+    dir = dirname(dir)
+  }
+  throw new Error("ApplicationDelegationGrant.cs not found above " + process.cwd())
+}
+
+describe("the rate-limit rule, as the server states it", () => {
+  it("has the same least, greatest and starting values as ApplicationDelegationGrant.cs", () => {
+    const source = grantSource()
+    const constant = (name: string) => {
+      const match = source.match(new RegExp(`public const int ${name} = ([\\d_]+);`))
+      expect(match, name).not.toBeNull()
+      return Number((match?.[1] ?? "").replaceAll("_", ""))
+    }
+
+    expect(constant("MinRequestsPerMinutePerPerson")).toBe(REQUESTS_PER_MINUTE_MIN)
+    expect(constant("MaxRequestsPerMinutePerPerson")).toBe(REQUESTS_PER_MINUTE_MAX)
+    expect(constant("DefaultRequestsPerMinutePerPerson")).toBe(REQUESTS_PER_MINUTE_DEFAULT)
   })
 })

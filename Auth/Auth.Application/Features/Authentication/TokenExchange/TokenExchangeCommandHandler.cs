@@ -168,15 +168,18 @@ public sealed class TokenExchangeCommandHandler
             return AuthErrors.DelegationConsentRequired;
         }
 
-        // Steps 10 to 12: the target, its opening to the actor, the person's access to it.
-        var target = await TargetAsync(request, actor, user, cancellationToken);
-        if (target.IsError)
+        // Steps 10 to 12: the target, its opening to the actor, the person's access to it. The
+        // opening carries the pair's rate limit (OI-309), which the issued token names.
+        var opened = await TargetAsync(request, actor, user, cancellationToken);
+        if (opened.IsError)
         {
-            return target.Errors;
+            return opened.Errors;
         }
 
+        var (target, requestsPerMinutePerPerson) = opened.Value;
+
         // Step 13: what the target demands of the session.
-        if (RefuseTargetDemands(target.Value, session, actor, request) is { } demandRefusal)
+        if (RefuseTargetDemands(target, session, actor, request) is { } demandRefusal)
         {
             return demandRefusal;
         }
@@ -185,13 +188,13 @@ public sealed class TokenExchangeCommandHandler
         // their authority in it is read, so the token already carries the default role. Never
         // fails the exchange. A subject token that runs out during the reads below still refuses
         // after it: the person is entitled, and receives the role at their next entry anyway.
-        await _defaultMemberRole.GrantOnEntryAsync(target.Value, user.Id, cancellationToken);
+        await _defaultMemberRole.GrantOnEntryAsync(target, user.Id, cancellationToken);
 
         // Steps 14 and 15: the person's own authority in the target, the subject token's scope
         // narrowed to the target's, and the actor named in act.
-        var resolved = await _claims.ResolveAsync(user.Id, target.Value.Id, cancellationToken);
+        var resolved = await _claims.ResolveAsync(user.Id, target.Id, cancellationToken);
         var scope = ScopeSet.FromStored(claims.FindFirst(JwtClaimNames.Scope)?.Value)
-            .Intersect(target.Value.AllowedScopes)
+            .Intersect(target.AllowedScopes)
             .Value;
 
         // The expiry is fixed once, now, after every read: the earlier of the subject token's and
@@ -203,21 +206,22 @@ public sealed class TokenExchangeCommandHandler
             : now + TokenExchangeGrant.MaxTokenLifetime;
         if (expiresAt - now < MinimumLifetime)
         {
-            return Refuse(AuthErrors.InvalidToken, "the subject token ran out during the exchange", actor, request, target.Value.Id);
+            return Refuse(AuthErrors.InvalidToken, "the subject token ran out during the exchange", actor, request, target.Id);
         }
 
         var accessToken = _tokens.GenerateDelegatedAccessToken(
             user,
             resolved,
             session.Id,
-            target.Value.Code,
+            target.Code,
             scope,
             actor.ApplicationCode,
-            expiresAt.UtcDateTime);
+            expiresAt.UtcDateTime,
+            requestsPerMinutePerPerson);
 
         _logger.LogInformation(
             "Token exchanged: application {ActorApplicationId} acts for user {UserId} (session {SessionId}) in application {TargetApplicationId}",
-            actor.ApplicationId, user.Id, session.Id, target.Value.Id);
+            actor.ApplicationId, user.Id, session.Id, target.Id);
 
         // Step 16: the audit keeps the first of each session and target. Nothing was stored, and
         // the token is issued: a client gone now must not cancel the side effect.
@@ -228,8 +232,8 @@ public sealed class TokenExchangeCommandHandler
                 session.Id,
                 actor.ApplicationId,
                 actor.ApplicationCode,
-                target.Value.Id,
-                target.Value.Code,
+                target.Id,
+                target.Code,
                 request.IpAddress,
                 _clock.GetUtcNow()),
             CancellationToken.None);
@@ -359,10 +363,11 @@ public sealed class TokenExchangeCommandHandler
     }
 
     /// <summary>
-    /// Steps 10 to 12: the target application, or <c>Auth.InvalidTarget</c> for any of the three,
-    /// so the answer tells an actor nothing about applications it may not act in.
+    /// Steps 10 to 12: the target application with the rate limit of its opening to the actor
+    /// (OI-309), or <c>Auth.InvalidTarget</c> for any of the three, so the answer tells an actor
+    /// nothing about applications it may not act in.
     /// </summary>
-    private async Task<ErrorOr<AppEntity>> TargetAsync(
+    private async Task<ErrorOr<(AppEntity Target, int? RequestsPerMinutePerPerson)>> TargetAsync(
         TokenExchangeCommand request,
         AuthenticatedClient actor,
         User user,
@@ -395,8 +400,9 @@ public sealed class TokenExchangeCommandHandler
         }
 
         // Step 11. The pair row says nothing else (its repository says so): steps 2, 10 and 13
-        // are what make it safe to read alone.
-        if (!await _pairs.ExistsAsync(target.Id, actor.ApplicationId, cancellationToken))
+        // are what make it safe to read alone. One read returns the opening and its rate limit.
+        var pair = await _pairs.FindOpenPairAsync(target.Id, actor.ApplicationId, cancellationToken);
+        if (pair is null)
         {
             return Refuse(AuthErrors.InvalidTarget, "the target is not open to the actor", actor, request, target.Id);
         }
@@ -407,7 +413,7 @@ public sealed class TokenExchangeCommandHandler
             return Refuse(AuthErrors.InvalidTarget, "the person is not entitled to the target", actor, request, target.Id);
         }
 
-        return target;
+        return (target, pair.RequestsPerMinutePerPerson);
     }
 
     /// <summary>

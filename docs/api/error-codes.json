@@ -213,6 +213,17 @@
       "source": "catalog"
     },
     {
+      "code": "Application.DelegationNotOpen",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
+      "code": "Application.DelegationRequestLimitInvalid",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/requestsPerMinutePerPerson"
+    },
+    {
       "code": "Application.DuplicateCode",
       "status": 409,
       "source": "catalog"

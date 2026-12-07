@@ -1121,6 +1121,12 @@
   <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
     <value>此应用要求近期登录，因此在设置了重新认证时限（re-authentication window）期间，无法对委托访问（delegated access）开放。</value>
   </data>
+  <data name="Application.DelegationNotOpen" xml:space="preserve">
+    <value>此应用未对代理应用开放，因此没有可更改的请求速率限制（rate limit）。请先开放。</value>
+  </data>
+  <data name="Application.DelegationRequestLimitInvalid" xml:space="preserve">
+    <value>请求速率限制（rate limit）必须是每分钟 1 到 100,000 之间的整数请求数，留空表示不限制。</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL长度不能超过500个字符。</value>
   </data>

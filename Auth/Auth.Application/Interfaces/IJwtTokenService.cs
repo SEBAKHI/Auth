@@ -57,8 +57,10 @@ public interface IJwtTokenService
     /// Mints the token-exchange grant's access token (RFC 8693, OI-293): an application access
     /// token exactly as <see cref="GenerateAccessToken"/> mints one for <paramref name="audience"/>
     /// (no <c>amr</c> or <c>auth_time</c>), plus <c>act</c>, a JSON object whose one member
-    /// <c>sub</c> is <paramref name="actor"/> (RFC 8693 §4.1), and expiring at
-    /// <paramref name="expiresAtUtc"/> rather than after the configured lifetime.
+    /// <c>sub</c> is <paramref name="actor"/> (RFC 8693 §4.1), plus
+    /// <c>delegated_requests_per_minute</c> when <paramref name="requestsPerMinutePerPerson"/> has
+    /// a value, and expiring at <paramref name="expiresAtUtc"/> rather than after the configured
+    /// lifetime.
     /// </summary>
     /// <param name="user">The person the token acts for.</param>
     /// <param name="claims">The person's authority in <paramref name="audience"/>, from <see cref="ITokenClaimsResolver"/>.</param>
@@ -67,6 +69,11 @@ public interface IJwtTokenService
     /// <param name="scope">The granted scopes, space-delimited.</param>
     /// <param name="actor">The acting application's code.</param>
     /// <param name="expiresAtUtc">The token's <c>exp</c>; after now.</param>
+    /// <param name="requestsPerMinutePerPerson">
+    /// The pair's rate limit (OI-309), written top-level as the JSON number
+    /// <see cref="Auth.Domain.Constants.JwtClaimNames.DelegatedRequestsPerMinute"/>; null writes no
+    /// claim (no limit). Required, never optional: every caller states it.
+    /// </param>
     string GenerateDelegatedAccessToken(
         User user,
         TokenClaims claims,
@@ -74,7 +81,8 @@ public interface IJwtTokenService
         string audience,
         string scope,
         string actor,
-        DateTime expiresAtUtc);
+        DateTime expiresAtUtc,
+        int? requestsPerMinutePerPerson);
 
     /// <summary>
     /// The audience of the platform's own tokens as this service mints them, which is the value

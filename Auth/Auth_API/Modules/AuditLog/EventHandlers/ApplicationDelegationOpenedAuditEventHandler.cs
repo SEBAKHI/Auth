@@ -8,7 +8,8 @@ namespace Auth_API.Modules.AuditLog.EventHandlers;
 
 /// <summary>
 /// Creates an audit log entry when an application was opened to an actor application (OI-293,
-/// OAuth token exchange), naming the target, the actor and the administrator.
+/// OAuth token exchange), naming the target, the actor, the rate limit it opened with (OI-309)
+/// and the administrator.
 /// </summary>
 /// <remarks>
 /// Best-effort, like every audit handler here until the durable publisher exists: the pair is
@@ -43,7 +44,8 @@ public class ApplicationDelegationOpenedAuditEventHandler : INotificationHandler
                 {
                     applicationCode = notification.TargetApplicationCode,
                     actorApplicationId = notification.ActorApplicationId,
-                    actorApplicationCode = notification.ActorApplicationCode
+                    actorApplicationCode = notification.ActorApplicationCode,
+                    requestsPerMinutePerPerson = notification.RequestsPerMinutePerPerson
                 }));
 
             await _auditLogRepository.CreateAsync(log, cancellationToken);

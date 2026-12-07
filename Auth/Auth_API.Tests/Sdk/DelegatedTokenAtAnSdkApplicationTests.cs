@@ -88,7 +88,9 @@ public sealed class DelegatedTokenAtAnSdkApplicationTests : IDisposable
             Audience,
             "openid",
             Actor,
-            DateTime.UtcNow.AddMinutes(5));
+            DateTime.UtcNow.AddMinutes(5),
+            // OI-309: the rate limit rides along; the target application reads nothing new.
+            requestsPerMinutePerPerson: 60);
 
     /// <summary>
     /// A token signed with the issuer's key whose <c>act</c> has a shape the server never writes,

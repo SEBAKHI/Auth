@@ -59,6 +59,7 @@ public sealed class GetDelegationActorsQueryHandler
                 Name = row.Name,
                 IsOpen = row.IsOpen,
                 IsActor = row.IsActor,
+                RequestsPerMinutePerPerson = row.RequestsPerMinutePerPerson,
             })
             .ToList();
     }

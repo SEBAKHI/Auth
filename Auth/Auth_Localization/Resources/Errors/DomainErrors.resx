@@ -1123,6 +1123,12 @@
   <data name="Application.DelegationBlockedByReauthenticationWindow" xml:space="preserve">
     <value>This application demands a recent sign-in, so it cannot be opened to delegated access while its re-authentication window is set.</value>
   </data>
+  <data name="Application.DelegationNotOpen" xml:space="preserve">
+    <value>This application is not open to the acting application, so it has no rate limit to change. Open it first.</value>
+  </data>
+  <data name="Application.DelegationRequestLimitInvalid" xml:space="preserve">
+    <value>The rate limit must be a whole number of requests per minute from 1 to 100,000, or empty for no limit.</value>
+  </data>
   <data name="Application.InitiateLoginUriTooLong" xml:space="preserve">
     <value>URL must not exceed 500 characters.</value>
   </data>

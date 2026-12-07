@@ -12,7 +12,10 @@ namespace Auth.Application.Features.Applications.DelegationActors;
 /// <summary>
 /// Opens an application to an actor application (OI-293, OAuth token exchange): the actor may then
 /// act there for its own signed-in users, each with that person's own permissions. Every
-/// application starts closed (owner decision Q2 (a)); opening an open pair changes nothing.
+/// application starts closed (owner decision Q2 (a)); opening an open pair changes nothing, its
+/// rate limit included. A pair opens with the rate limit
+/// <see cref="ApplicationDelegationGrant.DefaultRequestsPerMinutePerPerson"/> (OI-309, owner
+/// decision D-309-1 (b)).
 /// </summary>
 /// <param name="TargetApplicationId">The application that opens itself.</param>
 /// <param name="ActorApplicationId">The application allowed to act there.</param>
@@ -104,7 +107,8 @@ public sealed class OpenApplicationDelegationCommandHandler
         // After the write, and not cancellable by the client: the pair is stored.
         await _publisher.Publish(
             new ApplicationDelegationOpenedEvent(
-                Guid.NewGuid(), target.Id, target.Code, request.ActorApplicationId, actorCode, request.OpenedBy, now),
+                Guid.NewGuid(), target.Id, target.Code, request.ActorApplicationId, actorCode,
+                grant.Value.RequestsPerMinutePerPerson, request.OpenedBy, now),
             CancellationToken.None);
 
         return Result.Success;

@@ -1112,7 +1112,7 @@ export const en = {
         "Delegated access (OAuth token exchange) lets another application act here for the people signed in to it, each with exactly their own permissions in this application. This application stays closed to every other application until you open it, and closing it applies to every token requested afterwards.",
       switchLabel: "Let {{name}} act for signed-in users here (OAuth token exchange)",
       switchHint:
-        "Each person keeps exactly their own permissions in this application. Asking the person before a change or deletion is the acting application's duty; this server does not check it. Opening it reaches at once every person who already allowed the acting application to act for them; they are not asked again.",
+        "Each person keeps exactly their own permissions in this application. Asking the person before a change or deletion is the acting application's duty; this server does not check it. Opening it reaches at once every person who already allowed the acting application to act for them; they are not asked again. Opening it starts a rate limit of {{limit}} requests per minute for each person, which you can change or remove.",
       notActor:
         "It can no longer act: it holds no active delegation key, or it was switched off or deleted. You can still close it.",
       emptyTitle: "No application can act for users yet",
@@ -1123,6 +1123,20 @@ export const en = {
       readOnly: "Only someone who may edit applications can change these switches.",
       opened: "{{name}} can now act for signed-in users here",
       closed: "{{name}} can no longer act for signed-in users here",
+      rateLimit: "Rate limit: {{limit}} requests per minute per person",
+      noRateLimit: "No rate limit",
+      changeRateLimit: "Change",
+      changeRateLimitFor: "Change the rate limit of {{name}}",
+      rateLimitTitle: "Rate limit for {{name}}",
+      rateLimitDescription:
+        "A rate limit caps how many requests the server of {{name}} may send this application for each person in one minute. That server counts each person's requests and refuses the extra ones with a message that names the limit and the wait.",
+      rateLimitField: "Rate limit",
+      rateLimitUnit: "requests per minute, per person",
+      rateLimitHint:
+        "From {{min}} to {{max}}. Leave it empty for no limit. A change reaches the acting server within 5 minutes (the lifetime of the tokens it holds). Closing the switch forgets the number.",
+      rateLimitInvalid:
+        "Enter a whole number from {{min}} to {{max}}, or leave it empty for no limit.",
+      rateLimitSaved: "The rate limit of {{name}} is saved",
     },
     logoUrlDark: "Dark-mode logo URL",
     logoUrlDarkHint: "Shown instead of the logo when the visitor uses dark mode. Leave empty to show the same logo in both modes.",
@@ -1668,6 +1682,7 @@ export const en = {
         "Application two-factor requirement changed",
       applicationDelegationOpened: "Application opened to delegated access",
       applicationDelegationClosed: "Application closed to delegated access",
+      applicationDelegationRequestLimitChanged: "Delegated access rate limit changed",
       applicationDefaultMemberRoleChanged:
         "Application default member role changed",
       applicationAccessModeChanged:

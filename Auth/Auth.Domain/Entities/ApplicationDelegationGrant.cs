@@ -30,14 +30,54 @@ public sealed class ApplicationDelegationGrant
     /// <summary>The administrator who opened it; null when unknown.</summary>
     public Guid? CreatedBy { get; private set; }
 
+    /// <summary>
+    /// The target's rate limit on the actor (OI-309): how many requests the actor's server may send
+    /// the target for one person in one minute; null for no limit. IAM writes it into every token it
+    /// exchanges for the pair, and the actor's server counts and refuses the extra ones.
+    /// </summary>
+    public int? RequestsPerMinutePerPerson { get; private set; }
+
+    /// <summary>
+    /// The rate limit a pair starts with when it is opened (owner decision D-309-1 (b)); the
+    /// administrator changes or removes it afterwards.
+    /// </summary>
+    public const int DefaultRequestsPerMinutePerPerson = 60;
+
+    /// <summary>The least rate limit a pair may have.</summary>
+    public const int MinRequestsPerMinutePerPerson = 1;
+
+    /// <summary>
+    /// The greatest rate limit a pair may have: the ceiling of every per-minute limit the platform
+    /// settings accept.
+    /// </summary>
+    public const int MaxRequestsPerMinutePerPerson = 100_000;
+
     private ApplicationDelegationGrant()
     {
     }
 
     /// <summary>
-    /// Opens <paramref name="targetApplicationId"/> to <paramref name="actorApplicationId"/>.
-    /// An application never acts for its own users through itself, so a pair of one
-    /// application is refused, as is an empty id.
+    /// The one rule on a pair's rate limit: null (no limit), or a whole number of requests per
+    /// minute from <see cref="MinRequestsPerMinutePerPerson"/> to
+    /// <see cref="MaxRequestsPerMinutePerPerson"/>. A pair's limit is stored only through this check.
+    /// </summary>
+    /// <param name="requestsPerMinutePerPerson">The limit to check.</param>
+    /// <returns>The limit, or <see cref="ApplicationErrors.DelegationRequestLimitInvalid"/>.</returns>
+    public static ErrorOr<int?> CheckRequestsPerMinutePerPerson(int? requestsPerMinutePerPerson)
+    {
+        if (requestsPerMinutePerPerson is < MinRequestsPerMinutePerPerson or > MaxRequestsPerMinutePerPerson)
+        {
+            return ApplicationErrors.DelegationRequestLimitInvalid;
+        }
+
+        return requestsPerMinutePerPerson;
+    }
+
+    /// <summary>
+    /// Opens <paramref name="targetApplicationId"/> to <paramref name="actorApplicationId"/>,
+    /// with the rate limit <see cref="DefaultRequestsPerMinutePerPerson"/>. An application never
+    /// acts for its own users through itself, so a pair of one application is refused, as is an
+    /// empty id.
     /// </summary>
     /// <param name="targetApplicationId">The application that opens itself.</param>
     /// <param name="actorApplicationId">The application allowed to act there.</param>
@@ -65,6 +105,7 @@ public sealed class ApplicationDelegationGrant
             ActorApplicationId = actorApplicationId,
             CreatedAt = DateTime.SpecifyKind(createdAtUtc, DateTimeKind.Utc),
             CreatedBy = createdBy == Guid.Empty ? null : createdBy,
+            RequestsPerMinutePerPerson = DefaultRequestsPerMinutePerPerson,
         };
     }
 }

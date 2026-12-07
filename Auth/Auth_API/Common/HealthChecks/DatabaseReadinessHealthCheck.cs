@@ -118,6 +118,11 @@ public sealed class DatabaseReadinessHealthCheck : IHealthCheck
         // list and its switches read and write it, so they fail with "Invalid object name" without it.
         new("ApplicationDelegationGrants table",
             "SELECT CASE WHEN OBJECT_ID('dbo.ApplicationDelegationGrants', 'U') IS NOT NULL THEN 1 ELSE 0 END"),
+        // A delegation pair's rate limit (OI-309): every token exchange reads it with the pair, and
+        // the delegated-access list and its switches read and write it, so every exchange, the list
+        // and opening fail with "Invalid column name" without it.
+        new("ApplicationDelegationGrants.RequestsPerMinutePerPerson column",
+            "SELECT CASE WHEN COL_LENGTH('dbo.ApplicationDelegationGrants', 'RequestsPerMinutePerPerson') IS NOT NULL THEN 1 ELSE 0 END"),
         // The default role for new members (OI-293 P3): every application read selects the column,
         // so sign-in, both token grants and the console fail with "Invalid column name" without it;
         // and both grants read the table at every entry into an application that names a role.
