@@ -71,7 +71,7 @@ vi.mock("@authsystem/ui/auth-layout", () => ({
   ),
 }))
 
-import { resetNonceRefusals } from "@authsystem/auth/external/nonce-refusals"
+import { recordNonceRefusal, resetNonceRefusals } from "@authsystem/auth/external/nonce-refusals"
 
 import { AccountRecoveryPage } from "./account-recovery"
 
@@ -350,4 +350,21 @@ describe("AccountRecoveryPage, a provider credential that cannot succeed again",
       expect(mocks.complete).not.toHaveBeenCalled()
     }
   )
+
+  it("starts the refusal count over on any other answer from the server: the nonce went through", async () => {
+    recordNonceRefusal()
+    mocks.recoverAccountExternal.mockRejectedValueOnce({
+      status: 403,
+      code: "User.TwoFactorRequired",
+      detail: "Enter your code.",
+    })
+    renderPage({ external })
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole("button", { name: /restore my account/i }))
+    await screen.findByLabelText("Two-factor code")
+
+    // The next refusal is the first again: the server's sentence, not the cookie advice.
+    expect(recordNonceRefusal()).toBe(1)
+  })
 })

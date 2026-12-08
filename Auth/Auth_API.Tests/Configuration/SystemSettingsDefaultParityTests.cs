@@ -292,6 +292,27 @@ public class SystemSettingsDefaultParityTests
     }
 
     /// <summary>
+    /// The external sign-in card holds exactly these settings (S10). The browser-bound nonce
+    /// is always checked: a switch for it, once removed, must not come back through the
+    /// registry, where a saved value could turn the protection off for every account.
+    /// </summary>
+    [Fact]
+    public void ExternalAuthSection_HoldsNoNonceSwitch()
+    {
+        var section = SystemSettingsRegistry.Sections.Single(s => s.Key == "ExternalAuth");
+
+        section.Fields.Select(f => f.Path).Should().BeEquivalentTo(
+        [
+            "Google:Enabled", "Google:ClientId", "Google:ClientSecret",
+            "Apple:Enabled", "Apple:ServicesId", "Apple:TeamId", "Apple:KeyId", "Apple:PrivateKeyPem",
+            "AvatarImport:Enabled", "AvatarImport:TimeoutMs", "AvatarImport:MaxBytes",
+        ]);
+        typeof(ExternalAuthSettings).GetProperties().Select(property => property.Name).Should().NotContain(
+            "RequireNonce",
+            "a configuration file or an environment variable must have nothing to bind the switch to");
+    }
+
+    /// <summary>
     /// The parity walk below skips, in silence, every section whose ConfigRoot has
     /// no entry in <see cref="SettingsInstances"/> — so the one protection a
     /// security default has against drifting from its class is a dictionary line

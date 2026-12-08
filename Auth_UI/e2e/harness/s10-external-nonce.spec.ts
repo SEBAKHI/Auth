@@ -27,7 +27,8 @@ import {
  * suite pins; here the API host is the harness model.
  *
  * Deliberate breaks, each verified red: the nonce's unavailable branch removed from the Google
- * button (the popup reaches Google); the refusal counter dropped (no cookie advice).
+ * button (the popup reaches Google); the refusal counter dropped (no cookie advice); the nonce
+ * fetched again when the button mounts (a nonce request before any click).
  */
 
 const CODE = "harness-one-time-code"
@@ -69,6 +70,8 @@ interface Script {
 interface Seen {
   nonceCalls: number
   signIns: Array<{ provider: string; idToken: string; nonce?: string }>
+  /** The providers list was answered: the page has done what it does when it opens. */
+  providersAnswered?: boolean
 }
 
 function problem(route: Route, status: number, code: string, detail: string) {
@@ -88,12 +91,7 @@ async function googleApi(api: HarnessApi, script: Script, seen: Seen) {
           script.nonces[Math.min(seen.nonceCalls, script.nonces.length - 1)]
         seen.nonceCalls += 1
         if (typeof answer === "number") {
-          await problem(
-            route,
-            answer,
-            "RateLimit.Exceeded",
-            "Too many requests."
-          )
+          await problem(route, answer, "Http.RateLimited", "Too many requests.")
         } else {
           await route.fulfill({
             json: { nonce: answer },
@@ -123,9 +121,12 @@ async function googleApi(api: HarnessApi, script: Script, seen: Seen) {
       return false
     },
     {
-      externalProviders: async () => [
-        { code: "google", name: "Google", iconUrl: "", clientId: CLIENT_ID },
-      ],
+      externalProviders: async () => {
+        seen.providersAnswered = true
+        return [
+          { code: "google", name: "Google", iconUrl: "", clientId: CLIENT_ID },
+        ]
+      },
     }
   )
 }
@@ -221,10 +222,14 @@ for (const app of [
     )
     attacker.serve(HOSTS.google, "/o/oauth2/v2/auth", GOOGLE_PAGE)
     await openInArabic(page, app)
-    // Fetched in the click, not when the page opened (OI-82).
+    // Fetched in the click, not when the page opened (OI-82). Counted only once the page has
+    // done what opening it does: the button shown, the providers answered, the network quiet.
+    const button = page.getByRole("button", { name: GOOGLE_BUTTON })
+    await expect(button).toBeVisible(FIRST_LOAD)
+    await expect.poll(() => seen.providersAnswered, FIRST_LOAD).toBe(true)
+    await page.waitForLoadState("networkidle")
     expect(seen.nonceCalls).toBe(0)
 
-    const button = page.getByRole("button", { name: GOOGLE_BUTTON })
     await signInOnce(page, () => button.click())
     await expect(page.getByText(REFUSAL)).toBeVisible()
     await expect(page.getByTestId("external-nonce-cookie-blocked")).toHaveCount(

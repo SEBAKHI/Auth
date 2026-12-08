@@ -14,9 +14,10 @@ export interface ExternalNonceRequest {
    */
   retry?: boolean
   /**
-   * Aborted when the attempt this nonce is for was replaced or abandoned. Its retry is then
-   * never sent: each answer sets the cookie, and a late one would overwrite the cookie of the
-   * attempt that replaced it, which the server would then refuse.
+   * Aborted when the attempt this nonce is for was replaced or abandoned. The request in
+   * flight is cancelled and no retry is sent: each answer sets the cookie, and a late one
+   * would overwrite the cookie of the attempt that replaced it, which the server would then
+   * refuse. A request cancelled before its answer arrives sets no cookie.
    */
   signal?: AbortSignal
 }
@@ -47,11 +48,12 @@ export async function requestExternalNonce({
       if (signal?.aborted) break
     }
     try {
-      const { data } = await api.POST("/api/v1/Auth/external-nonce", {})
+      const { data } = await api.POST("/api/v1/Auth/external-nonce", { signal })
       if (data?.nonce) return { nonce: data.nonce }
     } catch {
       // A transport failure is a failure like any other: asked once more, then reported.
     }
+    if (signal?.aborted) break
   }
 
   return { unavailable: true }

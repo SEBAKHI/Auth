@@ -387,7 +387,11 @@ export function GoogleSignIn({
           {t("auth.googlePopupBlocked")}
         </p>
       ) : null}
-      {nonceUnavailable ? <NonceUnavailableNotice provider="Google" onRetry={start} /> : null}
+      {nonceUnavailable ? <NonceUnavailableNotice
+          provider="Google"
+          onRetry={start}
+          capture={onCredential !== undefined}
+        /> : null}
     </div>
   )
 }

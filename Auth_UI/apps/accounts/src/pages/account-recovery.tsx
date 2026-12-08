@@ -12,7 +12,11 @@ import { getErrorCodes, getErrorMessage } from "@authsystem/api/errors"
 import { useAuth, type LoginResult } from "@authsystem/auth/auth-context"
 import { deletionCancelledOutcome } from "@authsystem/auth/deletion-cancelled"
 import { ExternalProviders } from "@authsystem/auth/external/external-providers"
-import { reportNonceRefusal, resetNonceRefusals } from "@authsystem/auth/external/nonce-refusals"
+import {
+  noteAnswerPastNonceCheck,
+  reportNonceRefusal,
+  resetNonceRefusals,
+} from "@authsystem/auth/external/nonce-refusals"
 import type { ExternalCredential } from "@authsystem/auth/external/recovery-navigation"
 import { useLoginCompletion, type CompletionOptions } from "@authsystem/auth/login-completion"
 import { PasskeyButton } from "@authsystem/auth/passkey/passkey-button"
@@ -291,6 +295,7 @@ export function AccountRecoveryPage() {
         if (!reportNonceRefusal(error)) toast.error(getErrorMessage(error))
         return
       }
+      noteAnswerPastNonceCheck(error)
       handleRecoveryError(error)
     } finally {
       setExternalPending(false)

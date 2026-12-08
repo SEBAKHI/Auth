@@ -73,9 +73,10 @@ public class ExternalNonceComparisonTests
     [Fact]
     public void NeitherSideCarriesANonce_IsAccepted()
     {
-        // Backward compatibility, and the reason this tightening is safe to
-        // ship before the rollout switch is flipped: a flow that never used a
-        // nonce is untouched.
+        // The comparison alone accepts a token and a request that both lack a
+        // nonce. No sign-in or recovery reaches it that way: the nonce guard
+        // refuses a request without the server-issued nonce before the token is
+        // examined, whatever the token holds.
         ExternalNonceComparison.IsSatisfied(null, null).Should().BeTrue();
     }
 }

@@ -107,12 +107,15 @@ function newPopup(): FakePopup {
   return created
 }
 
-function renderSection(recoveryPath?: string) {
+function renderSection(
+  recoveryPath?: string,
+  onCredential?: (credential: { provider: string; idToken: string; nonce?: string }) => void
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/login"]}>
-        <ExternalProviders recoveryPath={recoveryPath} />
+        <ExternalProviders recoveryPath={recoveryPath} onCredential={onCredential} />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -433,6 +436,23 @@ describe("the Google button and the server's nonce", () => {
     expect(screen.queryByTestId("external-nonce-unavailable")).not.toBeInTheDocument()
   })
 
+  it("names the email sign-in in that notice on the sign-in page, not in capture mode (the recovery page)", async () => {
+    requestExternalNonce.mockResolvedValue({ unavailable: true })
+    const { unmount } = renderSection()
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }))
+    expect(await screen.findByTestId("external-nonce-unavailable")).toHaveTextContent(
+      "use your email address on this page"
+    )
+    unmount()
+
+    popup = newPopup()
+    renderSection(undefined, () => {})
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }))
+    expect(await screen.findByTestId("external-nonce-unavailable")).not.toHaveTextContent(
+      "use your email address on this page"
+    )
+  })
+
   it("aborts a replaced attempt's nonce request, so its retry cannot overwrite the new attempt's cookie", async () => {
     requestExternalNonce.mockImplementationOnce(() => new Promise<ExternalNonceResult>(() => {}))
     renderSection()
@@ -485,5 +505,45 @@ describe("the Google button and the server's nonce", () => {
     await signInThrough()
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     expect(screen.queryByTestId("external-nonce-cookie-blocked")).not.toBeInTheDocument()
+  })
+
+  it("starts the count over on an answer from past the nonce check: refusal, unverified email, refusal is no advice", async () => {
+    const unverified = { status: 400, code: "ExternalAuth.EmailNotVerified", detail: "Verify your email with the provider." }
+    loginExternal
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce(unverified)
+      .mockRejectedValueOnce(refusal)
+    renderSection()
+
+    for (const expected of [refusal.detail, unverified.detail, refusal.detail]) {
+      await signInThrough()
+      await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(expected))
+      popup.closed = true
+      popup = newPopup()
+    }
+
+    expect(toast.error).toHaveBeenCalledTimes(3)
+    expect(screen.queryByTestId("external-nonce-cookie-blocked")).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["the rate limiter's 429", { status: 429, code: "Http.RateLimited", detail: "Too many requests." }],
+    ["a provider the server does not offer", { status: 400, code: "ExternalAuth.ProviderNotSupported", detail: "Not offered." }],
+    ["a network failure", new TypeError("Failed to fetch")],
+  ])("keeps the count through %s, which says nothing about the cookie", async (_name, between) => {
+    loginExternal
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce(between)
+      .mockRejectedValueOnce(refusal)
+    renderSection()
+
+    for (let i = 0; i < 3; i++) {
+      await signInThrough()
+      await waitFor(() => expect(loginExternal).toHaveBeenCalledTimes(i + 1))
+      popup.closed = true
+      popup = newPopup()
+    }
+
+    expect(await screen.findByTestId("external-nonce-cookie-blocked")).toBeInTheDocument()
   })
 })

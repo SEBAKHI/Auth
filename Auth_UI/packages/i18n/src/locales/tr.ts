@@ -449,9 +449,11 @@ export const tr: TranslationResources = {
     googlePopupBlocked:
       "Tarayıcınız Google ile oturum açma penceresini engelledi. Bu site için açılır pencerelere izin verin ve tekrar deneyin.",
     externalNonceUnavailable:
-      "{{provider}} ile oturum açma şu anda kullanılamıyor: bu site oturum açmayı hazırlayamadı. Bir dakika sonra yeniden deneyin veya bu sayfada e-posta adresinizi kullanın.",
+      "{{provider}} ile oturum açma şu anda kullanılamıyor: bu site oturum açmayı hazırlayamadı. Bir dakika sonra yeniden deneyin.",
     externalNonceCookieBlocked:
-      "Google veya Apple ile oturum açma başarısız olmaya devam ediyor, çünkü bu tarayıcı bu sitenin oturum açma çerezini saklamıyor. Bu site için çerezlere izin verip yeniden deneyin veya bunun yerine bu sayfada e-posta adresinizi kullanın.",
+      "Google veya Apple ile oturum açma başarısız olmaya devam ediyor, çünkü bu tarayıcı bu sitenin oturum açma çerezini saklamıyor. Bu site için çerezlere izin verip yeniden deneyin.",
+    externalNonceEmailFallback:
+      "Bunun yerine bu sayfada e-posta adresinizi de kullanabilirsiniz.",
     privacyPolicy: "Gizlilik politikası",
     policyUpdatedNotice: "Gizlilik politikamız güncellendi.",
     policyUpdatedView: "Politikayı görüntüle",
@@ -2850,7 +2852,7 @@ export const tr: TranslationResources = {
         "Yukarıdaki kayıt sayımının ölçüldüğü süre, aynı sabit pencere mekaniğiyle: sayaç kayarak değil, pencere bittiğinde sıfırlanır. Her iki alan da kaydettiğiniz anda yeni istemci pencerelerine uygulanır; böylece bir etkinlik sınırı gün için yükseltilip sonrasında yeniden başlatma olmadan düşürülebilir — ve düşürülmelidir, çünkü geniş bir kayıt hakkını otomatik bir çağıran da gerçek bir kalabalık kadar kolay harcar.",
       signInPagePermitLimit: "Pencere başına oturum açma sayfası yüklemesi",
       signInPagePermitLimitHint:
-        "Bir oturum açma veya kayıt sayfasının yalnızca görüntülenerek harcadığı şey: etkin dış sağlayıcıların listesi ve Google düğmesinin başlatılmadan önce tutması gereken nonce. Sayfa açılışı başına iki istek, yani bu sayının yarısı bir istemci IP'sinin pencere başına o sayfaları kaç kez açabileceğidir. Kimlik doğrulama limitinden ayrıldı, çünkü sayfa görüntülemek oturum açma denemesi değildir: ikisi tek bir kotayı paylaşırken kayıt sayfasını açmak yirmiden ikisini harcıyordu ve paylaşılan bir adres (ofis, mobil operatör) kayıt limiti ne kadar yüksek olursa olsun dakikada ancak altı kadar kaydı tamamlayabiliyordu.",
+        "Oturum açma ve kayıt sayfalarının kimse oturum açmadan önce harcadığı istekler. Bir oturum açma sayfasını açmak, etkin dış sağlayıcıların listesini ve geçiş anahtarları açıksa geçiş anahtarı seçeneklerini harcar; ardından her Google veya Apple tıklaması bir nonce harcar (Google, ilk isteği başarısız olursa iki). Bu sayıyı, pencere başına istemci IP'si başına bu isteklere göre ayarlayın. Kimlik doğrulama sınırından ayrıldı, çünkü bir sayfayı açmak oturum açma girişimi değildir — ikisi aynı hakkı paylaşırken kayıt sayfasını açmak yirmi hakkın ikisini harcıyordu ve ofis ya da mobil operatör gibi paylaşılan tek bir adres, kayıt sınırı ne kadar yüksek olursa olsun dakikada yalnızca yaklaşık altı kayıt tamamlayabiliyordu.",
       signInPageWindowSeconds: "Oturum açma sayfası sayım penceresi (saniye)",
       signInPageWindowSecondsHint:
         "Yukarıdaki sayımın kapsadığı süre. Altmış saniye olağan seçimdir; daha uzun pencere ani yükleri yumuşatır ve daha uzun süre cezalandırır.",

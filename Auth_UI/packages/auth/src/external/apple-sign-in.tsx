@@ -256,7 +256,11 @@ export function AppleSignIn({
         {t("auth.continueWithApple")}
       </Button>
       {nonceUnavailable ? (
-        <NonceUnavailableNotice provider="Apple" onRetry={() => void signIn()} />
+        <NonceUnavailableNotice
+          provider="Apple"
+          onRetry={() => void signIn()}
+          capture={onCredential !== undefined}
+        />
       ) : null}
     </div>
   )

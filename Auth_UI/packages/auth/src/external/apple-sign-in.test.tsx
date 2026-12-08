@@ -44,11 +44,9 @@ describe("the Apple button and the server's nonce", () => {
   beforeEach(() => {
     resetNonceRefusals()
     init.mockReset()
-    signIn
-      .mockReset()
-      .mockResolvedValue({
-        authorization: { id_token: "apple-token", code: "apple-code" },
-      })
+    signIn.mockReset().mockResolvedValue({
+      authorization: { id_token: "apple-token", code: "apple-code" },
+    })
     // The script is "already loaded": no request leaves for Apple's CDN.
     window.AppleID = { auth: { init, signIn } }
     loginExternal.mockReset()
@@ -128,5 +126,50 @@ describe("the Apple button and the server's nonce", () => {
       await screen.findByTestId("external-nonce-cookie-blocked")
     ).toBeInTheDocument()
     expect(toast.error).toHaveBeenCalledTimes(1)
+  })
+
+  it("starts the count over on an answer from past the nonce check", async () => {
+    const refusal = {
+      status: 400,
+      code: "ExternalAuth.NonceRequired",
+      detail: "The sign-in could not be verified. Please try again.",
+    }
+    loginExternal
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce({
+        status: 400,
+        code: "ExternalAuth.EmailNotVerified",
+        detail: "Verify your email.",
+      })
+      .mockRejectedValueOnce(refusal)
+    renderButton()
+    const button = screen.getByRole("button", { name: "Continue with Apple" })
+
+    for (let i = 1; i <= 3; i++) {
+      fireEvent.click(button)
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(i))
+      await waitFor(() => expect(button).toBeEnabled())
+    }
+
+    expect(
+      screen.queryByTestId("external-nonce-cookie-blocked")
+    ).not.toBeInTheDocument()
+  })
+
+  it("does not name the email sign-in when the nonce is unavailable in capture mode (the recovery page)", async () => {
+    requestExternalNonce.mockResolvedValueOnce({ unavailable: true })
+    render(
+      <MemoryRouter>
+        <AppleSignIn onCredential={() => {}} />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Apple" }))
+
+    const notice = await screen.findByTestId("external-nonce-unavailable")
+    expect(notice).toHaveTextContent(
+      "Sign-in with Apple is unavailable right now"
+    )
+    expect(notice).not.toHaveTextContent("use your email address on this page")
   })
 })

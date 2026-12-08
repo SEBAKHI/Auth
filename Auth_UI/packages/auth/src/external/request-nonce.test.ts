@@ -89,6 +89,29 @@ describe("requestExternalNonce", () => {
     expect(post).toHaveBeenCalledTimes(1)
   })
 
+  it("cancels the request in flight when the attempt is replaced, and asks no more", async () => {
+    post.mockImplementation(
+      (_path: string, init: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError"))
+          )
+        })
+    )
+    const controller = new AbortController()
+
+    const pending = requestExternalNonce({ signal: controller.signal })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(post).toHaveBeenCalledWith("/api/v1/Auth/external-nonce", {
+      signal: controller.signal,
+    })
+    controller.abort()
+    await vi.advanceTimersByTimeAsync(NONCE_RETRY_DELAY_MS)
+
+    await expect(pending).resolves.toEqual({ unavailable: true })
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
   it("returns the nonce when the retry succeeds after one failure, waiting about a second", async () => {
     post
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))

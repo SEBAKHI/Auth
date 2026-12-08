@@ -121,6 +121,23 @@ public class ExternalNonceGuardTests
     }
 
     /// <summary>
+    /// A right-to-left override or an isolate would make a viewer that honours them show the
+    /// rest of the line reversed, and a lone surrogate half is not text. A whole pair is kept
+    /// (review of PR 212).
+    /// </summary>
+    [Fact]
+    public void Validate_AgentWithBidiOverride_IsCleaned()
+    {
+        var forged = "Agent/1.0 \u202Eexe.txt \u2066isolated\u2069 \u200Bzero \uD800lone \uDE00low \uD83D\uDE00pair";
+
+        Guard().Validate(Attempt(null, null, forged));
+
+        var entry = _logger.Entries.Should().ContainSingle().Subject;
+        entry.Message.Should().NotContainAny("\u202E", "\u2066", "\u2069", "\u200B");
+        entry.Message.Should().Contain("agent Agent/1.0  exe.txt  isolated   zero  lone  low \uD83D\uDE00pair");
+    }
+
+    /// <summary>
     /// Without the gateway, the address is the first forwarded entry as the caller sent it:
     /// it is cut and cleaned like the agent (review of PR 212).
     /// </summary>

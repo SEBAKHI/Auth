@@ -57,7 +57,7 @@ export function ExternalProviders({
       <GoogleSignIn recoveryPath={recoveryPath} onCredential={onCredential} />
       <AppleSignIn recoveryPath={recoveryPath} onCredential={onCredential} />
       {/* Shared by both buttons: shown from the second refusal of the nonce in a row. */}
-      <NonceCookieAdvice />
+      <NonceCookieAdvice capture={onCredential !== undefined} />
     </div>
   )
 }

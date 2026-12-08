@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
@@ -114,8 +115,10 @@ public class ExternalNonceGuard
 
     /// <summary>
     /// The caller chooses its user agent (and, without the gateway, its forwarded address),
-    /// so a line break in it would write a second, forged log line. Control characters and the
-    /// two Unicode line separators become spaces, and the value is cut short.
+    /// so a line break in it would write a second, forged log line, and a bidirectional
+    /// override would show the rest of the line reversed in a viewer that honours it. Control
+    /// characters, the two Unicode line separators, format characters and lone surrogate halves
+    /// become spaces, and the value is cut short.
     /// </summary>
     private static string ForLog(string? value, int maxLength, string absent)
     {
@@ -129,9 +132,21 @@ public class ExternalNonceGuard
         for (var i = 0; i < length; i++)
         {
             var c = value[i];
-            cleaned.Append(char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c);
+            if (char.IsHighSurrogate(c) && i + 1 < length && char.IsLowSurrogate(value[i + 1]))
+            {
+                cleaned.Append(c).Append(value[++i]);
+                continue;
+            }
+
+            cleaned.Append(IsUnsafeInALogLine(c) ? ' ' : c);
         }
 
         return cleaned.ToString();
     }
+
+    private static bool IsUnsafeInALogLine(char c) =>
+        char.IsControl(c)
+        || char.IsSurrogate(c)
+        || c is '\u2028' or '\u2029'
+        || char.GetUnicodeCategory(c) == UnicodeCategory.Format;
 }

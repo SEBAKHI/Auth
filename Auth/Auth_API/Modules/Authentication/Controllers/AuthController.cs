@@ -407,7 +407,11 @@ public class AuthController : ApiController
     // pages, before the person reaches the provider, so it is not a sign-in attempt.
     // The work is a random value and one keyed hash, with no database touched.
     [EnableRateLimiting("sign-in-page")]
+    // Each answer replaces the browser's nonce cookie, so another site's form must not be
+    // able to call it: it would refuse a sign-in the person has under way.
+    [RequireFirstPartyOrigin]
     [ProducesResponseType(typeof(ExternalNonceResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> IssueExternalNonce(CancellationToken cancellationToken)
     {

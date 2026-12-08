@@ -1437,11 +1437,12 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0
             }));
 
-    // What the sign-in and sign-up PAGES spend merely by rendering: the list of
-    // enabled external providers, and the nonce the Google button must hold before
-    // it initialises. Neither carries a credential, neither can be guessed at, and
-    // the nonce endpoint touches no database — it returns a random value and a
-    // keyed hash of it.
+    // What the sign-in and sign-up PAGES spend before anyone signs in: opening a
+    // sign-in page spends the list of enabled external providers and, where passkeys
+    // are on, the passkey options; each Google or Apple click then spends one nonce,
+    // asked for inside the click (Google two when its first ask fails). None carries
+    // a credential, none can be guessed at, and the nonce endpoint touches no
+    // database — it returns a random value and a keyed hash of it.
     //
     // Split out of the login policy because they were being counted as sign-in
     // attempts. Opening the sign-up page spent two of that policy's twenty, and
