@@ -200,6 +200,12 @@ public static class AuditActions
     /// <summary>Wrong guesses reached the consecutive-failure limit: the account is
     /// locked with no expiry. <c>UserId</c> is the account; there is no actor.</summary>
     public const string UserHardLocked = "user.hard-locked";
+
+    /// <summary>A platform sign-in was unusual while <c>Risk:Mode</c> was <c>Notify</c>
+    /// (S25). <c>UserId</c> is the account and <c>PerformedBy</c> the account the sign-in
+    /// proved; the details hold the signals and whether the hour floor held the email,
+    /// never a place, an address or a device.</summary>
+    public const string UserSignInUnusual = "user.sign-in-unusual";
     public const string ExternalLoginLinked = "external-login.linked";
     public const string SessionEnded = "session.ended";
     public const string WebhookKeyCreated = "webhookkey.created";
@@ -323,6 +329,7 @@ public static class AuditActions
             [UserLocked] = AuditActionTypes.Security,
             [UserUnlocked] = AuditActionTypes.Security,
             [UserHardLocked] = AuditActionTypes.Security,
+            [UserSignInUnusual] = AuditActionTypes.Security,
             [ExternalLoginLinked] = AuditActionTypes.Security,
             [SessionEnded] = AuditActionTypes.Security,
             [WebhookKeyCreated] = AuditActionTypes.Security,

@@ -16,4 +16,16 @@ public record NewDeviceSignInEvent(
     string DisplayName,
     string? DeviceName,
     string? IpAddress,
-    DateTime SignedInAtUtc) : IDomainEvent;
+    DateTime SignedInAtUtc) : IDomainEvent
+{
+    /// <summary>
+    /// What <c>ToString()</c> prints: the account id only. The record carries the email
+    /// address and the client address, which no log line may hold (S25, AD11), even through
+    /// an event written whole by mistake.
+    /// </summary>
+    protected virtual bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("UserId = ").Append(UserId);
+        return true;
+    }
+}

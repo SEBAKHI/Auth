@@ -150,6 +150,8 @@ public sealed class ServerSideSignInOriginTests : IDisposable
         _publisher.Setup(p => p.Publish(It.IsAny<NewDeviceSignInEvent>(), It.IsAny<CancellationToken>()))
             .Callback((NewDeviceSignInEvent alert, CancellationToken _) => _alerts.Add(alert))
             .Returns(Task.CompletedTask);
+        // A platform sign-in's notice is decided by the risk handler (S25 PR C, AD7).
+        Authentication.SignInRisk.SignInRiskHandOver.Route(_publisher);
         _geo.Setup(g => g.Resolve(It.IsAny<string?>())).Returns((string? address) => "near " + address);
 
         // The account's own history, as the success statement reports it (S25, AD15): the

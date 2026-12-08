@@ -140,6 +140,8 @@ public class SystemSettingsDefaultParityTests
     [InlineData("BotDefense", "SiteKey", "")]
     [InlineData("BotDefense", "SiteverifyTimeoutMs", "2000")]
     // S25 PR B: no folder (no IP data) and 90-day windows, in all three places.
+    // S25 PR C: ships Monitor; Notify only after the measurement's gate (ADR 0008).
+    [InlineData("Risk", "Mode", "Monitor")]
     [InlineData("Risk", "DataDirectory", "")]
     [InlineData("Risk", "BaselineDays", "90")]
     [InlineData("Risk", "DormancyDays", "90")]
@@ -159,23 +161,29 @@ public class SystemSettingsDefaultParityTests
     }
 
     /// <summary>
-    /// S25 PR B (R-SET8, T-B1): the comparison's section holds exactly its three settings, in
-    /// the Security group, all hot. The folder is read-only in the console (a path anyone with
+    /// S25 (R-SET8, T-B1): the comparison's section holds exactly its four settings, in the
+    /// Security group, all hot. The mode (PR C) offers exactly <c>Monitor</c> and <c>Notify</c>
+    /// and ships <c>Monitor</c>. The folder is read-only in the console (a path anyone with
     /// the settings permission could change would make the server write files wherever its
     /// process can); the two windows are bounded to 30–365 in the registry and in the values
-    /// read. There is no mode in this release. Deliberate break: make the folder editable, or
-    /// change a bound; red.
+    /// read. Deliberate breaks: make the folder editable, change a bound, or ship
+    /// <c>Notify</c> as the default; red.
     /// </summary>
     [Fact]
-    public void RiskSection_HoldsItsThreeSettings_TheFolderReadOnly_TheWindowsBounded()
+    public void RiskSection_HoldsItsFourSettings_TheModeMonitorFirst_TheFolderReadOnly_TheWindowsBounded()
     {
         var section = SystemSettingsRegistry.Sections.Single(s => s.Key == "Risk");
 
         section.Group.Should().Be(SettingGroups.Security);
-        section.Fields.Select(f => f.Path).Should().Equal("DataDirectory", "BaselineDays", "DormancyDays");
+        section.Fields.Select(f => f.Path).Should().Equal("Mode", "DataDirectory", "BaselineDays", "DormancyDays");
         section.Fields.Should().OnlyContain(f => !f.RestartRequired, "each is read per sign-in or per refresh");
+        var mode = section.Fields.Single(f => f.Path == "Mode");
+        mode.Kind.Should().Be(SettingKind.Enum);
+        mode.AllowedValues.Should().Equal(Enum.GetNames<RiskMode>()).And.Equal("Monitor", "Notify");
+        mode.DefaultValue.Should().Be(nameof(RiskMode.Monitor));
+        new RiskSettings().ModeInForce.Should().Be(RiskMode.Monitor);
         section.Fields.Single(f => f.Path == "DataDirectory").Editable.Should().BeFalse();
-        foreach (var window in section.Fields.Where(f => f.Path != "DataDirectory"))
+        foreach (var window in section.Fields.Where(f => f.Path is "BaselineDays" or "DormancyDays"))
         {
             window.Kind.Should().Be(SettingKind.Int);
             window.Min.Should().Be(RiskSettings.MinDays).And.Be(30);

@@ -383,20 +383,28 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             user, deviceHash, legacySignature, deviceLabel, platformSignIn: applicationId is null,
             prior, now.UtcDateTime, cancellationToken);
 
-        if (sighting.AlertEligible)
-        {
-            await PublishNewDeviceNoticeAsync(user, deviceLabel, ipAddress, now.UtcDateTime);
-        }
-
-        // The comparison with the account's history (S25, AD1, AD10): a platform sign-in
-        // only, whatever the caller does with the IdP session. The code exchange is an
-        // application's sign-in and is never compared; it keeps its device step and notice
-        // above (D-S25-2 (a)). Last, once every row and the notice are done, so nothing the
-        // comparison does can delay or undo them.
         if (applicationId is null)
         {
-            await PublishSignInSucceededAsync(
-                user, ipAddress, sighting.Novelty, prior, currentAttemptId, sessionId, now);
+            // The comparison with the account's history (S25, AD1, AD10): a platform sign-in
+            // only, whatever the caller does with the IdP session. Last, once every row is
+            // written, so nothing the comparison does can delay or undo them. Its handler
+            // also decides this sign-in's notice, once (AD7): the new-device email when it
+            // is due, or under Risk:Mode = Notify the unusual-sign-in email in its place.
+            // Only when the hand-over itself fails (a fault in dispatch, before anything was
+            // decided) does the new-device notice go from here, so no mode ever sends less.
+            var handedOver = await PublishSignInSucceededAsync(
+                user, ipAddress, sighting, deviceLabel, prior, currentAttemptId, sessionId, now);
+
+            if (!handedOver && sighting.AlertEligible)
+            {
+                await PublishNewDeviceNoticeAsync(user, deviceLabel, ipAddress, now.UtcDateTime);
+            }
+        }
+        else if (sighting.AlertEligible)
+        {
+            // The code exchange is an application's sign-in and is never compared; it keeps
+            // its device step and its notice here (D-S25-2 (a)).
+            await PublishNewDeviceNoticeAsync(user, deviceLabel, ipAddress, now.UtcDateTime);
         }
 
         // Build response
@@ -732,20 +740,27 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     }
 
     /// <summary>
-    /// Publishes the platform sign-in for its comparison with the account's history (S25,
-    /// AD10), after every row and the new-device notice. Not cancellable by the caller, for
-    /// the same reason as the notice. The handler is the isolation boundary and bounds its
-    /// own time; this guard only meets a fault in dispatch itself, and the sign-in stands.
+    /// Publishes the platform sign-in for its comparison with the account's history and the
+    /// decision of its notice (S25, AD7, AD10), after every row. Not cancellable by the
+    /// caller, for the same reason as the notice. The handler is the isolation boundary,
+    /// bounds its own time and never throws; this guard only meets a fault in dispatch
+    /// itself, and the sign-in stands.
     /// </summary>
     /// <remarks>
     /// The address the caller passed is compared only when it is the address the gateway
     /// stated for this request: a caller that passes another one gets
     /// <see cref="ClientAddressProvenance.Socket"/>, and its address is never compared.
     /// </remarks>
-    private async Task PublishSignInSucceededAsync(
+    /// <returns>
+    /// Whether the hand-over completed. False only when publishing threw: with its one
+    /// handler that never throws, the notice was then not decided, and the caller sends the
+    /// new-device notice itself.
+    /// </returns>
+    private async Task<bool> PublishSignInSucceededAsync(
         User user,
         string? ipAddress,
-        DeviceNovelty novelty,
+        DeviceSighting sighting,
+        string? deviceName,
         PriorSignIn prior,
         Guid? currentAttemptId,
         Guid sessionId,
@@ -757,7 +772,11 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                 new SignInSucceededEvent(
                     EventId: Guid.NewGuid(),
                     UserId: user.Id,
-                    Novelty: novelty,
+                    Email: user.Email,
+                    DisplayName: user.NameToShow,
+                    Novelty: sighting.Novelty,
+                    AlertEligible: sighting.AlertEligible,
+                    DeviceName: deviceName,
                     IpAddress: ipAddress,
                     Provenance: _requestClientAddress.Current.ProvenanceOf(ipAddress),
                     SignInAt: signedInAt.UtcDateTime,
@@ -769,11 +788,13 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                     TriggeredBy: user.Id,
                     OccurredAt: signedInAt),
                 CancellationToken.None);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
                 "Failed to publish the sign-in for its comparison with the history of user {UserId}", user.Id);
+            return false;
         }
     }
 }

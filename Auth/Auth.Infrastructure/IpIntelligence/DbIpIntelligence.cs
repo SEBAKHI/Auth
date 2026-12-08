@@ -51,9 +51,9 @@ public sealed class DbIpIntelligence : IIpIntelligence
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var country = now - pair.CountryBuiltAt <= IpDataFiles.MaxAge ? CountryOf(pair.Country, address) : null;
-        var network = now - pair.AsnBuiltAt <= IpDataFiles.MaxAge ? NetworkOf(pair.Asn, address) : null;
-        return new IpFacts(country, network);
+        var country = now - pair.CountryBuiltAt <= IpDataFiles.MaxAge ? CountryOf(pair.Country, address) : default;
+        var network = now - pair.AsnBuiltAt <= IpDataFiles.MaxAge ? NetworkOf(pair.Asn, address) : default;
+        return new IpFacts(country.Code, network.Number, country.Name, network.Name);
     }
 
     private bool ServesConfiguredFolder(IpDataPair pair)
@@ -77,28 +77,81 @@ public sealed class DbIpIntelligence : IIpIntelligence
             Path.TrimEndingDirectorySeparator(b.Trim()),
             StringComparison.OrdinalIgnoreCase);
 
-    private static string? CountryOf(DatabaseReader reader, IPAddress address)
+    /// <summary>
+    /// The country's code, and its name in the reader's language (English, the reader's
+    /// default): the name the data file carries, never translated here. A blank name is
+    /// unknown.
+    /// </summary>
+    private static (string? Code, string? Name) CountryOf(DatabaseReader reader, IPAddress address)
     {
         try
         {
-            return reader.TryCountry(address, out var response) ? response?.Country?.IsoCode : null;
+            return reader.TryCountry(address, out var response) && response?.Country is { } country
+                ? (country.IsoCode, NameOrNull(country.Name))
+                : default;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // An IPv6 address in a database without IPv6, a damaged record: nothing known.
-            return null;
+            return default;
         }
     }
 
-    private static long? NetworkOf(DatabaseReader reader, IPAddress address)
+    /// <summary>The network's number, and the organisation the data file names for it.</summary>
+    private static (long? Number, string? Name) NetworkOf(DatabaseReader reader, IPAddress address)
     {
         try
         {
-            return reader.TryAsn(address, out var response) ? response?.AutonomousSystemNumber : null;
+            return reader.TryAsn(address, out var response) && response is not null
+                ? (response.AutonomousSystemNumber, NameOrNull(response.AutonomousSystemOrganization))
+                : default;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            return default;
+        }
+    }
+
+    /// <summary>The longest name an email shows; registered organisation names are far shorter.</summary>
+    internal const int MaxNameLength = 100;
+
+    /// <summary>
+    /// A name as the unusual-sign-in email may show it. The names are third-party text (an
+    /// autonomous system's organisation is whatever its registrant wrote): the email encodes
+    /// them as HTML, and this also drops control and format characters (bidirectional
+    /// overrides and isolates, zero-width characters), so a name cannot reorder or hide the
+    /// text around it, and keeps at most <see cref="MaxNameLength"/> characters. Blank is
+    /// unknown.
+    /// </summary>
+    internal static string? NameOrNull(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
             return null;
         }
+
+        var kept = new System.Text.StringBuilder(Math.Min(name.Length, MaxNameLength));
+        foreach (var c in name)
+        {
+            var category = char.GetUnicodeCategory(c);
+            if (category is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format)
+            {
+                continue;
+            }
+
+            kept.Append(c);
+        }
+
+        var cleaned = kept.ToString().Trim();
+        if (cleaned.Length > MaxNameLength)
+        {
+            cleaned = cleaned[..MaxNameLength].TrimEnd();
+            if (char.IsHighSurrogate(cleaned[^1]))
+            {
+                cleaned = cleaned[..^1];
+            }
+        }
+
+        return cleaned.Length == 0 ? null : cleaned;
     }
 }

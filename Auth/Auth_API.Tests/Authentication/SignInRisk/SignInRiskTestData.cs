@@ -29,10 +29,10 @@ internal static class SignInRiskTestData
 
     public static IIpIntelligence Data() => new MapIntelligence(new Dictionary<string, IpFacts>
     {
-        [Berlin] = new("DE", 64500),
-        [BerlinOther] = new("DE", 64500),
-        [BerlinMobile] = new("DE", 64501),
-        [Paris] = new("FR", 64502),
+        [Berlin] = new("DE", 64500, "Germany", "Example Net DE"),
+        [BerlinOther] = new("DE", 64500, "Germany", "Example Net DE"),
+        [BerlinMobile] = new("DE", 64501, "Germany", "Example Mobile DE"),
+        [Paris] = new("FR", 64502, "France", "Example Net FR"),
     });
 
     public static SignInSucceededEvent SignIn(
@@ -43,10 +43,19 @@ internal static class SignInRiskTestData
         bool priorKnown = true,
         DateTime? prior = null,
         DateTime? createdAt = null,
-        bool noAttemptRow = false) => new(
+        bool noAttemptRow = false,
+        bool alertEligible = false,
+        string? deviceName = "Chrome on Windows")
+    {
+        var userId = Guid.NewGuid();
+        return new(
             EventId: Guid.NewGuid(),
-            UserId: Guid.NewGuid(),
+            UserId: userId,
+            Email: "owner@example.com",
+            DisplayName: "Jane Doe",
             Novelty: novelty,
+            AlertEligible: alertEligible,
+            DeviceName: deviceName,
             IpAddress: address,
             Provenance: provenance,
             SignInAt: SignInAt,
@@ -55,8 +64,9 @@ internal static class SignInRiskTestData
             PriorSignInKnown: priorKnown,
             PriorLastLoginUtc: priorKnown ? prior ?? SignInAt.AddDays(-2) : null,
             AccountCreatedAt: createdAt ?? SignInAt.AddYears(-1),
-            TriggeredBy: null,
+            TriggeredBy: userId,
             OccurredAt: new DateTimeOffset(SignInAt));
+    }
 
     public static SignInAttemptEvidence History(params string[] addresses) =>
         new(addresses.Length, Flooded: false, FailuresAfterFloor: 0, addresses);
@@ -80,6 +90,66 @@ internal static class SignInRiskTestData
     private sealed class MapIntelligence(Dictionary<string, IpFacts> map) : IIpIntelligence
     {
         public IpFacts Lookup(IPAddress address) => map.GetValueOrDefault(address.ToString());
+    }
+}
+
+/// <summary>
+/// The platform sign-in's notice is decided by the risk handler since S25 PR C (AD7): the
+/// builder hands the sign-in over and the handler publishes the new-device notice. A suite
+/// that counts the notices its publisher sees routes the hand-over through the real
+/// handler with this, so it still counts the platform sign-in's notice, through the same
+/// publisher, exactly where it is sent.
+/// </summary>
+internal static class SignInRiskHandOver
+{
+    /// <summary>
+    /// The real handler over an account with no history (no other session, no attempt row
+    /// but this one), the IP data of <see cref="SignInRiskTestData.Data"/>, and an empty
+    /// delivery log unless one is given; <c>Monitor</c> unless settings are given.
+    /// </summary>
+    public static Auth_API.Modules.Authentication.EventHandlers.SignInRiskEventHandler Handler(
+        MediatR.IPublisher publisher,
+        Auth.Application.Configuration.RiskSettings? risk = null,
+        Auth.Domain.Interfaces.Repositories.ISignInRiskReadRepository? reads = null,
+        Auth.Domain.Interfaces.Repositories.INotificationOutboxRepository? outbox = null,
+        IIpIntelligence? data = null,
+        Auth_API.Tests.Helpers.CapturingLogger<Auth_API.Modules.Authentication.EventHandlers.SignInRiskEventHandler>? log = null) =>
+        new(
+            reads ?? new EmptyHistory(),
+            SignInRiskTestData.Evaluator(data),
+            Auth_API.Tests.Helpers.TestHelpers.CreateOptions(risk ?? new Auth.Application.Configuration.RiskSettings()),
+            Auth_API.Tests.Helpers.TestHelpers.CreateOptions(new Auth.Application.Configuration.AccountDeletionSettings()),
+            outbox ?? new Mock<Auth.Domain.Interfaces.Repositories.INotificationOutboxRepository>().Object,
+            data ?? SignInRiskTestData.Data(),
+            publisher,
+            TimeProvider.System,
+            log ?? new Auth_API.Tests.Helpers.CapturingLogger<Auth_API.Modules.Authentication.EventHandlers.SignInRiskEventHandler>());
+
+    /// <summary>Sends every hand-over the mock receives to a real handler that publishes through the same mock.</summary>
+    public static void Route(
+        Mock<MediatR.IPublisher> publisher,
+        Auth.Application.Configuration.RiskSettings? risk = null,
+        Auth_API.Tests.Helpers.CapturingLogger<Auth_API.Modules.Authentication.EventHandlers.SignInRiskEventHandler>? log = null,
+        Action<SignInSucceededEvent, CancellationToken>? observe = null)
+    {
+        var handler = Handler(publisher.Object, risk, log: log);
+        publisher
+            .Setup(p => p.Publish(It.IsAny<SignInSucceededEvent>(), It.IsAny<CancellationToken>()))
+            .Returns<SignInSucceededEvent, CancellationToken>((signIn, token) =>
+            {
+                observe?.Invoke(signIn, token);
+                return handler.Handle(signIn, token);
+            });
+    }
+
+    /// <summary>An account whose only row is this sign-in's: nothing to compare with.</summary>
+    private sealed class EmptyHistory : Auth.Domain.Interfaces.Repositories.ISignInRiskReadRepository
+    {
+        public Task<DateTime?> GetLatestOtherSessionActivityAsync(Guid userId, Guid excludedSessionId, CancellationToken cancellationToken) =>
+            Task.FromResult<DateTime?>(null);
+
+        public Task<SignInAttemptEvidence> GetAttemptEvidenceAsync(SignInAttemptQuery query, CancellationToken cancellationToken) =>
+            Task.FromResult(SignInRiskTestData.History());
     }
 }
 

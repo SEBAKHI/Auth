@@ -5096,3 +5096,222 @@ BEGIN
     PRINT 'password-removed template already exists';
 END
 GO
+
+-- ============================================================
+-- Template 28: unusual-sign-in (global, Email channel, S25)
+--
+-- Sent under Risk:Mode = Notify in place of the sign-in's new-device notice. Says
+-- what was unusual, one line per reason (the reasons are booleans), and where the
+-- sign-in came from. The wrong-passwords reason says only that wrong passwords were
+-- entered: anyone who knows the address can cause it. The country, network, address,
+-- device and time are each isolated in their own run (dir="auto"), never forced to
+-- left-to-right; a name DB-IP does not know leaves its line out. The subject names no
+-- value from the IP data. One link only, the ordinary password-reset page, and DB-IP's
+-- attribution (CC BY 4.0) in every language.
+-- ============================================================
+DECLARE @SystemUserId UNIQUEIDENTIFIER = '00000000-0000-0000-0000-000000000001';
+
+IF NOT EXISTS (SELECT 1 FROM [dbo].[NotificationTemplates] WHERE [Id] = '42000000-0000-0000-0000-000000000028')
+BEGIN
+    INSERT INTO [dbo].[NotificationTemplates] ([Id], [NotificationTypeId], [ApplicationId], [Channel], [DefaultLanguage], [CreatedAt], [CreatedBy])
+    VALUES ('42000000-0000-0000-0000-000000000028', '40000000-0000-0000-0000-000000000028', NULL, 1, N'en', GETUTCDATE(), @SystemUserId);
+
+    INSERT INTO [dbo].[NotificationTemplateVersions] ([Id], [TemplateId], [VersionNumber], [ChangeNote], [CreatedAt], [CreatedBy])
+    VALUES ('43000000-0000-0000-0000-000000000028', '42000000-0000-0000-0000-000000000028', 1, N'Initial version (default design)', GETUTCDATE(), @SystemUserId);
+
+    INSERT INTO [dbo].[NotificationTemplateTranslations] ([Id], [VersionId], [LanguageCode], [Subject], [BodyHtml])
+    VALUES
+    ('44000000-0000-0000-0028-000000000001', '43000000-0000-0000-0000-000000000028', N'en', N'Unusual sign-in to your account',
+N'<div class="header">
+    <p class="eyebrow">Security alert</p>
+    <h1>Unusual sign-in to your account</h1>
+</div>
+<p class="message">Hello <span dir="auto">{{ UserName }}</span>,</p>
+<p class="message">Your {{ Platform.Name }} account was just signed into, and this sign-in was not like your recent ones.</p>
+<div class="notice">
+    <p class="notice-title">What was unusual</p>
+    {% if NewCountry %}<p class="notice-text">It came from a country this account has not signed in from recently.</p>{% endif %}
+    {% if NewDeviceOnNewNetwork %}<p class="notice-text">It came from a new device, on a network this account has not used recently.</p>{% endif %}
+    {% if AfterFailures %}<p class="notice-text">Wrong passwords were entered for this account just before it.</p>{% endif %}
+    {% if Dormant %}<p class="notice-text">This account had not been used for a long time before it.</p>{% endif %}
+</div>
+<div class="notice">
+    <p class="notice-title">Sign-in details</p>
+    <p class="notice-text">{% if CountryName %}Country: <span dir="auto">{{ CountryName }}</span><br />{% endif %}{% if NetworkName %}Network: <span dir="auto">{{ NetworkName }}</span><br />{% endif %}IP address: <span dir="auto">{{ IpAddress }}</span><br />Device: <span dir="auto">{{ DeviceName }}</span><br />When: <span dir="auto">{{ SignedInAt }}</span></p>
+</div>
+<p class="message">If this was you, there is nothing to do.</p>
+<p class="message">If it was not, change your password now. That signs out every device.</p>
+<div class="button-container">
+    <a class="button" href="{{ SecureAccountLink }}">Change your password</a>
+</div>
+<p class="link-fallback">If the button does not work, copy this link into your browser:</p>
+<div class="link-box"><a href="{{ SecureAccountLink }}">{{ SecureAccountLink }}</a></div>
+<p class="muted">The country and network come from <a href="https://db-ip.com">IP Geolocation by DB-IP</a>, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>'),
+    ('44000000-0000-0000-0028-000000000002', '43000000-0000-0000-0000-000000000028', N'ar', N'تسجيل دخول غير معتاد إلى حسابك',
+N'<div class="header">
+    <p class="eyebrow">تنبيه أمني</p>
+    <h1>تسجيل دخول غير معتاد إلى حسابك</h1>
+</div>
+<p class="message">مرحبًا <span dir="auto">{{ UserName }}</span>،</p>
+<p class="message">تم تسجيل الدخول للتو إلى حسابك في {{ Platform.Name }}، ولم يكن هذا الدخول مثل عمليات دخولك الأخيرة.</p>
+<div class="notice">
+    <p class="notice-title">ما الذي كان غير معتاد</p>
+    {% if NewCountry %}<p class="notice-text">جاء من بلدٍ لم يُسجَّل الدخول إلى هذا الحساب منه مؤخرًا.</p>{% endif %}
+    {% if NewDeviceOnNewNetwork %}<p class="notice-text">جاء من جهازٍ جديد، على شبكةٍ لم يستخدمها هذا الحساب مؤخرًا.</p>{% endif %}
+    {% if AfterFailures %}<p class="notice-text">أُدخلت كلمات مرور خاطئة لهذا الحساب قبله مباشرةً.</p>{% endif %}
+    {% if Dormant %}<p class="notice-text">لم يُستخدم هذا الحساب منذ مدة طويلة قبله.</p>{% endif %}
+</div>
+<div class="notice">
+    <p class="notice-title">تفاصيل تسجيل الدخول</p>
+    <p class="notice-text">{% if CountryName %}البلد: <span dir="auto">{{ CountryName }}</span><br />{% endif %}{% if NetworkName %}الشبكة: <span dir="auto">{{ NetworkName }}</span><br />{% endif %}عنوان IP: <span dir="auto">{{ IpAddress }}</span><br />الجهاز: <span dir="auto">{{ DeviceName }}</span><br />الوقت: <span dir="auto">{{ SignedInAt }}</span></p>
+</div>
+<p class="message">إن كان هذا أنت، فلا شيء عليك فعله.</p>
+<p class="message">وإن لم يكن، فغيّر كلمة مرورك الآن؛ ذلك يُخرج كل الأجهزة من الحساب.</p>
+<div class="button-container">
+    <a class="button" href="{{ SecureAccountLink }}">تغيير كلمة المرور</a>
+</div>
+<p class="link-fallback">إن لم يعمل الزر، فانسخ هذا الرابط والصقه في متصفحك:</p>
+<div class="link-box"><a href="{{ SecureAccountLink }}">{{ SecureAccountLink }}</a></div>
+<p class="muted">يأتي البلد والشبكة من <a href="https://db-ip.com">IP Geolocation by DB-IP</a> بموجب ترخيص <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>'),
+    ('44000000-0000-0000-0028-000000000003', '43000000-0000-0000-0000-000000000028', N'tr', N'Hesabınızda olağan dışı oturum açma',
+N'<div class="header">
+    <p class="eyebrow">Güvenlik uyarısı</p>
+    <h1>Hesabınızda olağan dışı oturum açma</h1>
+</div>
+<p class="message">Merhaba <span dir="auto">{{ UserName }}</span>,</p>
+<p class="message">{{ Platform.Name }} hesabınızda az önce oturum açıldı ve bu oturum açma son oturum açmalarınıza benzemiyordu.</p>
+<div class="notice">
+    <p class="notice-title">Olağan dışı olan</p>
+    {% if NewCountry %}<p class="notice-text">Bu hesabın son zamanlarda oturum açmadığı bir ülkeden geldi.</p>{% endif %}
+    {% if NewDeviceOnNewNetwork %}<p class="notice-text">Bu hesabın son zamanlarda kullanmadığı bir ağdaki yeni bir cihazdan geldi.</p>{% endif %}
+    {% if AfterFailures %}<p class="notice-text">Hemen öncesinde bu hesap için hatalı parolalar girildi.</p>{% endif %}
+    {% if Dormant %}<p class="notice-text">Bu hesap öncesinde uzun süredir kullanılmıyordu.</p>{% endif %}
+</div>
+<div class="notice">
+    <p class="notice-title">Oturum ayrıntıları</p>
+    <p class="notice-text">{% if CountryName %}Ülke: <span dir="auto">{{ CountryName }}</span><br />{% endif %}{% if NetworkName %}Ağ: <span dir="auto">{{ NetworkName }}</span><br />{% endif %}IP adresi: <span dir="auto">{{ IpAddress }}</span><br />Cihaz: <span dir="auto">{{ DeviceName }}</span><br />Zaman: <span dir="auto">{{ SignedInAt }}</span></p>
+</div>
+<p class="message">Bu sizseniz yapmanız gereken bir şey yok.</p>
+<p class="message">Siz değilseniz parolanızı hemen değiştirin. Bu, tüm cihazlardaki oturumları kapatır.</p>
+<div class="button-container">
+    <a class="button" href="{{ SecureAccountLink }}">Parolanızı değiştirin</a>
+</div>
+<p class="link-fallback">Düğme çalışmazsa bu bağlantıyı kopyalayıp tarayıcınıza yapıştırın:</p>
+<div class="link-box"><a href="{{ SecureAccountLink }}">{{ SecureAccountLink }}</a></div>
+<p class="muted">Ülke ve ağ bilgisi, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> lisansıyla <a href="https://db-ip.com">IP Geolocation by DB-IP</a> verilerinden gelir.</p>'),
+    ('44000000-0000-0000-0028-000000000004', '43000000-0000-0000-0000-000000000028', N'fr', N'Connexion inhabituelle à votre compte',
+N'<div class="header">
+    <p class="eyebrow">Alerte de sécurité</p>
+    <h1>Connexion inhabituelle à votre compte</h1>
+</div>
+<p class="message">Bonjour <span dir="auto">{{ UserName }}</span>,</p>
+<p class="message">Une connexion vient d''avoir lieu sur votre compte {{ Platform.Name }}, et elle ne ressemblait pas à vos connexions récentes.</p>
+<div class="notice">
+    <p class="notice-title">Ce qui était inhabituel</p>
+    {% if NewCountry %}<p class="notice-text">Elle venait d''un pays depuis lequel ce compte ne s''est pas connecté récemment.</p>{% endif %}
+    {% if NewDeviceOnNewNetwork %}<p class="notice-text">Elle venait d''un nouvel appareil, sur un réseau que ce compte n''a pas utilisé récemment.</p>{% endif %}
+    {% if AfterFailures %}<p class="notice-text">Des mots de passe erronés ont été saisis pour ce compte juste avant.</p>{% endif %}
+    {% if Dormant %}<p class="notice-text">Ce compte n''avait pas été utilisé depuis longtemps.</p>{% endif %}
+</div>
+<div class="notice">
+    <p class="notice-title">Détails de la connexion</p>
+    <p class="notice-text">{% if CountryName %}Pays : <span dir="auto">{{ CountryName }}</span><br />{% endif %}{% if NetworkName %}Réseau : <span dir="auto">{{ NetworkName }}</span><br />{% endif %}Adresse IP : <span dir="auto">{{ IpAddress }}</span><br />Appareil : <span dir="auto">{{ DeviceName }}</span><br />Date : <span dir="auto">{{ SignedInAt }}</span></p>
+</div>
+<p class="message">S''il s''agit de vous, vous n''avez rien à faire.</p>
+<p class="message">Sinon, changez votre mot de passe maintenant. Cela déconnecte tous les appareils.</p>
+<div class="button-container">
+    <a class="button" href="{{ SecureAccountLink }}">Changer votre mot de passe</a>
+</div>
+<p class="link-fallback">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :</p>
+<div class="link-box"><a href="{{ SecureAccountLink }}">{{ SecureAccountLink }}</a></div>
+<p class="muted">Le pays et le réseau proviennent de <a href="https://db-ip.com">IP Geolocation by DB-IP</a>, sous licence <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>'),
+    ('44000000-0000-0000-0028-000000000005', '43000000-0000-0000-0000-000000000028', N'zh', N'您的账户有一次异常登录',
+N'<div class="header">
+    <p class="eyebrow">安全提醒</p>
+    <h1>您的账户有一次异常登录</h1>
+</div>
+<p class="message">您好 <span dir="auto">{{ UserName }}</span>，</p>
+<p class="message">您的 {{ Platform.Name }} 账户刚刚完成了一次登录，这次登录与您近期的登录不同。</p>
+<div class="notice">
+    <p class="notice-title">异常之处</p>
+    {% if NewCountry %}<p class="notice-text">登录来自该账户近期未曾登录过的国家。</p>{% endif %}
+    {% if NewDeviceOnNewNetwork %}<p class="notice-text">登录来自一台新设备，所在网络是该账户近期未使用过的。</p>{% endif %}
+    {% if AfterFailures %}<p class="notice-text">在此之前不久，该账户被输入过错误的密码。</p>{% endif %}
+    {% if Dormant %}<p class="notice-text">在此之前，该账户已很长时间未被使用。</p>{% endif %}
+</div>
+<div class="notice">
+    <p class="notice-title">登录详情</p>
+    <p class="notice-text">{% if CountryName %}国家：<span dir="auto">{{ CountryName }}</span><br />{% endif %}{% if NetworkName %}网络：<span dir="auto">{{ NetworkName }}</span><br />{% endif %}IP 地址：<span dir="auto">{{ IpAddress }}</span><br />设备：<span dir="auto">{{ DeviceName }}</span><br />时间：<span dir="auto">{{ SignedInAt }}</span></p>
+</div>
+<p class="message">如果是您本人，无需任何操作。</p>
+<p class="message">如果不是，请立即修改密码。这会退出所有设备的登录。</p>
+<div class="button-container">
+    <a class="button" href="{{ SecureAccountLink }}">修改密码</a>
+</div>
+<p class="link-fallback">如果按钮无法使用，请复制此链接到浏览器打开：</p>
+<div class="link-box"><a href="{{ SecureAccountLink }}">{{ SecureAccountLink }}</a></div>
+<p class="muted">国家和网络信息来自 <a href="https://db-ip.com">IP Geolocation by DB-IP</a>，依据 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 许可使用。</p>'),
+    ('44000000-0000-0000-0028-000000000006', '43000000-0000-0000-0000-000000000028', N'ur', N'آپ کے اکاؤنٹ میں غیر معمولی سائن اِن',
+N'<div class="header">
+    <p class="eyebrow">سیکیورٹی انتباہ</p>
+    <h1>آپ کے اکاؤنٹ میں غیر معمولی سائن اِن</h1>
+</div>
+<p class="message">سلام <span dir="auto">{{ UserName }}</span>،</p>
+<p class="message">ابھی آپ کے {{ Platform.Name }} اکاؤنٹ میں سائن اِن ہوا ہے، اور یہ سائن اِن آپ کے حالیہ سائن اِنز جیسا نہیں تھا۔</p>
+<div class="notice">
+    <p class="notice-title">کیا غیر معمولی تھا</p>
+    {% if NewCountry %}<p class="notice-text">یہ ایسے ملک سے ہوا جہاں سے اس اکاؤنٹ میں حال ہی میں سائن اِن نہیں ہوا۔</p>{% endif %}
+    {% if NewDeviceOnNewNetwork %}<p class="notice-text">یہ ایک نئے آلے سے، ایسے نیٹ ورک پر ہوا جو اس اکاؤنٹ نے حال ہی میں استعمال نہیں کیا۔</p>{% endif %}
+    {% if AfterFailures %}<p class="notice-text">اس سے ذرا پہلے اس اکاؤنٹ کے لیے غلط پاس ورڈ درج کیے گئے۔</p>{% endif %}
+    {% if Dormant %}<p class="notice-text">اس سے پہلے یہ اکاؤنٹ کافی عرصے سے استعمال نہیں ہوا تھا۔</p>{% endif %}
+</div>
+<div class="notice">
+    <p class="notice-title">سائن اِن کی تفصیلات</p>
+    <p class="notice-text">{% if CountryName %}ملک: <span dir="auto">{{ CountryName }}</span><br />{% endif %}{% if NetworkName %}نیٹ ورک: <span dir="auto">{{ NetworkName }}</span><br />{% endif %}آئی پی پتہ: <span dir="auto">{{ IpAddress }}</span><br />آلہ: <span dir="auto">{{ DeviceName }}</span><br />وقت: <span dir="auto">{{ SignedInAt }}</span></p>
+</div>
+<p class="message">اگر یہ آپ تھے تو کچھ کرنے کی ضرورت نہیں۔</p>
+<p class="message">اگر یہ آپ نہیں تھے تو ابھی اپنا پاس ورڈ تبدیل کریں۔ اس سے تمام آلات سے سائن آؤٹ ہو جائے گا۔</p>
+<div class="button-container">
+    <a class="button" href="{{ SecureAccountLink }}">پاس ورڈ تبدیل کریں</a>
+</div>
+<p class="link-fallback">اگر بٹن کام نہ کرے تو یہ لنک کاپی کرکے اپنے براؤزر میں کھولیں:</p>
+<div class="link-box"><a href="{{ SecureAccountLink }}">{{ SecureAccountLink }}</a></div>
+<p class="muted">ملک اور نیٹ ورک <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> کے تحت <a href="https://db-ip.com">IP Geolocation by DB-IP</a> سے لیے گئے ہیں۔</p>'),
+    ('44000000-0000-0000-0028-000000000007', '43000000-0000-0000-0000-000000000028', N'fa', N'ورود غیرعادی به حساب شما',
+N'<div class="header">
+    <p class="eyebrow">هشدار امنیتی</p>
+    <h1>ورود غیرعادی به حساب شما</h1>
+</div>
+<p class="message">سلام <span dir="auto">{{ UserName }}</span>،</p>
+<p class="message">هم‌اکنون به حساب {{ Platform.Name }} شما ورودی انجام شد و این ورود شبیه ورودهای اخیر شما نبود.</p>
+<div class="notice">
+    <p class="notice-title">چه چیزی غیرعادی بود</p>
+    {% if NewCountry %}<p class="notice-text">از کشوری انجام شد که اخیراً از آن به این حساب ورودی نبوده است.</p>{% endif %}
+    {% if NewDeviceOnNewNetwork %}<p class="notice-text">از دستگاهی جدید، روی شبکه‌ای انجام شد که این حساب اخیراً از آن استفاده نکرده است.</p>{% endif %}
+    {% if AfterFailures %}<p class="notice-text">درست پیش از آن، گذرواژه‌های نادرستی برای این حساب وارد شد.</p>{% endif %}
+    {% if Dormant %}<p class="notice-text">این حساب پیش از آن مدت‌ها استفاده نشده بود.</p>{% endif %}
+</div>
+<div class="notice">
+    <p class="notice-title">جزئیات ورود</p>
+    <p class="notice-text">{% if CountryName %}کشور: <span dir="auto">{{ CountryName }}</span><br />{% endif %}{% if NetworkName %}شبکه: <span dir="auto">{{ NetworkName }}</span><br />{% endif %}نشانی IP: <span dir="auto">{{ IpAddress }}</span><br />دستگاه: <span dir="auto">{{ DeviceName }}</span><br />زمان: <span dir="auto">{{ SignedInAt }}</span></p>
+</div>
+<p class="message">اگر خودتان بوده‌اید، کاری لازم نیست.</p>
+<p class="message">اگر نبوده‌اید، همین حالا گذرواژه‌تان را تغییر دهید؛ این کار همهٔ دستگاه‌ها را خارج می‌کند.</p>
+<div class="button-container">
+    <a class="button" href="{{ SecureAccountLink }}">تغییر گذرواژه</a>
+</div>
+<p class="link-fallback">اگر دکمه کار نکرد، این پیوند را کپی کرده و در مرورگر خود باز کنید:</p>
+<div class="link-box"><a href="{{ SecureAccountLink }}">{{ SecureAccountLink }}</a></div>
+<p class="muted">کشور و شبکه از <a href="https://db-ip.com">IP Geolocation by DB-IP</a> تحت مجوز <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> آمده‌اند.</p>');
+
+    UPDATE [dbo].[NotificationTemplates]
+    SET [PublishedVersionId] = '43000000-0000-0000-0000-000000000028'
+    WHERE [Id] = '42000000-0000-0000-0000-000000000028';
+
+    PRINT 'Created unusual-sign-in template (v1 published, 7 translations)';
+END
+ELSE
+BEGIN
+    PRINT 'unusual-sign-in template already exists';
+END
+GO

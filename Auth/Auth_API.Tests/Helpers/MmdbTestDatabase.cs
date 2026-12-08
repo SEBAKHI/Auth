@@ -35,22 +35,32 @@ internal sealed class MmdbTestDatabase
     /// <summary>A network database (DB-IP's type name, compatible with "GeoLite2-ASN").</summary>
     public static MmdbTestDatabase Asn(DateTime builtAtUtc, string type = "DBIP-ASN-Lite (compat=GeoLite2-ASN)") => new(type, builtAtUtc);
 
-    /// <summary>Maps <paramref name="cidr"/> (IPv4) to a country.</summary>
+    /// <summary>
+    /// Maps <paramref name="cidr"/> (IPv4) to a country, named in English as
+    /// <see cref="CountryNameOf"/> says: never the code itself, so a lookup that returned
+    /// the code as the name would be seen.
+    /// </summary>
     public MmdbTestDatabase WithCountry(string cidr, string isoCode) => With(cidr, new Dictionary<string, object>
     {
         ["country"] = new Dictionary<string, object>
         {
             ["iso_code"] = isoCode,
-            ["names"] = new Dictionary<string, object> { ["en"] = isoCode },
+            ["names"] = new Dictionary<string, object> { ["en"] = CountryNameOf(isoCode) },
         },
     });
 
-    /// <summary>Maps <paramref name="cidr"/> (IPv4) to a network.</summary>
+    /// <summary>Maps <paramref name="cidr"/> (IPv4) to a network named as <see cref="NetworkNameOf"/> says.</summary>
     public MmdbTestDatabase WithNetwork(string cidr, uint asn) => With(cidr, new Dictionary<string, object>
     {
         ["autonomous_system_number"] = asn,
-        ["autonomous_system_organization"] = $"Network {asn}",
+        ["autonomous_system_organization"] = NetworkNameOf(asn),
     });
+
+    /// <summary>The English name the test country databases carry for a code.</summary>
+    public static string CountryNameOf(string isoCode) => $"Country of {isoCode}";
+
+    /// <summary>The organisation the test network databases carry for a number.</summary>
+    public static string NetworkNameOf(long asn) => $"Network {asn}";
 
     public MmdbTestDatabase With(string cidr, Dictionary<string, object> data)
     {

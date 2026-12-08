@@ -36,7 +36,8 @@ namespace Auth_API.Tests.Authentication;
 /// <para>
 /// Deliberate breaks: make <c>SignInWithEmailCodeCommandHandler</c> pass an
 /// <c>applicationId</c>; publish the sign-in for every caller (drop the
-/// <c>applicationId is null</c> guard); publish it before the new-device notice. Each red.
+/// <c>applicationId is null</c> guard); publish it before the device step; send the
+/// platform sign-in's notice from the builder unconditionally (PR C). Each red.
 /// </para>
 /// </remarks>
 public class RiskEvaluatorExitCoverageTests
@@ -124,15 +125,24 @@ public class RiskEvaluatorExitCoverageTests
     }
 
     [Fact]
-    public void TheBuilder_HandsOverOnlyAPlatformSignIn_OnceAndAfterTheNotice()
+    public void TheBuilder_HandsOverOnlyAPlatformSignIn_Once_AfterTheDevice_AndLeavesItsNoticeToTheHandOver()
     {
+        // S25 PR C (AD7) moved the platform sign-in's notice into the hand-over's handler:
+        // the builder sends it itself only when the hand-over failed, and the exchange keeps
+        // its own (D-S25-2 (a)). PR B pinned the notice before the hand-over; that order is
+        // gone on purpose.
         var build = BuildMethod();
 
         Regex.Matches(build, @"\bPublishSignInSucceededAsync\(").Should().ContainSingle("one comparison per sign-in");
-        var guard = Regex.Match(build, @"if \(applicationId is null\)\s*\{\s*await PublishSignInSucceededAsync\(");
-        guard.Success.Should().BeTrue("only a platform sign-in is compared (AD1); the code exchange is not");
-        guard.Index.Should().BeGreaterThan(build.IndexOf("PublishNewDeviceNoticeAsync(", StringComparison.Ordinal),
-            "the comparison comes last, after every row and the notice (AD10)");
+        var platform = Regex.Match(build,
+            @"if \(applicationId is null\)\s*\{(?:\s*//[^\n]*\n)*\s*var handedOver = await PublishSignInSucceededAsync\(");
+        platform.Success.Should().BeTrue("only a platform sign-in is compared (AD1); the code exchange is not");
+        platform.Index.Should().BeGreaterThan(build.IndexOf("TrackDeviceAsync(", StringComparison.Ordinal),
+            "the comparison comes after every row and the device (AD10)");
+        Regex.IsMatch(build, @"if \(!handedOver && sighting\.AlertEligible\)\s*\{\s*await PublishNewDeviceNoticeAsync\(")
+            .Should().BeTrue("the builder's own notice for a platform sign-in is the fallback of a failed hand-over");
+        Regex.IsMatch(build, @"else if \(sighting\.AlertEligible\)\s*\{(?:\s*//[^\n]*\n)*\s*await PublishNewDeviceNoticeAsync\(")
+            .Should().BeTrue("the code exchange keeps its notice in the builder (D-S25-2 (a))");
     }
 
     [Theory]
@@ -170,8 +180,9 @@ public class RiskEvaluatorExitCoverageTests
     public async Task APasswordSignIn_HandsOverTheIdOfTheRowItWrote()
     {
         // Most sign-ins settle no two-step ceremony: their success row is inserted, and its id
-        // is the only thing that keeps the sign-in's own row out of the history it is compared
-        // with (the failure floor reads the latest platform success with no upper time bound).
+        // keeps the sign-in's own row out of the history it is compared with. For the failure
+        // floor the id is a second guard: that read already stops before the sign-in's own
+        // instant ([AttemptedAt] < @SignInAt).
         var (publisher, published) = Recording();
         var written = new List<LoginAttempt>();
         var attempts = new Mock<ILoginAttemptRepository>();

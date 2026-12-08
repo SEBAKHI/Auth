@@ -41,6 +41,52 @@ public sealed class IpIntelligenceLoaderTests : IDisposable
         return intelligence;
     }
 
+    /// <summary>What the test pair answers for a country and a network, names included (S25 PR C).</summary>
+    private static IpFacts Facts(string country, long asn) =>
+        new(country, asn, MmdbTestDatabase.CountryNameOf(country), MmdbTestDatabase.NetworkNameOf(asn));
+
+    /// <summary>
+    /// S25 PR C (C5, T-C4): the unusual-sign-in email names the country and the network from
+    /// the readers already loaded: the country's English name and the network's organisation
+    /// as the files carry them, never the code in the name's place; an address the data does
+    /// not hold names nothing. Deliberate break: return the ISO code as the country's name.
+    /// </summary>
+    [Fact]
+    public void Lookup_NamesTheCountryAndTheNetwork_AsTheFilesCarryThem()
+    {
+        _folder.WritePair(Month, Built, country: "DE", asn: 64500);
+        var intelligence = Loaded();
+
+        var facts = intelligence.Lookup(Address);
+        facts.CountryName.Should().Be("Country of DE").And.NotBe(facts.CountryCode, "the name, not the code");
+        facts.NetworkName.Should().Be("Network 64500");
+        var nowhere = intelligence.Lookup(IPAddress.Parse("203.0.113.9"));
+        nowhere.CountryName.Should().BeNull();
+        nowhere.NetworkName.Should().BeNull();
+    }
+
+    /// <summary>
+    /// S25 PR C (G9 review): a name is third-party text. Control and format characters
+    /// (bidirectional overrides and isolates, zero-width characters) are dropped so a name
+    /// cannot reorder or hide the email's text around it, and a name is kept to 100
+    /// characters. Deliberate break: return the name as the file carries it; red.
+    /// </summary>
+    [Theory]
+    [InlineData("Example\u202ENet\u202C AS", "ExampleNet AS")]
+    [InlineData("Example\u200B Net\u0007", "Example Net")]
+    [InlineData("\u2066\u2069", null)]
+    [InlineData("  Example Net  ", "Example Net")]
+    public void NameOrNull_DropsControlAndFormatCharacters(string raw, string? expected)
+    {
+        DbIpIntelligence.NameOrNull(raw).Should().Be(expected);
+    }
+
+    [Fact]
+    public void NameOrNull_KeepsAtMostAHundredCharacters()
+    {
+        DbIpIntelligence.NameOrNull(new string('x', 300)).Should().HaveLength(DbIpIntelligence.MaxNameLength).And.HaveLength(100);
+    }
+
     [Fact]
     public void LoadNewest_AValidPair_IsLoadedAndAnswersBothFacts()
     {
@@ -52,7 +98,7 @@ public sealed class IpIntelligenceLoaderTests : IDisposable
         intelligence.State.Pair!.Month.Should().Be(Month);
         intelligence.State.Pair.CountryType.Should().Be("DBIP-Country-Lite");
         intelligence.State.Pair.AsnType.Should().Be("DBIP-ASN-Lite (compat=GeoLite2-ASN)");
-        intelligence.Lookup(Address).Should().Be(new IpFacts("DE", 64500));
+        intelligence.Lookup(Address).Should().Be(Facts("DE", 64500));
         intelligence.Lookup(IPAddress.Parse("203.0.113.9")).Should().Be(IpFacts.Unknown, "an address the data does not hold");
     }
 
@@ -134,7 +180,7 @@ public sealed class IpIntelligenceLoaderTests : IDisposable
 
         Intelligence(new FixedTimeProvider(new DateTimeOffset(Built.AddDays(40))))
             .Also(i => i.Install(intelligence.State))
-            .Lookup(Address).Should().Be(new IpFacts("DE", 64500), "forty days is still in time");
+            .Lookup(Address).Should().Be(Facts("DE", 64500), "forty days is still in time");
         Intelligence(new FixedTimeProvider(new DateTimeOffset(Built.AddDays(40).AddMinutes(1))))
             .Also(i => i.Install(intelligence.State))
             .Lookup(Address).Should().Be(IpFacts.Unknown, "older than forty days answers nothing");
@@ -176,9 +222,9 @@ public sealed class IpIntelligenceLoaderTests : IDisposable
         var overwrite = () => _folder.WritePair(Month, Built, country: "NL", asn: 64501);
         overwrite.Should().NotThrow();
 
-        intelligence.Lookup(Address).Should().Be(new IpFacts("DE", 64500), "the loaded pair stays until the swap");
+        intelligence.Lookup(Address).Should().Be(Facts("DE", 64500), "the loaded pair stays until the swap");
         intelligence.Install(IpDataLoader.LoadNewest(_folder.Path, _clock.GetUtcNow()));
-        intelligence.Lookup(Address).Should().Be(new IpFacts("NL", 64501));
+        intelligence.Lookup(Address).Should().Be(Facts("NL", 64501));
     }
 
     [Fact]
@@ -192,7 +238,7 @@ public sealed class IpIntelligenceLoaderTests : IDisposable
             File.Delete(file);
         }
 
-        intelligence.Lookup(Address).Should().Be(new IpFacts("DE", 64500));
+        intelligence.Lookup(Address).Should().Be(Facts("DE", 64500));
     }
 
     [Fact]
@@ -228,7 +274,7 @@ public sealed class IpIntelligenceLoaderTests : IDisposable
         await Task.WhenAll(readers.Append(swapper));
 
         answers.Should().NotBeEmpty();
-        answers.Distinct().Should().BeSubsetOf(new[] { new IpFacts("DE", 64500), new IpFacts("NL", 64501) },
+        answers.Distinct().Should().BeSubsetOf(new[] { Facts("DE", 64500), Facts("NL", 64501) },
             "a lookup answers from one pair, never one database of each");
     }
 

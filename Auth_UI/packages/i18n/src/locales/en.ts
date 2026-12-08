@@ -1648,6 +1648,7 @@ export const en = {
       userLocked: "Account locked",
       userUnlocked: "Account unlocked",
       userHardLocked: "Account locked after too many failed sign-ins",
+      userSignInUnusual: "Unusual sign-in",
       externalLoginLinked: "External sign-in provider linked",
       sessionEnded: "Session ended",
       webhookkeyCreated: "Webhook key created",
@@ -2086,6 +2087,7 @@ export const en = {
       emailSignInCode: "Sign-in code by email",
       signInNoAccount: "Sign-in attempt on an address without an account",
       passwordRemoved: "Password removed",
+      unusualSignIn: "Unusual sign-in",
     },
     application: "Application",
     global: "Global",
@@ -3253,7 +3255,14 @@ export const en = {
     risk: {
       title: "Sign-in comparison",
       description:
-        "Compares every sign-in to the platform with the account's own recent sign-ins: a new device, a new country or network (autonomous system, ASN), wrong passwords just before it, or a long-dormant account. An unusual sign-in is written to the server log; nobody is notified and nothing is refused. The country and network come from DB-IP's free data files, downloaded monthly.",
+        "Compares every sign-in to the platform with the account's own recent sign-ins: a new device, a new country or network (autonomous system, ASN), wrong passwords just before it, or a long-dormant account. An unusual sign-in is written to the server log, and in Notify mode its owner is emailed; nothing is refused. The country and network come from DB-IP's free data files, downloaded monthly.",
+      mode: "Unusual sign-in response",
+      modeHint:
+        "What happens when a sign-in is unusual. Monitor: it is only written to the server log (risk.anomaly-detected), and every email stays exactly as it was. Notify: the account’s owner also gets an “unusual sign-in” email in place of the new-device email, at most one an hour, naming the country and network the sign-in came from, and an audit entry is written (user.sign-in-unusual). Notify emails real people: choose it only after the measurement has shown that few honest sign-ins look unusual (docs/adr/0008-sign-in-risk-signals.md), and once the unusual-sign-in email templates are installed. Nothing is ever refused. Monitor is the rollback.",
+      modeOptions: {
+        Monitor: "Monitor (log only)",
+        Notify: "Notify (email the owner)",
+      },
       dataDirectory: "IP data folder",
       dataDirectoryHint:
         "Folder on the server where the two DB-IP files are downloaded each month. Set in the server's settings file, not here: the server must be able to write to it and the web server must never serve it. Empty: countries and networks are not compared.",

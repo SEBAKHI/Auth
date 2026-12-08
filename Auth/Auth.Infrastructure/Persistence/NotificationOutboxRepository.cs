@@ -1,3 +1,4 @@
+using System.Data;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
@@ -204,6 +205,43 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
                 SELECT 1 FROM [dbo].[NotificationOutbox]
                 WHERE [Status] IN (0, 3) AND [NextAttemptAt] <= GETUTCDATE()
             ) THEN 1 ELSE 0 END");
+    }
+
+    /// <summary>
+    /// The unusual-sign-in email's hour floor (S25, ARR-0801): the newest rows only, through
+    /// <c>IX_NotificationOutbox_CreatedAt</c>, then the type, the recipient and the status on
+    /// those few. A Dead row (4: retries exhausted) never reached its owner, so it holds nothing.
+    /// </summary>
+    internal const string MessageSinceSql = @"
+            SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM [dbo].[NotificationOutbox]
+                WHERE [CreatedAt] >= @Since
+                  AND [NotificationTypeCode] = @NotificationTypeCode
+                  AND [RecipientUserId] = @RecipientUserId
+                  AND [Status] <> 4
+            ) THEN 1 ELSE 0 END";
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The caller's deadline goes to the connection and the command, and no command timeout
+    /// is set: the deadline is the one budget. The window's start goes as <c>DATETIME2</c>, so
+    /// a row written in the same millisecond is never rounded out of it.
+    /// </remarks>
+    public async Task<bool> HasMessageSinceAsync(
+        string notificationTypeCode,
+        Guid recipientUserId,
+        DateTime sinceUtc,
+        CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        var parameters = new DynamicParameters();
+        parameters.Add("Since", sinceUtc, DbType.DateTime2);
+        parameters.Add("NotificationTypeCode", notificationTypeCode, DbType.String, size: 100);
+        parameters.Add("RecipientUserId", recipientUserId);
+
+        return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+            MessageSinceSql, parameters, cancellationToken: cancellationToken));
     }
 
     /// <inheritdoc />
