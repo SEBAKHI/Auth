@@ -36,4 +36,20 @@ public class RecoverAccountClientIpSourceGuardTests
 
         Regex.IsMatch(source[start..end], @"\bGetClientIpAddress\(\)").Should().BeTrue();
     }
+
+    /// <summary>
+    /// S10 T-7: the provider recovery hands the nonce guard the agent the way sign-in does, so
+    /// its rejection line reads like sign-in's. Deliberate break:
+    /// <c>Request.Headers.UserAgent.ToString()</c> back in the action.
+    /// </summary>
+    [Fact]
+    public void RecoverExternal_PassesTheUserAgentLikeSignIn()
+    {
+        var source = Controller();
+        var start = source.IndexOf("new RecoverAccountExternalCommand(", StringComparison.Ordinal);
+        start.Should().BeGreaterThan(0);
+        var end = source.IndexOf(";", start, StringComparison.Ordinal);
+
+        Regex.IsMatch(source[start..end], @"\bGetUserAgent\(\)").Should().BeTrue();
+    }
 }

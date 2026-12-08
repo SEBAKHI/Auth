@@ -171,7 +171,6 @@ export const HIGH_IMPACT_PATHS: Record<string, string[]> = {
     "AuthPermitLimit",
     "AdminPermitLimit",
   ],
-  ExternalAuth: ["RequireNonce"],
   // The bot check (S13): Enforce refuses every sign-in without a token, Closed
   // refuses them all, administrators included, while Cloudflare cannot be
   // reached, and a mistyped sitekey under Enforce leaves no widget that can

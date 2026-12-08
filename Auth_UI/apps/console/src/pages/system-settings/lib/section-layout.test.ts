@@ -26,7 +26,6 @@ const externalAuth = [
   field("AvatarImport:Enabled", { kind: "bool" }),
   field("AvatarImport:TimeoutMs", { kind: "int" }),
   field("AvatarImport:MaxBytes", { kind: "int" }),
-  field("RequireNonce", { kind: "bool" }),
 ]
 
 /** The Password payload, in the order the backend registry declares it. */
@@ -87,7 +86,6 @@ describe("resolveSectionLayout", () => {
       "AvatarImport:Enabled",
       "AvatarImport:TimeoutMs",
       "AvatarImport:MaxBytes",
-      "RequireNonce",
     ])
   })
 

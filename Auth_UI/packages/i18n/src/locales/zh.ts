@@ -444,6 +444,12 @@ export const zh: TranslationResources = {
     continueWithGoogle: "通过 Google 继续",
     googlePopupBlocked:
       "浏览器阻止了 Google 登录窗口。请允许此网站的弹出窗口，然后重试。",
+    externalNonceUnavailable:
+      "目前无法使用 {{provider}} 登录：本网站未能完成准备。请一分钟后重试。",
+    externalNonceCookieBlocked:
+      "使用 Google 或 Apple 登录一直失败，因为此浏览器没有保留本网站的登录 Cookie。请允许此网站使用 Cookie 后重试。",
+    externalNonceEmailFallback:
+      "您也可以改为在此页面使用您的电子邮件地址。",
     privacyPolicy: "隐私政策",
     policyUpdatedNotice: "我们的隐私政策已更新。",
     policyUpdatedView: "查看政策",
@@ -2704,7 +2710,7 @@ export const zh: TranslationResources = {
         "统计上述注册次数的时间跨度，采用同样的固定窗口机制：计数在窗口结束时归零，而不是随时间滑动。两个字段在保存后立即对新的客户端窗口生效，因此活动期间的限制可以当天调高、事后调低，无需重启——而且理应如此，因为宽松的注册配额，自动化调用者花起来和真实人群一样容易。",
       signInPagePermitLimit: "每个窗口的登录页加载次数",
       signInPagePermitLimitHint:
-        "登录页或注册页仅仅渲染就会消耗的请求：已启用的第三方登录列表，以及 Google 按钮初始化前必须持有的一次性随机值。每次打开页面两个请求，因此该数字的一半就是同一客户端 IP 在一个窗口内可以打开这些页面的次数。之所以从认证限额中拆出来，是因为渲染页面并不是尝试登录：两者共用配额时，打开注册页就要花掉二十个中的两个，于是一个共享地址（办公室、移动运营商）无论注册限额设得多高，每分钟也只能完成约六次注册。",
+        "登录页和注册页在有人登录之前消耗的请求。打开登录页会消耗已启用的第三方登录列表，以及（启用通行密钥时）通行密钥选项；之后每次点击 Google 或 Apple 会消耗一个一次性随机值（Google 首次请求失败时消耗两个）。请按每个客户端 IP 在每个窗口内的这些请求来设置此数值。它从身份验证限制中拆分出来，因为打开页面并不是尝试登录——两者共用额度时，打开注册页会消耗二十次中的两次，一个共享地址（如办公室或移动运营商）每分钟只能完成约六次注册，无论注册限制设得多高。",
       signInPageWindowSeconds: "登录页计数窗口（秒）",
       signInPageWindowSecondsHint:
         "上面计数所覆盖的时间段。六十秒是通常的选择；更长的窗口会平滑突发流量，但惩罚持续更久。",
@@ -2861,9 +2867,6 @@ export const zh: TranslationResources = {
       turnstileSecret: "Turnstile 密钥",
     },
     externalAuth: {
-      requireNonce: "要求由服务器签发的一次性随机值",
-      requireNonceHint:
-        "要求第三方登录出示本服务器为该浏览器签发的一次性值，使为他人浏览器签发的被盗令牌被拒绝。仅在已部署的前端开始获取该值之后再开启；在此之前将接受浏览器自行生成的值，而那并不能证明任何事。推荐：开启。",
       title: "外部提供方登录",
       description:
         "使用用户在别处已有的账号登录。此处的客户端 ID 是公开标识符；私钥保存在机密页面。提供方还必须在其目录条目中启用，其登录按钮才会显示。",

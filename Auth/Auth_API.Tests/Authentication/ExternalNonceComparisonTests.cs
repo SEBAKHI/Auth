@@ -11,9 +11,9 @@ namespace Auth_API.Tests.Authentication;
 /// nonce. The caller is the attacker in a replay: someone holding a captured
 /// Google or Apple ID token could simply omit the field, and the token then
 /// validated on signature, audience and expiry alone while the browser binding
-/// it was minted with went unexamined. The rollout switch
-/// <c>ExternalAuth:RequireNonce</c> ships off, so both layers were open at
-/// once.
+/// it was minted with went unexamined. The server-issued nonce check in front of
+/// it was then a setting that shipped off, so both layers were open at once; that
+/// check is now always on (S10).
 ///
 /// The comparison lives behind a static signature check that fetches live keys
 /// over the network, so it had no seam and no coverage. Extracting it is what
@@ -73,9 +73,10 @@ public class ExternalNonceComparisonTests
     [Fact]
     public void NeitherSideCarriesANonce_IsAccepted()
     {
-        // Backward compatibility, and the reason this tightening is safe to
-        // ship before the rollout switch is flipped: a flow that never used a
-        // nonce is untouched.
+        // The comparison alone accepts a token and a request that both lack a
+        // nonce. No sign-in or recovery reaches it that way: the nonce guard
+        // refuses a request without the server-issued nonce before the token is
+        // examined, whatever the token holds.
         ExternalNonceComparison.IsSatisfied(null, null).Should().BeTrue();
     }
 }

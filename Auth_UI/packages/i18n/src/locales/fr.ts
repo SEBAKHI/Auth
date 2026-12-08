@@ -448,6 +448,12 @@ export const fr: TranslationResources = {
     continueWithGoogle: "Continuer avec Google",
     googlePopupBlocked:
       "Votre navigateur a bloqué la fenêtre de connexion Google. Autorisez les fenêtres pop-up pour ce site, puis réessayez.",
+    externalNonceUnavailable:
+      "La connexion avec {{provider}} est indisponible pour le moment, car ce site n'a pas pu la préparer. Réessayez dans une minute.",
+    externalNonceCookieBlocked:
+      "La connexion avec Google ou Apple échoue à chaque fois, car ce navigateur ne conserve pas le cookie de connexion de ce site. Autorisez les cookies pour ce site puis réessayez.",
+    externalNonceEmailFallback:
+      "Vous pouvez aussi utiliser votre adresse e-mail sur cette page.",
     privacyPolicy: "Politique de confidentialité",
     policyUpdatedNotice:
       "Notre politique de confidentialité a été mise à jour.",
@@ -2892,7 +2898,7 @@ export const fr: TranslationResources = {
         "Durée sur laquelle le compte d'inscriptions ci-dessus est mesuré, selon la même mécanique de fenêtre fixe : le compteur revient à zéro à la fin de la fenêtre au lieu de glisser. Les deux champs s'appliquent aux nouvelles fenêtres clientes dès l'enregistrement : une limite d'événement peut donc être relevée pour la journée puis abaissée ensuite, sans redémarrage — et elle devrait l'être, car un quota d'inscription large se dépense aussi facilement par un automate que par une vraie foule.",
       signInPagePermitLimit: "Chargements de page de connexion par fenêtre",
       signInPagePermitLimitHint:
-        "Ce qu'une page de connexion ou d'inscription dépense rien qu'en s'affichant : la liste des fournisseurs externes activés et le nonce que le bouton Google doit détenir avant de s'initialiser. Deux requêtes par ouverture de page, donc la moitié de ce nombre est le nombre d'ouvertures autorisées par adresse IP et par fenêtre. Séparé de la limite d'authentification parce qu'afficher une page n'est pas tenter de se connecter : tant qu'ils partageaient une allocation, ouvrir la page d'inscription en consommait deux sur vingt, et une adresse partagée (bureau, opérateur mobile) ne pouvait achever qu'environ six inscriptions par minute, quelle que soit la limite d'inscription.",
+        "Ce que les pages de connexion et d'inscription dépensent avant que quiconque se connecte. Ouvrir une page de connexion dépense la liste des fournisseurs externes activés et, si les clés d'accès sont activées, les options de clé d'accès ; chaque clic sur Google ou Apple dépense ensuite un nonce (Google deux si sa première demande échoue). Dimensionnez ce nombre pour ces requêtes par adresse IP cliente et par fenêtre. Séparé de la limite d'authentification parce qu'ouvrir une page n'est pas tenter de se connecter — tant que les deux partageaient un quota, ouvrir la page d'inscription en dépensait deux sur vingt, et une adresse partagée comme un bureau ou un opérateur mobile ne pouvait mener à bien qu'environ six inscriptions par minute, quelle que soit la limite d'inscription.",
       signInPageWindowSeconds: "Fenêtre de comptage de la page de connexion (secondes)",
       signInPageWindowSecondsHint:
         "La période couverte par le compte ci-dessus. Soixante secondes est le choix habituel ; une fenêtre plus longue lisse les pics et les pénalise plus longtemps.",
@@ -3063,9 +3069,6 @@ export const fr: TranslationResources = {
       turnstileSecret: "Secret Turnstile",
     },
     externalAuth: {
-      requireNonce: "Exiger un nonce émis par le serveur",
-      requireNonceHint:
-        "Oblige une connexion via fournisseur à présenter une valeur à usage unique émise par ce serveur pour ce navigateur, de sorte qu'un jeton volé émis pour le navigateur d'un autre soit refusé. À activer une fois seulement que l'application déployée demande ces valeurs ; avant cela une valeur générée par le navigateur est acceptée, ce qui ne prouve rien. Recommandé : activé.",
       title: "Fournisseurs externes",
       description:
         "La connexion avec un compte que la personne possède déjà ailleurs. Les ID client ici sont des identifiants publics ; les clés privées vivent sous Gestion des secrets. Le fournisseur doit AUSSI être activé dans sa fiche de l'annuaire pour que son bouton apparaisse.",

@@ -455,6 +455,12 @@ export const en = {
     continueWithGoogle: "Continue with Google",
     googlePopupBlocked:
       "Your browser blocked the Google sign-in window. Allow pop-ups for this site, then try again.",
+    externalNonceUnavailable:
+      "Sign-in with {{provider}} is unavailable right now: this site could not prepare it. Try again in a minute.",
+    externalNonceCookieBlocked:
+      "Signing in with Google or Apple keeps failing because this browser is not keeping this site's sign-in cookie. Allow cookies for this site and try again.",
+    externalNonceEmailFallback:
+      "You can also use your email address on this page instead.",
     privacyPolicy: "Privacy policy",
     policyUpdatedNotice: "Our privacy policy has been updated.",
     policyUpdatedView: "View the policy",
@@ -2865,7 +2871,7 @@ export const en = {
         "The span the sign-up count above is measured over, on the same fixed-window mechanic: the counter returns to zero when the window ends rather than sliding. Both fields apply to new client windows the moment you save, so an event limit can be raised for the day and lowered afterwards without a restart — and it should be, since a wide sign-up allowance is one an automated caller can spend just as easily as a real crowd.",
       signInPagePermitLimit: "Sign-in page loads per window",
       signInPagePermitLimitHint:
-        "What a sign-in or sign-up page spends just by rendering: the list of enabled external providers, and the nonce the Google button must hold before it initialises. Two requests per page open, so this number halved is how many times one client IP may open those pages per window. Split out of the authentication limit because rendering a page is not attempting to sign in — while the two shared an allowance, opening the sign-up page spent two of twenty, and one shared address such as an office or a mobile carrier could complete only about six sign-ups a minute however high the sign-up limit was set.",
+        "What the sign-in and sign-up pages spend before anyone signs in. Opening a sign-in page spends the list of enabled external providers and, where passkeys are on, the passkey options; each Google or Apple click then spends one nonce (Google two when its first ask fails). Size this number for those requests per client IP per window. Split out of the authentication limit because opening a page is not attempting to sign in — while the two shared an allowance, opening the sign-up page spent two of twenty, and one shared address such as an office or a mobile carrier could complete only about six sign-ups a minute however high the sign-up limit was set.",
       signInPageWindowSeconds: "Sign-in page counting window (seconds)",
       signInPageWindowSecondsHint:
         "The period the count above covers. Sixty seconds is the usual choice; a longer window smooths bursts and punishes them for longer.",
@@ -3026,9 +3032,6 @@ export const en = {
       turnstileSecret: "Turnstile secret",
     },
     externalAuth: {
-      requireNonce: "Require a server-issued nonce",
-      requireNonceHint:
-        "Makes a provider sign-in present a one-time value this server issued to that browser, so a stolen provider token minted for someone else's browser is refused. Turn it on only once the deployed app is fetching nonces; until then a browser-generated value is accepted, which proves nothing. Recommended: on.",
       title: "External provider sign-in",
       description:
         "Signing in with an account people already hold elsewhere. The client IDs here are public identifiers; private keys live under Secret management. A provider must ALSO be enabled in its directory row for its button to appear.",

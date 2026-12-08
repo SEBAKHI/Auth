@@ -100,13 +100,11 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
         // 2. The nonce must be one this server issued to this browser. Checked
         // BEFORE the token is validated: a value the caller invented tells us
         // nothing about the token, so there is no point examining the token
-        // against it.
-        var nonceCheck = _nonceGuard.Validate(request.Nonce, request.NonceCookie);
+        // against it. The guard writes the one rejection line.
+        var nonceCheck = _nonceGuard.Validate(new ExternalNonceAttempt(
+            request.Provider, request.Nonce, request.NonceCookie, request.IpAddress, request.UserAgent));
         if (nonceCheck.IsError)
         {
-            _logger.LogWarning(
-                "External login rejected for provider {Provider}: the nonce was absent or not issued to this browser",
-                request.Provider);
             return nonceCheck.Errors;
         }
 

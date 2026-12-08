@@ -45,7 +45,7 @@ vi.mock("./use-external-providers", async (importActual) => {
 })
 
 vi.mock("./request-nonce", () => ({
-  requestExternalNonce: async () => "server-nonce",
+  requestExternalNonce: async () => ({ nonce: "server-nonce" }),
 }))
 
 // The Google code exchange (S02 PR D); the nonce above, every other call unused here.

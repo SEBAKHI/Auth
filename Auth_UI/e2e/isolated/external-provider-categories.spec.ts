@@ -72,7 +72,6 @@ const externalAuth = {
       min: 65536,
       max: 4194304,
     }),
-    bool("RequireNonce", false),
   ],
 }
 
@@ -140,7 +139,6 @@ test("settings that belong to every provider stay outside the panels", async ({
     "AvatarImport:Enabled",
     "AvatarImport:TimeoutMs",
     "AvatarImport:MaxBytes",
-    "RequireNonce",
   ]) {
     expect(await panelOf(page, path), path).toBeNull()
   }

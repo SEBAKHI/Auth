@@ -82,7 +82,7 @@ export const SECTION_BLOCKS: Record<string, SectionBlock[]> = {
       claims: ["Apple:"],
       icon: AppleIcon,
     },
-    // AvatarImport and RequireNonce belong to no provider and fall through.
+    // AvatarImport belongs to no provider and falls through.
   ],
 
   // Twenty-one rows answering four questions. Ordered by who asks them: the

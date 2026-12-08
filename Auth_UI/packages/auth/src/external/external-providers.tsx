@@ -4,6 +4,7 @@ import { Separator } from "@authsystem/ui/separator"
 
 import { AppleSignIn } from "./apple-sign-in"
 import { GoogleSignIn } from "./google-sign-in"
+import { NonceCookieAdvice } from "./nonce-notices"
 import { useExternalProviders } from "./use-external-providers"
 
 interface ExternalProvidersProps {
@@ -55,6 +56,8 @@ export function ExternalProviders({
       </div>
       <GoogleSignIn recoveryPath={recoveryPath} onCredential={onCredential} />
       <AppleSignIn recoveryPath={recoveryPath} onCredential={onCredential} />
+      {/* Shared by both buttons: shown from the second refusal of the nonce in a row. */}
+      <NonceCookieAdvice capture={onCredential !== undefined} />
     </div>
   )
 }
