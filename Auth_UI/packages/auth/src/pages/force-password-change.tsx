@@ -166,6 +166,8 @@ function ForcePasswordChangeForm({
               control={form.control}
               name="newPassword"
               label={t("auth.newPassword")}
+              generate
+              confirmName="confirmNewPassword"
             />
             <FormField
               control={form.control}

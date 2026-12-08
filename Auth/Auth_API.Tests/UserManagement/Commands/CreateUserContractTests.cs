@@ -61,6 +61,28 @@ public class CreateUserContractTests
         JsonSerializer.Serialize(request, options).Should().NotContainEquivalentOf("role");
     }
 
+    /// <summary>
+    /// The console asks for the change by name; any other caller that leaves it out
+    /// gets the account it always got, with no change required.
+    /// </summary>
+    [Theory]
+    [InlineData(",\"requirePasswordChange\":true", true)]
+    [InlineData(",\"requirePasswordChange\":false", false)]
+    [InlineData("", false)]
+    public void Body_RequirePasswordChange_BindsAndDefaultsToFalse(string member, bool expected)
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+
+        var body = "{\"email\":\"new@example.com\",\"password\":\"ValidPass1!\","
+            + "\"firstName\":\"New\",\"lastName\":\"User\"" + member + "}";
+
+        var request = JsonSerializer.Deserialize<CreateUserRequest>(body, options);
+
+        request.Should().NotBeNull();
+        request!.RequirePasswordChange.Should().Be(expected);
+    }
+
     [Fact]
     public void ApiJsonOptions_StillIgnoreUnknownMembers()
     {

@@ -9,11 +9,15 @@ import { z } from "zod"
 
 import { Alert, AlertDescription, AlertTitle } from "@authsystem/ui/alert"
 import { Button } from "@authsystem/ui/button"
+import { Checkbox } from "@authsystem/ui/checkbox"
 import { FormDialog } from "@authsystem/ui/common/form-dialog"
 import { LanguageSelect } from "@authsystem/ui/common/language-select"
+import { SecretRevealDialog } from "@authsystem/ui/common/secret-reveal-dialog"
 import { TimeZoneSelect } from "@authsystem/ui/common/timezone-select"
+import { FieldContent } from "@authsystem/ui/field"
 import {
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -27,6 +31,7 @@ import {
   getFieldErrors,
   type ApiErrorFeedback,
 } from "@authsystem/api/errors"
+import { generatePassword } from "@authsystem/api/password-generator"
 import { usePasswordPolicy } from "@authsystem/api/password-policy"
 import type { Schemas } from "@authsystem/api/types"
 import { PasswordField } from "@authsystem/auth/password-field"
@@ -41,14 +46,51 @@ function emptyToNull(value: string | undefined): string | null {
   return value && value.trim().length > 0 ? value : null
 }
 
-export function UserFormDialog({
+interface CreatedAccount {
+  email: string
+  password: string
+}
+
+export function UserFormDialog(props: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  user?: Schemas["UserDto"]
+}) {
+  const { t } = useTranslation()
+  // The password of the account just created, shown once and then dropped.
+  // It lives here, outside the form, so closing the form cannot lose it.
+  const [created, setCreated] = React.useState<CreatedAccount | null>(null)
+
+  return (
+    <>
+      <UserForm {...props} onCreated={setCreated} />
+      {created ? (
+        <SecretRevealDialog
+          open
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setCreated(null)
+          }}
+          title={t("users.created")}
+          description={t("users.createdPasswordDescription", {
+            email: created.email,
+          })}
+          value={created.password}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function UserForm({
   open,
   onOpenChange,
   user,
+  onCreated,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   user?: Schemas["UserDto"]
+  onCreated: (account: CreatedAccount) => void
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -69,6 +111,7 @@ export function UserFormDialog({
           phoneNumber: z.string().optional(),
           preferredLanguage: z.string().optional(),
           timeZone: z.string().optional(),
+          requirePasswordChange: z.boolean(),
         })
         .superRefine((values, ctx) => {
           if (!isEdit) {
@@ -114,21 +157,27 @@ export function UserFormDialog({
       phoneNumber: "",
       preferredLanguage: "",
       timeZone: "",
+      requirePasswordChange: true,
     },
   })
   const [formFailure, setFormFailure] = React.useState<FormFailure | null>(null)
 
-  // Reset the form when opening for a different record.
+  // Reset the form when opening for a different record. A new account starts
+  // with a generated password, so the easy path is one NIST SP 800-63B-4
+  // §3.1.1.1 accepts (a password the owner chooses, or one assigned at
+  // random); the administrator can still replace it. Without the policy here,
+  // a minimum above 20 shows unmet in the list, and Generate meets it.
   React.useEffect(() => {
     if (!open) return
     form.reset({
       email: user?.email ?? "",
-      password: "",
+      password: user ? "" : generatePassword(),
       firstName: user?.firstName ?? "",
       lastName: user?.lastName ?? "",
       phoneNumber: user?.phoneNumber ?? "",
       preferredLanguage: user?.preferredLanguage ?? "",
       timeZone: user?.timeZone ?? "",
+      requirePasswordChange: true,
     })
   }, [open, user, form])
 
@@ -157,15 +206,22 @@ export function UserFormDialog({
           phoneNumber: emptyToNull(values.phoneNumber),
           preferredLanguage: emptyToNull(values.preferredLanguage),
           timeZone: emptyToNull(values.timeZone),
+          requirePasswordChange: values.requirePasswordChange,
         },
       })
       if (error) throw error
     },
-    onSuccess: () => {
+    onSuccess: (_data, values) => {
       void queryClient.invalidateQueries({ queryKey: ["users"] })
-      toast.success(isEdit ? t("users.updated") : t("users.created"))
       setFormFailure(null)
       onOpenChange(false)
+      if (isEdit) {
+        toast.success(t("users.updated"))
+        return
+      }
+      // The administrator hands this password over, generated or typed, so
+      // it is shown once; its dialog's title says the account was created.
+      onCreated({ email: values.email ?? "", password: values.password ?? "" })
     },
     onError: (error, values) => {
       // A refused password is a domain rule, not a field name, so
@@ -282,6 +338,32 @@ export function UserFormDialog({
               control={form.control}
               name="password"
               label={t("users.password")}
+              generate
+              defaultVisible
+            />
+            <FormField
+              control={form.control}
+              name="requirePasswordChange"
+              render={({ field }) => (
+                <FormItem orientation="horizontal" className="sm:col-span-2">
+                  <FormControl>
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={(checked) =>
+                        field.onChange(checked === true)
+                      }
+                    />
+                  </FormControl>
+                  <FieldContent>
+                    <FormLabel className="font-normal">
+                      {t("users.requirePasswordChange")}
+                    </FormLabel>
+                    <FormDescription>
+                      {t("users.requirePasswordChangeHint")}
+                    </FormDescription>
+                  </FieldContent>
+                </FormItem>
+              )}
             />
           </>
         ) : null}

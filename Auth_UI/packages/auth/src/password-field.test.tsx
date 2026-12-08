@@ -15,6 +15,9 @@ import {
   passwordSchema,
 } from "./password-rules"
 
+const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock("sonner", () => ({ toast: toastMock }))
+
 const usePasswordPolicyMock = vi.fn()
 vi.mock("@authsystem/api/password-policy", async (importOriginal) => {
   const actual =
@@ -268,11 +271,107 @@ describe("PasswordField", () => {
 
     fireEvent.click(toggle)
     expect(input).toHaveAttribute("type", "text")
-    expect(screen.getByRole("button", { name: "Hide password" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Hide password" })
+    ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Hide password" }))
     expect(input).toHaveAttribute("type", "password")
     // Still the same control the label points at.
     expect(screen.getByLabelText("Password")).toBe(input)
+  })
+
+  it("offers no generator unless the form asks for one", () => {
+    usePasswordPolicyMock.mockReturnValue({ policy: STRICT, isPending: false })
+    render(<Harness policy={STRICT} />)
+
+    expect(screen.queryByRole("button", { name: "Generate" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Copy password" })).toBeNull()
+  })
+})
+
+function GeneratingHarness() {
+  const form = useForm({ defaultValues: { password: "", confirm: "" } })
+  return (
+    <Form {...form}>
+      <form>
+        <PasswordField
+          control={form.control}
+          name="password"
+          label="Password"
+          generate
+          confirmName="confirm"
+        />
+        <input aria-label="Confirm" {...form.register("confirm")} />
+      </form>
+    </Form>
+  )
+}
+
+describe("PasswordField with generate", () => {
+  beforeEach(() => {
+    usePasswordPolicyMock.mockReset()
+    toastMock.success.mockReset()
+    toastMock.error.mockReset()
+    vi.unstubAllGlobals()
+  })
+
+  it("fills the field and its confirmation with a password that meets the policy, and shows it", () => {
+    usePasswordPolicyMock.mockReturnValue({ policy: STRICT, isPending: false })
+    render(<GeneratingHarness />)
+
+    const input = screen.getByLabelText("Password")
+    expect(screen.queryByRole("button", { name: "Copy password" })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }))
+
+    const generated = (input as HTMLInputElement).value
+    expect(generated).toHaveLength(20)
+    expect(input).toHaveAttribute("type", "text")
+    // Read character by character: a symbol at either end must not swap
+    // sides in a right-to-left page.
+    expect(input).toHaveAttribute("dir", "ltr")
+    expect(screen.getByLabelText("Confirm")).toHaveValue(generated)
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .every((item) => item.dataset.met === "true")
+    ).toBe(true)
+
+    // A second press is a new password, in both fields.
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }))
+    const again = (input as HTMLInputElement).value
+    expect(again).not.toBe(generated)
+    expect(screen.getByLabelText("Confirm")).toHaveValue(again)
+  })
+
+  it("copies the password on screen", async () => {
+    usePasswordPolicyMock.mockReturnValue({ policy: STRICT, isPending: false })
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    render(<GeneratingHarness />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }))
+    fireEvent.click(screen.getByRole("button", { name: "Copy password" }))
+
+    const value = (screen.getByLabelText("Password") as HTMLInputElement).value
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(value))
+    await vi.waitFor(() => expect(toastMock.success).toHaveBeenCalled())
+  })
+
+  it("says so when there is no clipboard, leaving the password on screen", async () => {
+    usePasswordPolicyMock.mockReturnValue({ policy: STRICT, isPending: false })
+    vi.stubGlobal("navigator", { ...navigator, clipboard: undefined })
+    render(<GeneratingHarness />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }))
+    fireEvent.click(screen.getByRole("button", { name: "Copy password" }))
+
+    await vi.waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "Couldn't copy. Select the password and copy it yourself."
+      )
+    )
+    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text")
   })
 })

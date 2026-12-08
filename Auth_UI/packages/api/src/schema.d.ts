@@ -20794,6 +20794,8 @@ export interface components {
             preferredLanguage?: null | string;
             timeZone?: null | string;
             theme?: null | string;
+            /** @default false */
+            requirePasswordChange: boolean;
         };
         CreateWebhookKeyRequest: {
             /** Format: uuid */

@@ -5,7 +5,8 @@ using MediatR;
 namespace Auth.Application.Features.Users.CreateUser;
 
 /// <summary>
-/// Command to create a new user.
+/// Command to create a new user. <see cref="RequirePasswordChange"/> asks the new
+/// owner to replace the administrator's password at the first sign-in.
 /// </summary>
 public record CreateUserCommand(
     string Email,
@@ -15,7 +16,8 @@ public record CreateUserCommand(
     string? PhoneNumber = null,
     string? PreferredLanguage = null,
     string? TimeZone = null,
-    string? Theme = null) : IRequest<ErrorOr<UserDto>>
+    string? Theme = null,
+    bool RequirePasswordChange = false) : IRequest<ErrorOr<UserDto>>
 {
     /// <summary>
     /// The ID of the user creating this account (for audit).

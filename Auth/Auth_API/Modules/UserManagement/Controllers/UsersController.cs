@@ -132,7 +132,8 @@ public class UsersController : ApiController
             request.PhoneNumber,
             request.PreferredLanguage,
             request.TimeZone,
-            request.Theme)
+            request.Theme,
+            request.RequirePasswordChange)
         {
             CreatedBy = userId
         };

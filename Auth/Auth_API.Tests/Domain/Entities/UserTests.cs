@@ -88,6 +88,20 @@ public class UserTests
         user.PasswordChangedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(5));
     }
 
+    [Theory]
+    [InlineData("argon2id_hash", true, true)]
+    [InlineData("argon2id_hash", false, false)]
+    // There is nothing to replace on an account without a password.
+    [InlineData(null, true, false)]
+    public void Create_MustChangePassword_HoldsOnlyWithAPassword(
+        string? passwordHash, bool requested, bool expected)
+    {
+        var user = User.Create("user@example.com", passwordHash, "Alice", "Smith", Guid.NewGuid(),
+            mustChangePassword: requested);
+
+        user.MustChangePassword.Should().Be(expected);
+    }
+
     [Fact]
     public void Create_ValidParameters_RaisesUserCreatedEvent()
     {

@@ -70,6 +70,7 @@ export function SecretRevealDialog({
           <div className="flex items-center gap-2">
             <Input
               readOnly
+              dir="ltr"
               value={value}
               className="font-mono text-xs"
               onFocus={(e) => e.currentTarget.select()}

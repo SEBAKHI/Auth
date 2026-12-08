@@ -91,7 +91,8 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Error
             phoneNumber: request.PhoneNumber,
             preferredLanguage: request.PreferredLanguage ?? "en",
             timeZone: request.TimeZone ?? "UTC",
-            theme: request.Theme ?? "system");
+            theme: request.Theme ?? "system",
+            mustChangePassword: request.RequirePasswordChange);
 
         await _userRepository.CreateAsync(user, cancellationToken);
 
@@ -120,6 +121,7 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Error
             EmailConfirmed = user.EmailConfirmed,
             PhoneConfirmed = user.PhoneConfirmed,
             TwoFactorEnabled = user.TwoFactorEnabled,
+            MustChangePassword = user.MustChangePassword,
             PreferredLanguage = user.PreferredLanguage,
             TimeZone = user.TimeZone,
             Theme = user.Theme,

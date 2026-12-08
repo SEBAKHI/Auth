@@ -595,6 +595,7 @@ function CompleteAccountStage({
                   name="password"
                   label={t("auth.password")}
                   autoFocus={!askName}
+                  generate
                 />
               ) : null}
               <Button
