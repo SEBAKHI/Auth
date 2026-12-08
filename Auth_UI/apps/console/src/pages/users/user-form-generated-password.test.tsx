@@ -3,11 +3,15 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { PasswordPolicy } from "@authsystem/api/password-policy"
 import { en } from "@authsystem/i18n/locales/en"
 
 import { UserFormDialog } from "./user-form-dialog"
 
-const { post } = vi.hoisted(() => ({ post: vi.fn() }))
+const { post, policyState } = vi.hoisted(() => ({
+  post: vi.fn(),
+  policyState: { current: undefined as PasswordPolicy | undefined },
+}))
 
 vi.mock("@authsystem/api/client", () => ({
   api: {
@@ -16,17 +20,39 @@ vi.mock("@authsystem/api/client", () => ({
   },
 }))
 
+vi.mock("@authsystem/api/password-policy", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@authsystem/api/password-policy")>()
+  return {
+    ...actual,
+    usePasswordPolicy: () => ({ policy: policyState.current, isPending: false }),
+  }
+})
+
+const LONG_MINIMUM: PasswordPolicy = {
+  minimumLength: 32,
+  requireUppercase: true,
+  requireLowercase: true,
+  requireDigit: true,
+  requireSpecialCharacter: true,
+}
+
 function renderDialog() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   const onOpenChange = vi.fn()
-  render(
+  const tree = () => (
     <QueryClientProvider client={queryClient}>
       <UserFormDialog open onOpenChange={onOpenChange} />
     </QueryClientProvider>
   )
-  return { onOpenChange }
+  const { rerender } = render(tree())
+  return { onOpenChange, queryClient, rerender: () => rerender(tree()) }
+}
+
+function passwordInput() {
+  return screen.getByLabelText(en.users.password) as HTMLInputElement
 }
 
 async function fillTheRest() {
@@ -48,17 +74,19 @@ function sentBody() {
 describe("UserFormDialog with a generated password", () => {
   beforeEach(() => {
     post.mockReset()
-    post.mockResolvedValue({ data: {}, error: undefined })
+    // What an API that knows requirePasswordChange answers for a ticked box.
+    post.mockResolvedValue({
+      data: { mustChangePassword: true },
+      error: undefined,
+    })
+    policyState.current = undefined
   })
 
   it("opens with a random password on screen and the first-sign-in change asked for", () => {
     renderDialog()
 
-    const password = screen.getByLabelText(
-      en.users.password
-    ) as HTMLInputElement
-    expect(password.value).toHaveLength(20)
-    expect(password).toHaveAttribute("type", "text")
+    expect(passwordInput().value).toHaveLength(20)
+    expect(passwordInput()).toHaveAttribute("type", "text")
     expect(
       screen.getByRole("checkbox", { name: en.users.requirePasswordChange })
     ).toBeChecked()
@@ -66,9 +94,7 @@ describe("UserFormDialog with a generated password", () => {
 
   it("sends that password with the change asked for, then shows it once to hand over", async () => {
     const { onOpenChange } = renderDialog()
-    const generated = (
-      screen.getByLabelText(en.users.password) as HTMLInputElement
-    ).value
+    const generated = passwordInput().value
 
     const user = await fillTheRest()
     await user.click(screen.getByRole("button", { name: en.common.create }))
@@ -81,7 +107,10 @@ describe("UserFormDialog with a generated password", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
 
     const reveal = await screen.findByRole("dialog", { name: en.users.created })
-    expect(within(reveal).getByDisplayValue(generated)).toBeInTheDocument()
+    const shown = within(reveal).getByDisplayValue(generated)
+    // Read out character by character: a symbol at either end keeps its side
+    // in a right-to-left console.
+    expect(shown).toHaveAttribute("dir", "ltr")
     expect(reveal).toHaveTextContent("new@example.test")
 
     // The footer button and the corner button are both "Close"; either one
@@ -97,6 +126,20 @@ describe("UserFormDialog with a generated password", () => {
     )
   })
 
+  it("keeps the password nowhere but the reveal once the account exists", async () => {
+    const { queryClient } = renderDialog()
+
+    const user = await fillTheRest()
+    await user.click(screen.getByRole("button", { name: en.common.create }))
+    await screen.findByRole("dialog", { name: en.users.created })
+
+    // Neither the form nor the mutation (its variables) holds it any more.
+    expect(passwordInput().value).toBe("")
+    await waitFor(() =>
+      expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
+    )
+  })
+
   it("sends no change request when the administrator unticks it", async () => {
     renderDialog()
     const user = await fillTheRest()
@@ -108,5 +151,67 @@ describe("UserFormDialog with a generated password", () => {
 
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
     expect(sentBody().requirePasswordChange).toBe(false)
+  })
+
+  // An API from before requirePasswordChange skips the member and answers
+  // false: the administrator saw the box ticked, so the reveal says so.
+  it.each([
+    ["ticked, the API answers false", true, false, true],
+    ["ticked, the API answers true", true, true, false],
+    ["unticked, the API answers false", false, false, false],
+  ])(
+    "%s: the reveal says the change was not recorded only when it was asked for and not reported",
+    async (_case, ticked, reported, warns) => {
+      post.mockResolvedValue({
+        data: { mustChangePassword: reported },
+        error: undefined,
+      })
+      renderDialog()
+      const user = await fillTheRest()
+      if (!ticked) {
+        await user.click(
+          screen.getByRole("checkbox", { name: en.users.requirePasswordChange })
+        )
+      }
+      await user.click(screen.getByRole("button", { name: en.common.create }))
+
+      const reveal = await screen.findByRole("dialog", {
+        name: en.users.created,
+      })
+      if (warns) {
+        expect(reveal).toHaveTextContent(en.users.passwordChangeNotRecorded)
+      } else {
+        expect(reveal).not.toHaveTextContent(en.users.passwordChangeNotRecorded)
+      }
+    }
+  )
+
+  it("fits the prefill to a minimum above twenty known at opening", () => {
+    policyState.current = LONG_MINIMUM
+    renderDialog()
+
+    expect(passwordInput().value).toHaveLength(32)
+  })
+
+  it("lengthens an untouched prefill when the policy arrives after opening", () => {
+    const { rerender } = renderDialog()
+    expect(passwordInput().value).toHaveLength(20)
+
+    policyState.current = LONG_MINIMUM
+    rerender()
+
+    expect(passwordInput().value).toHaveLength(32)
+  })
+
+  it("leaves a typed password alone when the policy arrives after opening", async () => {
+    const { rerender } = renderDialog()
+    const user = userEvent.setup()
+    await user.clear(passwordInput())
+    await user.type(passwordInput(), "Typed-by-hand-9!")
+
+    policyState.current = LONG_MINIMUM
+    rerender()
+
+    expect(passwordInput().value).toBe("Typed-by-hand-9!")
   })
 })

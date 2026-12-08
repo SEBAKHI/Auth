@@ -9,6 +9,10 @@ import {
   pendingPasskeyOfferNavigation,
 } from "./passkey/passkey-offer"
 import { getValidReturnTo } from "./return-to"
+import {
+  FORGOT_PASSWORD_PATH,
+  pendingSignOutToPasswordReset,
+} from "./sign-out-to-reset"
 
 /**
  * Full-screen loading state shown while the session is being established, and
@@ -33,6 +37,18 @@ export function RequireAuth() {
   if (status === "loading") return <FullScreenLoader />
 
   if (status === "unauthenticated") {
+    // A sign-out on its way to the reset form (the forced password change):
+    // this guard takes the person there, with the address, in router state.
+    const reset = pendingSignOutToPasswordReset()
+    if (reset) {
+      return (
+        <Navigate
+          to={FORGOT_PASSWORD_PATH}
+          replace
+          state={reset.email ? { email: reset.email } : undefined}
+        />
+      )
+    }
     return <Navigate to="/login" replace state={{ from: location }} />
   }
 

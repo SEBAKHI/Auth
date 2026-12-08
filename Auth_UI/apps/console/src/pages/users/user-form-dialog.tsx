@@ -49,6 +49,11 @@ function emptyToNull(value: string | undefined): string | null {
 interface CreatedAccount {
   email: string
   password: string
+  /**
+   * The change at first sign-in was asked for and the response does not
+   * report it: an API from before `requirePasswordChange` skips the member.
+   */
+  changeNotRecorded: boolean
 }
 
 export function UserFormDialog(props: {
@@ -71,9 +76,14 @@ export function UserFormDialog(props: {
             if (!nextOpen) setCreated(null)
           }}
           title={t("users.created")}
-          description={t("users.createdPasswordDescription", {
-            email: created.email,
-          })}
+          description={[
+            t("users.createdPasswordDescription", { email: created.email }),
+            created.changeNotRecorded
+              ? t("users.passwordChangeNotRecorded")
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" ")}
           value={created.password}
         />
       ) : null}
@@ -165,8 +175,9 @@ function UserForm({
   // Reset the form when opening for a different record. A new account starts
   // with a generated password, so the easy path is one NIST SP 800-63B-4
   // §3.1.1.1 accepts (a password the owner chooses, or one assigned at
-  // random); the administrator can still replace it. Without the policy here,
-  // a minimum above 20 shows unmet in the list, and Generate meets it.
+  // random); the administrator can still replace it. The policy is not read
+  // here: its arrival must not reset what was typed. The effect below fits
+  // the prefill to it.
   React.useEffect(() => {
     if (!open) return
     form.reset({
@@ -180,6 +191,16 @@ function UserForm({
       requirePasswordChange: true,
     })
   }, [open, user, form])
+
+  // A minimum above the generator's twenty, known at opening or arriving
+  // after it, lengthens a prefill nobody has touched; a typed password is
+  // left alone.
+  React.useEffect(() => {
+    if (!open || user || !policy) return
+    if (form.getFieldState("password").isDirty) return
+    if ((form.getValues("password") ?? "").length >= policy.minimumLength) return
+    form.setValue("password", generatePassword(policy))
+  }, [open, user, policy, form])
 
   const mutation = useMutation({
     mutationFn: async (values: Values) => {
@@ -197,7 +218,7 @@ function UserForm({
         if (error) throw error
         return
       }
-      const { error } = await api.POST("/api/v1/Users", {
+      const { data, error } = await api.POST("/api/v1/Users", {
         body: {
           email: values.email ?? "",
           password: values.password ?? "",
@@ -210,8 +231,12 @@ function UserForm({
         },
       })
       if (error) throw error
+      return data
     },
-    onSuccess: (_data, values) => {
+    // Gone from the mutation cache as soon as nothing observes it: its
+    // variables hold the new account's password (see onSuccess).
+    gcTime: 0,
+    onSuccess: (data, values) => {
       void queryClient.invalidateQueries({ queryKey: ["users"] })
       setFormFailure(null)
       onOpenChange(false)
@@ -221,7 +246,17 @@ function UserForm({
       }
       // The administrator hands this password over, generated or typed, so
       // it is shown once; its dialog's title says the account was created.
-      onCreated({ email: values.email ?? "", password: values.password ?? "" })
+      // An API older than requirePasswordChange skips the member and answers
+      // false: the box was ticked and nothing was recorded, so say so.
+      onCreated({
+        email: values.email ?? "",
+        password: values.password ?? "",
+        changeNotRecorded:
+          values.requirePasswordChange && data?.mustChangePassword !== true,
+      })
+      // "Shown once": from here the reveal dialog holds the only copy.
+      form.setValue("password", "")
+      mutation.reset()
     },
     onError: (error, values) => {
       // A refused password is a domain rule, not a field name, so

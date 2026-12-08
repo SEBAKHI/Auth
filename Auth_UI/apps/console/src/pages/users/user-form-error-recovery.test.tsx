@@ -30,6 +30,8 @@ function renderDialog() {
 async function submitValidForm() {
   const user = userEvent.setup()
   await user.type(screen.getByLabelText(en.common.email), "new@example.test")
+  // The field opens with a generated password; this test sends its own.
+  await user.clear(screen.getByLabelText(en.users.password))
   await user.type(screen.getByLabelText(en.users.password), "SafePassword123!")
   await user.type(screen.getByLabelText(en.users.firstName), "New")
   await user.type(screen.getByLabelText(en.users.lastName), "Operator")

@@ -158,8 +158,11 @@ export function PasswordField<
                   // Secondary, not the addon's ghost: a word, unlike an icon,
                   // must meet text contrast, and the ghost inherits the
                   // addon's muted colour (4.23:1 on the field).
+                  // The name says what is generated beside "Copy password",
+                  // and keeps the visible word in it (WCAG 2.5.3).
                   <InputGroupButton
                     variant="secondary"
+                    aria-label={t("auth.generatePasswordLabel")}
                     onClick={() => fill(field.onChange)}
                   >
                     <WandSparkles data-icon="inline-start" />

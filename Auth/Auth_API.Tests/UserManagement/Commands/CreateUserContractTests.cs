@@ -71,8 +71,9 @@ public class CreateUserContractTests
     [InlineData("", false)]
     public void Body_RequirePasswordChange_BindsAndDefaultsToFalse(string member, bool expected)
     {
+        // MVC starts from the web defaults, then applies the API's settings (Program.cs).
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        options.Converters.Add(new JsonStringEnumConverter());
+        Auth_API.Common.ApiJsonOptions.Apply(options);
 
         var body = "{\"email\":\"new@example.com\",\"password\":\"ValidPass1!\","
             + "\"firstName\":\"New\",\"lastName\":\"User\"" + member + "}";

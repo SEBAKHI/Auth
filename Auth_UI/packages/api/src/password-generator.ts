@@ -45,9 +45,11 @@ const UNBIASED_BYTE_LIMIT = 256 - (256 % ALPHABET.length)
 
 /**
  * All four classes, whatever the live policy enables: a password that has all
- * of them satisfies every policy the server can be configured to, and costs
- * nothing under a policy that requires none (NIST forbids imposing them on a
- * person, not a generator containing them).
+ * of them meets every class and length rule the server can be configured to,
+ * and costs nothing under a policy that requires none (NIST forbids imposing
+ * them on a person, not a generator containing them). The server may still
+ * refuse one that happens to contain a common word it blocks (about 2 in 10
+ * million draws); pressing Generate again gives another.
  */
 const EVERY_CLASS = {
   requireUppercase: true,

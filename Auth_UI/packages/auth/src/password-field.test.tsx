@@ -285,7 +285,7 @@ describe("PasswordField", () => {
     usePasswordPolicyMock.mockReturnValue({ policy: STRICT, isPending: false })
     render(<Harness policy={STRICT} />)
 
-    expect(screen.queryByRole("button", { name: "Generate" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Generate a password" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Copy password" })).toBeNull()
   })
 })
@@ -323,7 +323,7 @@ describe("PasswordField with generate", () => {
     const input = screen.getByLabelText("Password")
     expect(screen.queryByRole("button", { name: "Copy password" })).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Generate" }))
+    fireEvent.click(screen.getByRole("button", { name: "Generate a password" }))
 
     const generated = (input as HTMLInputElement).value
     expect(generated).toHaveLength(20)
@@ -339,7 +339,7 @@ describe("PasswordField with generate", () => {
     ).toBe(true)
 
     // A second press is a new password, in both fields.
-    fireEvent.click(screen.getByRole("button", { name: "Generate" }))
+    fireEvent.click(screen.getByRole("button", { name: "Generate a password" }))
     const again = (input as HTMLInputElement).value
     expect(again).not.toBe(generated)
     expect(screen.getByLabelText("Confirm")).toHaveValue(again)
@@ -351,7 +351,7 @@ describe("PasswordField with generate", () => {
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
     render(<GeneratingHarness />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Generate" }))
+    fireEvent.click(screen.getByRole("button", { name: "Generate a password" }))
     fireEvent.click(screen.getByRole("button", { name: "Copy password" }))
 
     const value = (screen.getByLabelText("Password") as HTMLInputElement).value
@@ -364,7 +364,7 @@ describe("PasswordField with generate", () => {
     vi.stubGlobal("navigator", { ...navigator, clipboard: undefined })
     render(<GeneratingHarness />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Generate" }))
+    fireEvent.click(screen.getByRole("button", { name: "Generate a password" }))
     fireEvent.click(screen.getByRole("button", { name: "Copy password" }))
 
     await vi.waitFor(() =>
@@ -374,4 +374,78 @@ describe("PasswordField with generate", () => {
     )
     expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text")
   })
+
+  it("meets a minimum above twenty", () => {
+    usePasswordPolicyMock.mockReturnValue({
+      policy: { ...STRICT, minimumLength: 32 },
+      isPending: false,
+    })
+    render(<GeneratingHarness />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate a password" }))
+
+    expect(
+      (screen.getByLabelText("Password") as HTMLInputElement).value
+    ).toHaveLength(32)
+  })
+
+  it("clears a mismatch shown after a failed submit, and leaves the confirmation dirty", async () => {
+    usePasswordPolicyMock.mockReturnValue({ policy: STRICT, isPending: false })
+    render(<ValidatingHarness />)
+
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "Typed-one-1!" },
+    })
+    fireEvent.change(screen.getByLabelText("Confirm"), {
+      target: { value: "Typed-two-2!" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+    expect(await screen.findByText("Mismatch")).toBeInTheDocument()
+    expect(screen.getByTestId("confirm-dirty")).toHaveTextContent("true")
+
+    fireEvent.change(screen.getByLabelText("Confirm"), {
+      target: { value: "" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Generate a password" }))
+
+    await vi.waitFor(() => expect(screen.queryByText("Mismatch")).toBeNull())
+    expect(screen.getByLabelText("Confirm")).toHaveValue(
+      (screen.getByLabelText("Password") as HTMLInputElement).value
+    )
+    expect(screen.getByTestId("confirm-dirty")).toHaveTextContent("true")
+  })
 })
+
+/** A form that validates the confirmation, as the six forms do. */
+function ValidatingHarness() {
+  const form = useForm({
+    resolver: zodResolver(
+      z
+        .object({ password: z.string(), confirm: z.string() })
+        .refine((values) => values.password === values.confirm, {
+          message: "Mismatch",
+          path: ["confirm"],
+        })
+    ),
+    defaultValues: { password: "", confirm: "" },
+  })
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(() => undefined)}>
+        <PasswordField
+          control={form.control}
+          name="password"
+          label="Password"
+          generate
+          confirmName="confirm"
+        />
+        <input aria-label="Confirm" {...form.register("confirm")} />
+        <p>{form.formState.errors.confirm?.message}</p>
+        <p data-testid="confirm-dirty">
+          {String(Boolean(form.formState.dirtyFields.confirm))}
+        </p>
+        <button type="submit">Submit</button>
+      </form>
+    </Form>
+  )
+}
