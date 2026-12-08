@@ -6,6 +6,21 @@ export type ExternalNonceResult = { nonce: string } | { unavailable: true }
 /** How long the one retry waits: past a brief network drop, short of a person giving up. */
 export const NONCE_RETRY_DELAY_MS = 1000
 
+export interface ExternalNonceRequest {
+  /**
+   * Ask once more after a failure (the default). Off where the provider's own window must
+   * open within the click's user gesture (Apple): a second ask would wait past it, and the
+   * notice's Retry button is a fresh click.
+   */
+  retry?: boolean
+  /**
+   * Aborted when the attempt this nonce is for was replaced or abandoned. Its retry is then
+   * never sent: each answer sets the cookie, and a late one would overwrite the cookie of the
+   * attempt that replaced it, which the server would then refuse.
+   */
+  signal?: AbortSignal
+}
+
 /**
  * Asks the server for a sign-in nonce and returns the plain value.
  *
@@ -21,10 +36,15 @@ export const NONCE_RETRY_DELAY_MS = 1000
  * server error, no network) it asks once more after about a second, then
  * answers `unavailable`, and the button says so instead of opening the provider.
  */
-export async function requestExternalNonce(): Promise<ExternalNonceResult> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+export async function requestExternalNonce({
+  retry = true,
+  signal,
+}: ExternalNonceRequest = {}): Promise<ExternalNonceResult> {
+  const attempts = retry ? 2 : 1
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt > 0) {
       await new Promise((resolve) => setTimeout(resolve, NONCE_RETRY_DELAY_MS))
+      if (signal?.aborted) break
     }
     try {
       const { data } = await api.POST("/api/v1/Auth/external-nonce", {})

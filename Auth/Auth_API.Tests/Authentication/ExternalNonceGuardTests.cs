@@ -120,6 +120,25 @@ public class ExternalNonceGuardTests
         logged.Length.Should().Be(ExternalNonceGuard.MaxLoggedUserAgentLength);
     }
 
+    /// <summary>
+    /// Without the gateway, the address is the first forwarded entry as the caller sent it:
+    /// it is cut and cleaned like the agent (review of PR 212).
+    /// </summary>
+    [Fact]
+    public void Validate_ForwardedAddress_IsCutAndCleaned()
+    {
+        var forged = "203.0.113.9\n[WRN] forged" + new string('9', 500);
+
+        Guard().Validate(new ExternalNonceAttempt("google", null, null, forged, Agent));
+
+        var entry = _logger.Entries.Should().ContainSingle().Subject;
+        entry.Message.Should().NotContain("\n");
+        entry.Message.Should().Contain("client 203.0.113.9 [WRN] forged");
+        var start = entry.Message.IndexOf("client ", StringComparison.Ordinal) + "client ".Length;
+        var end = entry.Message.IndexOf(", agent ", start, StringComparison.Ordinal);
+        (end - start).Should().Be(ExternalNonceGuard.MaxLoggedAddressLength);
+    }
+
     [Fact]
     public void Validate_RejectionSaysNothingAboutWhichHalfFailed()
     {
@@ -150,15 +169,24 @@ public class ExternalNonceGuardTests
             .Select(parameter => parameter.ParameterType)
             .ToList();
         constructorParameters.Should().NotBeEmpty("the reflection must have found the constructor");
-        constructorParameters.Should().NotContain(type =>
-            type.IsGenericType && type.GetGenericArguments().Contains(typeof(ExternalAuthSettings)));
+        constructorParameters.Should().NotContain(type => ReadsConfiguration(type));
 
-        typeof(ExternalNonceGuard)
-            .GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+        var fields = typeof(ExternalNonceGuard)
+            .GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
             .Select(field => field.FieldType)
-            .Should().NotContain(type =>
-                type.IsGenericType && type.GetGenericArguments().Contains(typeof(ExternalAuthSettings)));
+            .ToList();
+        fields.Should().NotBeEmpty("the reflection must have found the guard's fields");
+        fields.Should().NotContain(type => ReadsConfiguration(type));
 
         typeof(ExternalAuthSettings).GetMember("RequireNonce").Should().BeEmpty();
     }
+
+    /// <summary>
+    /// A way to read a setting: the settings class itself, any wrapper of it
+    /// (<c>IOptions</c>, <c>IOptionsMonitor</c>, <c>IOptionsSnapshot</c>), or raw configuration.
+    /// </summary>
+    private static bool ReadsConfiguration(Type type) =>
+        type == typeof(ExternalAuthSettings)
+        || typeof(Microsoft.Extensions.Configuration.IConfiguration).IsAssignableFrom(type)
+        || (type.IsGenericType && type.GetGenericArguments().Any(ReadsConfiguration));
 }

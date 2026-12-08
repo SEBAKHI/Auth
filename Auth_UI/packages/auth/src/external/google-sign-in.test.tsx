@@ -42,15 +42,15 @@ vi.mock("./use-external-providers", async (importActual) => {
   }
 })
 
-const requestExternalNonce = vi.fn<() => Promise<ExternalNonceResult>>()
+const requestExternalNonce = vi.fn<(options?: ExternalNonceRequest) => Promise<ExternalNonceResult>>()
 vi.mock("./request-nonce", () => ({
-  requestExternalNonce: () => requestExternalNonce(),
+  requestExternalNonce: (options?: ExternalNonceRequest) => requestExternalNonce(options),
 }))
 
 import { ExternalProviders } from "./external-providers"
 import { GOOGLE_CHANNEL } from "./google-code-flow"
-import { resetNonceRefusals } from "./nonce-refusals"
-import type { ExternalNonceResult } from "./request-nonce"
+import { recordNonceRefusal, resetNonceRefusals } from "./nonce-refusals"
+import type { ExternalNonceRequest, ExternalNonceResult } from "./request-nonce"
 
 /**
  * S02 PR D: the "Continue with Google" button and its code flow, with the popup, the channel,
@@ -107,12 +107,12 @@ function newPopup(): FakePopup {
   return created
 }
 
-function renderSection() {
+function renderSection(recoveryPath?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/login"]}>
-        <ExternalProviders />
+        <ExternalProviders recoveryPath={recoveryPath} />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -431,6 +431,38 @@ describe("the Google button and the server's nonce", () => {
     await waitFor(() => expect(popup.location.replace).toHaveBeenCalledTimes(1))
     expect(new URL(popup.location.replace.mock.calls[0][0] as string).searchParams.get("nonce")).toBe("server-nonce")
     expect(screen.queryByTestId("external-nonce-unavailable")).not.toBeInTheDocument()
+  })
+
+  it("aborts a replaced attempt's nonce request, so its retry cannot overwrite the new attempt's cookie", async () => {
+    requestExternalNonce.mockImplementationOnce(() => new Promise<ExternalNonceResult>(() => {}))
+    renderSection()
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }))
+    const first = requestExternalNonce.mock.calls[0][0]?.signal
+    expect(first?.aborted).toBe(false)
+    popup.closed = true
+    popup = newPopup()
+    await clickAndReachGoogle()
+
+    expect(first?.aborted).toBe(true)
+    expect(requestExternalNonce.mock.calls[1][0]?.signal?.aborted).toBe(false)
+  })
+
+  it("counts a pending-deletion answer as an accepted nonce: the next refusal starts over", async () => {
+    loginExternal
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce({ status: 403, code: "User.AccountPendingDeletion", detail: "Scheduled for deletion." })
+    renderSection("/account-recovery")
+
+    await signInThrough()
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(refusal.detail))
+    popup.closed = true
+    popup = newPopup()
+    await signInThrough()
+    await waitFor(() => expect(loginExternal).toHaveBeenCalledTimes(2))
+
+    // The recovery page's refusal would be the first again, and get the toast, not the advice.
+    await waitFor(() => expect(recordNonceRefusal()).toBe(1))
   })
 
   it("answers a first refusal with the server's sentence, a second with the cookie advice, and a success clears it", async () => {

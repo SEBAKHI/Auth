@@ -1,5 +1,6 @@
 using Auth.Application.DTOs;
 using Auth.Application.Features.AccountDeletion.Common;
+using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
 using Auth.Domain.Errors;
@@ -24,7 +25,7 @@ public class RecoverAccountExternalCommandHandler
     private readonly IUserRepository _userRepository;
     private readonly IAccountDeletionRequestRepository _requestRepository;
     private readonly AccountDeletionRecoverer _recoverer;
-    private readonly Auth.Application.Features.Authentication.Common.ExternalNonceGuard _nonceGuard;
+    private readonly ExternalNonceGuard _nonceGuard;
 
     public RecoverAccountExternalCommandHandler(
         IExternalAuthProviderFactory providerFactory,
@@ -32,7 +33,7 @@ public class RecoverAccountExternalCommandHandler
         IUserRepository userRepository,
         IAccountDeletionRequestRepository requestRepository,
         AccountDeletionRecoverer recoverer,
-        Auth.Application.Features.Authentication.Common.ExternalNonceGuard nonceGuard)
+        ExternalNonceGuard nonceGuard)
     {
         _providerFactory = providerFactory;
         _externalLoginRepository = externalLoginRepository;
@@ -52,7 +53,7 @@ public class RecoverAccountExternalCommandHandler
         }
 
         // Before the token is examined, as at sign-in; the guard writes the one rejection line.
-        var nonceCheck = _nonceGuard.Validate(new Auth.Application.Features.Authentication.Common.ExternalNonceAttempt(
+        var nonceCheck = _nonceGuard.Validate(new ExternalNonceAttempt(
             request.Provider, request.Nonce, request.NonceCookie, request.IpAddress, request.UserAgent));
         if (nonceCheck.IsError)
         {

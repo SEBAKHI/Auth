@@ -43,9 +43,11 @@ public static class ExternalNonceCookie
 
     /// <summary>
     /// Expires the cookie once a sign-in or a recovery has succeeded (a session, or a
-    /// two-step challenge), so a spent nonce does not stay usable for the rest of its
-    /// ten minutes. Never on an error: the pending-deletion and two-step answers send
-    /// the person back with the same token and nonce, which still need it.
+    /// two-step challenge), so this browser stops presenting a spent nonce. It does not
+    /// make the nonce single-use: the server keeps no record of it, so whoever copied the
+    /// token, the nonce AND this cookie's value can still present them while the token
+    /// lives. Never on an error: the pending-deletion and two-step answers send the person
+    /// back with the same token and nonce, which still need it.
     /// </summary>
     public static void Clear(HttpResponse response)
     {

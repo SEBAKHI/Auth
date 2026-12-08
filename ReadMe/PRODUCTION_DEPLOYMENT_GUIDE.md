@@ -664,7 +664,12 @@ Line by line, what each block is for:
   that browser (`POST /api/v1/auth/external-nonce`), backed by the HttpOnly cookie `auth_extnonce`,
   which is `SameSite=Lax`: a layout where the apps and the API are on different sites refuses every
   Google and Apple sign-in with `ExternalAuth.NonceRequired`. No setting turns this check off; an
-  override a database still holds for the removed `ExternalAuth:RequireNonce` is ignored. Each
+  override a database still holds for the removed `ExternalAuth:RequireNonce` is ignored, without a
+  log line. So **before deploying this version over an existing database**, read
+  `SELECT OverridesJson FROM dbo.SystemSettingsOverrides WHERE SectionKey = N'ExternalAuth'` and the
+  server's production settings file: a `"RequireNonce": false` in either means Google and Apple
+  sign-ins were being accepted without the check, and will be refused after the deployment until
+  the cause (a cross-site layout, a client that cannot fetch the nonce) is fixed. Each
   refusal writes one Warning in the API log, `External login rejected for provider …`, with the
   reason (`MissingNonce`, `MissingCookie` or `Mismatch`), the client address and the user agent: a
   steady stream of them from many addresses after a deployment points at the layout, a few from

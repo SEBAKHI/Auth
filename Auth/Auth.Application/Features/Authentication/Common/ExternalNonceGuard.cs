@@ -49,6 +49,13 @@ public class ExternalNonceGuard
     /// <summary>The longest user agent a rejection line carries.</summary>
     public const int MaxLoggedUserAgentLength = 200;
 
+    /// <summary>
+    /// The longest client address a rejection line carries: an IPv6 address with a zone fits.
+    /// Where the API is reached without the gateway, the address is the first forwarded entry
+    /// as the caller sent it.
+    /// </summary>
+    public const int MaxLoggedAddressLength = 64;
+
     private readonly ICredentialHasher _credentialHasher;
     private readonly ILogger<ExternalNonceGuard> _logger;
 
@@ -82,8 +89,8 @@ public class ExternalNonceGuard
             "External login rejected for provider {Provider}: the nonce was absent or not issued to this browser (reason {Reason}, client {ClientIp}, agent {UserAgent})",
             attempt.Provider,
             reason,
-            attempt.IpAddress ?? "unknown",
-            CleanUserAgent(attempt.UserAgent));
+            ForLog(attempt.IpAddress, MaxLoggedAddressLength, "unknown"),
+            ForLog(attempt.UserAgent, MaxLoggedUserAgentLength, "none"));
 
         return ExternalAuthErrors.NonceRequired;
     }
@@ -106,21 +113,22 @@ public class ExternalNonceGuard
     }
 
     /// <summary>
-    /// The caller chooses its user agent, so a line break in it would write a second,
-    /// forged log line. Control characters and the two Unicode line separators become spaces, and the value is cut short.
+    /// The caller chooses its user agent (and, without the gateway, its forwarded address),
+    /// so a line break in it would write a second, forged log line. Control characters and the
+    /// two Unicode line separators become spaces, and the value is cut short.
     /// </summary>
-    private static string CleanUserAgent(string? userAgent)
+    private static string ForLog(string? value, int maxLength, string absent)
     {
-        if (string.IsNullOrEmpty(userAgent))
+        if (string.IsNullOrEmpty(value))
         {
-            return "none";
+            return absent;
         }
 
-        var length = Math.Min(userAgent.Length, MaxLoggedUserAgentLength);
+        var length = Math.Min(value.Length, maxLength);
         var cleaned = new StringBuilder(length);
         for (var i = 0; i < length; i++)
         {
-            var c = userAgent[i];
+            var c = value[i];
             cleaned.Append(char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c);
         }
 

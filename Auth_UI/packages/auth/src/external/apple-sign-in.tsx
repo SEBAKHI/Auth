@@ -142,9 +142,12 @@ export function AppleSignIn({
       // Fetched per sign-in rather than per mount: this button starts the flow on
       // click, so this is the last moment the value can still reach Apple, which
       // seals whatever it is given into the token it mints.
+      // Asked once, without the retry: Apple's window must open within the click's user
+      // gesture, which a second ask a second later would outlast (Safari blocks the popup).
+      // The notice's Retry button is a fresh click.
       const [, nonceResult] = await Promise.all([
         loadAppleScript(i18n.language),
-        requestExternalNonce(),
+        requestExternalNonce({ retry: false }),
       ])
       if (!("nonce" in nonceResult)) {
         // No nonce the API would accept: Apple is not opened, since the sign-in it
@@ -202,6 +205,8 @@ export function AppleSignIn({
         response &&
         getErrorCodes(error).includes("User.AccountPendingDeletion")
       ) {
+        // The nonce was accepted (only then is the account looked at).
+        resetNonceRefusals()
         navigateToRecovery(navigate, recoveryPath, {
           message: getErrorMessage(error),
           external: {

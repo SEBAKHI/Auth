@@ -21,7 +21,7 @@ vi.mock("./use-external-providers", () => ({
   }),
 }))
 vi.mock("./request-nonce", () => ({
-  requestExternalNonce: () => requestExternalNonce(),
+  requestExternalNonce: (...args: unknown[]) => requestExternalNonce(...args),
 }))
 vi.mock("../login-completion", () => ({
   useLoginCompletion: () => ({ complete: vi.fn(), challenge: vi.fn() }),
@@ -89,6 +89,8 @@ describe("the Apple button and the server's nonce", () => {
     expect(init).toHaveBeenCalledWith(
       expect.objectContaining({ nonce: "server-nonce" })
     )
+    // One ask, no retry: Apple's window must open within the click's user gesture.
+    expect(requestExternalNonce).toHaveBeenCalledWith({ retry: false })
   })
 
   it("does not open Apple when the API hands out no nonce, and says so", async () => {

@@ -62,6 +62,8 @@ interface Attempt {
   verifier: string
   /** The server's nonce, sent to Google; known once the attempt reached Google. */
   nonce?: string
+  /** Aborted when a new attempt replaces this one: its nonce request sends no retry. */
+  controller: AbortController
 }
 
 interface GoogleSignInProps {
@@ -164,6 +166,8 @@ export function GoogleSignIn({
           recoveryPath &&
           getErrorCodes(error).includes("User.AccountPendingDeletion")
         ) {
+          // The nonce was accepted (only then is the account looked at).
+          resetNonceRefusals()
           navigateToRecovery(navigate, recoveryPath, {
             message: getErrorMessage(error),
             external: { provider: "google", idToken: credential, nonce },
@@ -265,7 +269,9 @@ export function GoogleSignIn({
   const start = () => {
     setBlocked(false)
     setNonceUnavailable(false)
-    // A previous attempt's window, if it is still ours to close: this one replaces it.
+    // A previous attempt's window, if it is still ours to close: this one replaces it, and
+    // its nonce request must not answer late over this one's cookie.
+    attemptRef.current?.controller.abort()
     try {
       attemptRef.current?.popup.close()
     } catch {
@@ -278,7 +284,12 @@ export function GoogleSignIn({
       return
     }
 
-    const attempt: Attempt = { popup, state: randomBase64Url(), verifier: randomBase64Url() }
+    const attempt: Attempt = {
+      popup,
+      state: randomBase64Url(),
+      verifier: randomBase64Url(),
+      controller: new AbortController(),
+    }
     attemptRef.current = attempt
     setPhase("waiting")
 
@@ -286,7 +297,7 @@ export function GoogleSignIn({
       try {
         // Asked for here, once per click: a fresh nonce replaces the cookie's half.
         const [nonceResult, providers, codeChallenge] = await Promise.all([
-          requestExternalNonce(),
+          requestExternalNonce({ signal: attempt.controller.signal }),
           queryClient.fetchQuery(externalProvidersQuery()),
           pkceChallenge(attempt.verifier),
         ])

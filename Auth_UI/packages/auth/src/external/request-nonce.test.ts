@@ -64,6 +64,31 @@ describe("requestExternalNonce", () => {
     expect(post).toHaveBeenCalledTimes(2)
   })
 
+  it("asks once and answers unavailable when the retry is off (Apple's window must open in the click)", async () => {
+    post.mockResolvedValue({
+      error: { status: 503 },
+      response: new Response(null, { status: 503 }),
+    })
+
+    await expect(requestExternalNonce({ retry: false })).resolves.toEqual({
+      unavailable: true,
+    })
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends no retry for an attempt abandoned during the wait, so no late cookie replaces its successor's", async () => {
+    post.mockRejectedValue(new TypeError("Failed to fetch"))
+    const controller = new AbortController()
+
+    const pending = requestExternalNonce({ signal: controller.signal })
+    await vi.advanceTimersByTimeAsync(0)
+    controller.abort()
+    await vi.advanceTimersByTimeAsync(NONCE_RETRY_DELAY_MS)
+
+    await expect(pending).resolves.toEqual({ unavailable: true })
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
   it("returns the nonce when the retry succeeds after one failure, waiting about a second", async () => {
     post
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))

@@ -38,7 +38,7 @@ public class CredentialHasherSourceGuardTests
         // by the signed-in account; their TokenHash, like a recovery's, is a unique
         // fingerprint whose token is never handed to anyone. One site opens both.
         App + "Authentication/Common/AccountEmailCodeChallenge.cs:46 Hash TwoFactorChallenge",
-        App + "Authentication/Common/ExternalNonceGuard.cs:103 Verify ExternalNonce",
+        App + "Authentication/Common/ExternalNonceGuard.cs:110 Verify ExternalNonce",
         App + "Authentication/Common/IdpSessionReader.cs:58 Candidates IdpSession",
         App + "Authentication/Common/LoginResponseBuilder.cs:230 Hash RefreshToken",
         App + "Authentication/Common/LoginResponseBuilder.cs:471 Hash IdpSession",
