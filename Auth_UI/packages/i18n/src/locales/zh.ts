@@ -444,6 +444,10 @@ export const zh: TranslationResources = {
     continueWithGoogle: "通过 Google 继续",
     googlePopupBlocked:
       "浏览器阻止了 Google 登录窗口。请允许此网站的弹出窗口，然后重试。",
+    externalNonceUnavailable:
+      "目前无法使用 {{provider}} 登录：本网站未能完成准备。请一分钟后重试，或在此页面使用您的电子邮件地址。",
+    externalNonceCookieBlocked:
+      "使用 Google 或 Apple 登录一直失败，因为此浏览器没有保留本网站的登录 Cookie。请允许此网站使用 Cookie 后重试，或改为在此页面使用您的电子邮件地址。",
     privacyPolicy: "隐私政策",
     policyUpdatedNotice: "我们的隐私政策已更新。",
     policyUpdatedView: "查看政策",
@@ -2861,9 +2865,6 @@ export const zh: TranslationResources = {
       turnstileSecret: "Turnstile 密钥",
     },
     externalAuth: {
-      requireNonce: "要求由服务器签发的一次性随机值",
-      requireNonceHint:
-        "要求第三方登录出示本服务器为该浏览器签发的一次性值，使为他人浏览器签发的被盗令牌被拒绝。仅在已部署的前端开始获取该值之后再开启；在此之前将接受浏览器自行生成的值，而那并不能证明任何事。推荐：开启。",
       title: "外部提供方登录",
       description:
         "使用用户在别处已有的账号登录。此处的客户端 ID 是公开标识符；私钥保存在机密页面。提供方还必须在其目录条目中启用，其登录按钮才会显示。",

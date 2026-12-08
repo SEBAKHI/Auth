@@ -659,6 +659,17 @@ Line by line, what each block is for:
   secrets file, and the seeded `apple` row in `ExternalAuthProviders` flipped to enabled — leave it
   off unless you are doing all four.
 
+* **Google and Apple sign-in need the two apps on the same site as the API.** Every provider
+  sign-in, and every pending-deletion recovery by provider, must present a nonce the API issued to
+  that browser (`POST /api/v1/auth/external-nonce`), backed by the HttpOnly cookie `auth_extnonce`,
+  which is `SameSite=Lax`: a layout where the apps and the API are on different sites refuses every
+  Google and Apple sign-in with `ExternalAuth.NonceRequired`. No setting turns this check off; an
+  override a database still holds for the removed `ExternalAuth:RequireNonce` is ignored. Each
+  refusal writes one Warning in the API log, `External login rejected for provider …`, with the
+  reason (`MissingNonce`, `MissingCookie` or `Mismatch`), the client address and the user agent: a
+  steady stream of them from many addresses after a deployment points at the layout, a few from
+  one address at a replay attempt or a browser that refuses cookies.
+
 ### Three folders must live outside the publish destination
 
 The application writes three kinds of file that must survive a redeploy, and every one of them needs

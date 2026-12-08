@@ -403,9 +403,9 @@ public class AuthController : ApiController
     /// <returns>The plain nonce for the caller to pass to the provider.</returns>
     [HttpPost("external-nonce")]
     [AllowAnonymous]
-    // Fetched on mount by every sign-in and sign-up page that offers Google, so it
-    // is page rendering rather than a sign-in attempt. The work is a random value
-    // and one keyed hash, with no database touched.
+    // Fetched by each Google or Apple click on the sign-in, sign-up and recovery
+    // pages, before the person reaches the provider, so it is not a sign-in attempt.
+    // The work is a random value and one keyed hash, with no database touched.
     [EnableRateLimiting("sign-in-page")]
     [ProducesResponseType(typeof(ExternalNonceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
@@ -519,7 +519,13 @@ public class AuthController : ApiController
         var result = await _sender.Send(command, cancellationToken);
 
         return result.Match<IActionResult>(
-            response => Ok(response),
+            response =>
+            {
+                // A session or a two-step challenge: the nonce is spent. Every error keeps
+                // the cookie, so the recovery page can resubmit the same token and nonce.
+                ExternalNonceCookie.Clear(Response);
+                return Ok(response);
+            },
             errors => Problem(errors));
     }
 
@@ -1894,13 +1900,19 @@ public class AuthController : ApiController
                 request.Nonce,
                 request.TwoFactorCode,
                 GetClientIpAddress(),
-                Request.Headers.UserAgent.ToString(),
+                GetUserAgent(),
                 GetDeviceId(),
                 ExternalNonceCookie.Read(Request)),
             cancellationToken);
 
         return result.Match<IActionResult>(
-            response => Ok(response),
+            response =>
+            {
+                // Recovered and signed in: the nonce is spent. A two-step answer is an
+                // error and keeps the cookie for the resubmission with the code.
+                ExternalNonceCookie.Clear(Response);
+                return Ok(response);
+            },
             errors => Problem(errors));
     }
 

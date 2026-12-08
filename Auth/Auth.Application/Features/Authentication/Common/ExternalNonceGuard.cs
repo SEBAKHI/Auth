@@ -1,11 +1,27 @@
-using Auth.Application.Configuration;
+using System.Text;
 using Auth.Application.Interfaces;
+using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using ErrorOr;
-using Microsoft.Extensions.Options;
-using Auth.Domain.Enums;
+using Microsoft.Extensions.Logging;
 
 namespace Auth.Application.Features.Authentication.Common;
+
+/// <summary>
+/// One provider sign-in's nonce, as the endpoint received it, with what the log
+/// line needs to tell a replay attempt from a broken client.
+/// </summary>
+/// <param name="Provider">The provider the token claims to come from.</param>
+/// <param name="Nonce">The value the caller says the token was minted with.</param>
+/// <param name="NonceCookie">The hash this server stored when it issued one, if the browser sent it.</param>
+/// <param name="IpAddress">The client address, as the resolver reads it.</param>
+/// <param name="UserAgent">The caller's user agent. Attacker-chosen: logged only after cleaning.</param>
+public sealed record ExternalNonceAttempt(
+    string Provider,
+    string? Nonce,
+    string? NonceCookie,
+    string? IpAddress,
+    string? UserAgent);
 
 /// <summary>
 /// The one rule deciding whether a provider sign-in's nonce is trustworthy,
@@ -23,46 +39,91 @@ namespace Auth.Application.Features.Authentication.Common;
 /// sends the matching value. Pairing the value with a cookie only this browser
 /// holds is what a replayer cannot reproduce.
 /// </para>
+/// <para>
+/// Always enforced. There is no setting that turns it off (S10): a switch that
+/// one console click flips would reopen the replay for every account at once.
+/// </para>
 /// </remarks>
 public class ExternalNonceGuard
 {
-    private readonly ICredentialHasher _credentialHasher;
-    private readonly IOptionsMonitor<ExternalAuthSettings> _settings;
+    /// <summary>The longest user agent a rejection line carries.</summary>
+    public const int MaxLoggedUserAgentLength = 200;
 
-    public ExternalNonceGuard(
-        ICredentialHasher credentialHasher,
-        IOptionsMonitor<ExternalAuthSettings> settings)
+    private readonly ICredentialHasher _credentialHasher;
+    private readonly ILogger<ExternalNonceGuard> _logger;
+
+    public ExternalNonceGuard(ICredentialHasher credentialHasher, ILogger<ExternalNonceGuard> logger)
     {
         _credentialHasher = credentialHasher;
-        _settings = settings;
+        _logger = logger;
     }
 
     /// <summary>
-    /// Checks the presented nonce against the browser's cookie.
+    /// Checks the presented nonce against the browser's cookie, and writes the one
+    /// rejection line when it fails.
     /// </summary>
-    /// <param name="nonce">The value the caller says the token was minted with.</param>
-    /// <param name="nonceCookie">The hash this server stored when it issued one.</param>
     /// <returns>
-    /// Success when the pair holds, or when enforcement is off. The provider still
-    /// compares the value to the token's own claim afterwards; this only
-    /// establishes where the value came from.
+    /// Success when the pair holds. The provider still compares the value to the
+    /// token's own claim afterwards; this only establishes where the value came
+    /// from. Every failure answers the same <see cref="ExternalAuthErrors.NonceRequired"/>,
+    /// so a caller cannot learn which half failed; only the log says.
     /// </returns>
-    public ErrorOr<Success> Validate(string? nonce, string? nonceCookie)
+    public ErrorOr<Success> Validate(ExternalNonceAttempt attempt)
     {
-        // Read per call, so the rollout switch can be turned on — or straight back
-        // off during an incident — without a restart.
-        if (!_settings.CurrentValue.RequireNonce)
+        var reason = Evaluate(attempt.Nonce, attempt.NonceCookie);
+        if (reason is null)
         {
             return Result.Success;
         }
 
-        if (string.IsNullOrEmpty(nonce) || string.IsNullOrEmpty(nonceCookie))
+        // The address and agent sit inside the message text: the log file writes the
+        // rendered message only. The nonce, the cookie and the token are never logged.
+        _logger.LogWarning(
+            "External login rejected for provider {Provider}: the nonce was absent or not issued to this browser (reason {Reason}, client {ClientIp}, agent {UserAgent})",
+            attempt.Provider,
+            reason,
+            attempt.IpAddress ?? "unknown",
+            CleanUserAgent(attempt.UserAgent));
+
+        return ExternalAuthErrors.NonceRequired;
+    }
+
+    private string? Evaluate(string? nonce, string? nonceCookie)
+    {
+        if (string.IsNullOrEmpty(nonce))
         {
-            return ExternalAuthErrors.NonceRequired;
+            return "MissingNonce";
+        }
+
+        if (string.IsNullOrEmpty(nonceCookie))
+        {
+            return "MissingCookie";
         }
 
         return _credentialHasher.Verify(CredentialPurpose.ExternalNonce, nonce, nonceCookie)
-            ? Result.Success
-            : ExternalAuthErrors.NonceRequired;
+            ? null
+            : "Mismatch";
+    }
+
+    /// <summary>
+    /// The caller chooses its user agent, so a line break in it would write a second,
+    /// forged log line. Control characters and the two Unicode line separators become spaces, and the value is cut short.
+    /// </summary>
+    private static string CleanUserAgent(string? userAgent)
+    {
+        if (string.IsNullOrEmpty(userAgent))
+        {
+            return "none";
+        }
+
+        var length = Math.Min(userAgent.Length, MaxLoggedUserAgentLength);
+        var cleaned = new StringBuilder(length);
+        for (var i = 0; i < length; i++)
+        {
+            var c = userAgent[i];
+            cleaned.Append(char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c);
+        }
+
+        return cleaned.ToString();
     }
 }

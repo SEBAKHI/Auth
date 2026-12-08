@@ -51,7 +51,9 @@ public class RecoverAccountExternalCommandHandler
             return ExternalAuthErrors.ProviderNotSupported(request.Provider);
         }
 
-        var nonceCheck = _nonceGuard.Validate(request.Nonce, request.NonceCookie);
+        // Before the token is examined, as at sign-in; the guard writes the one rejection line.
+        var nonceCheck = _nonceGuard.Validate(new Auth.Application.Features.Authentication.Common.ExternalNonceAttempt(
+            request.Provider, request.Nonce, request.NonceCookie, request.IpAddress, request.UserAgent));
         if (nonceCheck.IsError)
         {
             return nonceCheck.Errors;

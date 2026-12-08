@@ -25,6 +25,8 @@ import {
   randomBase64Url,
   type GoogleCallbackMessage,
 } from "./google-code-flow"
+import { NonceUnavailableNotice } from "./nonce-notices"
+import { reportNonceRefusal, resetNonceRefusals } from "./nonce-refusals"
 import { navigateToRecovery } from "./recovery-navigation"
 import { requestExternalNonce } from "./request-nonce"
 import {
@@ -104,9 +106,13 @@ interface GoogleSignInProps {
  * token goes through today's sign-in unchanged: `external-login` checks its signature, audience
  * and nonce, and every exit goes through useLoginCompletion.
  *
- * The nonce is fetched from the API before the click when Google is offered (the API keeps its
- * matching half in an HttpOnly cookie), and sealed by Google into the token: the pair shows the
- * token was minted for THIS browser, which is what makes a stolen token useless here.
+ * The nonce is fetched from the API inside the click, while the popup still shows a blank page
+ * (the API keeps its matching half in an HttpOnly cookie), and sealed by Google into the token:
+ * the pair shows the token was minted for THIS browser, which is what makes a stolen token useless
+ * here. Fetched per click, never ahead: a value fetched when the page opened would be stale after
+ * ten minutes, or replaced by another tab's, and refused once the person had chosen an account
+ * (OI-82). When the API cannot hand one out, the popup closes and the page says so, rather than
+ * send the person to Google for a sign-in that is bound to be refused.
  */
 export function GoogleSignIn({
   recoveryPath,
@@ -122,19 +128,13 @@ export function GoogleSignIn({
   // The account signs in with its passkey alone (S20): the sign-in page says so.
   const reportPasskeyRequired = usePasskeyRequiredReporter()
 
-  // The server's nonce, asked for as soon as Google is offered, so a click rarely waits for it.
-  // Taken by one attempt; the next click asks again (a new nonce replaces the cookie's half).
-  const earlyNonce = React.useRef<Promise<string> | null>(null)
   // The attempt Google may answer. A second click replaces it, and the first is abandoned.
   const attemptRef = React.useRef<Attempt | null>(null)
   // "waiting": the popup is open at Google; "exchanging": the code is with the API.
   const [phase, setPhase] = React.useState<"idle" | "waiting" | "exchanging">("idle")
   const [blocked, setBlocked] = React.useState(false)
-
-  React.useEffect(() => {
-    if (!googleExpected) return
-    earlyNonce.current ??= requestExternalNonce()
-  }, [googleExpected])
+  // The API handed out no nonce for the last click: the popup was closed, and this says why.
+  const [nonceUnavailable, setNonceUnavailable] = React.useState(false)
 
   const handleCredential = React.useCallback(
     async (credential: string, nonce: string | undefined) => {
@@ -148,6 +148,8 @@ export function GoogleSignIn({
         const result = await loginExternal("google", credential, nonce, {
           staySignedIn: readStaySignedIn(),
         })
+        // The nonce went through: this browser keeps the cookie.
+        resetNonceRefusals()
         if (result.status === "twoFactorRequired") {
           challenge(result.challengeToken, result.methods)
           return
@@ -168,6 +170,7 @@ export function GoogleSignIn({
           })
           return
         }
+        if (reportNonceRefusal(error)) return
         if (reportPasskeyRequired(error)) return
         toast.error(getErrorMessage(error))
       }
@@ -261,6 +264,7 @@ export function GoogleSignIn({
 
   const start = () => {
     setBlocked(false)
+    setNonceUnavailable(false)
     // A previous attempt's window, if it is still ours to close: this one replaces it.
     try {
       attemptRef.current?.popup.close()
@@ -278,13 +282,11 @@ export function GoogleSignIn({
     attemptRef.current = attempt
     setPhase("waiting")
 
-    const nonce = earlyNonce.current ?? requestExternalNonce()
-    earlyNonce.current = null
-
     void (async () => {
       try {
-        const [serverNonce, providers, codeChallenge] = await Promise.all([
-          nonce,
+        // Asked for here, once per click: a fresh nonce replaces the cookie's half.
+        const [nonceResult, providers, codeChallenge] = await Promise.all([
+          requestExternalNonce(),
           queryClient.fetchQuery(externalProvidersQuery()),
           pkceChallenge(attempt.verifier),
         ])
@@ -304,6 +306,15 @@ export function GoogleSignIn({
           setPhase("idle")
           return
         }
+        if (!("nonce" in nonceResult)) {
+          // No nonce the API would accept: Google is not opened at all.
+          attemptRef.current = null
+          popup.close()
+          setPhase("idle")
+          setNonceUnavailable(true)
+          return
+        }
+        const serverNonce = nonceResult.nonce
         attempt.nonce = serverNonce
         popup.location.replace(
           buildAuthorizeUrl({
@@ -365,6 +376,7 @@ export function GoogleSignIn({
           {t("auth.googlePopupBlocked")}
         </p>
       ) : null}
+      {nonceUnavailable ? <NonceUnavailableNotice provider="Google" onRetry={start} /> : null}
     </div>
   )
 }

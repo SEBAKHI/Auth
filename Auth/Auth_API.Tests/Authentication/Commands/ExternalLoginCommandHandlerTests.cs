@@ -94,12 +94,13 @@ public class ExternalLoginCommandHandlerTests
     private static ExternalLoginCommand CreateCommand(
         string provider = "google",
         string idToken = "valid-id-token",
-        string? nonce = null,
+        string? nonce = TestHelpers.IssuedExternalNonce,
         bool createOrganization = false,
         string? ipAddress = "127.0.0.1",
         string? userAgent = "TestAgent/1.0",
-        string? deviceId = null)
-        => new(provider, idToken, nonce, createOrganization, ipAddress, userAgent, deviceId);
+        string? deviceId = null,
+        string? nonceCookie = TestHelpers.IssuedExternalNonceCookie)
+        => new(provider, idToken, nonce, createOrganization, ipAddress, userAgent, deviceId, NonceCookie: nonceCookie);
 
     private const string ProviderPictureUrl = "https://lh3.googleusercontent.com/a/picture";
 
@@ -185,33 +186,6 @@ public class ExternalLoginCommandHandlerTests
             TestHelpers.CreateOptions(new RegistrationSettings { AllowExternalProvisioning = false }),
             _loggerMock.Object);
 
-    /// <summary>
-    /// A handler whose nonce guard is switched on, for the enforcement tests.
-    /// </summary>
-    private ExternalLoginCommandHandler CreateHandlerRequiringNonce()
-        => new(
-            _providerFactoryMock.Object,
-            _externalLoginRepositoryMock.Object,
-            _userRepositoryMock.Object,
-            _permissionRepositoryMock.Object,
-            _accountDeletionRequestRepositoryMock.Object,
-            new Auth.Application.Features.Users.Common.IdentifierReservationGuard(
-                _tombstoneRepositoryMock.Object, new Mock<IIdentifierHasher>().Object),
-            _tokenLifecycles,
-            _perUserCryptoMock.Object,
-            _avatarImporterMock.Object,
-            _personalOrgCreatorMock.Object,
-            new Mock<IPendingRegistrationConsumer>().Object,
-            _loginResponseBuilderMock.Object,
-            _twoFactorChallengeServiceMock.Object,
-            TestHelpers.CreateExternalNonceGuard(requireNonce: true),
-            _eventDispatcherMock.Object,
-            _loginAttemptRepositoryMock.Object,
-            TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
-            TestHelpers.PasskeyOnlyAdministratorRuleOff(),
-            TestHelpers.CreateOptions(new RegistrationSettings()),
-            _loggerMock.Object);
-
     [Fact]
     public async Task Handle_NonceRequired_WithoutCookie_IsRejectedBeforeTheTokenIsEvenLookedAt()
     {
@@ -221,13 +195,22 @@ public class ExternalLoginCommandHandlerTests
         // replayed token is genuine. It always was.
         _providerFactoryMock.Setup(f => f.GetProvider("google")).Returns(_providerMock.Object);
 
-        var result = await CreateHandlerRequiringNonce().Handle(
-            CreateCommand(nonce: "locally-invented"), CancellationToken.None);
+        var result = await _handler.Handle(
+            CreateCommand(nonce: "locally-invented", nonceCookie: null), CancellationToken.None);
 
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be("ExternalAuth.NonceRequired");
         _providerMock.Verify(
             p => p.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        // S10 T-1: the guard writes the one rejection line; the handler adds none.
+        _loggerMock.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Never);
     }
 
@@ -251,7 +234,7 @@ public class ExternalLoginCommandHandlerTests
             .ReturnsAsync(CreateLoginResponse());
 
         var command = CreateCommand(nonce: "issued-nonce") with { NonceCookie = "hash:issued-nonce" };
-        var result = await CreateHandlerRequiringNonce().Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(command, CancellationToken.None);
 
         result.IsError.Should().BeFalse();
         _providerMock.Verify(
@@ -268,36 +251,10 @@ public class ExternalLoginCommandHandlerTests
         _providerFactoryMock.Setup(f => f.GetProvider("google")).Returns(_providerMock.Object);
 
         var command = CreateCommand(nonce: "victims-nonce") with { NonceCookie = "hash:attackers-nonce" };
-        var result = await CreateHandlerRequiringNonce().Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(command, CancellationToken.None);
 
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be("ExternalAuth.NonceRequired");
-    }
-
-    [Fact]
-    public async Task Handle_NonceNotRequired_StillSignsInWithoutOne()
-    {
-        // The shipped default, and what makes deploying the two halves in either
-        // order safe. Every other test in this class runs through this path.
-        _providerFactoryMock.Setup(f => f.GetProvider("google")).Returns(_providerMock.Object);
-        _providerMock
-            .Setup(p => p.ValidateTokenAsync("valid-id-token", null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateExternalUserInfo());
-        _externalLoginRepositoryMock
-            .Setup(r => r.GetByProviderAsync("google", "provider-user-123", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((UserExternalLogin?)null);
-        _userRepositoryMock
-            .Setup(r => r.GetByEmailAsync("external@test.com", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(TestHelpers.CreateUser(email: "external@test.com"));
-        _loginResponseBuilderMock
-            .Setup(b => b.BuildAsync(
-                It.IsAny<Auth.Domain.Entities.User>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), true, null, null, It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
-            .ReturnsAsync(CreateLoginResponse());
-
-        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
-
-        result.IsError.Should().BeFalse();
     }
 
     [Fact]
@@ -311,7 +268,7 @@ public class ExternalLoginCommandHandlerTests
 
         _providerFactoryMock.Setup(f => f.GetProvider("google")).Returns(_providerMock.Object);
         _providerMock
-            .Setup(p => p.ValidateTokenAsync("valid-id-token", null, It.IsAny<CancellationToken>()))
+            .Setup(p => p.ValidateTokenAsync("valid-id-token", TestHelpers.IssuedExternalNonce, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateExternalUserInfo());
         _externalLoginRepositoryMock
             .Setup(r => r.GetByProviderAsync("google", "provider-user-123", It.IsAny<CancellationToken>()))
@@ -356,7 +313,7 @@ public class ExternalLoginCommandHandlerTests
 
         _providerFactoryMock.Setup(f => f.GetProvider("google")).Returns(_providerMock.Object);
         _providerMock
-            .Setup(p => p.ValidateTokenAsync("valid-id-token", null, It.IsAny<CancellationToken>()))
+            .Setup(p => p.ValidateTokenAsync("valid-id-token", TestHelpers.IssuedExternalNonce, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateExternalUserInfo());
         _externalLoginRepositoryMock
             .Setup(r => r.GetByProviderAsync("google", "provider-user-123", It.IsAny<CancellationToken>()))
@@ -391,7 +348,7 @@ public class ExternalLoginCommandHandlerTests
 
         _providerFactoryMock.Setup(f => f.GetProvider("google")).Returns(_providerMock.Object);
         _providerMock
-            .Setup(p => p.ValidateTokenAsync("valid-id-token", null, It.IsAny<CancellationToken>()))
+            .Setup(p => p.ValidateTokenAsync("valid-id-token", TestHelpers.IssuedExternalNonce, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateExternalUserInfo());
         _externalLoginRepositoryMock
             .Setup(r => r.GetByProviderAsync("google", "provider-user-123", It.IsAny<CancellationToken>()))
@@ -455,7 +412,7 @@ public class ExternalLoginCommandHandlerTests
     {
         _providerFactoryMock.Setup(f => f.GetProvider("google")).Returns(_providerMock.Object);
         _providerMock
-            .Setup(p => p.ValidateTokenAsync("valid-id-token", null, It.IsAny<CancellationToken>()))
+            .Setup(p => p.ValidateTokenAsync("valid-id-token", TestHelpers.IssuedExternalNonce, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateExternalUserInfo());
         _externalLoginRepositoryMock
             .Setup(r => r.GetByProviderAsync("google", "provider-user-123", It.IsAny<CancellationToken>()))
@@ -506,7 +463,7 @@ public class ExternalLoginCommandHandlerTests
 
         _providerFactoryMock.Setup(f => f.GetProvider("google")).Returns(_providerMock.Object);
         _providerMock
-            .Setup(p => p.ValidateTokenAsync("valid-id-token", null, It.IsAny<CancellationToken>()))
+            .Setup(p => p.ValidateTokenAsync("valid-id-token", TestHelpers.IssuedExternalNonce, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateExternalUserInfo());
         _externalLoginRepositoryMock
             .Setup(r => r.GetByProviderAsync("google", "provider-user-123", It.IsAny<CancellationToken>()))

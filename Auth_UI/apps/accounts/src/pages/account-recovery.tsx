@@ -12,6 +12,7 @@ import { getErrorCodes, getErrorMessage } from "@authsystem/api/errors"
 import { useAuth, type LoginResult } from "@authsystem/auth/auth-context"
 import { deletionCancelledOutcome } from "@authsystem/auth/deletion-cancelled"
 import { ExternalProviders } from "@authsystem/auth/external/external-providers"
+import { reportNonceRefusal, resetNonceRefusals } from "@authsystem/auth/external/nonce-refusals"
 import type { ExternalCredential } from "@authsystem/auth/external/recovery-navigation"
 import { useLoginCompletion, type CompletionOptions } from "@authsystem/auth/login-completion"
 import { PasskeyButton } from "@authsystem/auth/passkey/passkey-button"
@@ -272,8 +273,24 @@ export function AccountRecoveryPage() {
         external.nonce,
         externalCode || undefined
       )
+      resetNonceRefusals()
       onRecovered(result)
     } catch (error) {
+      // This credential can never succeed again: the server refused its nonce (the
+      // cookie expired, or this browser does not keep it), or the token itself is no
+      // longer valid. Back to the provider buttons for a fresh one, rather than keep a
+      // credential, and its two-step field, that fail the same way on every press.
+      const codes = getErrorCodes(error)
+      if (
+        codes.includes("ExternalAuth.NonceRequired") ||
+        codes.includes("ExternalAuth.TokenVerificationFailed")
+      ) {
+        setExternal(undefined)
+        setNeedsTwoFactor(false)
+        setExternalCode("")
+        if (!reportNonceRefusal(error)) toast.error(getErrorMessage(error))
+        return
+      }
       handleRecoveryError(error)
     } finally {
       setExternalPending(false)

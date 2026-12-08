@@ -228,13 +228,14 @@ public class RecoverLockPolicyTests
     }
 
     private static RecoverAccountExternalCommand ProviderCommand() =>
-        new("google", "id-token", null, null, "203.0.113.7", "Agent/1.0", null, null);
+        new("google", "id-token", TestHelpers.IssuedExternalNonce, null, "203.0.113.7", "Agent/1.0", null,
+            TestHelpers.IssuedExternalNonceCookie);
 
     private RecoverAccountExternalCommandHandler ProviderEntry(User deleted)
     {
         var provider = new Mock<IExternalAuthProvider>();
         provider
-            .Setup(p => p.ValidateTokenAsync("id-token", null, It.IsAny<CancellationToken>()))
+            .Setup(p => p.ValidateTokenAsync("id-token", TestHelpers.IssuedExternalNonce, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ExternalUserInfo("provider-user", "owner@example.com", "Owner", "User", "Owner User", null, true));
         var providers = new Mock<IExternalAuthProviderFactory>();
         providers.Setup(f => f.GetProvider("google")).Returns(provider.Object);

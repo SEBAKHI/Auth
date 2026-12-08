@@ -97,7 +97,6 @@ public class SystemSettingsDefaultParityTests
     /// </summary>
     [Theory]
     [InlineData("Organizations", "AllowSelfServiceCreation", "False")]
-    [InlineData("ExternalAuth", "RequireNonce", "True")]
     [InlineData("IdentityProvider", "SpaRefreshCookieEnabled", "True")]
     [InlineData("Email", "Enabled", "True")]
     // S08: ships off; an operator turns it on from the console once every

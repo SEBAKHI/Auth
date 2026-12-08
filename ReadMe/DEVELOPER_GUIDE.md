@@ -744,8 +744,7 @@ The check exists because without it, every reset and verification link in every 
       "Enabled": true,
       "TimeoutMs": 3000,
       "MaxBytes": 2097152
-    },
-    "RequireNonce": true
+    }
   }
 }
 ```
@@ -756,7 +755,7 @@ The check exists because without it, every reset and verification link in every 
 
 **AvatarImport.** On a user's first external sign-in, if they have no picture yet, their provider profile picture is copied into this system's own image storage. It is copied rather than linked because the content-security policy names only this origin for images, so a remote provider URL would fail to load and fall back to initials. Set `Enabled` to `false` on a server with no outbound HTTP access.
 
-**RequireNonce.** On in the committed file. A Google or Apple sign-in must carry a nonce this server issued to this browser (`POST /api/v1/auth/external-nonce`, backed by an HttpOnly cookie); the shipped apps fetch it. Turning it off is the rollback for a client that cannot.
+**The sign-in nonce.** Not a setting. A Google or Apple sign-in, and pending-deletion recovery by provider, must carry a nonce this server issued to this browser (`POST /api/v1/auth/external-nonce`, backed by an HttpOnly `SameSite=Lax` cookie, `auth_extnonce`); the shipped apps fetch it in each click. Nothing turns this check off (S10), so the apps and the API must be on the same site. A database that still holds an override for the removed `ExternalAuth:RequireNonce` is ignored. Each refusal writes one Warning, `External login rejected for provider … (reason …, client …, agent …)`, with the reason (`MissingNonce`, `MissingCookie` or `Mismatch`), the client address and the user agent (cut to 200 characters, control characters replaced).
 
 #### CORS
 
@@ -2972,7 +2971,7 @@ Authenticate via external provider (e.g., Google).
 
 **Response (200):** Same as login response.
 
-**`nonce` must be the value `POST /api/v1/auth/external-nonce` returned to this browser.** That call also sets an HttpOnly cookie holding its hash, and the sign-in is refused with `ExternalAuth.NonceRequired` when the pair does not match. `ExternalAuth:RequireNonce` is on by default and hot; turning it off is the rollback for a client that cannot fetch the nonce. Pending-deletion recovery by provider follows the same rule.
+**`nonce` must be the value `POST /api/v1/auth/external-nonce` returned to this browser.** That call also sets an HttpOnly cookie holding its hash, and the sign-in is refused with `ExternalAuth.NonceRequired` when the pair does not match. No setting turns this off. Pending-deletion recovery by provider follows the same rule. A successful sign-in (a session or a two-step challenge) and a successful recovery delete the cookie; an error keeps it, so the pending-deletion and two-step answers can be resubmitted with the same token and nonce.
 
 > The system validates the Google ID token server-side, creates/links the user account, and returns JWT tokens.
 

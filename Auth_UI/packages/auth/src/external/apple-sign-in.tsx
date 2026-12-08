@@ -13,6 +13,8 @@ import { Spinner } from "@authsystem/ui/spinner"
 import { useLoginCompletion } from "../login-completion"
 import { usePasskeyRequiredReporter } from "../passkey/passkey-required"
 import { useStaySignedIn } from "../stay-signed-in"
+import { NonceUnavailableNotice } from "./nonce-notices"
+import { reportNonceRefusal, resetNonceRefusals } from "./nonce-refusals"
 import { navigateToRecovery } from "./recovery-navigation"
 import { requestExternalNonce } from "./request-nonce"
 import { useExternalProviders } from "./use-external-providers"
@@ -123,26 +125,35 @@ export function AppleSignIn({
   // The account signs in with its passkey alone (S20): the sign-in page says so.
   const reportPasskeyRequired = usePasskeyRequiredReporter()
   const navigate = useNavigate()
-  // Replaced with the server-issued value before Apple is initialised.
-  const nonceRef = React.useRef<string>(crypto.randomUUID())
+  // The server-issued value of the current click; Apple is never opened without one.
+  const nonceRef = React.useRef<string | undefined>(undefined)
   const [pending, setPending] = React.useState(false)
+  // The API handed out no nonce for the last click: Apple was not opened, and this says why.
+  const [nonceUnavailable, setNonceUnavailable] = React.useState(false)
   const { appleEnabled, appleServicesId } = useExternalProviders()
   const { complete, challenge } = useLoginCompletion()
   const readStaySignedIn = useStaySignedIn()
 
   const signIn = React.useCallback(async () => {
     setPending(true)
+    setNonceUnavailable(false)
     let response: AppleSignInResponse | null = null
     try {
       // Fetched per sign-in rather than per mount: this button starts the flow on
       // click, so this is the last moment the value can still reach Apple, which
       // seals whatever it is given into the token it mints.
-      const [, nonce] = await Promise.all([
+      const [, nonceResult] = await Promise.all([
         loadAppleScript(i18n.language),
         requestExternalNonce(),
       ])
+      if (!("nonce" in nonceResult)) {
+        // No nonce the API would accept: Apple is not opened, since the sign-in it
+        // would return is bound to be refused.
+        setNonceUnavailable(true)
+        return
+      }
       if (!window.AppleID) throw new Error("Failed to load Sign in with Apple")
-      nonceRef.current = nonce
+      nonceRef.current = nonceResult.nonce
 
       window.AppleID.auth.init({
         clientId: appleServicesId,
@@ -174,6 +185,8 @@ export function AppleSignIn({
           staySignedIn: readStaySignedIn(),
         }
       )
+      // The nonce went through: this browser keeps the cookie.
+      resetNonceRefusals()
       if (result.status === "twoFactorRequired") {
         challenge(result.challengeToken, result.methods)
         return
@@ -199,6 +212,7 @@ export function AppleSignIn({
         })
         return
       }
+      if (reportNonceRefusal(error)) return
       if (reportPasskeyRequired(error)) return
       toast.error(getErrorMessage(error))
     } finally {
@@ -221,7 +235,7 @@ export function AppleSignIn({
   if (!appleEnabled) return null
 
   return (
-    <div className="flex justify-center">
+    <div className="flex flex-col items-center gap-2">
       <Button
         type="button"
         variant="outline"
@@ -236,6 +250,9 @@ export function AppleSignIn({
         )}
         {t("auth.continueWithApple")}
       </Button>
+      {nonceUnavailable ? (
+        <NonceUnavailableNotice provider="Apple" onRetry={() => void signIn()} />
+      ) : null}
     </div>
   )
 }

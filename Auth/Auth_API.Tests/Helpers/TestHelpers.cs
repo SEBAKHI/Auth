@@ -4,6 +4,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.ValueObjects;
 using ErrorOr;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -1056,33 +1057,32 @@ public static class TestHelpers
     }
 
     /// <summary>
-    /// Creates an <see cref="Auth.Application.Features.Authentication.Common.ExternalNonceGuard"/>
-    /// for handler tests.
+    /// A nonce this server issued, as a provider token carries it. With
+    /// <see cref="IssuedExternalNonceCookie"/> it is the pair the default guard
+    /// accepts: the guard is always on (S10), so a test that is not about the nonce
+    /// sends this pair, as a live browser does.
     /// </summary>
-    /// <param name="requireNonce">
-    /// Left off by default, matching production and the shipped setting: tests
-    /// that are not about the nonce must exercise the same path a live sign-in
-    /// takes today.
-    /// </param>
-    /// <param name="keyService">
-    /// The hasher. Defaults to a deterministic stand-in so a test can pair a
-    /// nonce with its cookie value without reproducing an HMAC.
-    /// </param>
-    public static Auth.Application.Features.Authentication.Common.ExternalNonceGuard CreateExternalNonceGuard(
-        bool requireNonce = false,
-        ICredentialHasher? keyService = null)
-    {
-        if (keyService is null)
-        {
-            keyService = new FakeCredentialHasher(value => $"hash:{value}");
-        }
+    public const string IssuedExternalNonce = "issued-nonce";
 
+    /// <summary>The cookie half of <see cref="IssuedExternalNonce"/> under the stand-in hasher.</summary>
+    public const string IssuedExternalNonceCookie = "hash:issued-nonce";
+
+    /// <summary>
+    /// Creates an <see cref="Auth.Application.Features.Authentication.Common.ExternalNonceGuard"/>
+    /// for handler tests. It is always enforced: there is no switch to turn it off.
+    /// </summary>
+    /// <param name="keyService">
+    /// The hasher. Defaults to a deterministic stand-in (<c>hash:{value}</c>) so a
+    /// test can pair a nonce with its cookie value without reproducing an HMAC.
+    /// </param>
+    /// <param name="logger">The logger the rejection line goes to; a mock by default.</param>
+    public static Auth.Application.Features.Authentication.Common.ExternalNonceGuard CreateExternalNonceGuard(
+        ICredentialHasher? keyService = null,
+        ILogger<Auth.Application.Features.Authentication.Common.ExternalNonceGuard>? logger = null)
+    {
         return new Auth.Application.Features.Authentication.Common.ExternalNonceGuard(
-            keyService,
-            CreateOptions(new Auth.Application.Configuration.ExternalAuthSettings
-            {
-                RequireNonce = requireNonce
-            }));
+            keyService ?? new FakeCredentialHasher(value => $"hash:{value}"),
+            logger ?? new Mock<ILogger<Auth.Application.Features.Authentication.Common.ExternalNonceGuard>>().Object);
     }
 
     /// <summary>

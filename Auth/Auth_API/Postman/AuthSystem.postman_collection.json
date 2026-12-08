@@ -7,6 +7,11 @@
 	},
 	"variable": [
 		{
+			"key": "externalNonce",
+			"value": "",
+			"type": "string"
+		},
+		{
 			"key": "applicationReauthenticationMaxAgeMinutes",
 			"value": "null",
 			"type": "string"
@@ -544,6 +549,33 @@
 					}
 				},
 				{
+					"name": "External Nonce",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    pm.collectionVariables.set('externalNonce', pm.response.json().nonce || '');",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/external-nonce",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "auth", "external-nonce"]
+						},
+						"description": "Step 1 of a Google or Apple sign-in, and of pending-deletion recovery with a provider. Returns { nonce } and sets the HttpOnly cookie auth_extnonce (10 minutes) that holds its keyed hash; this request's test script stores the nonce in the externalNonce variable. Send it to the provider (Google seals it into the ID token: Exchange Google Code), then send the token with {{externalNonce}} to External Login from this same cookie jar. The check cannot be turned off: a token minted with another browser's nonce, or a request without the cookie, is refused with 400 ExternalAuth.NonceRequired. A successful External Login deletes the cookie, so each sign-in starts here. Rate limit: sign-in-page."
+					}
+				},
+				{
 					"name": "Exchange Google Code",
 					"event": [
 						{
@@ -608,7 +640,7 @@
 							"host": ["{{baseUrl}}"],
 							"path": ["api", "v1", "auth", "external-login"]
 						},
-						"description": "Authenticates a user via an external provider (e.g., Google). Send the provider's ID token obtained from the frontend SDK. If the user doesn't exist, a new account is created (with email auto-verified). If they do exist, they are logged in. Optionally creates a personal organization when createOrganization is set to true (default: false), only while Organizations:AllowSelfServiceCreation is on (it ships off).\n\nThe nonce is required (ExternalAuth:RequireNonce, on by default): first call POST {{baseUrl}}/api/v1/auth/external-nonce from the same cookie jar, put the returned nonce in the externalNonce variable, and have Google mint the ID token with that same nonce. Without it the request is refused with ExternalAuth.NonceRequired.\n\nThe shipped apps obtain the ID token through Exchange Google Code (the authorization-code method, no Google script in the page). To test by hand: run that request with a code and verifier from a real sign-in, or obtain a Google ID token from OAuth Playground minted with the nonce above, and paste it in the idToken field."
+						"description": "Authenticates a user via an external provider (e.g., Google). Send the provider's ID token obtained from the frontend SDK. If the user doesn't exist, a new account is created (with email auto-verified). If they do exist, they are logged in. Optionally creates a personal organization when createOrganization is set to true (default: false), only while Organizations:AllowSelfServiceCreation is on (it ships off).\n\nThe nonce is always required, and no setting turns the check off: first run External Nonce from the same cookie jar (its test script stores the externalNonce variable and the API sets the auth_extnonce cookie), and have Google mint the ID token with that same nonce. Without the nonce or the cookie, or with a token minted for another browser's nonce, the request is refused with 400 ExternalAuth.NonceRequired. A successful sign-in (a session or a two-step challenge) deletes the cookie; an error keeps it.\n\nThe shipped apps obtain the ID token through Exchange Google Code (the authorization-code method, no Google script in the page). To test by hand: run that request with a code and verifier from a real sign-in, and paste the token it returns in the idToken field."
 					}
 				},
 				{

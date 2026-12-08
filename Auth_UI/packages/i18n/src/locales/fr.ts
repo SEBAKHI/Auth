@@ -448,6 +448,10 @@ export const fr: TranslationResources = {
     continueWithGoogle: "Continuer avec Google",
     googlePopupBlocked:
       "Votre navigateur a bloqué la fenêtre de connexion Google. Autorisez les fenêtres pop-up pour ce site, puis réessayez.",
+    externalNonceUnavailable:
+      "La connexion avec {{provider}} est indisponible pour le moment, car ce site n'a pas pu la préparer. Réessayez dans une minute, ou utilisez votre adresse e-mail sur cette page.",
+    externalNonceCookieBlocked:
+      "La connexion avec Google ou Apple échoue à chaque fois, car ce navigateur ne conserve pas le cookie de connexion de ce site. Autorisez les cookies pour ce site puis réessayez, ou utilisez plutôt votre adresse e-mail sur cette page.",
     privacyPolicy: "Politique de confidentialité",
     policyUpdatedNotice:
       "Notre politique de confidentialité a été mise à jour.",
@@ -3063,9 +3067,6 @@ export const fr: TranslationResources = {
       turnstileSecret: "Secret Turnstile",
     },
     externalAuth: {
-      requireNonce: "Exiger un nonce émis par le serveur",
-      requireNonceHint:
-        "Oblige une connexion via fournisseur à présenter une valeur à usage unique émise par ce serveur pour ce navigateur, de sorte qu'un jeton volé émis pour le navigateur d'un autre soit refusé. À activer une fois seulement que l'application déployée demande ces valeurs ; avant cela une valeur générée par le navigateur est acceptée, ce qui ne prouve rien. Recommandé : activé.",
       title: "Fournisseurs externes",
       description:
         "La connexion avec un compte que la personne possède déjà ailleurs. Les ID client ici sont des identifiants publics ; les clés privées vivent sous Gestion des secrets. Le fournisseur doit AUSSI être activé dans sa fiche de l'annuaire pour que son bouton apparaisse.",

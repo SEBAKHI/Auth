@@ -22,28 +22,6 @@ public class ExternalAuthSettings
     /// per sign-in, so all three take effect without a restart.
     /// </summary>
     public ExternalAvatarImportSettings AvatarImport { get; set; } = new();
-
-    /// <summary>
-    /// Gets or sets whether a provider sign-in must present a nonce this server
-    /// issued to this browser. When false the older, weaker check still runs
-    /// (the value is compared to the token's claim only when one is sent).
-    /// </summary>
-    /// <remarks>
-    /// On by default: the shipped apps fetch their nonce from
-    /// <c>/auth/external-nonce</c> on every Google and Apple path, sign-in and
-    /// pending-deletion recovery alike. Turning it off is the rollback for a
-    /// client that cannot fetch the nonce — an older app sends a self-generated
-    /// value that no cookie backs, and this rejects it. Read per sign-in, so
-    /// either direction takes effect without a restart.
-    /// <para>
-    /// What it buys: a browser-generated nonce proves nothing, because the same
-    /// request supplies both the token and the value it is checked against — a
-    /// replayer simply reads the value out of the stolen token and sends it. A
-    /// server-issued one is bound by cookie to the browser it was issued to, so a
-    /// token minted for someone else's browser no longer matches.
-    /// </para>
-    /// </remarks>
-    public bool RequireNonce { get; set; } = true;
 }
 
 /// <summary>

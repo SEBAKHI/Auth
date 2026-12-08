@@ -1,7 +1,8 @@
+using System.Reflection;
 using Auth.Application.Configuration;
 using Auth.Application.Features.Authentication.Common;
-using Auth.Application.Interfaces;
 using Auth_API.Tests.Helpers;
+using Microsoft.Extensions.Logging;
 
 namespace Auth_API.Tests.Authentication;
 
@@ -19,18 +20,26 @@ namespace Auth_API.Tests.Authentication;
 /// </remarks>
 public class ExternalNonceGuardTests
 {
-    private static ExternalNonceGuard Guard(bool requireNonce)
-        => TestHelpers.CreateExternalNonceGuard(requireNonce);
+    private const string Address = "203.0.113.7";
+    private const string Agent = "Mozilla/5.0 (Test)";
+
+    private readonly CapturingLogger<ExternalNonceGuard> _logger = new();
+
+    private ExternalNonceGuard Guard() => TestHelpers.CreateExternalNonceGuard(logger: _logger);
 
     // The stand-in hasher in TestHelpers.
     private static string CookieFor(string nonce) => $"hash:{nonce}";
 
+    private static ExternalNonceAttempt Attempt(string? nonce, string? cookie, string? userAgent = Agent)
+        => new("google", nonce, cookie, Address, userAgent);
+
     [Fact]
-    public void Validate_MatchingPair_Succeeds()
+    public void Validate_MatchingPair_Succeeds_AndLogsNothing()
     {
-        var result = Guard(requireNonce: true).Validate("nonce-abc", CookieFor("nonce-abc"));
+        var result = Guard().Validate(Attempt("nonce-abc", CookieFor("nonce-abc")));
 
         result.IsError.Should().BeFalse();
+        _logger.Entries.Should().BeEmpty("an accepted nonce is the ordinary sign-in, not evidence of anything");
     }
 
     [Fact]
@@ -40,7 +49,7 @@ public class ExternalNonceGuardTests
         // the victim's browser, so its nonce is the victim's; the cookie in the
         // attacker's browser vouches for a different one. Sending either value
         // fails one of the two comparisons.
-        var result = Guard(requireNonce: true).Validate("victims-nonce", CookieFor("attackers-nonce"));
+        var result = Guard().Validate(Attempt("victims-nonce", CookieFor("attackers-nonce")));
 
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be("ExternalAuth.NonceRequired");
@@ -53,41 +62,62 @@ public class ExternalNonceGuardTests
     [InlineData("nonce-abc", "")]
     public void Validate_MissingEitherHalf_IsRejected(string? nonce, string? cookie)
     {
-        // One half alone proves nothing, so neither is optional once enforcement
-        // is on. A caller who simply omits the cookie must not be waved through.
-        var result = Guard(requireNonce: true).Validate(nonce, cookie);
+        // One half alone proves nothing, so neither is optional. A caller who
+        // simply omits the cookie must not be waved through.
+        var result = Guard().Validate(Attempt(nonce, cookie));
 
         result.IsError.Should().BeTrue();
     }
 
-    [Fact]
-    public void Validate_WhenEnforcementOff_AcceptsAnything()
+    /// <summary>
+    /// S10 T-1: every refusal writes ONE Warning, from the guard, naming why and from
+    /// where, so a replay attempt can be told apart from a broken client. The address
+    /// and agent are in the rendered message, because the log file writes that alone.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "hash:anything", "MissingNonce")]
+    [InlineData("nonce-abc", null, "MissingCookie")]
+    [InlineData("victims-nonce", "hash:attackers-nonce", "Mismatch")]
+    public void Validate_Failure_LogsOneWarningWithReasonAddressAndAgent(string? nonce, string? cookie, string reason)
     {
-        // The rollback position. An older app sends a self-generated value backed
-        // by no cookie, and that must still sign in while the switch is off.
-        var guard = Guard(requireNonce: false);
+        var result = Guard().Validate(Attempt(nonce, cookie));
 
-        guard.Validate(null, null).IsError.Should().BeFalse();
-        guard.Validate("locally-invented", null).IsError.Should().BeFalse();
-        guard.Validate("mismatched", CookieFor("other")).IsError.Should().BeFalse();
+        result.FirstError.Code.Should().Be("ExternalAuth.NonceRequired");
+        _logger.Entries.Should().ContainSingle();
+        var entry = _logger.Entries[0];
+        entry.Level.Should().Be(LogLevel.Warning);
+        entry.Message.Should().Contain("provider google")
+            .And.Contain($"reason {reason}")
+            .And.Contain($"client {Address}")
+            .And.Contain($"agent {Agent}");
+    }
+
+    [Fact]
+    public void Validate_Failure_NeverLogsTheNonceOrTheCookie()
+    {
+        Guard().Validate(Attempt("secret-nonce-value", "hash:other-secret"));
+
+        var entry = _logger.Entries.Should().ContainSingle().Subject;
+        entry.Message.Should().NotContain("secret-nonce-value").And.NotContain("other-secret");
+        entry.Values.Should().NotContain(value => value.Contains("secret"));
     }
 
     /// <summary>
-    /// OI-78: enforcement is the shipped default, so a fresh deployment with no
-    /// override refuses a browser-generated nonce. The guard runs before the
-    /// provider is consulted, for Google and Apple alike, on sign-in and on
-    /// pending-deletion recovery.
+    /// The user agent is whatever the caller sends. A line break in it would write a
+    /// second, forged line into the log file; a megabyte of it would flood the file.
     /// </summary>
     [Fact]
-    public void Validate_WithShippedDefaults_RefusesAnUnissuedNonce_AndAcceptsAnIssuedOne()
+    public void Validate_UserAgentWithLineBreak_IsCutAndCleaned()
     {
-        var keyService = new FakeCredentialHasher();
-        keyService.MapAll(value => $"hash:{value}");
-        var guard = new ExternalNonceGuard(keyService, TestHelpers.CreateOptions(new ExternalAuthSettings()));
+        var forged = "Agent/1.0\r\n[WRN] Forged line\u2028and more\u0000" + new string('x', 500);
 
-        guard.Validate(null, null).IsError.Should().BeTrue("no nonce at all");
-        guard.Validate("locally-invented", null).IsError.Should().BeTrue("a browser-generated nonce no cookie backs");
-        guard.Validate("nonce-abc", CookieFor("nonce-abc")).IsError.Should().BeFalse("the server-issued nonce");
+        Guard().Validate(Attempt(null, null, forged));
+
+        var entry = _logger.Entries.Should().ContainSingle().Subject;
+        entry.Message.Should().NotContainAny("\r", "\n", "\u2028", "\u0000");
+        entry.Message.Should().Contain("agent Agent/1.0  [WRN] Forged line and more ");
+        var logged = entry.Message[(entry.Message.IndexOf("agent ", StringComparison.Ordinal) + "agent ".Length)..^1];
+        logged.Length.Should().Be(ExternalNonceGuard.MaxLoggedUserAgentLength);
     }
 
     [Fact]
@@ -95,13 +125,40 @@ public class ExternalNonceGuardTests
     {
         // Absent, mismatched and never-issued all answer identically, so probing
         // cannot distinguish "this browser holds no cookie" from "that nonce is
-        // not the one it holds".
-        var guard = Guard(requireNonce: true);
+        // not the one it holds". Only the log says which.
+        var guard = Guard();
 
-        var missing = guard.Validate(null, null);
-        var mismatched = guard.Validate("nonce-abc", CookieFor("different"));
+        var missing = guard.Validate(Attempt(null, null));
+        var noCookie = guard.Validate(Attempt("nonce-abc", null));
+        var mismatched = guard.Validate(Attempt("nonce-abc", CookieFor("different")));
 
-        missing.FirstError.Code.Should().Be(mismatched.FirstError.Code);
-        missing.FirstError.Description.Should().Be(mismatched.FirstError.Description);
+        missing.FirstError.Should().Be(mismatched.FirstError);
+        noCookie.FirstError.Should().Be(mismatched.FirstError);
+    }
+
+    /// <summary>
+    /// S10 T-10: no setting can turn the guard off. A switch one console click flips
+    /// would reopen the replay for every account at once; the guard reads nothing
+    /// from configuration, and the settings class has no such member.
+    /// </summary>
+    [Fact]
+    public void ExternalNonceGuard_HasNoSettingsDependency()
+    {
+        var constructorParameters = typeof(ExternalNonceGuard)
+            .GetConstructors()
+            .SelectMany(constructor => constructor.GetParameters())
+            .Select(parameter => parameter.ParameterType)
+            .ToList();
+        constructorParameters.Should().NotBeEmpty("the reflection must have found the constructor");
+        constructorParameters.Should().NotContain(type =>
+            type.IsGenericType && type.GetGenericArguments().Contains(typeof(ExternalAuthSettings)));
+
+        typeof(ExternalNonceGuard)
+            .GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Select(field => field.FieldType)
+            .Should().NotContain(type =>
+                type.IsGenericType && type.GetGenericArguments().Contains(typeof(ExternalAuthSettings)));
+
+        typeof(ExternalAuthSettings).GetMember("RequireNonce").Should().BeEmpty();
     }
 }

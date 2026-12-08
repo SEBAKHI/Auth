@@ -496,12 +496,9 @@ public static class SystemSettingsRegistry
                 // needs a restart.
                 new SettingFieldDefinition("AvatarImport:Enabled", SettingKind.Bool, DefaultValue: true),
                 new SettingFieldDefinition("AvatarImport:TimeoutMs", SettingKind.Int, Min: 500, Max: 30000, DefaultValue: 3000),
-                new SettingFieldDefinition("AvatarImport:MaxBytes", SettingKind.Int, Min: 65536, Max: 4194304, DefaultValue: 2097152),
-                // Browser-bound nonces. On by default: the shipped apps fetch
-                // their nonce from /auth/external-nonce, and turning it off is the
-                // rollback for a client that cannot. Read per sign-in, so either
-                // direction takes effect without a restart.
-                new SettingFieldDefinition("RequireNonce", SettingKind.Bool, DefaultValue: true)
+                new SettingFieldDefinition("AvatarImport:MaxBytes", SettingKind.Int, Min: 65536, Max: 4194304, DefaultValue: 2097152)
+                // No nonce field: the browser-bound nonce is always required (S10), and an
+                // override a database still holds for the removed RequireNonce is ignored.
             ]),
 
         new SettingSectionDefinition(

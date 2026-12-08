@@ -41,6 +41,19 @@ public static class ExternalNonceCookie
             : null;
     }
 
+    /// <summary>
+    /// Expires the cookie once a sign-in or a recovery has succeeded (a session, or a
+    /// two-step challenge), so a spent nonce does not stay usable for the rest of its
+    /// ten minutes. Never on an error: the pending-deletion and two-step answers send
+    /// the person back with the same token and nonce, which still need it.
+    /// </summary>
+    public static void Clear(HttpResponse response)
+    {
+        // The same Path, Secure, SameSite and HttpOnly as Apply: a deletion that names
+        // another path or flag expires a different cookie and leaves this one alive.
+        response.Cookies.Delete(Name, BuildOptions());
+    }
+
     private static CookieOptions BuildOptions()
     {
         // Lax, like the other two: the provider sign-in posts from our own origin,

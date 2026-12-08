@@ -22,7 +22,7 @@ vi.mock("@authsystem/auth/auth-context", () => ({
 }))
 
 vi.mock("./request-nonce", () => ({
-  requestExternalNonce: async () => "server-nonce",
+  requestExternalNonce: async () => ({ nonce: "server-nonce" }),
 }))
 
 import { ExternalProviders } from "./external-providers"

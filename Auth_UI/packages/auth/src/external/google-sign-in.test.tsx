@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { webcrypto } from "node:crypto"
 import { MemoryRouter } from "react-router-dom"
@@ -42,13 +42,15 @@ vi.mock("./use-external-providers", async (importActual) => {
   }
 })
 
-const requestExternalNonce = vi.fn<() => Promise<string>>()
+const requestExternalNonce = vi.fn<() => Promise<ExternalNonceResult>>()
 vi.mock("./request-nonce", () => ({
   requestExternalNonce: () => requestExternalNonce(),
 }))
 
 import { ExternalProviders } from "./external-providers"
 import { GOOGLE_CHANNEL } from "./google-code-flow"
+import { resetNonceRefusals } from "./nonce-refusals"
+import type { ExternalNonceResult } from "./request-nonce"
 
 /**
  * S02 PR D: the "Continue with Google" button and its code flow, with the popup, the channel,
@@ -131,7 +133,8 @@ beforeEach(() => {
   providers.googleExpected = true
   popup = newPopup()
   open = vi.spyOn(window, "open").mockImplementation(() => popup as unknown as Window)
-  requestExternalNonce.mockReset().mockResolvedValue("server-nonce")
+  requestExternalNonce.mockReset().mockResolvedValue({ nonce: "server-nonce" })
+  resetNonceRefusals()
   fetchProviders.mockReset().mockResolvedValue(LIVE_GOOGLE)
   post.mockReset().mockResolvedValue({ data: { idToken: "the-id-token" }, response: new Response("{}") })
   loginExternal.mockReset().mockResolvedValue({ status: "success" })
@@ -287,8 +290,8 @@ describe("the Google button", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }))
 
     expect(screen.getByRole("alert")).toHaveTextContent("Your browser blocked the Google sign-in window")
-    // Only the nonce the page asked for on load: the click asked for nothing more.
-    expect(requestExternalNonce).toHaveBeenCalledTimes(1)
+    // No window, no attempt: no nonce was asked for, on load or in the click.
+    expect(requestExternalNonce).not.toHaveBeenCalled()
     expect(fetchProviders).not.toHaveBeenCalled()
   })
 
@@ -304,13 +307,13 @@ describe("the Google button", () => {
   })
 
   it("ends quietly when the person closes the blank window before it reaches Google", async () => {
-    let resolveNonce!: (nonce: string) => void
-    requestExternalNonce.mockImplementation(() => new Promise<string>((resolve) => (resolveNonce = resolve)))
+    let resolveNonce!: (nonce: ExternalNonceResult) => void
+    requestExternalNonce.mockImplementation(() => new Promise<ExternalNonceResult>((resolve) => (resolveNonce = resolve)))
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }))
     popup.closed = true
-    await act(async () => resolveNonce("server-nonce"))
+    await act(async () => resolveNonce({ nonce: "server-nonce" }))
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Continue with Google" })).toBeEnabled())
     expect(popup.location.replace).not.toHaveBeenCalled()
@@ -381,5 +384,74 @@ describe("the Google button", () => {
     expect(button).toHaveAttribute("aria-busy", "true")
     await act(async () => finish({ data: { idToken: "the-id-token" }, response: new Response("{}") }))
     await waitFor(() => expect(screen.getByRole("button", { name: /Continue with Google/ })).toBeEnabled())
+  })
+})
+
+/**
+ * S10: the nonce is asked for in the click (OI-82), never sent to Google when the API cannot
+ * hand one out (T-4), and a refusal that keeps coming back is explained (T-5).
+ *
+ * Deliberate breaks, each verified red: the nonce fetched when the page opens; the popup sent
+ * to Google with no nonce when none could be had; the refusal counter dropped (every refusal a
+ * toast, no advice).
+ */
+describe("the Google button and the server's nonce", () => {
+  const refusal = { status: 400, code: "ExternalAuth.NonceRequired", detail: "The sign-in could not be verified. Please try again." }
+
+  async function signInThrough() {
+    const url = await clickAndReachGoogle()
+    await act(async () => {
+      FakeChannel.emit({ type: "google-code", state: url.searchParams.get("state"), code: "4/0Ab" })
+    })
+  }
+
+  it("asks for the nonce in the click, once per click, never when the page opens", async () => {
+    renderSection()
+    expect(requestExternalNonce).not.toHaveBeenCalled()
+
+    await clickAndReachGoogle()
+
+    expect(requestExternalNonce).toHaveBeenCalledTimes(1)
+  })
+
+  it("closes the popup and says so when the API hands out no nonce, and Retry starts again", async () => {
+    requestExternalNonce.mockResolvedValueOnce({ unavailable: true })
+    renderSection()
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }))
+
+    const notice = await screen.findByTestId("external-nonce-unavailable")
+    expect(notice).toHaveTextContent("Sign-in with Google is unavailable right now")
+    expect(popup.close).toHaveBeenCalledTimes(1)
+    expect(popup.location.replace).not.toHaveBeenCalled()
+
+    popup = newPopup()
+    fireEvent.click(within(notice).getByRole("button", { name: "Retry" }))
+
+    await waitFor(() => expect(popup.location.replace).toHaveBeenCalledTimes(1))
+    expect(new URL(popup.location.replace.mock.calls[0][0] as string).searchParams.get("nonce")).toBe("server-nonce")
+    expect(screen.queryByTestId("external-nonce-unavailable")).not.toBeInTheDocument()
+  })
+
+  it("answers a first refusal with the server's sentence, a second with the cookie advice, and a success clears it", async () => {
+    loginExternal.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal)
+    renderSection()
+
+    await signInThrough()
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(refusal.detail))
+    expect(screen.queryByTestId("external-nonce-cookie-blocked")).not.toBeInTheDocument()
+
+    popup.closed = true
+    popup = newPopup()
+    await signInThrough()
+    const advice = await screen.findByTestId("external-nonce-cookie-blocked")
+    expect(advice).toHaveTextContent("this browser is not keeping this site's sign-in cookie")
+    expect(toast.error, "the advice replaces a second identical toast").toHaveBeenCalledTimes(1)
+
+    popup.closed = true
+    popup = newPopup()
+    await signInThrough()
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(screen.queryByTestId("external-nonce-cookie-blocked")).not.toBeInTheDocument()
   })
 })

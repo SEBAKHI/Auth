@@ -459,7 +459,7 @@ public class RecoverAccountCommandHandlerTests
             .ReturnsAsync(new TwoFactorSnapshot(user.Id, ProtectedSecret, "[]", true, failedAttempts: 100, lockedUntil: null));
         var provider = new Mock<IExternalAuthProvider>();
         provider
-            .Setup(p => p.ValidateTokenAsync("id-token", null, It.IsAny<CancellationToken>()))
+            .Setup(p => p.ValidateTokenAsync("id-token", TestHelpers.IssuedExternalNonce, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ExternalUserInfo("provider-user", "test@example.com", "Test", "User", "Test User", null, true));
         var providers = new Mock<IExternalAuthProviderFactory>();
         providers.Setup(p => p.GetProvider("google")).Returns(provider.Object);
@@ -472,7 +472,9 @@ public class RecoverAccountCommandHandlerTests
             _recoverer, TestHelpers.CreateExternalNonceGuard());
 
         var result = await external.Handle(
-            new RecoverAccountExternalCommand("google", "id-token", null, "123456", "203.0.113.7", "Agent/1.0"),
+            new RecoverAccountExternalCommand(
+                "google", "id-token", TestHelpers.IssuedExternalNonce, "123456", "203.0.113.7", "Agent/1.0",
+                NonceCookie: TestHelpers.IssuedExternalNonceCookie),
             CancellationToken.None);
 
         result.FirstError.Code.Should().Be(TwoFactorErrors.LockedAdminResetRequired.Code);

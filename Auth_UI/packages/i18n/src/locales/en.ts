@@ -455,6 +455,10 @@ export const en = {
     continueWithGoogle: "Continue with Google",
     googlePopupBlocked:
       "Your browser blocked the Google sign-in window. Allow pop-ups for this site, then try again.",
+    externalNonceUnavailable:
+      "Sign-in with {{provider}} is unavailable right now: this site could not prepare it. Try again in a minute, or use your email address on this page.",
+    externalNonceCookieBlocked:
+      "Signing in with Google or Apple keeps failing because this browser is not keeping this site's sign-in cookie. Allow cookies for this site and try again, or use your email address on this page instead.",
     privacyPolicy: "Privacy policy",
     policyUpdatedNotice: "Our privacy policy has been updated.",
     policyUpdatedView: "View the policy",
@@ -3026,9 +3030,6 @@ export const en = {
       turnstileSecret: "Turnstile secret",
     },
     externalAuth: {
-      requireNonce: "Require a server-issued nonce",
-      requireNonceHint:
-        "Makes a provider sign-in present a one-time value this server issued to that browser, so a stolen provider token minted for someone else's browser is refused. Turn it on only once the deployed app is fetching nonces; until then a browser-generated value is accepted, which proves nothing. Recommended: on.",
       title: "External provider sign-in",
       description:
         "Signing in with an account people already hold elsewhere. The client IDs here are public identifiers; private keys live under Secret management. A provider must ALSO be enabled in its directory row for its button to appear.",

@@ -81,8 +81,9 @@ public class ExternalLoginTokenStorageTests
     private static ExternalLoginCommand CreateCommand(string? authorizationCode) => new(
         Provider: "apple",
         IdToken: "valid-id-token",
-        Nonce: null,
-        AuthorizationCode: authorizationCode);
+        Nonce: TestHelpers.IssuedExternalNonce,
+        AuthorizationCode: authorizationCode,
+        NonceCookie: TestHelpers.IssuedExternalNonceCookie);
 
     [Fact]
     public async Task Handle_SuccessfulExchange_StoresTheTokenEncryptedUnderTheUsersDek()

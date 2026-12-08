@@ -448,6 +448,10 @@ export const tr: TranslationResources = {
     continueWithGoogle: "Google ile devam et",
     googlePopupBlocked:
       "Tarayıcınız Google ile oturum açma penceresini engelledi. Bu site için açılır pencerelere izin verin ve tekrar deneyin.",
+    externalNonceUnavailable:
+      "{{provider}} ile oturum açma şu anda kullanılamıyor: bu site oturum açmayı hazırlayamadı. Bir dakika sonra yeniden deneyin veya bu sayfada e-posta adresinizi kullanın.",
+    externalNonceCookieBlocked:
+      "Google veya Apple ile oturum açma başarısız olmaya devam ediyor, çünkü bu tarayıcı bu sitenin oturum açma çerezini saklamıyor. Bu site için çerezlere izin verip yeniden deneyin veya bunun yerine bu sayfada e-posta adresinizi kullanın.",
     privacyPolicy: "Gizlilik politikası",
     policyUpdatedNotice: "Gizlilik politikamız güncellendi.",
     policyUpdatedView: "Politikayı görüntüle",
@@ -3012,9 +3016,6 @@ export const tr: TranslationResources = {
       turnstileSecret: "Turnstile gizli anahtarı",
     },
     externalAuth: {
-      requireNonce: "Sunucunun verdiği nonce zorunlu olsun",
-      requireNonceHint:
-        "Sağlayıcı ile girişin, bu sunucunun o tarayıcıya verdiği tek kullanımlık bir değeri sunmasını zorunlu kılar; böylece başkasının tarayıcısı için üretilmiş çalıntı bir sağlayıcı jetonu reddedilir. Yalnızca dağıtılmış uygulama bu değerleri almaya başladıktan sonra açın; o zamana kadar tarayıcının ürettiği bir değer kabul edilir ve bu hiçbir şey kanıtlamaz. Önerilen: açık.",
       title: "Harici sağlayıcı girişi",
       description:
         "İnsanların başka bir yerde zaten sahip olduğu bir hesapla oturum açma. Buradaki istemci kimlikleri genel tanımlayıcılardır; özel anahtarlar Gizli anahtar yönetimi altında durur. Düğmesinin görünmesi için sağlayıcının AYRICA kendi dizin satırında da etkinleştirilmesi gerekir.",
