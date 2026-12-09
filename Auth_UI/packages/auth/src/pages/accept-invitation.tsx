@@ -582,6 +582,8 @@ function RegisterAndJoin({
               control={form.control}
               name="password"
               label={t("auth.password")}
+              generate
+              confirmName="confirmPassword"
             />
             <FormField
               control={form.control}

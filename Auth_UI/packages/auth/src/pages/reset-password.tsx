@@ -112,6 +112,8 @@ export function ResetPasswordPage() {
               name="newPassword"
               label={t("auth.newPassword")}
               autoFocus
+              generate
+              confirmName="confirmNewPassword"
             />
             <FormField
               control={form.control}

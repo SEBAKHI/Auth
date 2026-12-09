@@ -250,6 +250,12 @@ public class User : AggregateRoot
     /// that signs up without a password (OI-215, <c>Registration:PasswordAtSignUp</c>
     /// off): it signs in with a code emailed to its address. The names may be empty
     /// when the sign-up did not ask for them.
+    /// <para>
+    /// <paramref name="mustChangePassword"/> is for a password someone other than the
+    /// owner chose, an administrator creating the account: the owner replaces it at the
+    /// first sign-in. It holds only with a password, since there is nothing to replace
+    /// without one.
+    /// </para>
     /// </summary>
     public static User Create(
         string email,
@@ -260,7 +266,8 @@ public class User : AggregateRoot
         string? phoneNumber = null,
         string preferredLanguage = "en",
         string timeZone = "UTC",
-        string theme = "system")
+        string theme = "system",
+        bool mustChangePassword = false)
     {
         var emailVo = Email.From(email.ToLowerInvariant());
         var user = new User
@@ -277,7 +284,7 @@ public class User : AggregateRoot
             PhoneConfirmed = false,
             TwoFactorEnabled = false,
             FailedLoginAttempts = 0,
-            MustChangePassword = false,
+            MustChangePassword = mustChangePassword && passwordHash is not null,
             PreferredLanguage = preferredLanguage,
             TimeZone = timeZone,
             Theme = theme,

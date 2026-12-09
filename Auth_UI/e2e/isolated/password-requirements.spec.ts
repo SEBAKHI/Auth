@@ -56,8 +56,11 @@ test("a new password shows its rules live and every server refusal at once", asy
     '[data-slot="password-requirement"][data-met="true"]'
   )
 
-  // The mocked policy enables all five rules; nothing is met before typing.
+  // The mocked policy enables all five rules. The dialog opens with a
+  // generated password that meets them; cleared, nothing is met.
   await expect(rules).toHaveCount(5)
+  await expect(metRules).toHaveCount(5)
+  await password.fill("")
   await expect(metRules).toHaveCount(0)
   await expect(
     dialog.getByRole("list", { name: "Password requirements" })

@@ -155,6 +155,47 @@ public class CreateUserCommandHandlerTests
             Times.Never());
     }
 
+    /// <summary>
+    /// An administrator's password is replaced by its owner at the first sign-in when
+    /// the console asks for it; the flag reaches the stored row and the response alike,
+    /// and an omitted flag leaves the account as every account was before it existed.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_RequirePasswordChange_IsStoredAndReturned(bool requireChange)
+    {
+        // Arrange
+        var command = CreateCommand() with { RequirePasswordChange = requireChange };
+        User? stored = null;
+        _userRepositoryMock
+            .Setup(r => r.ExistsByEmailAsync(command.Email, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _userRepositoryMock
+            .Setup(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
+            .Callback<User, CancellationToken>((user, _) => stored = user)
+            .ReturnsAsync((User user, CancellationToken _) => user);
+        _passwordHasherMock.Setup(h => h.HashPassword(command.Password)).Returns("hashed");
+        _permissionRepositoryMock
+            .Setup(r => r.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<string>());
+
+        // Act
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.IsError.Should().BeFalse();
+        stored.Should().NotBeNull();
+        stored!.MustChangePassword.Should().Be(requireChange);
+        result.Value.MustChangePassword.Should().Be(requireChange);
+    }
+
+    [Fact]
+    public void Command_OmittedRequirePasswordChange_IsFalse()
+    {
+        CreateCommand().RequirePasswordChange.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Handle_ValidData_DispatchesDomainEvents()
     {

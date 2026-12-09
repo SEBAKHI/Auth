@@ -1,8 +1,16 @@
-import { Eye, EyeOff } from "lucide-react"
+import { Check, Copy, Eye, EyeOff, WandSparkles } from "lucide-react"
 import * as React from "react"
-import type { Control, FieldPath, FieldValues } from "react-hook-form"
+import {
+  useFormContext,
+  type Control,
+  type FieldPath,
+  type FieldValues,
+  type PathValue,
+} from "react-hook-form"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
+import { generatePassword } from "@authsystem/api/password-generator"
 import {
   evaluatePassword,
   usePasswordPolicy,
@@ -31,6 +39,18 @@ interface PasswordFieldProps<
   label: string
   autoFocus?: boolean
   className?: string
+  /**
+   * Offers a button that fills the field with a random password, shown at
+   * once, and a button that copies it.
+   */
+  generate?: boolean
+  /**
+   * The form's confirmation field, filled with the same generated password:
+   * nobody should have to retype twenty random characters.
+   */
+  confirmName?: FieldPath<TFieldValues>
+  /** Starts with the value shown, for a password filled in before anyone typed. */
+  defaultVisible?: boolean
 }
 
 /**
@@ -53,6 +73,11 @@ interface PasswordFieldProps<
  * stays associated with the input rather than the button. It is a plain
  * action button whose name says what a press will do; no aria-pressed, which
  * beside a changing name announces the opposite of the visible state.
+ *
+ * With `generate`, two more actions join it: one fills the field with a random
+ * password (`generatePassword`) and shows it, since nobody can check or keep a
+ * password they cannot see; the other copies it. The server judges a
+ * generated password exactly as a typed one.
  */
 export function PasswordField<
   TFieldValues extends FieldValues,
@@ -63,10 +88,41 @@ export function PasswordField<
   label,
   autoFocus,
   className,
+  generate = false,
+  confirmName,
+  defaultVisible = false,
 }: PasswordFieldProps<TFieldValues, TName>) {
   const { t } = useTranslation()
   const { policy } = usePasswordPolicy()
-  const [visible, setVisible] = React.useState(false)
+  const form = useFormContext<TFieldValues>()
+  const [visible, setVisible] = React.useState(defaultVisible)
+  const [copied, setCopied] = React.useState(false)
+
+  const fill = (onChange: (value: string) => void) => {
+    const password = generatePassword(policy)
+    onChange(password)
+    if (confirmName) {
+      form.setValue(
+        confirmName,
+        password as PathValue<TFieldValues, FieldPath<TFieldValues>>,
+        { shouldDirty: true, shouldValidate: form.formState.isSubmitted }
+      )
+    }
+    setVisible(true)
+  }
+
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+      toast.success(t("common.copied"))
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // No clipboard (an insecure origin, a frame without the permission):
+      // the password is on screen, so the person can still select it.
+      toast.error(t("auth.copyPasswordFailed"))
+    }
+  }
 
   return (
     <FormField
@@ -85,6 +141,11 @@ export function PasswordField<
                   // focus ring is keyed on this one. Without it the field has
                   // no visible keyboard focus.
                   data-slot="input-group-control"
+                  // A shown password is read character by character, often
+                  // aloud: in a right-to-left page a symbol at either end
+                  // would swap sides ("&Abc23?" reads "?Abc23&"), so the
+                  // control is left-to-right, like the email beside it.
+                  dir="ltr"
                   type={visible ? "text" : "password"}
                   autoComplete="new-password"
                   autoFocus={autoFocus}
@@ -93,6 +154,30 @@ export function PasswordField<
                 />
               </FormControl>
               <InputGroupAddon align="inline-end">
+                {generate ? (
+                  // Secondary, not the addon's ghost: a word, unlike an icon,
+                  // must meet text contrast, and the ghost inherits the
+                  // addon's muted colour (4.23:1 on the field).
+                  // The name says what is generated beside "Copy password",
+                  // and keeps the visible word in it (WCAG 2.5.3).
+                  <InputGroupButton
+                    variant="secondary"
+                    aria-label={t("auth.generatePasswordLabel")}
+                    onClick={() => fill(field.onChange)}
+                  >
+                    <WandSparkles data-icon="inline-start" />
+                    {t("auth.generatePassword")}
+                  </InputGroupButton>
+                ) : null}
+                {generate && value.length > 0 ? (
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label={t("auth.copyPassword")}
+                    onClick={() => void copy(value)}
+                  >
+                    {copied ? <Check /> : <Copy />}
+                  </InputGroupButton>
+                ) : null}
                 <InputGroupButton
                   size="icon-xs"
                   aria-label={

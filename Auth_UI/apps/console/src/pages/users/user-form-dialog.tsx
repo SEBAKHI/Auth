@@ -9,11 +9,15 @@ import { z } from "zod"
 
 import { Alert, AlertDescription, AlertTitle } from "@authsystem/ui/alert"
 import { Button } from "@authsystem/ui/button"
+import { Checkbox } from "@authsystem/ui/checkbox"
 import { FormDialog } from "@authsystem/ui/common/form-dialog"
 import { LanguageSelect } from "@authsystem/ui/common/language-select"
+import { SecretRevealDialog } from "@authsystem/ui/common/secret-reveal-dialog"
 import { TimeZoneSelect } from "@authsystem/ui/common/timezone-select"
+import { FieldContent } from "@authsystem/ui/field"
 import {
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -27,6 +31,7 @@ import {
   getFieldErrors,
   type ApiErrorFeedback,
 } from "@authsystem/api/errors"
+import { generatePassword } from "@authsystem/api/password-generator"
 import { usePasswordPolicy } from "@authsystem/api/password-policy"
 import type { Schemas } from "@authsystem/api/types"
 import { PasswordField } from "@authsystem/auth/password-field"
@@ -41,14 +46,61 @@ function emptyToNull(value: string | undefined): string | null {
   return value && value.trim().length > 0 ? value : null
 }
 
-export function UserFormDialog({
+interface CreatedAccount {
+  email: string
+  password: string
+  /**
+   * The change at first sign-in was asked for and the response does not
+   * report it: an API from before `requirePasswordChange` skips the member.
+   */
+  changeNotRecorded: boolean
+}
+
+export function UserFormDialog(props: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  user?: Schemas["UserDto"]
+}) {
+  const { t } = useTranslation()
+  // The password of the account just created, shown once and then dropped.
+  // It lives here, outside the form, so closing the form cannot lose it.
+  const [created, setCreated] = React.useState<CreatedAccount | null>(null)
+
+  return (
+    <>
+      <UserForm {...props} onCreated={setCreated} />
+      {created ? (
+        <SecretRevealDialog
+          open
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setCreated(null)
+          }}
+          title={t("users.created")}
+          description={[
+            t("users.createdPasswordDescription", { email: created.email }),
+            created.changeNotRecorded
+              ? t("users.passwordChangeNotRecorded")
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          value={created.password}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function UserForm({
   open,
   onOpenChange,
   user,
+  onCreated,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   user?: Schemas["UserDto"]
+  onCreated: (account: CreatedAccount) => void
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -69,6 +121,7 @@ export function UserFormDialog({
           phoneNumber: z.string().optional(),
           preferredLanguage: z.string().optional(),
           timeZone: z.string().optional(),
+          requirePasswordChange: z.boolean(),
         })
         .superRefine((values, ctx) => {
           if (!isEdit) {
@@ -114,23 +167,40 @@ export function UserFormDialog({
       phoneNumber: "",
       preferredLanguage: "",
       timeZone: "",
+      requirePasswordChange: true,
     },
   })
   const [formFailure, setFormFailure] = React.useState<FormFailure | null>(null)
 
-  // Reset the form when opening for a different record.
+  // Reset the form when opening for a different record. A new account starts
+  // with a generated password, so the easy path is one NIST SP 800-63B-4
+  // §3.1.1.1 accepts (a password the owner chooses, or one assigned at
+  // random); the administrator can still replace it. The policy is not read
+  // here: its arrival must not reset what was typed. The effect below fits
+  // the prefill to it.
   React.useEffect(() => {
     if (!open) return
     form.reset({
       email: user?.email ?? "",
-      password: "",
+      password: user ? "" : generatePassword(),
       firstName: user?.firstName ?? "",
       lastName: user?.lastName ?? "",
       phoneNumber: user?.phoneNumber ?? "",
       preferredLanguage: user?.preferredLanguage ?? "",
       timeZone: user?.timeZone ?? "",
+      requirePasswordChange: true,
     })
   }, [open, user, form])
+
+  // A minimum above the generator's twenty, known at opening or arriving
+  // after it, lengthens a prefill nobody has touched; a typed password is
+  // left alone.
+  React.useEffect(() => {
+    if (!open || user || !policy) return
+    if (form.getFieldState("password").isDirty) return
+    if ((form.getValues("password") ?? "").length >= policy.minimumLength) return
+    form.setValue("password", generatePassword(policy))
+  }, [open, user, policy, form])
 
   const mutation = useMutation({
     mutationFn: async (values: Values) => {
@@ -148,7 +218,7 @@ export function UserFormDialog({
         if (error) throw error
         return
       }
-      const { error } = await api.POST("/api/v1/Users", {
+      const { data, error } = await api.POST("/api/v1/Users", {
         body: {
           email: values.email ?? "",
           password: values.password ?? "",
@@ -157,15 +227,36 @@ export function UserFormDialog({
           phoneNumber: emptyToNull(values.phoneNumber),
           preferredLanguage: emptyToNull(values.preferredLanguage),
           timeZone: emptyToNull(values.timeZone),
+          requirePasswordChange: values.requirePasswordChange,
         },
       })
       if (error) throw error
+      return data
     },
-    onSuccess: () => {
+    // Gone from the mutation cache as soon as nothing observes it: its
+    // variables hold the new account's password (see onSuccess).
+    gcTime: 0,
+    onSuccess: (data, values) => {
       void queryClient.invalidateQueries({ queryKey: ["users"] })
-      toast.success(isEdit ? t("users.updated") : t("users.created"))
       setFormFailure(null)
       onOpenChange(false)
+      if (isEdit) {
+        toast.success(t("users.updated"))
+        return
+      }
+      // The administrator hands this password over, generated or typed, so
+      // it is shown once; its dialog's title says the account was created.
+      // An API older than requirePasswordChange skips the member and answers
+      // false: the box was ticked and nothing was recorded, so say so.
+      onCreated({
+        email: values.email ?? "",
+        password: values.password ?? "",
+        changeNotRecorded:
+          values.requirePasswordChange && data?.mustChangePassword !== true,
+      })
+      // "Shown once": from here the reveal dialog holds the only copy.
+      form.setValue("password", "")
+      mutation.reset()
     },
     onError: (error, values) => {
       // A refused password is a domain rule, not a field name, so
@@ -282,6 +373,32 @@ export function UserFormDialog({
               control={form.control}
               name="password"
               label={t("users.password")}
+              generate
+              defaultVisible
+            />
+            <FormField
+              control={form.control}
+              name="requirePasswordChange"
+              render={({ field }) => (
+                <FormItem orientation="horizontal" className="sm:col-span-2">
+                  <FormControl>
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={(checked) =>
+                        field.onChange(checked === true)
+                      }
+                    />
+                  </FormControl>
+                  <FieldContent>
+                    <FormLabel className="font-normal">
+                      {t("users.requirePasswordChange")}
+                    </FormLabel>
+                    <FormDescription>
+                      {t("users.requirePasswordChangeHint")}
+                    </FormDescription>
+                  </FieldContent>
+                </FormItem>
+              )}
             />
           </>
         ) : null}
