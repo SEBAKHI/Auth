@@ -29,26 +29,26 @@ import { fulfillJson, installAuthenticatedApi } from "./mock-authenticated-api"
  *                                            packages/ui/src/common/app-shell.tsx:198
  *   available to the page column      2256   2560 − 256 − 48
  *   page column                       1152   min(2256, 1152) — max-w-(--content-measure), 72rem
- *   section nav                        224   `lg:w-56`, system-settings-page.tsx:33
+ *   section nav                        320   `lg:w-80`, system-settings-page.tsx:35
  *                                            (border-box, so its `lg:pe-2` is inside it)
  *   column gap                          24   `gap-6`, system-settings-page.tsx:129
  *   pane padding, both sides            16   `lg:p-2`, system-settings-page.tsx:143
- *   CARD                               888   1152 − 224 − 24 − 16
+ *   CARD                               792   1152 − 320 − 24 − 16
  *   CardContent padding, both sides     48   `px-(--card-spacing)`, `--card-spacing: --spacing(6)`,
  *                                            packages/ui/src/card.tsx:16,73
- *   ROW CONTENT BOX                    840   888 − 48. `ROW.card`'s `-mx-3
+ *   ROW CONTENT BOX                    744   792 − 48. `ROW.card`'s `-mx-3
  *                                            w-[calc(100%+1.5rem)] px-3` cancels exactly:
- *                                            (840 + 24) − 24
+ *                                            (744 + 24) − 24
  *   Field gap                           12   `gap-3`, packages/ui/src/field.tsx:54
  *   hint block cap                     672   `max-w-2xl` = 42rem, setting-field.tsx:118
  *   Switch                              44   `data-[size=default]:w-11`,
  *                                            packages/ui/src/switch.tsx:20
- *   SWITCH ROW FREE SPACE              112   840 − 672 − 12 − 44; `justify-between` puts
+ *   SWITCH ROW FREE SPACE               16   744 − 672 − 12 − 44; `justify-between` puts
  *                                            all of it between the two children
- *   HINT-END → SWITCH-START            124   12 + 112
+ *   HINT-END → SWITCH-START             28   12 + 16
  *   int control                        160   CONTROL.int = `w-40`, setting-field.tsx:129
- *   INT ROW HINT BLOCK                 668   840 − 12 − 160; `flex-1` under its 672 cap,
- *                                            so it takes 668 and leaves 0
+ *   INT ROW HINT BLOCK                 572   744 − 12 − 160; `flex-1` under its 672 cap,
+ *                                            so it takes 572 and leaves 0
  *   HINT-END → INPUT-START              12   the bare `Field` gap
  *
  * For the record, the same arithmetic with no cap — the numbers the change was
@@ -59,10 +59,10 @@ import { fulfillJson, installAuthenticatedApi } from "./mock-authenticated-api"
  *         cannot disturb `scroll-pane-integrity.spec.ts`, which runs at 1440.
  *
  * TOLERANCE IS `Math.round` AND EXACT EQUALITY, NEVER A RANGE. One caveat, and
- * it is why the mock stays at four fields: 888 holds only while the scroll pane
+ * it is why the mock stays at four fields: 792 holds only while the scroll pane
  * grows no vertical scrollbar. Chromium uses classic scrollbars, so a richer
  * mock would silently shave ~15px off the card and off every gutter with it. If
- * 888 comes back as ~873, the mock grew — shrink it. Do not widen the
+ * 792 comes back as ~777, the mock grew — shrink it. Do not widen the
  * tolerance: a drift means the card width is being computed from something
  * other than the table above.
  */
@@ -242,9 +242,9 @@ test("the settings column stops at the measure and stays at the inline start", a
   //   cap       = --content-measure, 72rem = 1152
   expect(Math.round(measured.columnWidth)).toBe(1152)
 
-  // card = column 1152 − nav 224 (lg:w-56) − column gap 24 (gap-6)
-  //        − pane padding 16 (lg:p-2, both sides) = 888
-  expect(Math.round(measured.cardWidth)).toBe(888)
+  // card = column 1152 − nav 320 (lg:w-80) − column gap 24 (gap-6)
+  //        − pane padding 16 (lg:p-2, both sides) = 792
+  expect(Math.round(measured.cardWidth)).toBe(792)
 
   // The cap is a max-width on a stretched flex item, so it clamps and then
   // aligns at the cross-start. Flush against `main`'s inline-start padding edge
@@ -256,7 +256,7 @@ test("the settings column stops at the measure and stays at the inline start", a
   await expectNoShellOverflow(page, "system settings at 2560")
 })
 
-test("a switch sits 124px from the end of its hint, not 588", async ({
+test("a switch sits 28px from the end of its hint, not 588", async ({
   page,
 }) => {
   await openSystemSettings(page)
@@ -267,17 +267,17 @@ test("a switch sits 124px from the end of its hint, not 588", async ({
     '[role="switch"]'
   )
 
-  // hint block = max-w-2xl = 42rem = 672, and the row has 840 − 44 − 12 = 784
+  // hint block = max-w-2xl = 42rem = 672, and the row has 744 − 44 − 12 = 688
   // to give it, so the cap is what binds.
   expect(Math.round(row.contentWidth)).toBe(672)
 
-  // Field gap 12 (gap-3) + free space 112, where
-  //   free = row content 840 − hint 672 − gap 12 − Switch 44 (w-11) = 112
+  // Field gap 12 (gap-3) + free space 16, where
+  //   free = row content 744 − hint 672 − gap 12 − Switch 44 (w-11) = 16
   // and `justify-between` puts all of it between the two children.
   //
-  // The TOTAL distance is asserted, not `distance − 12 === 112`: a test that
+  // The TOTAL distance is asserted, not `distance − 12 === 16`: a test that
   // subtracts a constant it also assumes is asserting that constant twice.
-  expect(Math.round(row.controlLeft - row.contentRight)).toBe(124)
+  expect(Math.round(row.controlLeft - row.contentRight)).toBe(28)
 })
 
 test("a whole-number control leaves the hint the rest of the row", async ({
@@ -287,9 +287,9 @@ test("a whole-number control leaves the hint the rest of the row", async ({
 
   const row = await measureRow(page, "setting-MaxConcurrentSessions", "input")
 
-  // row content 840 − Field gap 12 − int control 160 (CONTROL.int = w-40) = 668,
+  // row content 744 − Field gap 12 − int control 160 (CONTROL.int = w-40) = 572,
   // which is under the 672 cap, so `flex-1` takes all of it and leaves nothing.
-  expect(Math.round(row.contentWidth)).toBe(668)
+  expect(Math.round(row.contentWidth)).toBe(572)
 
   // Nothing between them but the bare `Field` gap: gap-3 = 12.
   expect(Math.round(row.controlLeft - row.contentRight)).toBe(12)
@@ -309,17 +309,17 @@ test("the column starts at the inline start in Arabic too", async ({
   expect(Math.round(measured.columnRight)).toBe(
     Math.round(measured.mainPadRight)
   )
-  // card = 1152 − 224 − 24 − 16 = 888, unchanged by direction.
-  expect(Math.round(measured.cardWidth)).toBe(888)
+  // card = 1152 − 320 − 24 − 16 = 792, unchanged by direction.
+  expect(Math.round(measured.cardWidth)).toBe(792)
 
   const row = await measureRow(
     page,
     "setting-TerminateOldestOnMax",
     '[role="switch"]'
   )
-  // The same 12 + 112 = 124, measured the other way round: the hint starts
+  // The same 12 + 16 = 28, measured the other way round: the hint starts
   // where the switch ends.
-  expect(Math.round(row.contentLeft - row.controlRight)).toBe(124)
+  expect(Math.round(row.contentLeft - row.controlRight)).toBe(28)
 
   await expectNoShellOverflow(page, "system settings at 2560 in Arabic")
 })

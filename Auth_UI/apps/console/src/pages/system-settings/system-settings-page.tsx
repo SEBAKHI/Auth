@@ -29,8 +29,10 @@ function SectionNav({
   return (
     // `pe-2` keeps the labels clear of this column's own scrollbar; the column
     // scrolls on its own from `lg` up, so reaching the last section never
-    // pushes the settings card off screen.
-    <nav className="flex flex-col gap-4 lg:min-h-0 lg:w-56 lg:shrink-0 lg:overflow-y-auto lg:pe-2">
+    // pushes the settings card off screen. `lg:w-80` is the narrowest step that
+    // shows the longest section name whole in all seven languages (French
+    // needs 315px); `settings-nav-labels.spec.ts` measures it.
+    <nav className="flex flex-col gap-4 lg:min-h-0 lg:w-80 lg:shrink-0 lg:overflow-y-auto lg:pe-2">
       {groups.map(({ group, sections }) => (
         <div key={group} className="flex flex-col gap-1">
           <p className="px-3 text-xs font-medium text-muted-foreground">
