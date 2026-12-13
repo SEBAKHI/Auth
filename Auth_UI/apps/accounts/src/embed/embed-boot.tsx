@@ -3,10 +3,10 @@ import * as React from "react"
 
 import { initI18n } from "@authsystem/i18n"
 import { setHiddenLanguages } from "@authsystem/i18n/hidden-languages"
-import { writeCachedBranding } from "@authsystem/ui/branding-cache"
+import { readCachedBranding, writeCachedBranding } from "@authsystem/ui/branding-cache"
 import { applyCachedTheme, writeCachedTheme } from "@authsystem/ui/theme/apply-theme"
 import { applyCachedFonts, applyPlatformFonts, fontUrlsFrom } from "@authsystem/ui/theme/platform-fonts"
-import { toThemeConfig } from "@authsystem/ui/theme/theme-config"
+import { HEADER_ICON_SIZE_PX, toThemeConfig } from "@authsystem/ui/theme/theme-config"
 import { applyPlan, type ThemePlan } from "@authsystem/ui/theme/theme-plan"
 
 import {
@@ -20,60 +20,80 @@ import { hostClient, hostLanguage, readParentOrigin } from "./protocol"
 
 /**
  * The appearance the frames wear (OI-324): the linked application's own when it has one, the
- * one its sign-in pages wear, cached under its code as they cache it; the platform's
- * otherwise. The header icon size stays the platform's either way: an application's
- * appearance always holds the default (theme-config.ts). Null keeps what is on the page: the
- * platform's answer decides that size, and without it the cached look stays, as before.
+ * one its sign-in pages wear, applied and cached exactly as they do (the same key and the same
+ * configuration, so neither ever overwrites the other's copy); the platform's otherwise. The
+ * header icon size stays the platform's, set apart (`keepPlatformHeaderSize`).
  *
- * `application` is the application's read, or null when the page names no application; a
- * read that failed keeps the application's cached look, else the platform's, as its sign-in
- * pages do while they wait.
+ * `application` is the application's read, or null when none was made: no application named,
+ * or a panel, which wears the look the bar has just cached (`cached`). A read that failed
+ * keeps the application's cached look too, else the platform's, as its sign-in pages do while
+ * they wait. Null keeps what is on the page: the platform's answer is not there to decide.
  */
 export function embedThemePlan(
   platform: PlatformBranding | null,
   clientId: string | null,
   application: PromiseSettledResult<ApplicationBranding | null> | null
 ): ThemePlan | null {
-  if (!platform) return null
-  const platformTheme = toThemeConfig(platform.theme ?? null)
-  const platformPlan: ThemePlan = { kind: "apply", config: platformTheme, scope: null }
-  if (!clientId || !application) return platformPlan
-  if (application.status === "rejected") return { kind: "cached", scope: clientId, fallback: platformPlan }
-  const theme = application.value?.theme
-  if (!theme) return platformPlan
-  return {
-    kind: "apply",
-    config: { ...toThemeConfig(theme), headerIconSize: platformTheme.headerIconSize },
-    scope: clientId,
+  const platformPlan: ThemePlan | null = platform
+    ? { kind: "apply", config: toThemeConfig(platform.theme ?? null), scope: null }
+    : null
+  if (!clientId) return platformPlan
+  if (application?.status === "fulfilled") {
+    const theme = application.value?.theme
+    return theme ? { kind: "apply", config: toThemeConfig(theme), scope: clientId } : platformPlan
   }
+  return { kind: "cached", scope: clientId, fallback: platformPlan ?? { kind: "keep" } }
 }
 
 /**
- * The platform's fonts and hidden languages, as BrandingProvider applies them, and the
- * appearance `embedThemePlan` picks. The two reads run side by side.
+ * The platform's header icon size over whatever appearance is on (OI-324), for a frame that
+ * may wear an application's, whose appearance always holds the default size (theme-config.ts).
+ * On the document element, so it outranks the appearance stylesheet; set through the CSSOM,
+ * which style-src does not govern. `theme` is the platform's appearance, or undefined while it
+ * is not known (the default size, the shipped preset's).
  */
-async function applyBranding(clientId: string | null): Promise<void> {
-  const [platform, application] = await Promise.allSettled([
-    fetchPlatformBranding(),
-    clientId ? fetchApplicationBranding(clientId) : Promise.resolve(null),
+export function keepPlatformHeaderSize(theme: PlatformBranding["theme"] | undefined): void {
+  const size = HEADER_ICON_SIZE_PX[toThemeConfig(theme ?? null).headerIconSize]
+  const style = document.documentElement.style
+  style.setProperty("--header-icon", `${size.icon / 16}rem`)
+  style.setProperty("--header-button", `${size.button / 16}rem`)
+}
+
+/**
+ * The platform's fonts, hidden languages and, under an application's look, header icon size,
+ * as soon as the platform answers; then the appearance `embedThemePlan` picks, once the
+ * application's read (made by the bar alone, side by side with the platform's) has answered
+ * too. Exported for its test.
+ */
+export async function applyBranding(clientId: string | null, isPanel: boolean): Promise<void> {
+  const platformRead = fetchPlatformBranding()
+  const applicationRead = clientId && !isPanel ? fetchApplicationBranding(clientId) : null
+  const platformApplied = platformRead.then(
+    (branding) => {
+      writeCachedBranding(branding)
+      setHiddenLanguages(branding.hiddenLanguages ?? [])
+      void applyPlatformFonts(fontUrlsFrom(branding.fonts))
+      if (clientId) keepPlatformHeaderSize(branding.theme)
+    }
+  )
+  const [platform, application, applied] = await Promise.allSettled([
+    platformRead,
+    applicationRead ?? Promise.resolve(null),
+    platformApplied,
   ])
-  if (platform.status === "fulfilled") {
-    writeCachedBranding(platform.value)
-    setHiddenLanguages(platform.value.hiddenLanguages ?? [])
-    void applyPlatformFonts(fontUrlsFrom(platform.value.fonts))
-  } else {
+  if (applied.status === "rejected") {
     // The cached appearance (or the shipped preset) stays, which is cosmetic.
-    console.error("[account-bar] branding failed", platform.reason)
+    console.error("[account-bar] branding failed", applied.reason)
   }
   // An application now known to wear the platform's appearance: its cached one must not
   // paint the next first frame (BrandingProvider forgets it the same way).
-  if (clientId && application.status === "fulfilled" && !application.value?.theme) {
+  if (clientId && applicationRead && application.status === "fulfilled" && !application.value?.theme) {
     writeCachedTheme(null, clientId)
   }
   const plan = embedThemePlan(
     platform.status === "fulfilled" ? platform.value : null,
     clientId,
-    clientId ? application : null
+    applicationRead ? application : null
   )
   if (plan) applyPlan(plan)
 }
@@ -91,8 +111,9 @@ export async function bootEmbed(render: () => React.ReactNode): Promise<void> {
 
   const clientId = hostClient()
   applyCachedTheme(clientId)
+  if (clientId) keepPlatformHeaderSize(readCachedBranding()?.theme)
   await Promise.allSettled([initI18n(hostLanguage()), applyCachedFonts()])
-  void applyBranding(clientId)
+  void applyBranding(clientId, new URLSearchParams(window.location.search).has("panel"))
 
   const queryClient = new QueryClient({
     defaultOptions: {

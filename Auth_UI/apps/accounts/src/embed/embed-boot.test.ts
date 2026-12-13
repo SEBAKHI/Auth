@@ -1,14 +1,18 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { API_BASE_URL } from "@authsystem/api/env"
 
 import type { ApplicationBranding, PlatformBranding } from "./embed-api"
-import { embedThemePlan } from "./embed-boot"
+import { applyBranding, embedThemePlan, keepPlatformHeaderSize } from "./embed-boot"
 
 /**
- * Which appearance the bar's frames wear (OI-324): the application's own when it has one,
- * with the platform's header icon size; the platform's otherwise.
+ * Which appearance the bar's frames wear (OI-324): the application's own when it has one, as
+ * its sign-in pages apply and cache it; the platform's otherwise; the platform's header icon
+ * size in every case.
  *
- * Deliberate break: take the header icon size from the application's appearance (the first
- * case turns red).
+ * Deliberate breaks: let the header icon size follow the application's appearance (the header
+ * size case of `applyBranding` turns red); drop the forgetting of an application without an
+ * appearance (the forget case turns red).
  */
 
 const PLATFORM = { platformName: "AuthSystem", theme: { radius: "large", headerIconSize: "small" } } as PlatformBranding
@@ -21,17 +25,14 @@ const fulfilled = (value: ApplicationBranding | null): PromiseSettledResult<Appl
   status: "fulfilled",
   value,
 })
+const PLATFORM_PLAN = { kind: "apply", scope: null, config: { radius: "large", headerIconSize: "small" } }
 
 describe("embedThemePlan", () => {
-  it("wears the application's own appearance, kept under its code, with the platform's header icon size", () => {
+  it("wears the application's own appearance as its sign-in pages do: its configuration, kept under its code", () => {
     expect(embedThemePlan(PLATFORM, "crm", fulfilled({ name: "Crm", theme: APP_THEME } as ApplicationBranding))).toMatchObject({
       kind: "apply",
       scope: "crm",
-      config: {
-        radius: "none",
-        theme: { preset: "custom", light: "#0a7d32", dark: "#2fbf5f" },
-        headerIconSize: "small",
-      },
+      config: { radius: "none", theme: { preset: "custom", light: "#0a7d32", dark: "#2fbf5f" }, headerIconSize: "default" },
     })
   })
 
@@ -40,22 +41,72 @@ describe("embedThemePlan", () => {
     ["IAM does not know the application, or switched it off (404)", "nobody", fulfilled(null)],
     ["the application has no appearance of its own", "plain", fulfilled({ name: "Plain", theme: null } as ApplicationBranding)],
   ])("wears the platform's when %s", (_, clientId, application) => {
-    expect(embedThemePlan(PLATFORM, clientId, application)).toMatchObject({
+    expect(embedThemePlan(PLATFORM, clientId, application)).toMatchObject(PLATFORM_PLAN)
+  })
+
+  it("keeps the application's cached look, else the platform's, when its read failed or a panel made none", () => {
+    for (const application of [{ status: "rejected", reason: new Error("429") } as const, null]) {
+      expect(embedThemePlan(PLATFORM, "crm", application)).toMatchObject({ kind: "cached", scope: "crm", fallback: PLATFORM_PLAN })
+    }
+  })
+
+  it("does without the platform's answer where it can", () => {
+    expect(embedThemePlan(null, "crm", fulfilled({ name: "Crm", theme: APP_THEME } as ApplicationBranding))).toMatchObject({
       kind: "apply",
-      scope: null,
-      config: { radius: "large", headerIconSize: "small" },
-    })
-  })
-
-  it("keeps the application's cached look, else the platform's, when its read failed", () => {
-    expect(embedThemePlan(PLATFORM, "crm", { status: "rejected", reason: new Error("429") })).toMatchObject({
-      kind: "cached",
       scope: "crm",
-      fallback: { kind: "apply", scope: null, config: { radius: "large" } },
     })
+    expect(embedThemePlan(null, "plain", fulfilled({ name: "Plain", theme: null } as ApplicationBranding))).toBeNull()
+    expect(embedThemePlan(null, null, null)).toBeNull()
+  })
+})
+
+describe("keepPlatformHeaderSize", () => {
+  afterEach(() => document.documentElement.removeAttribute("style"))
+
+  it("sets the platform's header icon size on the document, the default while it is not known", () => {
+    keepPlatformHeaderSize({ headerIconSize: "small" } as PlatformBranding["theme"])
+    expect(document.documentElement.style.getPropertyValue("--header-button")).toBe("2.25rem")
+    expect(document.documentElement.style.getPropertyValue("--header-icon")).toBe("1rem")
+    keepPlatformHeaderSize(undefined)
+    expect(document.documentElement.style.getPropertyValue("--header-button")).toBe("2.5rem")
+  })
+})
+
+describe("applyBranding", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    window.localStorage.clear()
+    document.documentElement.removeAttribute("style")
   })
 
-  it("keeps what is on the page when the platform's read failed", () => {
-    expect(embedThemePlan(null, "crm", fulfilled({ name: "Crm", theme: APP_THEME } as ApplicationBranding))).toBeNull()
+  function serve(application: ApplicationBranding | null) {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) => {
+      const body = url.endsWith("/Platform/branding") ? PLATFORM : application
+      return new Response(JSON.stringify(body ?? { code: "Application.NotFound" }), {
+        status: body ? 200 : 404,
+        headers: { "content-type": "application/json" },
+      })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    return fetchMock
+  }
+
+  it("keeps the platform's header icon size under the application's look", async () => {
+    serve({ name: "Crm", theme: APP_THEME } as ApplicationBranding)
+    await applyBranding("crm", false)
+    expect(document.documentElement.style.getPropertyValue("--header-button")).toBe("2.25rem")
+  })
+
+  it("forgets the cached look of an application now known to have none", async () => {
+    window.localStorage.setItem("auth.ui.theme-css:app:plain", JSON.stringify({ key: "k", css: "x", at: 1 }))
+    serve({ name: "Plain", theme: null } as ApplicationBranding)
+    await applyBranding("plain", false)
+    expect(window.localStorage.getItem("auth.ui.theme-css:app:plain")).toBeNull()
+  })
+
+  it("reads the application's branding from the bar alone: a panel wears the look the bar cached", async () => {
+    const fetchMock = serve({ name: "Crm", theme: APP_THEME } as ApplicationBranding)
+    await applyBranding("crm", true)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${API_BASE_URL}/api/v1/Platform/branding`])
   })
 })

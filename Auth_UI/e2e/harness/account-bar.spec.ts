@@ -425,11 +425,13 @@ test("reads the language from the element alone, and puts it ahead of the profil
 })
 
 /**
- * OI-324: the platform shows small header icons and the shipped radius; the application
- * "crm" has an appearance of its own, square corners and a green of its own; "plain" has
- * none; any other code is unknown (404).
+ * OI-324: the platform shows small header icons and large corners; the application "crm"
+ * has an appearance of its own, square corners and a green of its own; "plain" has none; any
+ * other code is unknown (404).
  */
-const PLATFORM_LOOK = { theme: { headerIconSize: "small" } }
+const PLATFORM_LOOK = { theme: { headerIconSize: "small", radius: "large" } }
+/** The platform's large corners, as its appearance sets --radius. */
+const PLATFORM_RADIUS = "0.875rem"
 const CRM_GREEN = [0x0a, 0x7d, 0x32]
 const CRM_LOOK = {
   name: "Crm",
@@ -502,6 +504,8 @@ test("wears the linked application's own appearance, named by client-id, with th
   const signInButton = signedOut.getByRole("button", { name: "Sign in" })
   await expect(signInButton).toBeVisible()
   await expect.poll(() => signInButton.evaluate((element) => getComputedStyle(element).borderRadius)).toBe("0px")
+  // Away from the button, so its hover colour is not the one read.
+  await page.mouse.move(0, 0)
   const colour = await colourAt(page, signInButton)
   expect(Math.max(...colour.map((value, index) => Math.abs(value - CRM_GREEN[index])))).toBeLessThanOrEqual(8)
   await shot(page, "8-application-look-sign-in")
@@ -514,7 +518,6 @@ test("wears the platform's appearance without client-id, for an application with
   requests,
 }) => {
   await serveIdentityProvider(api, { endSession: 0 }, PERSON, crmLooks())
-  const radii: Record<string, string> = {}
   for (const [name, attribute] of [
     ["none", ""],
     ["plain", 'client-id="plain"'],
@@ -526,17 +529,14 @@ test("wears the platform's appearance without client-id, for an application with
     const bar = await frameAt(page, /\/embed\/v1\/bar\.html/)
     const signInButton = bar.getByRole("button", { name: "Sign in" })
     await expect(signInButton).toBeVisible()
-    // Both reads have answered, and the look they decide is on.
-    await expect.poll(() => requests.to(HOSTS.api).some((entry) => entry.path === "/api/v1/Platform/branding")).toBe(true)
-    await page.waitForTimeout(500)
-    radii[name] = await signInButton.evaluate((element) => getComputedStyle(element).borderRadius)
+    // The platform's look is on: its large corners, not the shipped preset's nor the
+    // application's square ones. (The button's own radius eases there: transition-all.)
+    await expect.poll(() => radiusOf(bar)).toBe(PLATFORM_RADIUS)
     const reads = requests.to(HOSTS.api).filter((entry) => entry.path.toLowerCase().includes("public-branding"))
     expect(reads.map((entry) => entry.path)).toEqual(
       name === "plain" ? ["/api/v1/applications/plain/public-branding"] : name === "unknown" ? ["/api/v1/applications/nobody/public-branding"] : []
     )
   }
-  expect(radii.none).not.toBe("0px")
-  expect(radii).toEqual({ none: radii.none, plain: radii.none, unknown: radii.none, dots: radii.none })
 })
 
 test("paints the application's look from the cache on the next visit, before IAM answers (OI-324)", async ({
@@ -571,9 +571,12 @@ test("paints the application's look from the cache on the next visit, before IAM
   const second = await frameAt(page, /\/embed\/v1\/bar\.html/)
   const signInButton = second.getByRole("button", { name: "Sign in" })
   await expect(signInButton).toBeVisible()
-  expect(await signInButton.evaluate((element) => getComputedStyle(element).borderRadius)).toBe("0px")
-  expect(answered).toBe(false)
-  release()
+  try {
+    expect(await signInButton.evaluate((element) => getComputedStyle(element).borderRadius)).toBe("0px")
+    expect(answered).toBe(false)
+  } finally {
+    release()
+  }
   await expect.poll(() => answered).toBe(true)
   expect(await radiusOf(second)).toBe("0")
 })
