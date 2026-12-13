@@ -23,6 +23,11 @@
  *                           choice in IAM, and never stored. Read from this element alone,
  *                           not from <html lang>. The person's own choice if absent, or if it
  *                           names a language IAM does not ship.
+ *   client-id="CRM"         the application's code in IAM, so the bar and its panels wear the
+ *                           appearance the application has in IAM, the one its sign-in pages
+ *                           wear. The platform's appearance if absent, unknown, or if the
+ *                           application has none of its own. The console's account bar code
+ *                           writes it.
  *
  * Before it takes the page to sign out or to sign in, the element fires a cancelable
  * "iam-account-bar:navigate" event, detail { action: "signout" | "signin", href }. A
@@ -61,6 +66,8 @@
   var THEMES = ["light", "dark"];
   /** A language tag's characters and longest length, as the frames read one; they decide the rest. */
   var LANG = /^[A-Za-z0-9-]{1,35}$/;
+  /** An application code's characters and longest length, as IAM issues one; the frames decide the rest. */
+  var CLIENT = /^[A-Za-z0-9._-]{1,100}$/;
 
   function oneOf(values, value) {
     return values.indexOf(value) >= 0 ? value : null;
@@ -143,7 +150,7 @@
 
   class AccountBar extends HTMLElement {
     static get observedAttributes() {
-      return ["hide", "signout-href", "signin-href", "theme", "lang"];
+      return ["hide", "signout-href", "signin-href", "theme", "lang", "client-id"];
     }
 
     constructor() {
@@ -197,12 +204,19 @@
       return LANG.test(lang) ? lang : null;
     }
 
+    _client() {
+      var client = (this.getAttribute("client-id") || "").trim();
+      return CLIENT.test(client) ? client : null;
+    }
+
     _query(extra) {
       var query = new URLSearchParams({ origin: location.origin });
       var theme = this._theme();
       if (theme) query.set("theme", theme);
       var lang = this._lang();
       if (lang) query.set("lang", lang);
+      var client = this._client();
+      if (client) query.set("client", client);
       for (var key in extra) if (extra[key]) query.set(key, extra[key]);
       return query.toString();
     }

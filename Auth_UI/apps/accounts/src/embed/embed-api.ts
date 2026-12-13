@@ -3,17 +3,18 @@ import type { Schemas } from "@authsystem/api/types"
 import i18n from "@authsystem/i18n"
 
 /*
- * The account bar's two reads, with `fetch` and not the app's API client. That client is
+ * The account bar's reads, with `fetch` and not the app's API client. That client is
  * the accounts app's session: its import joins the session's cross-tab sync, and a request
  * through it refreshes the accounts app's access token first, which from a frame inside
  * another application would rotate the person's refresh token behind the backs of their
- * accounts tabs. These two reads need no token: the bar's is authenticated by the single
- * sign-on cookie alone, and the branding is public. `embed-imports.test.ts` holds the
- * frames off that client.
+ * accounts tabs. These reads need no token: the bar's is authenticated by the single
+ * sign-on cookie alone, and the platform's and the application's branding are public.
+ * `embed-imports.test.ts` holds the frames off that client.
  */
 
 export type AccountBar = Schemas["AccountBarDto"]
 export type PlatformBranding = Schemas["PlatformBrandingDto"]
+export type ApplicationBranding = Schemas["PublicBrandingDto"]
 
 /** The address of the account bar read; the API client leaves it anonymous too. */
 export const ACCOUNT_BAR_PATH = "/api/v1/Auth/account-bar"
@@ -41,4 +42,24 @@ export async function fetchPlatformBranding(signal?: AbortSignal): Promise<Platf
   })
   if (!response.ok) throw new Error(`branding ${response.status}`)
   return (await response.json()) as PlatformBranding
+}
+
+/**
+ * A linked application's public branding, its own appearance among it (OI-324), as its
+ * sign-in pages read it; null for an application IAM does not know or has switched off
+ * (404). Public, like the platform's: no cookie goes with it. `clientId` is a code
+ * `hostClient` accepted, and is encoded as one path segment.
+ */
+export async function fetchApplicationBranding(
+  clientId: string,
+  signal?: AbortSignal
+): Promise<ApplicationBranding | null> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/applications/${encodeURIComponent(clientId)}/public-branding`, {
+    credentials: "omit",
+    headers: { Accept: "application/json" },
+    signal,
+  })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`application branding ${response.status}`)
+  return (await response.json()) as ApplicationBranding
 }

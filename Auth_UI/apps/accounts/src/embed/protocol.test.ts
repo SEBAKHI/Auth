@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { hostLanguage, isLinkedAppOrigin, onHostMessage, readParentOrigin, tellHost, NAMESPACE } from "./protocol"
+import { hostClient, hostLanguage, isLinkedAppOrigin, onHostMessage, readParentOrigin, tellHost, NAMESPACE } from "./protocol"
 
 /** Which pages the bar's frames talk to: https subdomains of the IAM site, nothing else. */
 describe("isLinkedAppOrigin", () => {
@@ -43,6 +43,26 @@ describe("hostLanguage", () => {
     ["?origin=https%3A%2F%2Flocalhost&theme=dark", null],
   ])("reads %j as %j", (search, language) => {
     expect(hostLanguage(search)).toBe(language)
+  })
+})
+
+/** The linked application's code: as IAM issues one, and never dots alone (OI-324). */
+describe("hostClient", () => {
+  it.each([
+    ["?client=CRM", "CRM"],
+    ["?client=crm.app_2-x", "crm.app_2-x"],
+    ["?client=a.", "a."],
+    [`?client=${"a".repeat(100)}`, "a".repeat(100)],
+    [`?client=${"a".repeat(101)}`, null],
+    ["?client=.", null],
+    ["?client=..", null],
+    ["?client=...", null],
+    ["?client=a%2Fb", null],
+    ["?client=a%20b", null],
+    ["?client=", null],
+    ["", null],
+  ])("reads %j as %j", (search, code) => {
+    expect(hostClient(search)).toBe(code)
   })
 })
 

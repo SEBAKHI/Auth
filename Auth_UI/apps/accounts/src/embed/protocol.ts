@@ -45,6 +45,22 @@ export function hostLanguage(search: string = window.location.search): LanguageC
   return tag ? resolveLanguageTag(tag) : null
 }
 
+/** An application's code as IAM issues one: letters, digits, `.`, `_` and `-`, at most 100. */
+const CLIENT_ID = /^[A-Za-z0-9._-]{1,100}$/
+
+/**
+ * The linked application, by its code (the element's `client-id` attribute, which the
+ * loader passes as `client`): the frames wear its own appearance, the one its sign-in pages
+ * wear (OI-324). Null for anything that is not such a code, and for one made of dots alone:
+ * `encodeURIComponent` leaves dots as they are, so `.` or `..` would turn the read's
+ * address into another path. Never a person's data: the code is public, in every sign-in
+ * link of the application.
+ */
+export function hostClient(search: string = window.location.search): string | null {
+  const code = new URLSearchParams(search).get("client")
+  return code && CLIENT_ID.test(code) && !/^\.+$/.test(code) ? code : null
+}
+
 /** What a frame asks of the loader. */
 export type FrameMessage =
   /** `inset`: how far inside the frame's edge what it draws begins. */

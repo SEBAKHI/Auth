@@ -35,9 +35,16 @@ function attribute(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")
 }
 
-/** The two lines for the application's header. */
-export function accountBarSnippet(choices: AccountBarChoices, accountsUrl: string = ACCOUNTS_URL): string {
-  const attributes: string[] = []
+/**
+ * The two lines for the application's header. `clientId` is the application's code: the bar
+ * wears the application's own appearance by it, and the platform's while it has none.
+ */
+export function accountBarSnippet(
+  choices: AccountBarChoices,
+  clientId: string,
+  accountsUrl: string = ACCOUNTS_URL
+): string {
+  const attributes: string[] = [`client-id="${attribute(clientId)}"`]
   const signOut = choices.signOutHref.trim()
   if (signOut) attributes.push(`signout-href="${attribute(signOut)}"`)
   const signIn = choices.signInHref.trim()

@@ -72,7 +72,7 @@ describe("ApplicationAccountBarDialog", () => {
     expect(screen.getByRole("heading", { name: HEADER })).toBeInTheDocument()
     const codes = screen.getAllByRole("code").map((code) => code.textContent)
     expect(codes[0]).toContain(
-      '<iam-account-bar signout-href="/auth/out" signin-href="https://cms.example.com/" hide="apps" theme="dark">'
+      '<iam-account-bar client-id="CMS" signout-href="/auth/out" signin-href="https://cms.example.com/" hide="apps" theme="dark">'
     )
     expect(codes[1]).toMatch(/end-session\?client_id=CMS&post_logout_redirect_uri=https%3A%2F%2Fcms\.example\.com%2Fsigned-out$/)
   })
@@ -86,7 +86,7 @@ describe("ApplicationAccountBarDialog", () => {
     await user.click(screen.getByRole("radio", { name: "The person's choice" }))
     await user.type(screen.getByRole("textbox", { name: "The application's sign-out address" }), "/out")
     const header = screen.getAllByRole("code")[0].textContent
-    expect(header).toContain('<iam-account-bar signout-href="/out"></iam-account-bar>')
+    expect(header).toContain('<iam-account-bar client-id="CMS" signout-href="/out"></iam-account-bar>')
   })
 
   it("says why there is no code without a return address, and opens the application's editor", async () => {

@@ -1,4 +1,4 @@
-import type { Frame, Page } from "@playwright/test"
+import type { Frame, Locator, Page } from "@playwright/test"
 import { mkdirSync } from "node:fs"
 
 import { fulfillJson } from "../isolated/mock-authenticated-api"
@@ -59,6 +59,14 @@ const APP_CSP = {
   "content-security-policy": `default-src 'none'; script-src ${ORIGINS.accounts}; frame-src ${ORIGINS.accounts}; style-src 'none'; base-uri 'none'`,
 }
 
+/** What the appearance reads answer (OI-324): the platform's branding, and each application's. */
+interface Looks {
+  /** Merged into what /platform/branding answers. */
+  branding?: Record<string, unknown>
+  /** An application's public branding by its code; null is 404 (unknown or switched off). */
+  application?: (code: string) => Promise<Record<string, unknown> | null>
+}
+
 /**
  * The API's side: the bar answers the accounts origin only, with the cookie; end-session
  * runs the real round trip (the confirmation page, then back to the registered address).
@@ -66,13 +74,21 @@ const APP_CSP = {
 async function serveIdentityProvider(
   api: HarnessApi,
   seen: { endSession: number },
-  person: Omit<typeof PERSON, "preferredLanguage"> & { preferredLanguage: string | null } = PERSON
+  person: Omit<typeof PERSON, "preferredLanguage"> & { preferredLanguage: string | null } = PERSON,
+  looks: Looks = {}
 ) {
   await api.useAnonymous(async (route, url) => {
     const request = route.request()
     const path = url.pathname.toLowerCase()
     const headers = request.headers()
     const signedIn = /(?:^|;\s*)auth_idp=live(?:;|$)/.test(headers.cookie ?? "")
+    const application = /^\/api\/v1\/applications\/([^/]+)\/public-branding$/.exec(path)
+    if (application && looks.application && request.method() === "GET") {
+      const answer = await looks.application(decodeURIComponent(application[1]))
+      if (answer) await fulfillJson(route, answer)
+      else await fulfillJson(route, { code: "Application.NotFound" }, 404)
+      return true
+    }
     if (path === "/api/v1/auth/account-bar" && request.method() === "GET") {
       if (headers.origin !== ORIGINS.accounts) {
         await fulfillJson(route, { code: "Auth.FirstPartyOriginRequired" }, 403)
@@ -103,7 +119,7 @@ async function serveIdentityProvider(
       return true
     }
     return false
-  })
+  }, { branding: looks.branding })
 }
 
 async function signIn(page: Page) {
@@ -406,4 +422,158 @@ test("reads the language from the element alone, and puts it ahead of the profil
   await expect.poll(async () => (await languageOf(bar)).lang).toBe("fr")
   // The floor of the bundle check above: French loads here, and the log sees it.
   expect(requests.to(HOSTS.accounts).some((entry) => bundleOf("fr").test(entry.path))).toBe(true)
+})
+
+/**
+ * OI-324: the platform shows small header icons and the shipped radius; the application
+ * "crm" has an appearance of its own, square corners and a green of its own; "plain" has
+ * none; any other code is unknown (404).
+ */
+const PLATFORM_LOOK = { theme: { headerIconSize: "small" } }
+const CRM_GREEN = [0x0a, 0x7d, 0x32]
+const CRM_LOOK = {
+  name: "Crm",
+  logoUrl: null,
+  theme: { radius: "none", theme: { preset: "custom", light: "#0a7d32", dark: "#0a7d32" } },
+}
+const crmLooks = (held?: Promise<void>): Looks => ({
+  branding: PLATFORM_LOOK,
+  application: async (code) => {
+    if (code === "crm") {
+      await held
+      return CRM_LOOK
+    }
+    return code === "plain" ? { name: "Plain", logoUrl: null, theme: null } : null
+  },
+})
+
+/** A frame's corner radius as its document's theme sets it. */
+const radiusOf = (frame: Frame) =>
+  frame.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--radius").trim())
+
+/** The colour of an element's background, read from the screen inside its padding (left of its label). */
+async function colourAt(page: Page, element: Locator): Promise<number[]> {
+  const box = (await element.boundingBox())!
+  const shot = await page.screenshot({ clip: { x: box.x + 4, y: box.y + box.height / 2, width: 1, height: 1 } })
+  return page.evaluate(async (bytes: number[]) => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }))
+    const canvas = new OffscreenCanvas(1, 1)
+    const draw = canvas.getContext("2d")!
+    draw.drawImage(bitmap, 0, 0)
+    return [...draw.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+  }, [...shot])
+}
+
+test("wears the linked application's own appearance, named by client-id, with the platform's header icon size (OI-324)", async ({
+  page,
+  api,
+  attacker,
+  context,
+}) => {
+  await serveIdentityProvider(api, { endSession: 0 }, PERSON, crmLooks())
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/", linkedAppPage("Crm", `client-id="crm" signout-href="${SIGN_OUT}"`), APP_CSP))
+
+  const bar = await frameAt(page, /\/embed\/v1\/bar\.html\?.*client=crm/)
+  const grid = bar.getByRole("button", { name: "Applications" })
+  await expect(grid).toBeVisible()
+  await expect.poll(() => radiusOf(bar)).toBe("0")
+  // The header icon size is the platform's (small: 36px buttons), not the application's default.
+  // Polled: the button eases from the first frame's size to it (transition-all).
+  await expect.poll(() => grid.evaluate((element) => element.getBoundingClientRect().height)).toBe(36)
+
+  // The panels wear it too.
+  await bar.getByRole("button", { name: "Maya Haddad" }).click()
+  const account = await frameAt(page, /\/embed\/v1\/panel\.html\?.*panel=account/)
+  await expect(account.getByText("maya@example.com")).toBeVisible()
+  await expect.poll(() => radiusOf(account)).toBe("0")
+  await page.keyboard.press("Escape")
+  await grid.click()
+  const apps = await frameAt(page, /\/embed\/v1\/panel\.html\?.*panel=apps/)
+  await expect(apps.getByRole("link", { name: /Crm/ })).toBeVisible()
+  await expect.poll(() => radiusOf(apps)).toBe("0")
+  await shot(page, "7-application-look-apps-panel")
+
+  // Signed out: Sign in in the application's colour, with square corners.
+  await context.clearCookies()
+  await page.reload()
+  const signedOut = await frameAt(page, /\/embed\/v1\/bar\.html\?.*client=crm/)
+  const signInButton = signedOut.getByRole("button", { name: "Sign in" })
+  await expect(signInButton).toBeVisible()
+  await expect.poll(() => signInButton.evaluate((element) => getComputedStyle(element).borderRadius)).toBe("0px")
+  const colour = await colourAt(page, signInButton)
+  expect(Math.max(...colour.map((value, index) => Math.abs(value - CRM_GREEN[index])))).toBeLessThanOrEqual(8)
+  await shot(page, "8-application-look-sign-in")
+})
+
+test("wears the platform's appearance without client-id, for an application without one, an unknown code, or dots (OI-324)", async ({
+  page,
+  api,
+  attacker,
+  requests,
+}) => {
+  await serveIdentityProvider(api, { endSession: 0 }, PERSON, crmLooks())
+  const radii: Record<string, string> = {}
+  for (const [name, attribute] of [
+    ["none", ""],
+    ["plain", 'client-id="plain"'],
+    ["unknown", 'client-id="nobody"'],
+    ["dots", 'client-id=".."'],
+  ] as const) {
+    requests.clear()
+    await page.goto(attacker.serve(HOSTS.linkedApp, `/${name}`, linkedAppPage("Crm", attribute), APP_CSP))
+    const bar = await frameAt(page, /\/embed\/v1\/bar\.html/)
+    const signInButton = bar.getByRole("button", { name: "Sign in" })
+    await expect(signInButton).toBeVisible()
+    // Both reads have answered, and the look they decide is on.
+    await expect.poll(() => requests.to(HOSTS.api).some((entry) => entry.path === "/api/v1/Platform/branding")).toBe(true)
+    await page.waitForTimeout(500)
+    radii[name] = await signInButton.evaluate((element) => getComputedStyle(element).borderRadius)
+    const reads = requests.to(HOSTS.api).filter((entry) => entry.path.toLowerCase().includes("public-branding"))
+    expect(reads.map((entry) => entry.path)).toEqual(
+      name === "plain" ? ["/api/v1/applications/plain/public-branding"] : name === "unknown" ? ["/api/v1/applications/nobody/public-branding"] : []
+    )
+  }
+  expect(radii.none).not.toBe("0px")
+  expect(radii).toEqual({ none: radii.none, plain: radii.none, unknown: radii.none, dots: radii.none })
+})
+
+test("paints the application's look from the cache on the next visit, before IAM answers (OI-324)", async ({
+  page,
+  api,
+  attacker,
+}) => {
+  let release!: () => void
+  let answered = false
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let visit = 0
+  await serveIdentityProvider(api, { endSession: 0 }, PERSON, {
+    ...crmLooks(),
+    application: async (code) => {
+      if (code !== "crm") return null
+      if (visit === 2) await held
+      answered = true
+      return CRM_LOOK
+    },
+  })
+  const page1 = linkedAppPage("Crm", 'client-id="crm"')
+
+  visit = 1
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/first", page1, APP_CSP))
+  const first = await frameAt(page, /\/embed\/v1\/bar\.html/)
+  await expect.poll(() => radiusOf(first)).toBe("0")
+
+  // The next visit: the application's answer is held back, and its look is already on.
+  visit = 2
+  answered = false
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/second", page1, APP_CSP))
+  const second = await frameAt(page, /\/embed\/v1\/bar\.html/)
+  const signInButton = second.getByRole("button", { name: "Sign in" })
+  await expect(signInButton).toBeVisible()
+  expect(await signInButton.evaluate((element) => getComputedStyle(element).borderRadius)).toBe("0px")
+  expect(answered).toBe(false)
+  release()
+  await expect.poll(() => answered).toBe(true)
+  expect(await radiusOf(second)).toBe("0")
 })
