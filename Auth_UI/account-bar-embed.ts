@@ -1,7 +1,7 @@
 /**
  * The account bar of linked applications (owner decisions of 2026-11-02): the accounts app
  * serves its two frames as pages of their own beside index.html, under /embed/v1/, where
- * web.config gives them a policy of their own (frame-ancestors on the IAM site's
+ * web.config gives them a policy of their own (frame-ancestors on the IAM site and its
  * subdomains). The loader a linked application adds, /embed/v1/account-bar.js, is a plain
  * file in public/: its address must never change, so it is not a hashed bundle.
  *

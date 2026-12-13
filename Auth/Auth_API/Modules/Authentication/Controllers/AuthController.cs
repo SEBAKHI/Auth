@@ -1044,11 +1044,11 @@ public class AuthController : ApiController
     /// <remarks>
     /// Authenticated by the single sign-on cookie alone, as the organization-setup state is; a
     /// bearer token authenticates nothing here. No usable session is 401, which the bar shows
-    /// as Sign in. Read only by the accounts app's bar pages, framed inside an application on a
-    /// subdomain of the IAM site, so only the accounts app's Origin is answered: a page on a
-    /// sibling subdomain is same-site and SameSite would hand it the cookie. Throttled at the
-    /// edge on the 'api' policy (its own gateway route): every page view of a linked
-    /// application reads it, which is page traffic, not sign-in traffic.
+    /// as Sign in. Read only by the accounts app's bar pages, framed inside an application on the
+    /// IAM site itself or on a subdomain of it, so only the accounts app's Origin is answered: a
+    /// page on the site or on a sibling subdomain is same-site and SameSite would hand it the
+    /// cookie. Throttled at the edge on the 'api' policy (its own gateway route): every page
+    /// view of a linked application reads it, which is page traffic, not sign-in traffic.
     /// </remarks>
     [HttpGet("account-bar")]
     [AllowAnonymous]

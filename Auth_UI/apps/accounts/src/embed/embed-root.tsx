@@ -14,7 +14,7 @@ import { hostLanguage, onHostMessage, oneOf, THEMES, type HostTheme } from "./pr
  * What every frame of the account bar shares: who it talks to, the person, and how it
  * looks. Its look is the accounts app's: the platform's appearance and fonts, and the
  * person's language and colour mode as this browser stores them for the accounts app (a
- * linked application on a subdomain of the IAM site is same-site, so the frame reads the
+ * linked application on the IAM site or a subdomain of it is same-site, so the frame reads the
  * accounts app's own storage). Where this browser stores none, the profile's. Where the
  * application says which mode it shows (its `theme` attribute), that one, so a dark icon is
  * never drawn on its light header. Where the application's page names a language (its `lang`

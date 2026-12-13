@@ -8,21 +8,23 @@ import { headersFor } from "./web-config-model"
 /**
  * The account bar of linked applications (owner decisions of 2026-11-02) under the headers
  * IIS sends, on real same-site HTTPS origins: a linked application on a sibling subdomain
- * (app.example.com) adds the loader and the element, the bar's frames come from the accounts
- * app with the policy of <location path="embed">, and they read the person from the API by
- * the single sign-on cookie (SameSite=Lax) alone. The csp fixture fails the test on any
- * violation not declared, in the application's page and in every frame.
+ * (app.example.com), or a page on the IAM site itself (example.com, OI-321), adds the loader
+ * and the element, the bar's frames come from the accounts app with the policy of
+ * <location path="embed">, and they read the person from the API by the single sign-on
+ * cookie (SameSite=Lax) alone. The csp fixture fails the test on any violation not declared,
+ * in the application's page and in every frame.
  *
  * What a unit test cannot show, and this does: the browser sends the Lax cookie from a frame
- * inside a sibling subdomain (same-site all the way up), the bar's frames run under their
- * strict policy (style-src 'self', no inline style), the loader's styles survive the
- * application's own strict CSP, and sign-out leaves through the application's address, the
- * accounts confirmation and the end-session endpoint, back to the application with the
- * single sign-on session over.
+ * inside a sibling subdomain or inside the site itself (same-site all the way up), the bar's
+ * frames run under their strict policy (style-src 'self', no inline style), the loader's
+ * styles survive the application's own strict CSP, and sign-out leaves through the
+ * application's address, the accounts confirmation and the end-session endpoint, back to the
+ * application with the single sign-on session over.
  *
- * Deliberate breaks: drop frame-ancestors' site from web.config (the bar never draws); have
- * the frames read the bar through the app's API client (a refresh shows up in the log);
- * remove the "Embed Unknown Path" rule (the /embed/nothing check turns red).
+ * Deliberate breaks: drop frame-ancestors' subdomains from web.config (the bar never draws in
+ * the linked application), or the site itself (it never draws on example.com); have the
+ * frames read the bar through the app's API client (a refresh shows up in the log); remove
+ * the "Embed Unknown Path" rule (the /embed/nothing check turns red).
  */
 
 const SCREENSHOTS = process.env.ACCOUNT_BAR_SCREENSHOTS
@@ -155,7 +157,7 @@ test("serves the bar's files with their own headers, and nothing else under /emb
     expect(served.status()).toBe(200)
     const headers = served.headers()
     expect(headers["content-security-policy"]).toBe(policyOf(path)["content-security-policy"])
-    expect(headers["content-security-policy"]).toContain("frame-ancestors https://*.example.com")
+    expect(headers["content-security-policy"]).toContain("frame-ancestors https://example.com https://*.example.com")
     expect(headers["content-security-policy"]).toContain("script-src 'self';")
     expect(headers["content-security-policy"]).toContain("style-src 'self';")
     expect(headers["x-frame-options"]).toBeUndefined()
@@ -266,28 +268,61 @@ test("draws inside a linked application, opens both panels, and signs out throug
   await shot(page, "5-back-on-the-app-signed-out")
 })
 
-test("is not drawn by the apex or by a cross-site page", async ({ page, api, attacker, requests, csp }) => {
+test("draws on the IAM site itself, the deployment's own page, and reads the person there", async ({
+  page,
+  api,
+  attacker,
+  requests,
+}) => {
+  await serveIdentityProvider(api, { endSession: 0 })
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto(attacker.serve(HOSTS.apex, "/", linkedAppPage("Example"), APP_CSP))
+
+  // frame-ancestors let the site itself frame the bar, and the frame took it as its parent.
+  const bar = await frameAt(page, /\/embed\/v1\/bar\.html/)
+  expect(new URL(bar.url()).searchParams.get("origin")).toBe(ORIGINS.apex)
+  const avatar = bar.getByRole("button", { name: "Maya Haddad" })
+  await expect(bar.getByRole("button", { name: "Applications" })).toBeVisible()
+  await expect(avatar).toBeVisible()
+
+  // The read came from the frame, same-site with the site itself, with the Lax cookie.
+  const reads = requests.to(HOSTS.api).filter((entry) => entry.path === "/api/v1/Auth/account-bar")
+  expect(reads.length).toBeGreaterThan(0)
+  for (const read of reads) {
+    expect(read.origin).toBe(ORIGINS.accounts)
+    expect(read.secFetchSite).toBe("same-site")
+    expect(read.cookie).toContain("auth_idp=live")
+  }
+
+  // A panel frame takes the same parent: the account panel opens under the bar.
+  await avatar.click()
+  const account = await frameAt(page, /\/embed\/v1\/panel\.html\?.*panel=account/)
+  await expect(account.getByText("maya@example.com")).toBeVisible()
+})
+
+test("is not drawn by a cross-site page", async ({ page, api, attacker, requests, csp }) => {
   csp.tolerate({
     directive: "frame-ancestors",
     blocked: /^https:\/\/accounts\.example\.com\//,
-    reason: "negative check: the apex and a cross-site page may not frame the account bar",
+    reason: "negative check: a cross-site page may not frame the account bar",
   })
   await serveIdentityProvider(api, { endSession: 0 })
   await signIn(page)
-  for (const host of [HOSTS.apex, HOSTS.attacker] as const) {
-    requests.clear()
-    await page.goto(attacker.serve(host, "/", linkedAppPage("Not a linked application", "")))
-    // The loader asked for the frame...
-    await expect
-      .poll(() => requests.to(HOSTS.accounts).some((entry) => entry.path === "/embed/v1/bar.html"))
-      .toBe(true)
-    // ...and the browser refused to show it (frame-ancestors): no document of ours runs in
-    // it, so nothing reads the person.
-    await page.waitForTimeout(1500)
-    expect(requests.to(HOSTS.api).filter((entry) => entry.path === "/api/v1/Auth/account-bar")).toEqual([])
-    for (const frame of page.frames().filter((candidate) => candidate !== page.mainFrame())) {
-      await expect(frame.getByRole("button")).toHaveCount(0)
-    }
+  requests.clear()
+  await page.goto(attacker.serve(HOSTS.attacker, "/", linkedAppPage("Not a linked application", "")))
+  // The loader asked for the frame...
+  await expect
+    .poll(() => requests.to(HOSTS.accounts).some((entry) => entry.path === "/embed/v1/bar.html"))
+    .toBe(true)
+  // ...and the browser refused to show it (frame-ancestors): no document of ours runs in
+  // it, so nothing reads the person.
+  await page.waitForTimeout(1500)
+  expect(requests.to(HOSTS.api).filter((entry) => entry.path === "/api/v1/Auth/account-bar")).toEqual([])
+  const frames = page.frames().filter((candidate) => candidate !== page.mainFrame())
+  expect(frames.length).toBeGreaterThan(0)
+  for (const frame of frames) {
+    await expect(frame.getByRole("button")).toHaveCount(0)
   }
 })
 

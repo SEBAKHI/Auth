@@ -9,9 +9,9 @@
  *
  * Both sides check who they talk to. The loader accepts messages only from the accounts
  * origin, and only from the frames it made. A frame accepts messages only from its own
- * parent, on an https subdomain of the IAM site (`isLinkedAppOrigin`), and posts only to
- * that origin. The CSP's frame-ancestors (web.config) is the browser's own fence around the
- * same rule.
+ * parent, on the IAM site over https, the site itself or one of its subdomains
+ * (`isLinkedAppOrigin`), and posts only to that origin. The CSP's frame-ancestors
+ * (web.config) is the browser's own fence around the same rule.
  *
  * The loader is plain JavaScript served at a fixed address, so it cannot import this file.
  * `account-bar-loader.test.ts` holds the two to the same names.
@@ -83,9 +83,11 @@ export type HostMessage =
 export const IAM_SITE: string = (import.meta.env.VITE_IAM_SITE ?? "localhost").trim().toLowerCase()
 
 /**
- * Whether `origin` may frame the bar: https, on a subdomain of `site` (never the site
- * itself, which serves no application here). Local development (`site` "localhost")
- * accepts any port of https://localhost.
+ * Whether `origin` may frame the bar: https, on `site` itself or on one of its subdomains.
+ * The site is the deployment's own, as its subdomains are, and a page on it is same-site
+ * with the frames, so the single sign-on cookie reaches them there too. A look-alike host
+ * (`evil${site}`, `${site}.evil.net`) is another site. Local development (`site`
+ * "localhost") accepts any port of https://localhost.
  */
 export function isLinkedAppOrigin(origin: string, site: string = IAM_SITE): boolean {
   let url: URL
@@ -97,6 +99,7 @@ export function isLinkedAppOrigin(origin: string, site: string = IAM_SITE): bool
   if (url.protocol !== "https:" || url.origin !== origin) return false
   const host = url.hostname.toLowerCase()
   if (site === "localhost") return host === "localhost"
+  if (host === site) return true
   return host.endsWith(`.${site}`) && host.length > site.length + 1
 }
 
