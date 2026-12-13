@@ -355,13 +355,13 @@ describe("seal-web-config.mjs account bar site", () => {
     expect(run.stdout).toContain("account bar framed by https://contoso-sample.net https://*.contoso-sample.net")
   })
 
-  it("leaves the API placeholder https://auth.example.com alone in a test build", () => {
+  it("lets a test build (the placeholder origin, the placeholder site) through, the committed pair kept", () => {
     const dir = barApp("example.com", { origin: PLACEHOLDER, accounts: "https://accounts.example.com" })
     const run = seal(dir, "--allow-placeholder")
     expect(run.status, run.stderr).toBe(0)
     const sealed = readFileSync(join(dir, "dist", "web.config"), "utf8")
     expect(embedAncestors(sealed)).toBe(COMMITTED)
-    // Three in the site policy and three in the bar's (img-src, font-src, connect-src), as committed.
+    // The site write leaves the policies as committed: three API placeholders in each.
     expect(sealed.split(PLACEHOLDER).length - 1).toBe(6)
     expect(directive(sealed.slice(sealed.indexOf('<location path="embed"')), "connect-src").trim()).toBe(PLACEHOLDER)
   })
@@ -407,7 +407,7 @@ describe("seal-web-config.mjs account bar site", () => {
     ["names the site outright", "https://contoso-sample.net https://*.example.com"],
     ["respells the committed pair", "https://example.com  https://*.example.com"],
     ["commits the site itself alone", "https://example.com"],
-  ])("refuses a web.config that %s: only the seal writes the site, into the pair", (_, ancestors) => {
+  ])("refuses a web.config that %s: the bar's frame-ancestors is the site and its subdomains, nothing else", (_, ancestors) => {
     const run = seal(barApp("contoso-sample.net", { embed: EMBED.replace(COMMITTED, ancestors) }))
     expect(run.status).toBe(1)
     expect(run.stderr).toContain(
