@@ -231,20 +231,32 @@ export { pickLogo }
  * appearance in place of the platform's (`useApplicationTheme`). Its value is
  * the application the first frame was painted for (`applyCachedTheme`), or
  * null. Left out (the console), applications' appearances never apply.
+ *
+ * `fresh` asks the server on every read, past the browser's own copy of the
+ * answer (`max-age=60`, OI-325). The console sets it: it saves the branding and
+ * reads it back at once, and a reused copy would put the old values back on
+ * screen and in the stored copy. The sign-in pages leave it out and reuse it.
  */
 export function BrandingProvider({
   children,
   applicationScope,
+  fresh = false,
 }: {
   children: React.ReactNode
   applicationScope?: string | null
+  fresh?: boolean
 }) {
   const { t } = useTranslation()
   const { resolvedTheme } = useTheme()
 
   const query = useQuery({
     queryKey: BRANDING_QUERY_KEY,
-    queryFn: () => unwrap(api.GET("/api/v1/Platform/branding")),
+    queryFn: () =>
+      unwrap(
+        fresh
+          ? api.GET("/api/v1/Platform/branding", { cache: "no-cache" })
+          : api.GET("/api/v1/Platform/branding")
+      ),
     staleTime: 5 * 60 * 1000,
     initialData: readCachedBranding,
     // The cache is of unknown age, so it seeds the first paint but must never

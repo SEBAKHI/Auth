@@ -188,6 +188,38 @@ describe("BrandingProvider", () => {
     )
     expect(get).toHaveBeenCalled()
   })
+
+  // OI-325: the answer may sit in the browser's cache a minute. The console (`fresh`) saves
+  // the branding and reads it back, so its read asks the server; the sign-in pages (the
+  // accounts app, `applicationScope`) reuse the browser's copy. Break: drop the option.
+  it("asks the server past the browser's copy in the console, and reuses it in the accounts app", async () => {
+    stubLocalStorage()
+    get.mockResolvedValue({ data: { platformName: "Acme" } })
+    const tree = (provider: React.ReactElement) => (
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        {provider}
+      </QueryClientProvider>
+    )
+
+    const { unmount } = render(
+      tree(<BrandingProvider fresh>{null}</BrandingProvider>)
+    )
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+    expect(get).toHaveBeenLastCalledWith("/api/v1/Platform/branding", {
+      cache: "no-cache",
+    })
+    unmount()
+
+    render(
+      tree(<BrandingProvider applicationScope={null}>{null}</BrandingProvider>)
+    )
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    expect(get).toHaveBeenLastCalledWith("/api/v1/Platform/branding")
+  })
 })
 
 /**
