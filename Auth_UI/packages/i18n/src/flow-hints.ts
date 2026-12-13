@@ -38,8 +38,11 @@ const STORAGE_KEY = "auth.flow.hints"
 /** Tags read from `ui_locales`; the rest are ignored (the server's MaxLocaleTags). */
 const MAX_LOCALE_TAGS = 10
 
-/** The longest tag considered (the server's MaxLocaleTagLength). */
-const MAX_LOCALE_TAG_LENGTH = 35
+/**
+ * The longest tag considered (the server's MaxLocaleTagLength). The account bar's loader
+ * copies it (`account-bar-loader.test.ts` holds the two equal).
+ */
+export const MAX_LOCALE_TAG_LENGTH = 35
 
 /** A language tag's characters: ASCII letters, digits and hyphens (RFC 5646). */
 const TAG_PATTERN = /^[A-Za-z0-9-]+$/

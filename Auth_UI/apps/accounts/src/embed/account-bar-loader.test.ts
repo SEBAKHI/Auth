@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, beforeAll, describe, expect, it } from "vitest"
 
+import { MAX_LOCALE_TAG_LENGTH } from "@authsystem/i18n/flow-hints"
+
 import { HIDE_VALUES, NAMESPACE, PANELS, THEMES } from "./protocol"
 
 /**
@@ -59,6 +61,8 @@ describe("account-bar.js", () => {
     expect(LOADER).toContain(`var PANELS = ${JSON.stringify(PANELS).replaceAll(",", ", ")}`)
     expect(LOADER).toContain(`var HIDE = ${JSON.stringify(HIDE_VALUES).replaceAll(",", ", ")}`)
     expect(LOADER).toContain(`var THEMES = ${JSON.stringify(THEMES).replaceAll(",", ", ")}`)
+    // The loader passes no tag longer than the frames read one.
+    expect(LOADER).toContain(`var LANG = /^[A-Za-z0-9-]{1,${MAX_LOCALE_TAG_LENGTH}}$/;`)
   })
 
   it("frames the bar from the script's own origin, naming this page's origin, sandboxed without top navigation", () => {

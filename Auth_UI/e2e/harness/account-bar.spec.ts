@@ -387,16 +387,9 @@ test("reads the language from the element alone, and puts it ahead of the profil
   await serveIdentityProvider(api, { endSession: 0 }, { ...PERSON, preferredLanguage: "fr" })
   await signIn(page)
 
-  // <html lang="ar"> names the page, not the bar: the profile's French, as before.
-  const htmlOnly = linkedAppPage("Crm", `signout-href="${SIGN_OUT}"`).replace('<html lang="en">', '<html lang="ar">')
-  await page.goto(attacker.serve(HOSTS.linkedApp, "/html-lang", htmlOnly, APP_CSP))
-  const bar = await frameAt(page, /\/embed\/v1\/bar\.html/)
-  expect(new URL(bar.url()).searchParams.has("lang")).toBe(false)
-  await expect.poll(async () => (await languageOf(bar)).lang).toBe("fr")
-
   // The element's own lang="ar": Arabic, and the profile's French does not take over once
-  // the person is read (nor is its bundle fetched).
-  requests.clear()
+  // the person is read, nor is its bundle fetched. First, while this browser has never
+  // loaded French, so a fetch of it would reach the request log, not a cache.
   await page.goto(attacker.serve(HOSTS.linkedApp, "/element-lang", linkedAppPage("Crm", `lang="ar" signout-href="${SIGN_OUT}"`), APP_CSP))
   const arabic = await frameAt(page, /\/embed\/v1\/bar\.html\?.*lang=ar/)
   await expect(arabic.getByRole("button", { name: "التطبيقات" })).toBeVisible()
@@ -404,4 +397,13 @@ test("reads the language from the element alone, and puts it ahead of the profil
   expect(await languageOf(arabic)).toEqual({ lang: "ar", dir: "rtl" })
   await expect(arabic.getByRole("button", { name: "التطبيقات" })).toBeVisible()
   expect(requests.to(HOSTS.accounts).filter((entry) => bundleOf("fr").test(entry.path))).toEqual([])
+
+  // <html lang="ar"> names the page, not the bar: the profile's French, as before.
+  const htmlOnly = linkedAppPage("Crm", `signout-href="${SIGN_OUT}"`).replace('<html lang="en">', '<html lang="ar">')
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/html-lang", htmlOnly, APP_CSP))
+  const bar = await frameAt(page, /\/embed\/v1\/bar\.html/)
+  expect(new URL(bar.url()).searchParams.has("lang")).toBe(false)
+  await expect.poll(async () => (await languageOf(bar)).lang).toBe("fr")
+  // The floor of the bundle check above: French loads here, and the log sees it.
+  expect(requests.to(HOSTS.accounts).some((entry) => bundleOf("fr").test(entry.path))).toBe(true)
 })
