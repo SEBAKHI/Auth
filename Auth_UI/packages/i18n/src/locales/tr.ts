@@ -1064,7 +1064,7 @@ export const tr: TranslationResources = {
       endSessionHint: "Uygulama kendi oturumunu sonlandırdıktan sonra buraya yönlendirir. IAM kişiden onay ister, IAM oturumunu sonlandırır ve onu uygulamaya geri gönderir.",
       cspCode: "Uygulamanın Content-Security-Policy ilkesi",
       cspHint: "Varsa bu kaynakları uygulamanın kendi ilkesine ekleyin.",
-      subdomainsOnly: "Yalnızca IAM sitesinin bir alt alan adındaki, yani {{origin}} ile aynı sitedeki bir uygulama için çalışır.",
+      iamSiteOnly: "Yalnızca IAM sitesindeki, yani sitenin kendisindeki ya da bir alt alan adındaki bir uygulama için çalışır: {{origin}} ile aynı site.",
       copy: "Kopyala: {{what}}",
     },
     title: "Uygulamalar",

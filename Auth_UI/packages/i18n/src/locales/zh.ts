@@ -1035,7 +1035,7 @@ export const zh: TranslationResources = {
       endSessionHint: "应用结束自身会话后重定向到此处。IAM 会请用户确认，结束 IAM 会话，并将其送回应用。",
       cspCode: "应用的 Content-Security-Policy",
       cspHint: "如果应用有自己的策略，请将这些来源添加进去。",
-      subdomainsOnly: "仅适用于位于 IAM 站点子域上的应用，即与 {{origin}} 同一站点。",
+      iamSiteOnly: "仅适用于位于 IAM 站点上的应用，即站点本身或其子域：与 {{origin}} 同一站点。",
       copy: "复制：{{what}}",
     },
     title: "应用",

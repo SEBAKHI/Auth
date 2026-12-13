@@ -308,18 +308,27 @@ describe("build-harness.mjs key guard", () => {
 })
 
 /**
- * The account bar (<location path="embed">): pages on the IAM site's subdomains may frame
- * it, and the seal writes the site into frame-ancestors. A value broader than one
- * registrable domain would let any site frame the bar, so the build stops instead.
+ * The account bar (<location path="embed">): pages on the IAM site itself and on its
+ * subdomains may frame it, and the seal writes the site into the committed pair of
+ * frame-ancestors. A value broader than one registrable domain would let any site frame the
+ * bar, and any other frame-ancestors would let another one in, so the build stops instead.
  */
 describe("seal-web-config.mjs account bar site", () => {
   const SITE_POLICY = `${POLICY}; frame-ancestors 'none'`
-  const EMBED = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: ${PLACEHOLDER}; font-src 'self' data: ${PLACEHOLDER}; connect-src ${PLACEHOLDER}; frame-ancestors https://*.example.com`
+  // As public/web.config commits it: the site itself, then its subdomains.
+  const COMMITTED = "https://example.com https://*.example.com"
+  const EMBED = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: ${PLACEHOLDER}; font-src 'self' data: ${PLACEHOLDER}; connect-src ${PLACEHOLDER}; frame-ancestors ${COMMITTED}`
   const RULE = `<rewrite><rules><rule name="Embed Unknown Path" stopProcessing="true"><match url="^embed(/.*)?$" /></rule></rules></rewrite>`
+  /** The sealed frame-ancestors of the bar's own policy, not the site's. */
+  const embedAncestors = (xml: string) => directive(xml.slice(xml.indexOf('<location path="embed"')), "frame-ancestors").trim()
 
-  function barApp(site: string | null, overrides: { embed?: string; site?: string; rule?: string; accounts?: string } = {}) {
-    const dir = app(REAL)
-    const env = [`VITE_API_BASE_URL=${REAL}`, `VITE_ACCOUNTS_URL=${overrides.accounts ?? "https://accounts.contoso-sample.net"}`]
+  function barApp(
+    site: string | null,
+    overrides: { embed?: string; site?: string; rule?: string; accounts?: string; origin?: string } = {}
+  ) {
+    const origin = overrides.origin ?? REAL
+    const dir = app(origin)
+    const env = [`VITE_API_BASE_URL=${origin}`, `VITE_ACCOUNTS_URL=${overrides.accounts ?? "https://accounts.contoso-sample.net"}`]
     if (site !== null) env.push(`VITE_IAM_SITE=${site}`)
     writeFileSync(join(dir, ".env.production"), `${env.join("\n")}\n`)
     writeFileSync(
@@ -335,15 +344,26 @@ describe("seal-web-config.mjs account bar site", () => {
     return dir
   }
 
-  it("writes the site into the bar's frame-ancestors, and leaves the rest of the site unframable", () => {
+  it("writes the site into the bar's frame-ancestors, itself and its subdomains, and leaves the rest of the site unframable", () => {
     const dir = barApp("contoso-sample.net")
     const run = seal(dir)
     expect(run.status, run.stderr).toBe(0)
     const sealed = readFileSync(join(dir, "dist", "web.config"), "utf8")
-    expect(sealed).toContain("frame-ancestors https://*.contoso-sample.net")
-    expect(sealed).not.toContain("*.example.com")
+    expect(embedAncestors(sealed)).toBe("https://contoso-sample.net https://*.contoso-sample.net")
+    expect(sealed).not.toContain("example.com")
     expect(sealed).toContain("frame-ancestors 'none'")
-    expect(run.stdout).toContain("account bar framed by https://*.contoso-sample.net")
+    expect(run.stdout).toContain("account bar framed by https://contoso-sample.net https://*.contoso-sample.net")
+  })
+
+  it("leaves the API placeholder https://auth.example.com alone in a test build", () => {
+    const dir = barApp("example.com", { origin: PLACEHOLDER, accounts: "https://accounts.example.com" })
+    const run = seal(dir, "--allow-placeholder")
+    expect(run.status, run.stderr).toBe(0)
+    const sealed = readFileSync(join(dir, "dist", "web.config"), "utf8")
+    expect(embedAncestors(sealed)).toBe(COMMITTED)
+    // Three in the site policy and three in the bar's (img-src, font-src, connect-src), as committed.
+    expect(sealed.split(PLACEHOLDER).length - 1).toBe(6)
+    expect(directive(sealed.slice(sealed.indexOf('<location path="embed"')), "connect-src").trim()).toBe(PLACEHOLDER)
   })
 
   it("refuses a narrower site that leaves the API outside it", () => {
@@ -375,9 +395,24 @@ describe("seal-web-config.mjs account bar site", () => {
   })
 
   it("refuses an embed frame-ancestors beyond the site", () => {
-    const run = seal(barApp("contoso-sample.net", { embed: EMBED.replace("frame-ancestors https://*.example.com", "frame-ancestors https://*.example.com https:") }))
+    const run = seal(barApp("contoso-sample.net", { embed: `${EMBED} https:` }))
     expect(run.status).toBe(1)
-    expect(run.stderr).toContain("frame-ancestors of Content-Security-Policy for embed must be https://*.contoso-sample.net alone")
+    expect(run.stderr).toContain(
+      "frame-ancestors of Content-Security-Policy for embed must be https://contoso-sample.net https://*.contoso-sample.net alone"
+    )
+  })
+
+  it.each([
+    ["commits the subdomains alone", "https://*.example.com"],
+    ["names the site outright", "https://contoso-sample.net https://*.example.com"],
+    ["respells the committed pair", "https://example.com  https://*.example.com"],
+    ["commits the site itself alone", "https://example.com"],
+  ])("refuses a web.config that %s: only the seal writes the site, into the pair", (_, ancestors) => {
+    const run = seal(barApp("contoso-sample.net", { embed: EMBED.replace(COMMITTED, ancestors) }))
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain(
+      "frame-ancestors of Content-Security-Policy for embed must be https://contoso-sample.net https://*.contoso-sample.net alone"
+    )
   })
 
   it("refuses a site policy that lets every page be framed", () => {
