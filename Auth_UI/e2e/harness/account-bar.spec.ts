@@ -63,7 +63,11 @@ const APP_CSP = {
  * The API's side: the bar answers the accounts origin only, with the cookie; end-session
  * runs the real round trip (the confirmation page, then back to the registered address).
  */
-async function serveIdentityProvider(api: HarnessApi, seen: { endSession: number }) {
+async function serveIdentityProvider(
+  api: HarnessApi,
+  seen: { endSession: number },
+  person: Omit<typeof PERSON, "preferredLanguage"> & { preferredLanguage: string | null } = PERSON
+) {
   await api.useAnonymous(async (route, url) => {
     const request = route.request()
     const path = url.pathname.toLowerCase()
@@ -73,7 +77,7 @@ async function serveIdentityProvider(api: HarnessApi, seen: { endSession: number
       if (headers.origin !== ORIGINS.accounts) {
         await fulfillJson(route, { code: "Auth.FirstPartyOriginRequired" }, 403)
       } else if (signedIn) {
-        await route.fulfill({ status: 200, contentType: "application/json", headers: { "cache-control": "no-store" }, body: JSON.stringify(PERSON) })
+        await route.fulfill({ status: 200, contentType: "application/json", headers: { "cache-control": "no-store" }, body: JSON.stringify(person) })
       } else {
         await fulfillJson(route, { code: "Http.Unauthenticated" }, 401)
       }
@@ -327,4 +331,77 @@ test("follows the application's colour mode and the person's stored language, wi
   expect(barBox.x).toBeLessThan(100)
   expect(Math.abs(appsBox.x + 16 - (barBox.x + 4))).toBeLessThanOrEqual(1)
   await shot(page, "6-dark-arabic-apps-panel")
+})
+
+/** A request for a language's bundle from the accounts app (Vite names each by its file). */
+const bundleOf = (language: string) => new RegExp(`^/assets/${language}-[A-Za-z0-9_-]+\\.js$`)
+
+/** The language a frame shows, as its document says. */
+const languageOf = (frame: Frame) =>
+  frame.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir }))
+
+test("speaks the language of the application's page (its lang attribute) over the person's, signed in and out, storing nothing", async ({
+  page,
+  api,
+  attacker,
+  context,
+  requests,
+}) => {
+  await serveIdentityProvider(api, { endSession: 0 })
+  await signIn(page)
+  // The person chose French in the accounts app; the application's page is Arabic.
+  await context.addInitScript((origin: string) => {
+    if (location.origin === origin && localStorage.getItem("auth.language") === null) localStorage.setItem("auth.language", "fr")
+  }, ORIGINS.accounts)
+  const arabicPage = linkedAppPage("Crm", `lang="ar" signout-href="${SIGN_OUT}"`)
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/ar", arabicPage, APP_CSP))
+
+  const bar = await frameAt(page, /\/embed\/v1\/bar\.html/)
+  expect(new URL(bar.url()).searchParams.get("lang")).toBe("ar")
+  const avatar = bar.getByRole("button", { name: "Maya Haddad" })
+  await expect(bar.getByRole("button", { name: "التطبيقات" })).toBeVisible()
+  expect(await languageOf(bar)).toEqual({ lang: "ar", dir: "rtl" })
+
+  // The panels speak it too.
+  await avatar.click()
+  const account = await frameAt(page, /\/embed\/v1\/panel\.html\?.*panel=account/)
+  await expect(account.getByText("maya@example.com")).toBeVisible()
+  expect(await languageOf(account)).toEqual({ lang: "ar", dir: "rtl" })
+
+  // Shown, never stored: the person's own choice is what it was, and its bundle never loaded.
+  expect(await bar.evaluate(() => localStorage.getItem("auth.language"))).toBe("fr")
+  expect(requests.to(HOSTS.accounts).filter((entry) => bundleOf("fr").test(entry.path))).toEqual([])
+  expect(requests.to(HOSTS.accounts).some((entry) => bundleOf("ar").test(entry.path))).toBe(true)
+
+  // Signed out, the same: Sign in in the page's language.
+  await context.clearCookies()
+  await page.reload()
+  const signedOut = await frameAt(page, /\/embed\/v1\/bar\.html/)
+  await expect(signedOut.getByRole("button", { name: "تسجيل الدخول" })).toBeVisible()
+  expect(await languageOf(signedOut)).toEqual({ lang: "ar", dir: "rtl" })
+  expect(await signedOut.evaluate(() => localStorage.getItem("auth.language"))).toBe("fr")
+})
+
+test("reads the language from the element alone, and puts it ahead of the profile's", async ({ page, api, attacker, requests }) => {
+  // No language stored in this browser; the profile says French.
+  await serveIdentityProvider(api, { endSession: 0 }, { ...PERSON, preferredLanguage: "fr" })
+  await signIn(page)
+
+  // <html lang="ar"> names the page, not the bar: the profile's French, as before.
+  const htmlOnly = linkedAppPage("Crm", `signout-href="${SIGN_OUT}"`).replace('<html lang="en">', '<html lang="ar">')
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/html-lang", htmlOnly, APP_CSP))
+  const bar = await frameAt(page, /\/embed\/v1\/bar\.html/)
+  expect(new URL(bar.url()).searchParams.has("lang")).toBe(false)
+  await expect.poll(async () => (await languageOf(bar)).lang).toBe("fr")
+
+  // The element's own lang="ar": Arabic, and the profile's French does not take over once
+  // the person is read (nor is its bundle fetched).
+  requests.clear()
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/element-lang", linkedAppPage("Crm", `lang="ar" signout-href="${SIGN_OUT}"`), APP_CSP))
+  const arabic = await frameAt(page, /\/embed\/v1\/bar\.html\?.*lang=ar/)
+  await expect(arabic.getByRole("button", { name: "التطبيقات" })).toBeVisible()
+  await page.waitForTimeout(1000)
+  expect(await languageOf(arabic)).toEqual({ lang: "ar", dir: "rtl" })
+  await expect(arabic.getByRole("button", { name: "التطبيقات" })).toBeVisible()
+  expect(requests.to(HOSTS.accounts).filter((entry) => bundleOf("fr").test(entry.path))).toEqual([])
 })

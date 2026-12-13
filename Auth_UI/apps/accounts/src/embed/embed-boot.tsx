@@ -11,7 +11,7 @@ import { applyPlan } from "@authsystem/ui/theme/theme-plan"
 
 import { fetchPlatformBranding } from "./embed-api"
 import { EmbedProviders } from "./embed-root"
-import { readParentOrigin } from "./protocol"
+import { hostLanguage, readParentOrigin } from "./protocol"
 
 /** The platform's appearance, fonts and hidden languages, as BrandingProvider applies them. */
 async function applyPlatformBranding(): Promise<void> {
@@ -29,14 +29,16 @@ async function applyPlatformBranding(): Promise<void> {
 
 /**
  * Boots a frame: nothing at all unless a linked application framed it (`readParentOrigin`),
- * then the cached look before the first paint, the language bundle, and the frame.
+ * then the cached look before the first paint, the language bundle, and the frame. The
+ * language is the application page's when it names one (`hostLanguage`), else the person's:
+ * one bundle either way, shown and never stored.
  */
 export async function bootEmbed(render: () => React.ReactNode): Promise<void> {
   const parentOrigin = readParentOrigin()
   if (!parentOrigin) return
 
   applyCachedTheme(null)
-  await Promise.allSettled([initI18n(), applyCachedFonts()])
+  await Promise.allSettled([initI18n(hostLanguage()), applyCachedFonts()])
   void applyPlatformBranding()
 
   const queryClient = new QueryClient({

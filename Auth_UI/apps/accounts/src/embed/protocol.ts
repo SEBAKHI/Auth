@@ -17,6 +17,9 @@
  * `account-bar-loader.test.ts` holds the two to the same names.
  */
 
+import { resolveLanguageTag } from "@authsystem/i18n/flow-hints"
+import type { LanguageCode } from "@authsystem/i18n/languages"
+
 /** Every message carries it: a page may host other frames that post their own messages. */
 export const NAMESPACE = "iam-account-bar"
 
@@ -28,6 +31,19 @@ export type Hidden = (typeof HIDE_VALUES)[number]
 
 export const THEMES = ["light", "dark"] as const
 export type HostTheme = (typeof THEMES)[number]
+
+/**
+ * The language of the application's page (the element's own `lang` attribute, which the
+ * loader passes as `lang`): the frames speak it, signed in or out, ahead of the person's own
+ * choice, and never store it, as the sign-in flow does with an application's `ui_locales`.
+ * One tag, read as one tag of `ui_locales` is (`resolveLanguageTag`): a region or a script
+ * counts as its language (ar-SA is ar). A language IAM does not ship, or no tag, is none,
+ * and the person's own language stays.
+ */
+export function hostLanguage(search: string = window.location.search): LanguageCode | null {
+  const tag = new URLSearchParams(search).get("lang")
+  return tag ? resolveLanguageTag(tag) : null
+}
 
 /** What a frame asks of the loader. */
 export type FrameMessage =

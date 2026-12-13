@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { isLinkedAppOrigin, onHostMessage, readParentOrigin, tellHost, NAMESPACE } from "./protocol"
+import { hostLanguage, isLinkedAppOrigin, onHostMessage, readParentOrigin, tellHost, NAMESPACE } from "./protocol"
 
 /** Which pages the bar's frames talk to: https subdomains of the IAM site, nothing else. */
 describe("isLinkedAppOrigin", () => {
@@ -24,6 +24,25 @@ describe("isLinkedAppOrigin", () => {
     expect(isLinkedAppOrigin("https://localhost:5180", "localhost")).toBe(true)
     expect(isLinkedAppOrigin("https://localhost:5180", "example.com")).toBe(false)
     expect(isLinkedAppOrigin("http://localhost:5180", "localhost")).toBe(false)
+  })
+})
+
+/** The application's page language: one IAM ships, by its language part; anything else is none. */
+describe("hostLanguage", () => {
+  it.each([
+    ["?lang=ar", "ar"],
+    ["?lang=ar-SA", "ar"],
+    ["?lang=TR", "tr"],
+    ["?lang=zh-Hans-CN", "zh"],
+    ["?lang=en", "en"],
+    ["?lang=de", null],
+    ["?lang=", null],
+    ["?lang=not%20a%20tag", null],
+    [`?lang=ar-${"a".repeat(33)}`, null],
+    ["", null],
+    ["?origin=https%3A%2F%2Flocalhost&theme=dark", null],
+  ])("reads %j as %j", (search, language) => {
+    expect(hostLanguage(search)).toBe(language)
   })
 })
 

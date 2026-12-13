@@ -11,6 +11,7 @@ import {
   FLOW_HINTS_LIFETIME_MS,
   HINT_THEMES,
   readFlowHints,
+  resolveLanguageTag,
   resolveUiLocales,
   resolveUiTheme,
 } from "./flow-hints"
@@ -78,6 +79,37 @@ describe("the shared resolution table", () => {
       expect(resolveUiTheme(input)).toBe(expected)
     }
   )
+})
+
+/**
+ * One tag on its own (the account bar's `lang` attribute, OI-321): read as one tag of
+ * `ui_locales` is, with no English fallback, because one tag is not a list of preferences.
+ */
+describe("resolveLanguageTag", () => {
+  it.each([
+    ["ar", "ar"],
+    ["ar-SA", "ar"],
+    ["zh-Hans-CN", "zh"],
+    ["TR", "tr"],
+    ["en", "en"],
+    [`ar-${"a".repeat(32)}`, "ar"],
+    [`ar-${"a".repeat(33)}`, null],
+    ["de", null],
+    ["", null],
+    ["not a tag", null],
+    ["ar_SA", null],
+    ["a", null],
+  ])("reads %j as %j", (tag, expected) => {
+    expect(resolveLanguageTag(tag)).toBe(expected)
+  })
+
+  it("is the shared table's resolution of every single-tag row, but for the English fallback", () => {
+    const single = cases.uiLocales.filter(
+      (row): row is Case & { input: string } => typeof row.input === "string" && row.input !== "" && !row.input.includes(" ")
+    )
+    expect(single.length).toBeGreaterThan(3)
+    for (const row of single) expect(resolveLanguageTag(row.input) ?? "en", row.input).toBe(row.expected)
+  })
 })
 
 describe("the language list", () => {

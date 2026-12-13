@@ -177,4 +177,51 @@ describe("account-bar.js", () => {
     roots.length = 0
     expect(new URL(mount({ theme: "purple" }).bar.src).searchParams.get("theme")).toBeNull()
   })
+
+  it.each([
+    ["ar", "ar"],
+    ["ar-SA", "ar-SA"],
+    ["TR", "TR"],
+    [" ar ", "ar"],
+    ["", null],
+    ["not a tag", null],
+    ["ar_SA", null],
+    [`ar-${"a".repeat(33)}`, null],
+  ])("passes the application's page language lang=%j as %j, and only a tag's characters", (lang, passed) => {
+    const { bar, post, panel } = mount({ lang })
+    expect(new URL(bar.src).searchParams.get("lang")).toBe(passed)
+    // The panels speak it too.
+    post(bar.contentWindow!, { type: "toggle", panel: "account" })
+    expect(new URL(panel()!.src).searchParams.get("lang")).toBe(passed)
+    document.body.replaceChildren()
+    roots.length = 0
+  })
+
+  it("passes no language when the element names none, whatever the page around it says", () => {
+    // Templates often write <html lang="en"> whatever the page: the element's own attribute
+    // alone names the application's language.
+    document.documentElement.setAttribute("lang", "ar")
+    const holder = document.createElement("div")
+    holder.setAttribute("lang", "fa")
+    document.body.appendChild(holder)
+    try {
+      const element = document.createElement("iam-account-bar")
+      holder.appendChild(element)
+      const bar = roots[0].querySelector("iframe")!
+      expect(new URL(bar.src).searchParams.has("lang")).toBe(false)
+    } finally {
+      document.documentElement.removeAttribute("lang")
+    }
+  })
+
+  it("rebuilds its frames in the new language when lang changes", () => {
+    const { element, bar } = mount({ lang: "ar" })
+    expect(new URL(bar.src).searchParams.get("lang")).toBe("ar")
+    element.setAttribute("lang", "fr")
+    const rebuilt = roots[0].querySelector("iframe")!
+    expect(rebuilt).not.toBe(bar)
+    expect(new URL(rebuilt.src).searchParams.get("lang")).toBe("fr")
+    element.removeAttribute("lang")
+    expect(new URL(roots[0].querySelector("iframe")!.src).searchParams.has("lang")).toBe(false)
+  })
 })

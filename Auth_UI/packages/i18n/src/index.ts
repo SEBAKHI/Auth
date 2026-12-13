@@ -75,12 +75,16 @@ export function dateLocaleFor(code: string): Locale | undefined {
 }
 
 /**
- * The language a page opens in: the application's, while a flow it started is
- * in force (`flow-hints.ts`); then the one stored on this browser; then English.
- * A hidden language (`hidden-languages.ts`) opens in English instead, whichever of the
- * two named it: the stored choice is kept, for the day the language is shown again.
+ * The language a page opens in: the one its caller prefers, when it names one (the
+ * account bar's frames, for the language of the page around them); then the
+ * application's, while a flow it started is in force (`flow-hints.ts`); then the one
+ * stored on this browser; then English. A hidden language (`hidden-languages.ts`) opens
+ * in English instead, whichever of these named it: the stored choice is kept, for the day
+ * the language is shown again.
  */
-function getInitialLanguage(): LanguageCode {
+function getInitialLanguage(preferred?: LanguageCode | null): LanguageCode {
+  if (preferred) return visibleOrDefault(preferred)
+
   const hinted = readFlowHints().language
   if (hinted) return visibleOrDefault(hinted)
 
@@ -161,9 +165,13 @@ void i18n.use(initReactI18next).init({
  * painted its first frame left-to-right and then flipped. Entry points await this
  * before rendering, so writing it now makes the first frame already correct; the
  * provider's effect still owns in-session language switches.
+ *
+ * `preferred` comes ahead of every other source (`getInitialLanguage`), so the one
+ * bundle fetched is the language shown, never the stored one first and then this.
+ * Nothing is stored: it is shown, as an application's hint is.
  */
-export async function initI18n(): Promise<typeof i18n> {
-  const code = getInitialLanguage()
+export async function initI18n(preferred?: LanguageCode | null): Promise<typeof i18n> {
+  const code = getInitialLanguage(preferred)
   await loadLanguage(code)
   await i18n.changeLanguage(code)
   document.documentElement.lang = code

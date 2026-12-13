@@ -79,12 +79,23 @@ export function resolveUiLocales(raw: string | null | undefined): LanguageCode |
   if (tags.length === 0) return null
 
   for (const tag of tags.slice(0, MAX_LOCALE_TAGS)) {
-    if (tag.length > MAX_LOCALE_TAG_LENGTH) continue
-    const language = primaryLanguage(tag)
+    const language = resolveLanguageTag(tag)
     if (language) return language
   }
 
   return "en"
+}
+
+/**
+ * One language tag's supported language, read as one tag of `ui_locales` is: no
+ * longer than the server's MaxLocaleTagLength, then its language part. Null for a
+ * tag that is too long, malformed, or of a language not shipped; unlike
+ * `resolveUiLocales`, no English fallback, because one tag is not a list of
+ * preferences. The account bar reads its host page's `lang` attribute with it.
+ */
+export function resolveLanguageTag(tag: string): LanguageCode | null {
+  if (tag.length > MAX_LOCALE_TAG_LENGTH) return null
+  return primaryLanguage(tag)
 }
 
 /**
