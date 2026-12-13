@@ -205,12 +205,15 @@ export function ApplicationAccountBarDialog({
           <>
             <CodeBlock
               title={t("applications.accountBar.headerCode")}
-              code={accountBarSnippet({
-                shows: shows!,
-                theme: theme!,
-                signOutHref,
-                signInHref: chosenSignIn === IAM_SIGN_IN ? "" : chosenSignIn!,
-              })}
+              code={accountBarSnippet(
+                {
+                  shows: shows!,
+                  theme: theme!,
+                  signOutHref,
+                  signInHref: chosenSignIn === IAM_SIGN_IN ? "" : chosenSignIn!,
+                },
+                clientId
+              )}
             />
             <CodeBlock
               title={t("applications.accountBar.endSessionCode")}

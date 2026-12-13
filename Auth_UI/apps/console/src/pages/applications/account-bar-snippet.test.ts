@@ -10,14 +10,20 @@ import {
 } from "./account-bar-snippet"
 
 const ACCOUNTS = "https://accounts.contoso-sample.net"
+const CLIENT = "CMS"
 
 /** The code Platform settings › Account bar writes for a linked application. */
 describe("accountBarSnippet", () => {
-  it("writes the loader and the element with the application's sign-out address by default", () => {
-    expect(accountBarSnippet(DEFAULT_ACCOUNT_BAR_CHOICES, ACCOUNTS)).toBe(
+  it("writes the loader and the element with the application's code and sign-out address by default", () => {
+    expect(accountBarSnippet(DEFAULT_ACCOUNT_BAR_CHOICES, CLIENT, ACCOUNTS)).toBe(
       `<script async src="${ACCOUNTS}/embed/v1/account-bar.js"></script>\n` +
-        `<iam-account-bar signout-href="/sign-out"></iam-account-bar>`
+        `<iam-account-bar client-id="CMS" signout-href="/sign-out"></iam-account-bar>`
     )
+  })
+
+  it("always names the application by its code, kept inside its attribute (OI-324)", () => {
+    const element = accountBarSnippet(DEFAULT_ACCOUNT_BAR_CHOICES, 'a&b"<c', ACCOUNTS).split("\n")[1]
+    expect(element).toBe('<iam-account-bar client-id="a&amp;b&quot;&lt;c" signout-href="/sign-out"></iam-account-bar>')
   })
 
   it.each([
@@ -25,32 +31,34 @@ describe("accountBarSnippet", () => {
     ["apps", 'hide="avatar"'],
     ["avatar", 'hide="apps"'],
   ] as const)("shows %s with %s", (shows, attribute) => {
-    const element = accountBarSnippet({ ...DEFAULT_ACCOUNT_BAR_CHOICES, shows }, ACCOUNTS).split("\n")[1]
+    const element = accountBarSnippet({ ...DEFAULT_ACCOUNT_BAR_CHOICES, shows }, CLIENT, ACCOUNTS).split("\n")[1]
     if (attribute) expect(element).toContain(attribute)
     else expect(element).not.toContain("hide=")
   })
 
   it("names the application's colour mode, and none for the person's own choice", () => {
-    expect(accountBarSnippet({ ...DEFAULT_ACCOUNT_BAR_CHOICES, theme: "dark" }, ACCOUNTS)).toContain('theme="dark"')
-    expect(accountBarSnippet(DEFAULT_ACCOUNT_BAR_CHOICES, ACCOUNTS)).not.toContain("theme=")
+    expect(accountBarSnippet({ ...DEFAULT_ACCOUNT_BAR_CHOICES, theme: "dark" }, CLIENT, ACCOUNTS)).toContain('theme="dark"')
+    expect(accountBarSnippet(DEFAULT_ACCOUNT_BAR_CHOICES, CLIENT, ACCOUNTS)).not.toContain("theme=")
   })
 
   it("adds the sign-in address only when given, and leaves out an empty sign-out address", () => {
     const snippet = accountBarSnippet(
       { ...DEFAULT_ACCOUNT_BAR_CHOICES, signOutHref: "  ", signInHref: " /login " },
+      CLIENT,
       ACCOUNTS
     )
-    expect(snippet).toContain('<iam-account-bar signin-href="/login"></iam-account-bar>')
+    expect(snippet).toContain('<iam-account-bar client-id="CMS" signin-href="/login"></iam-account-bar>')
     expect(snippet).not.toContain("signout-href")
   })
 
   it("keeps a typed address inside its attribute", () => {
     const element = accountBarSnippet(
       { ...DEFAULT_ACCOUNT_BAR_CHOICES, signOutHref: '/out?a=1&b="2"><script>' },
+      CLIENT,
       ACCOUNTS
     ).split("\n")[1]
     expect(element).toBe(
-      '<iam-account-bar signout-href="/out?a=1&amp;b=&quot;2&quot;>&lt;script>"></iam-account-bar>'
+      '<iam-account-bar client-id="CMS" signout-href="/out?a=1&amp;b=&quot;2&quot;>&lt;script>"></iam-account-bar>'
     )
   })
 })

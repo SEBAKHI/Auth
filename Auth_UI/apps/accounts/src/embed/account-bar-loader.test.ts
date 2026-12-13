@@ -218,6 +218,23 @@ describe("account-bar.js", () => {
     }
   })
 
+  it.each([
+    ["CRM", "CRM"],
+    [" crm.app_2-x ", "crm.app_2-x"],
+    ["..", ".."],
+    ["a/b", null],
+    ["", null],
+    [`${"a".repeat(101)}`, null],
+  ])("passes the application's code client-id=%j as %j, and only a code's characters (OI-324)", (code, passed) => {
+    const { bar, post, panel } = mount({ "client-id": code })
+    expect(new URL(bar.src).searchParams.get("client")).toBe(passed)
+    // The panels wear it too.
+    post(bar.contentWindow!, { type: "toggle", panel: "apps" })
+    expect(new URL(panel()!.src).searchParams.get("client")).toBe(passed)
+    document.body.replaceChildren()
+    roots.length = 0
+  })
+
   it("rebuilds its frames in the new language when lang changes", () => {
     const { element, bar } = mount({ lang: "ar" })
     expect(new URL(bar.src).searchParams.get("lang")).toBe("ar")
