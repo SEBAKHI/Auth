@@ -26,12 +26,13 @@
 // allows by hash is in the bundle; and the bundle has no <style> site that
 // csp/bundle-style-sites.json does not count.
 //
-// SITE - the accounts app's web.config lets pages on the IAM site's subdomains
-//        frame the account bar (<location path="embed">, frame-ancestors
-//        https://*.example.com). The seal writes VITE_IAM_SITE there, and refuses a
-//        value broader than one registrable domain - a bare "*" or a public suffix
-//        such as co.uk or github.io would let any site on the internet frame it -
-//        or one that holds neither the API nor the accounts app.
+// SITE - the accounts app's web.config lets pages on the IAM site itself and on its
+//        subdomains frame the account bar (<location path="embed">, frame-ancestors
+//        https://example.com https://*.example.com). The seal writes VITE_IAM_SITE
+//        into that pair, and refuses a value broader than one registrable domain - a
+//        bare "*" or a public suffix such as co.uk or github.io would let any site on
+//        the internet frame it - or one that holds neither the API nor the accounts
+//        app.
 
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
@@ -43,8 +44,13 @@ import { loadEnv } from "vite"
  *  example.com for documentation, so it resolves nowhere and cannot silently "work". */
 const PLACEHOLDER_ORIGIN = "https://auth.example.com"
 
-/** The frame-ancestors source web.config commits for the account bar (<location path="embed">). */
-const FRAME_ANCESTORS_PLACEHOLDER = "https://*.example.com"
+/** The frame-ancestors sources web.config commits for the account bar (<location path="embed">):
+ *  the site itself, then its subdomains. Matched as the pair only, so no other "example.com"
+ *  in the file (the API placeholder above among them) is touched. */
+const FRAME_ANCESTORS_COMMITTED = "https://example.com https://*.example.com"
+
+/** The account bar's frame-ancestors for `site`, as the seal writes it and then requires it. */
+const barAncestorsFor = (site) => `https://${site} https://*.${site}`
 
 const allowPlaceholder = process.argv.includes("--allow-placeholder")
 const distFlag = process.argv.indexOf("--dist")
@@ -172,14 +178,14 @@ if (hasAccountBar) {
   if (problem) {
     refuse(
       problem,
-      `  web.config lets pages on https://*.<VITE_IAM_SITE> frame the account bar
-  (<location path="embed">). Set it beside VITE_API_BASE_URL:
+      `  web.config lets pages on https://<VITE_IAM_SITE> and https://*.<VITE_IAM_SITE>
+  frame the account bar (<location path="embed">). Set it beside VITE_API_BASE_URL:
 
     ${join(appDir, ".env.production.local")}
       VITE_IAM_SITE=yourdomain.com`
     )
   }
-  sealed = withOrigin.split(FRAME_ANCESTORS_PLACEHOLDER).join(`https://*.${iamSite}`)
+  sealed = withOrigin.split(FRAME_ANCESTORS_COMMITTED).join(barAncestorsFor(iamSite))
 }
 writeFileSync(webConfigPath, sealed, "utf8")
 
@@ -294,8 +300,8 @@ if (!bundle.some(({ text }) => text.includes(origin))) {
 }
 
 // The account bar (SITE above): its frames are this app's own pages, so their
-// script-src is 'self' and nothing more; they may be framed by the IAM site's
-// subdomains and by nothing else; every other page refuses framing; and no path
+// script-src is 'self' and nothing more; they may be framed by the IAM site itself
+// and its subdomains and by nothing else; every other page refuses framing; and no path
 // under /embed falls back to the SPA, which would serve the whole app under the
 // bar's frame policy.
 if (hasAccountBar) {
@@ -321,10 +327,11 @@ if (hasAccountBar) {
         "  The bar's frames run this app's bundle and nothing else."
       )
     }
-    if (ancestors !== `https://*.${iamSite}`) {
+    if (ancestors !== barAncestorsFor(iamSite)) {
       refuse(
-        `frame-ancestors of ${header.name} for embed must be https://*.${iamSite} alone, found "${ancestors}"`,
-        "  Only the IAM site's https subdomains may frame the account bar."
+        `frame-ancestors of ${header.name} for embed must be ${barAncestorsFor(iamSite)} alone, found "${ancestors}"`,
+        `  Only the IAM site itself and its subdomains, over https, may frame the account bar.
+  web.config commits the pair as "${FRAME_ANCESTORS_COMMITTED}"; the seal writes the site into it.`
       )
     }
   }
@@ -439,5 +446,5 @@ if (!pinned || pinned.count !== pinnedTotal || pinned.count !== total) {
 }
 
 const note = allowPlaceholder ? " (placeholder allowed: test build)" : ""
-const framing = iamSite ? `, account bar framed by https://*.${iamSite}` : ""
+const framing = iamSite ? `, account bar framed by ${barAncestorsFor(iamSite)}` : ""
 console.log(`seal-web-config [${appName}] CSP sealed to ${origin}${framing}${note}`)

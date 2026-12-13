@@ -3,7 +3,7 @@ namespace Auth.Application.DTOs;
 /// <summary>
 /// The account bar of a linked application: who is signed in to IAM in this browser, and the
 /// tiles of the applications they can open. Read by the accounts app's bar pages only, framed
-/// inside a linked application on a subdomain of the IAM site.
+/// inside a linked application on the IAM site or a subdomain of it.
 /// </summary>
 /// <remarks>
 /// Nothing here leaves the frame: the pages that read it pass none of it to the application

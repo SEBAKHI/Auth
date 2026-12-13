@@ -1281,6 +1281,7 @@ VITE_ACCOUNTS_URL=https://accounts.<yourdomain>.com
 ```ini
 VITE_API_BASE_URL=https://auth.<yourdomain>.com
 VITE_ACCOUNTS_URL=https://accounts.<yourdomain>.com
+VITE_IAM_SITE=<yourdomain>.com
 VITE_GOOGLE_CLIENT_ID=
 VITE_APPLE_SERVICES_ID=
 ```
@@ -1289,6 +1290,7 @@ VITE_APPLE_SERVICES_ID=
 |---|---|---|
 | `VITE_API_BASE_URL` | The address the browser calls — the **Gateway's** in Layout B, the API's in Layout A | Must match the CSP `connect-src` in step 3 and appear in the API's `Cors:AllowedOrigins` |
 | `VITE_ACCOUNTS_URL` | The accounts application's own public origin | The console redirects password resets here; the accounts application keeps its privacy links on this origin |
+| `VITE_IAM_SITE` | *Accounts only.* The registrable domain the API, the accounts application and the linked applications that show the account bar share, as a bare host name (`<yourdomain>.com`) | Pages on the site itself and on its subdomains, over https, may frame the account bar. The build's seal step writes it into the `frame-ancestors` of `<location path="embed">` in the accounts `web.config`, and refuses a value broader than one registrable domain (a bare `*`, or a public suffix such as `co.uk` or `github.io`) or one that holds neither the API's host nor the accounts application's |
 | `VITE_GOOGLE_CLIENT_ID` | Your Google client id, or leave empty | Must be the **same** value as the API's `ExternalAuth:Google:ClientId`. Leave both empty and disabled if you are not using Google sign-in. |
 | `VITE_APPLE_SERVICES_ID` | Your Apple Services ID, or leave empty | Only if you completed the Apple prerequisites in Phase 3 |
 
@@ -1338,6 +1340,12 @@ renderer has published (`apps/accounts/csp/privacy-style-hashes.json`; `/privacy
 that site's policy). The unit tests fail until `web.config` carries exactly those values, and the
 build's seal step refuses a bundle that lacks one of the texts or creates a `<style>` somewhere new.
 Change them only by re-running `pnpm csp:collect` after a dependency upgrade.
+
+The accounts file gives the account bar's frames a policy of their own, in `<location path="embed">`.
+Its `frame-ancestors` is committed as the pair `https://example.com https://*.example.com`; leave it
+as it is. The seal step writes `VITE_IAM_SITE` in place of `example.com`, so pages on the site itself
+and on its subdomains, over https, may frame the bar and nothing else may. It refuses a build whose
+sealed `frame-ancestors` is anything else.
 
 The console's file has one more policy, in `<location path="email-preview.html">`: the
 notification preview's own document, framed by the console with an opaque origin. It must be

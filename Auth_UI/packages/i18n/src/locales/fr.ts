@@ -1078,7 +1078,7 @@ export const fr: TranslationResources = {
       endSessionHint: "Après avoir mis fin à sa propre session, l'application redirige ici. IAM demande confirmation, met fin à la session IAM et renvoie la personne à l'application.",
       cspCode: "La Content-Security-Policy de l'application",
       cspHint: "Ajoutez ces sources à la politique de l'application, si elle en a une.",
-      subdomainsOnly: "Ne fonctionne que pour une application sur un sous-domaine du site IAM, le même site que {{origin}}.",
+      iamSiteOnly: "Ne fonctionne que pour une application sur le site IAM, sur le site lui-même ou sur l'un de ses sous-domaines : le même site que {{origin}}.",
       copy: "Copier : {{what}}",
     },
     title: "Applications",

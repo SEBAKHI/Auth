@@ -2,16 +2,20 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { isLinkedAppOrigin, onHostMessage, readParentOrigin, tellHost, NAMESPACE } from "./protocol"
 
-/** Which pages the bar's frames talk to: https subdomains of the IAM site, nothing else. */
+/** Which pages the bar's frames talk to: the IAM site itself and its subdomains, over https, nothing else. */
 describe("isLinkedAppOrigin", () => {
   it.each([
     ["https://crm.example.com", true],
     ["https://a.b.example.com", true],
     ["https://crm.example.com:8443", true],
-    // The site itself serves no application here, and a look-alike is another site.
-    ["https://example.com", false],
+    // The site itself is the deployment's own, as its subdomains are.
+    ["https://example.com", true],
+    ["https://example.com:8443", true],
+    // A look-alike is another site, and the site itself takes https and an origin alone.
     ["https://evilexample.com", false],
     ["https://example.com.evil.net", false],
+    ["http://example.com", false],
+    ["https://example.com/path", false],
     ["http://crm.example.com", false],
     ["null", false],
     ["https://crm.example.com/path", false],

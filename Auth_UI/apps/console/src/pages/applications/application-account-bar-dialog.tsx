@@ -228,7 +228,7 @@ export function ApplicationAccountBarDialog({
         <Alert>
           <Info />
           <AlertDescription>
-            {t("applications.accountBar.subdomainsOnly", { origin: ACCOUNTS_URL })}
+            {t("applications.accountBar.iamSiteOnly", { origin: ACCOUNTS_URL })}
           </AlertDescription>
         </Alert>
       </DialogContent>

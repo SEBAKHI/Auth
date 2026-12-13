@@ -1067,7 +1067,7 @@ export const en = {
       endSessionHint: "After ending its own session, the application redirects here. IAM asks the person to confirm, ends the IAM session, and returns them to the application.",
       cspCode: "The application's Content-Security-Policy",
       cspHint: "Add these sources to the application's own policy, if it has one.",
-      subdomainsOnly: "Works only for an application on a subdomain of the IAM site, the same site as {{origin}}.",
+      iamSiteOnly: "Works only for an application on the IAM site, on the site itself or on one of its subdomains: the same site as {{origin}}.",
       copy: "Copy: {{what}}",
     },
     title: "Applications",

@@ -94,13 +94,14 @@ describe("accounts CSP: inline styles (card S02)", () => {
     ).toEqual(["login-design-frame.html Content-Security-Policy", "embed Content-Security-Policy"])
   })
 
-  it("lets the account bar run no inline style at all, and be framed by the IAM site's subdomains only", () => {
+  it("lets the account bar run no inline style at all, and be framed by the IAM site itself and its subdomains only", () => {
     const embed = cspHeaders(webConfig).find((header) => header.location === "embed")!
     const directive = (name: string) => embed.directives[name]?.join(" ")
     expect(directive("style-src")).toBe("'self'")
     expect(directive("script-src")).toBe("'self'")
     expect(directive("default-src")).toBe("'none'")
-    expect(directive("frame-ancestors")).toBe("https://*.example.com")
+    // The pair the seal writes the deployment's site into (scripts/seal-web-config.test.ts).
+    expect(directive("frame-ancestors")).toBe("https://example.com https://*.example.com")
   })
 
   it("(e) floor: the inventory is not empty (at least three texts reach accounts)", () => {

@@ -1,7 +1,7 @@
 /*
  * The IAM account bar for linked applications (owner decisions of 2026-11-02).
  *
- * A linked application on a subdomain of the IAM site adds this script once and puts
+ * A linked application on the IAM site or a subdomain of it adds this script once and puts
  * <iam-account-bar> in its header. The element draws the grid button and the avatar in a
  * frame served by the accounts app (embed/v1/bar.html) and opens their panels as frames of
  * their own (embed/v1/panel.html), positioned under it. The frames read the person from
