@@ -38,8 +38,11 @@ const STORAGE_KEY = "auth.flow.hints"
 /** Tags read from `ui_locales`; the rest are ignored (the server's MaxLocaleTags). */
 const MAX_LOCALE_TAGS = 10
 
-/** The longest tag considered (the server's MaxLocaleTagLength). */
-const MAX_LOCALE_TAG_LENGTH = 35
+/**
+ * The longest tag considered (the server's MaxLocaleTagLength). The account bar's loader
+ * copies it (`account-bar-loader.test.ts` holds the two equal).
+ */
+export const MAX_LOCALE_TAG_LENGTH = 35
 
 /** A language tag's characters: ASCII letters, digits and hyphens (RFC 5646). */
 const TAG_PATTERN = /^[A-Za-z0-9-]+$/
@@ -79,12 +82,23 @@ export function resolveUiLocales(raw: string | null | undefined): LanguageCode |
   if (tags.length === 0) return null
 
   for (const tag of tags.slice(0, MAX_LOCALE_TAGS)) {
-    if (tag.length > MAX_LOCALE_TAG_LENGTH) continue
-    const language = primaryLanguage(tag)
+    const language = resolveLanguageTag(tag)
     if (language) return language
   }
 
   return "en"
+}
+
+/**
+ * One language tag's supported language, read as one tag of `ui_locales` is: no
+ * longer than the server's MaxLocaleTagLength, then its language part. Null for a
+ * tag that is too long, malformed, or of a language not shipped; unlike
+ * `resolveUiLocales`, no English fallback, because one tag is not a list of
+ * preferences. The account bar reads its host page's `lang` attribute with it.
+ */
+export function resolveLanguageTag(tag: string): LanguageCode | null {
+  if (tag.length > MAX_LOCALE_TAG_LENGTH) return null
+  return primaryLanguage(tag)
 }
 
 /**

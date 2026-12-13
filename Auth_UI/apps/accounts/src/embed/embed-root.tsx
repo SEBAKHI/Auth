@@ -8,7 +8,7 @@ import { isTheme, ThemeProvider, type Theme } from "@authsystem/ui/theme-provide
 
 import { EmbedContext, type EmbedContextValue } from "./embed-context"
 import { fetchAccountBar } from "./embed-api"
-import { onHostMessage, oneOf, THEMES, type HostTheme } from "./protocol"
+import { hostLanguage, onHostMessage, oneOf, THEMES, type HostTheme } from "./protocol"
 
 /*
  * What every frame of the account bar shares: who it talks to, the person, and how it
@@ -17,7 +17,9 @@ import { onHostMessage, oneOf, THEMES, type HostTheme } from "./protocol"
  * linked application on the IAM site or a subdomain of it is same-site, so the frame reads the
  * accounts app's own storage). Where this browser stores none, the profile's. Where the
  * application says which mode it shows (its `theme` attribute), that one, so a dark icon is
- * never drawn on its light header. Nothing is ever stored from here.
+ * never drawn on its light header. Where the application's page names a language (its `lang`
+ * attribute), that one, ahead of the person's and the profile's: applied at boot. Nothing is
+ * ever stored from here.
  */
 
 const ACCOUNT_BAR_QUERY_KEY = ["account-bar"] as const
@@ -48,10 +50,11 @@ export function EmbedProviders({ parentOrigin, children }: { parentOrigin: strin
     queryFn: ({ signal }) => fetchAccountBar(signal),
   })
 
-  // The profile's language, when this browser has none of its own: shown, not stored.
+  // The profile's language, when this browser has none of its own and the application's page
+  // names none (its `lang` attribute, applied at boot): shown, not stored.
   const profileLanguage = query.data?.preferredLanguage ?? null
   React.useEffect(() => {
-    if (profileLanguage && isLanguageCode(profileLanguage) && !hasStoredLanguage()) {
+    if (profileLanguage && isLanguageCode(profileLanguage) && !hasStoredLanguage() && !hostLanguage()) {
       void applyLanguage(profileLanguage)
     }
   }, [profileLanguage])

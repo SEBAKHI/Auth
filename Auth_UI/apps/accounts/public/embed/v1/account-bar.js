@@ -17,6 +17,12 @@
  *   signin-href="..."       where Sign in takes the page; the accounts sign-in page if absent.
  *   theme="light" | "dark"  the application's colour mode, so the bar matches its header;
  *                           the person's own choice in IAM if absent.
+ *   lang="ar"               the language of the application's page (a language tag; a region
+ *                           such as ar-SA counts as its language), so the bar speaks as the
+ *                           page around it does, signed in or out: ahead of the person's own
+ *                           choice in IAM, and never stored. Read from this element alone,
+ *                           not from <html lang>. The person's own choice if absent, or if it
+ *                           names a language IAM does not ship.
  *
  * Before it takes the page to sign out or to sign in, the element fires a cancelable
  * "iam-account-bar:navigate" event, detail { action: "signout" | "signin", href }. A
@@ -53,6 +59,8 @@
   var PANELS = ["apps", "account"];
   var HIDE = ["apps", "avatar"];
   var THEMES = ["light", "dark"];
+  /** A language tag's characters and longest length, as the frames read one; they decide the rest. */
+  var LANG = /^[A-Za-z0-9-]{1,35}$/;
 
   function oneOf(values, value) {
     return values.indexOf(value) >= 0 ? value : null;
@@ -135,7 +143,7 @@
 
   class AccountBar extends HTMLElement {
     static get observedAttributes() {
-      return ["hide", "signout-href", "signin-href", "theme"];
+      return ["hide", "signout-href", "signin-href", "theme", "lang"];
     }
 
     constructor() {
@@ -184,10 +192,17 @@
       return oneOf(THEMES, this.getAttribute("theme"));
     }
 
+    _lang() {
+      var lang = (this.getAttribute("lang") || "").trim();
+      return LANG.test(lang) ? lang : null;
+    }
+
     _query(extra) {
       var query = new URLSearchParams({ origin: location.origin });
       var theme = this._theme();
       if (theme) query.set("theme", theme);
+      var lang = this._lang();
+      if (lang) query.set("lang", lang);
       for (var key in extra) if (extra[key]) query.set(key, extra[key]);
       return query.toString();
     }
