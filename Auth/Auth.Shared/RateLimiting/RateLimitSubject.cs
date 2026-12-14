@@ -44,7 +44,8 @@ public sealed class RateLimitAddress
     /// <summary>
     /// Reads an address as a forwarded header or a socket states it: <c>203.0.113.7</c>,
     /// <c>203.0.113.7:51234</c>, <c>2001:db8::7</c>, <c>[2001:db8::7]:443</c>,
-    /// <c>2001:db8::7%eth0</c>. Anything else is <see cref="Unknown"/>.
+    /// <c>2001:db8::7%eth0</c>. Anything else, a port that is not digits and a zone on an IPv4
+    /// address included, is <see cref="Unknown"/>.
     /// </summary>
     public static RateLimitAddress Parse(string? text)
     {
@@ -56,9 +57,9 @@ public sealed class RateLimitAddress
 
         if (address.StartsWith('['))
         {
-            // [2001:db8::7]:443 or [2001:db8::7]
+            // [2001:db8::7]:443 or [2001:db8::7], and nothing else after the bracket.
             var close = address.IndexOf(']');
-            if (close < 0)
+            if (close < 0 || !IsPortOrNothing(address.AsSpan(close + 1)))
             {
                 return Unknown;
             }
@@ -71,13 +72,24 @@ public sealed class RateLimitAddress
             var colon = address.IndexOf(':');
             if (colon > 0 && address.IndexOf(':', colon + 1) < 0)
             {
+                if (!IsPortOrNothing(address.AsSpan(colon)))
+                {
+                    return Unknown;
+                }
+
                 address = address[..colon];
             }
         }
 
+        // A zone names an IPv6 interface; an IPv4 address has none.
         var zone = address.IndexOf('%');
         if (zone >= 0)
         {
+            if (!address.Contains(':'))
+            {
+                return Unknown;
+            }
+
             address = address[..zone];
         }
 
@@ -106,9 +118,6 @@ public sealed class RateLimitAddress
         };
     }
 
-    /// <inheritdoc />
-    public override string ToString() => Network;
-
     /// <summary>The first <paramref name="bits"/> bits of an IPv6 address, the rest zero, with the length.</summary>
     private static string Prefix(IPAddress address, int bits)
     {
@@ -116,6 +125,11 @@ public sealed class RateLimitAddress
         Array.Clear(bytes, bits / 8, bytes.Length - bits / 8);
         return $"{new IPAddress(bytes)}/{bits}";
     }
+
+    /// <summary>Nothing, or a colon and a port of one to five digits.</summary>
+    private static bool IsPortOrNothing(ReadOnlySpan<char> rest) =>
+        rest.IsEmpty
+        || (rest.Length is >= 2 and <= 6 && rest[0] == ':' && rest[1..].IndexOfAnyExceptInRange('0', '9') < 0);
 }
 
 /// <summary>
@@ -242,7 +256,8 @@ public sealed class RateLimitSubject
 /// for IPv4: an IPv4 address is already one bucket.
 /// </para>
 /// <para>
-/// One per host; each policy names its own scope, so no two policies share a /48 bucket. The
+/// Shared by the limiters of its owner (a host's rate limiter, or one allowance of its own); each
+/// policy names its own scope, so no two policies share a /48 bucket. The
 /// permits come from the policy's own window when a /48 window opens, so they follow a saved
 /// change; there is no setting of their own. No queue: the layer exists to refuse many networks
 /// at once, and holding their requests would help none of them.
@@ -288,11 +303,17 @@ internal readonly record struct WideBucket(string Key, Func<FixedWindowRateLimit
 /// </summary>
 /// <remarks>
 /// <para>
-/// The /64 is asked first, so a request it refuses never spends the /48: one /64 cannot empty the
-/// /48 its neighbours share by sending more than its own share. (A layer held by the host's global
-/// limiter would be asked before the endpoint's own bucket, and would.) When the /48 refuses, the
-/// /64's permit stays spent, as a fixed window's permits always do; that costs only the refused
-/// network itself.
+/// Only the /64 spends first, so a request it refuses never spends the /48: one /64 cannot empty
+/// the /48 its neighbours share by sending more than its own share. (A layer held by the host's
+/// global limiter would be asked before the endpoint's own bucket, and would.)
+/// </para>
+/// <para>
+/// Before that, the /48 is asked whether it has room, without spending anything. A request it
+/// would refuse is refused there and spends nothing from its /64. This matters because the
+/// framework asks a limiter twice when its first answer is a refusal, so a /64 permit taken
+/// before each refusal would be spent twice, and a network under a /48 that others filled would
+/// stay refused after the /48 recovered. Only a /48 that fills between the question and the
+/// spending costs the /64 one permit.
 /// </para>
 /// <para>
 /// Replenished by the partitioned limiter that holds it, as the framework's own fixed windows are,
@@ -345,12 +366,22 @@ internal sealed class LayeredFixedWindowLimiter : ReplenishingRateLimiter
 
     protected override RateLimitLease AttemptAcquireCore(int permitCount)
     {
+        if (RefusalOfAFullWide() is { } refused)
+        {
+            return refused;
+        }
+
         var own = _own.AttemptAcquire(permitCount);
         return own.IsAcquired ? ThroughWide(own, permitCount) : own;
     }
 
     protected override async ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken)
     {
+        if (RefusalOfAFullWide() is { } refused)
+        {
+            return refused;
+        }
+
         var own = await _own.AcquireAsync(permitCount, cancellationToken).ConfigureAwait(false);
         return own.IsAcquired ? ThroughWide(own, permitCount) : own;
     }
@@ -366,6 +397,22 @@ internal sealed class LayeredFixedWindowLimiter : ReplenishingRateLimiter
     }
 
     protected override ValueTask DisposeAsyncCore() => _own.DisposeAsync();
+
+    /// <summary>
+    /// The /48's refusal, with its wait, when it has no room; null when it has. Asked for no
+    /// permit, so it spends nothing.
+    /// </summary>
+    private RateLimitLease? RefusalOfAFullWide()
+    {
+        var probe = _wide.AttemptAcquire(_bucket, 0);
+        if (!probe.IsAcquired)
+        {
+            return probe;
+        }
+
+        probe.Dispose();
+        return null;
+    }
 
     /// <summary>
     /// The /48's answer for a request the /64 let through: both leases, or the /48's refusal, which

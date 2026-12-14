@@ -21,9 +21,12 @@ namespace Auth_API.Tests.Gateway;
 public sealed class GatewayNetworkBucketTests : IAsyncLifetime
 {
     private const string Route = "/api/v1/auth/login";
-    private const int Global = 1000;
+    private const string Open = "/open";
+    private const int Global = 4;
     private const int PerRoute = 2;
 
+    private readonly RateLimitWideLayer _wide = new();
+    private PartitionedRateLimiter<HttpContext> _global = null!;
     private IHost _host = null!;
 
     public async Task InitializeAsync()
@@ -36,16 +39,12 @@ public sealed class GatewayNetworkBucketTests : IAsyncLifetime
                     services.AddRouting();
                     services.AddRateLimiter(options =>
                     {
-                        var wide = new RateLimitWideLayer();
-
                         // As the gateway's Program.cs builds them, with small limits.
-                        static RateLimitAddress ClientId(HttpContext context) =>
-                            RateLimitAddress.From(context.Connection.RemoteIpAddress);
-
-                        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                            RateLimitSubject.Address(ClientId(context)).FixedWindow("v0:", wide, "global", () => Window(Global)));
+                        _global = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                            RateLimitSubject.Address(ClientId(context)).FixedWindow("v0:", _wide, "global", () => Window(Global)));
+                        options.GlobalLimiter = _global;
                         options.AddPolicy("auth", context =>
-                            RateLimitSubject.Address(ClientId(context)).FixedWindow("v0:", wide, "auth", () => Window(PerRoute)));
+                            RateLimitSubject.Address(ClientId(context)).FixedWindow("v0:", _wide, "auth", () => Window(PerRoute)));
                         options.OnRejected = (context, _) =>
                         {
                             context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
@@ -62,7 +61,12 @@ public sealed class GatewayNetworkBucketTests : IAsyncLifetime
                 {
                     app.UseRouting();
                     app.UseRateLimiter();
-                    app.UseEndpoints(endpoints => endpoints.MapPost(Route, () => Results.Ok()).RequireRateLimiting("auth"));
+                    app.UseEndpoints(endpoints =>
+                    {
+                        endpoints.MapPost(Route, () => Results.Ok()).RequireRateLimiting("auth");
+                        // A route that names no policy: only the global bucket counts it.
+                        endpoints.MapPost(Open, () => Results.Ok());
+                    });
                 }))
             .StartAsync();
     }
@@ -71,20 +75,25 @@ public sealed class GatewayNetworkBucketTests : IAsyncLifetime
     {
         await _host.StopAsync();
         _host.Dispose();
+        _global.Dispose();
+        _wide.Dispose();
     }
+
+    private static RateLimitAddress ClientId(HttpContext context) =>
+        RateLimitAddress.From(context.Connection.RemoteIpAddress);
 
     private static FixedWindowRateLimiterOptions Window(int permits) =>
         new() { PermitLimit = permits, Window = TimeSpan.FromHours(1), QueueLimit = 0 };
 
-    private async Task<HttpContext> SendFromAsync(string address) =>
+    private async Task<HttpContext> SendFromAsync(string address, string path = Route) =>
         await _host.GetTestServer().SendAsync(context =>
         {
             context.Request.Method = HttpMethods.Post;
-            context.Request.Path = Route;
+            context.Request.Path = path;
             context.Connection.RemoteIpAddress = IPAddress.Parse(address);
         });
 
-    private async Task<int> StatusFromAsync(string address) => (await SendFromAsync(address)).Response.StatusCode;
+    private async Task<int> StatusFromAsync(string address, string path = Route) => (await SendFromAsync(address, path)).Response.StatusCode;
 
     [Fact]
     public async Task TwoAddressesOfOneSlash64_ShareTheRoutesBucket()
@@ -121,5 +130,29 @@ public sealed class GatewayNetworkBucketTests : IAsyncLifetime
         refused.Response.Headers.RetryAfter.ToString().Should().NotBeEmpty("the /48's refusal carries its wait, as any other");
 
         (await StatusFromAsync("2001:db8:6:1::1")).Should().Be(StatusCodes.Status200OK, "another /48 is another bucket");
+    }
+
+    /// <summary>
+    /// The framework asks a limiter twice when it refuses: once to try, once to wait. A request the
+    /// /48 refuses must spend nothing from its own /64 either time, or a network under a /48 that
+    /// others filled would stay refused after the /48 recovered.
+    /// </summary>
+    [Fact]
+    public async Task ARequestTheSlash48Refuses_SpendsNothingFromItsSlash64()
+    {
+        for (var n = 0; n < RateLimitWideLayer.Factor; n++)
+        {
+            for (var i = 0; i < Global; i++)
+            {
+                (await StatusFromAsync($"2001:db8:7:{n:x}::1", Open)).Should().Be(StatusCodes.Status200OK);
+            }
+        }
+
+        const string neighbour = "2001:db8:7:ff::1";
+        (await StatusFromAsync(neighbour, Open)).Should().Be(StatusCodes.Status429TooManyRequests, "the global /48 is spent");
+
+        var statistics = _global.GetStatistics(new DefaultHttpContext { Connection = { RemoteIpAddress = IPAddress.Parse(neighbour) } })!;
+        statistics.TotalSuccessfulLeases.Should().Be(0, "the neighbour's own window was never spent");
+        statistics.CurrentAvailablePermits.Should().Be(0, "its /48 has no room, so neither has it");
     }
 }

@@ -115,6 +115,32 @@ public sealed class RateLimitWideLayerTests : IDisposable
         Admitted("2001:db8:2:1::7").Should().BeTrue("another /48 is untouched");
     }
 
+    /// <summary>
+    /// The framework tries, then waits, when a limiter refuses: neither may spend the refused
+    /// network's own window, or it would stay refused after its /48 recovered.
+    /// </summary>
+    [Fact]
+    public async Task ARefusalByTheSlash48_SpendsNothingFromTheRefusedSlash64()
+    {
+        for (var n = 0; n < 50; n++)
+        {
+            for (var i = 0; i < Permits; i++)
+            {
+                Admitted(InOneSlash48(n)).Should().BeTrue();
+            }
+        }
+
+        var refusedAddress = InOneSlash48(50);
+        using (var tried = _limiter.AttemptAcquire(refusedAddress))
+        using (var waited = await _limiter.AcquireAsync(refusedAddress))
+        {
+            tried.IsAcquired.Should().BeFalse();
+            waited.IsAcquired.Should().BeFalse();
+        }
+
+        _limiter.GetStatistics(refusedAddress)!.TotalSuccessfulLeases.Should().Be(0, "the /64's own window was never spent");
+    }
+
     [Fact]
     public async Task AcquireAsync_GoesThroughBothLayers_AsAttemptAcquireDoes()
     {

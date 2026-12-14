@@ -33,9 +33,6 @@ public sealed class BotFallbackLimiter : IBotFallbackLimiter, IDisposable
             RateLimitSubject.Address(address).FixedWindow(Prefix(), _wide, "bot-fallback", () => allowance().Options()));
     }
 
-    /// <summary>The partition key for <paramref name="clientIp"/>.</summary>
-    public string KeyFor(string? clientIp) => RateLimitSubject.Address(RateLimitAddress.Parse(clientIp)).Key(Prefix());
-
     /// <inheritdoc />
     public bool TryAcquire(string? clientIp)
     {

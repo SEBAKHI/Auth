@@ -77,6 +77,12 @@ public sealed class RateLimitAddressTests
     [InlineData("2001:db8::5::7")]
     [InlineData("unknown")]
     [InlineData("v0:sub:someone")]
+    [InlineData("[2001:db8::1]junk")]
+    [InlineData("[2001:db8::1]:443:extra")]
+    [InlineData("[2001:db8::1]:")]
+    [InlineData("203.0.113.7:junk")]
+    [InlineData("203.0.113.7:")]
+    [InlineData("203.0.113.7%eth0")]
     public void Parse_ATextThatIsNotAnAddress_IsUnknown(string? text)
     {
         KeyOf(text).Should().Be("v0:ip:unknown");

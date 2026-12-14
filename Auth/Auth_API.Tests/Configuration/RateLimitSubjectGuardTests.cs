@@ -162,6 +162,25 @@ public sealed class RateLimitSubjectGuardTests
     }
 
     /// <summary>
+    /// The classification above sees MVC actions only. A minimal endpoint on one of the caller
+    /// policies would count per person without being classified; today the only ones name the
+    /// process-wide public-surface ceiling.
+    /// </summary>
+    [Fact]
+    public void NoMinimalEndpoint_OptsIntoACallerPolicy()
+    {
+        var separator = Path.DirectorySeparatorChar;
+        var policies = Directory.GetFiles(Path.Combine(SolutionDirectory(), "Auth_API"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{separator}obj{separator}", StringComparison.Ordinal)
+                && !file.Contains($"{separator}bin{separator}", StringComparison.Ordinal))
+            .SelectMany(file => Regex.Matches(File.ReadAllText(file), @"RequireRateLimiting\((?<policy>[^)]*)\)")
+                .Select(match => match.Groups["policy"].Value))
+            .ToList();
+
+        policies.Should().NotBeEmpty().And.OnlyContain(policy => policy == "\"public-surface\"");
+    }
+
+    /// <summary>
     /// S1: these find their person in the handler, from the sign-in session's cookie, so the
     /// endpoint does not say it requires one. They stay on the address (the identity cookie is PR D).
     /// </summary>

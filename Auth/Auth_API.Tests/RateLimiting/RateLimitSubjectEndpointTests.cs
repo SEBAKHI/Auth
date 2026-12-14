@@ -39,6 +39,7 @@ public sealed class RateLimitSubjectEndpointTests : IAsyncLifetime
     private const string Office = "203.0.113.7";
     private const string Home = "198.51.100.9";
 
+    private readonly RateLimitWideLayer _wide = new();
     private IHost _host = null!;
     private HttpClient _client = null!;
 
@@ -58,12 +59,10 @@ public sealed class RateLimitSubjectEndpointTests : IAsyncLifetime
                         .AddScheme<AuthenticationSchemeOptions, BearerSubject>(MachineScheme, _ => { });
                     services.AddRateLimiter(options =>
                     {
-                        var wide = new RateLimitWideLayer();
-
                         // As Program.cs registers its address-or-person policies, with one permit.
                         options.AddPolicy("login", httpContext =>
                             RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)), CountsOnAddress)
-                                .FixedWindow("v0:", wide, "login", () => new FixedWindowRateLimiterOptions
+                                .FixedWindow("v0:", _wide, "login", () => new FixedWindowRateLimiterOptions
                                 {
                                     PermitLimit = 1,
                                     Window = TimeSpan.FromHours(1),
@@ -102,6 +101,7 @@ public sealed class RateLimitSubjectEndpointTests : IAsyncLifetime
         _client.Dispose();
         await _host.StopAsync();
         _host.Dispose();
+        _wide.Dispose();
     }
 
     private const string MachineScheme = "MachineClient";
