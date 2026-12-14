@@ -94,7 +94,14 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
             return (dynamic)new List<Error> { error };
         }
 
-        // Unavailable or Misconfigured: the check could not judge this request.
+        // Unavailable or Misconfigured: the check could not judge this request. Above the sign-in
+        // allowance nothing short of Passed carries it, so it is refused before the fail mode spends
+        // a permit of the per-address allowance that sign-ins within their allowance need.
+        if (_overAllowance.RequiresPassedCheck)
+        {
+            return RefusedOverAllowance();
+        }
+
         var decision = _failurePolicy.Decide(settings.FailMode, protectedRequest.Action, protectedRequest.ClientIp);
         if (decision.IsError)
         {

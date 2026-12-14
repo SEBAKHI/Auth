@@ -138,6 +138,18 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
     private static bool TakesTheMarker(Type type) =>
         type.GetConstructors().Any(constructor => constructor.GetParameters().Any(parameter => parameter.ParameterType == typeof(ISignInAllowance)));
 
+    /// <summary>
+    /// Whether <paramref name="type"/> takes the marker, or a component of the application layer
+    /// that does, a few levels down (the password door, the passkey ceremony, the recovery).
+    /// </summary>
+    private static bool ReachesTheMarker(Type type, int depth = 4) =>
+        TakesTheMarker(type)
+        || (depth > 0 && type.GetConstructors()
+            .SelectMany(constructor => constructor.GetParameters())
+            .Select(parameter => parameter.ParameterType)
+            .Where(parameter => parameter.IsClass && parameter.Assembly == typeof(ISignInAllowance).Assembly)
+            .Any(parameter => ReachesTheMarker(parameter, depth - 1)));
+
     [Fact]
     public void TheAnonymousEndpointsOfTheLoginPolicy_AreTheTwentyOfTheTable()
     {
@@ -169,7 +181,10 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
     [Fact]
     public void NoEndpointThatNeverGivesItBack_HasAHandlerThatCould()
     {
-        NeverGiveItBack.Values.Should().HaveCount(5).And.OnlyContain(type => !TakesTheMarker(type),
+        ReachesTheMarker(typeof(LoginCommandHandler)).Should().BeTrue("the walk finds a marker the handler holds");
+        ReachesTheMarker(typeof(Auth.Application.Features.Passkeys.VerifyPasskeyAssertion.VerifyPasskeyAssertionCommandHandler))
+            .Should().BeTrue("and one a component it takes holds, so a miss below means none");
+        NeverGiveItBack.Values.Should().HaveCount(5).And.OnlyContain(type => !ReachesTheMarker(type, 4),
             "a handler that cannot reach the marker can never give a place back, whatever it answers");
     }
 

@@ -316,6 +316,121 @@ public sealed class SignInAllowanceEndpointTests
 
     #endregion
 
+    #region Review round: refusals keep their place, and are one answer
+
+    /// <summary>
+    /// A right secret that a full account window refuses before it is spent keeps its place, as the
+    /// limiter's own refusal never gave one back: sent again and again, it fills the network's
+    /// allowance instead of costing the server without end.
+    /// </summary>
+    [Fact]
+    public async Task ARefusalAfterTheLimiter_KeepsItsPlace_SoAnUnspentSecretCannotBeRepeatedWithoutLimit()
+    {
+        await using var host = await StartAsync(CheckOff);
+        host.Sender.Setup(s => s.Send(It.IsAny<SignInWithEmailCodeCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<LoginResponse>> _, CancellationToken _) =>
+            {
+                var allowance = host.SignInAllowanceOfTheRequest;
+                allowance.SecretAccepted();
+                return Task.FromResult(allowance.AccountRefusal(Accounts["person1@example.com"]) is { } refusal
+                    ? (ErrorOr<LoginResponse>)refusal
+                    : FirstPartyHost.SignIn());
+            });
+
+        for (var i = 0; i < 20; i++)
+        {
+            (await SignInAsync(host, "person1@example.com", RightPassword, address: "198.51.100.30")).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        for (var i = 0; i < 20; i++)
+        {
+            (await PostAsync(host, EmailCodeSignIn, """{"pendingId":"p","otp":"123456"}""")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        }
+
+        Warnings(host).Count(line => line.Contains("limiter login/account,")).Should().Be(20);
+        (await SignInAsync(host, "person2@example.com", "wrong")).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests, "the twenty refused codes kept their places: the network's allowance is full");
+        Warnings(host).Should().Contain(line => line.Contains("limiter login,") && line.Contains("client 203.0.113.7"));
+    }
+
+    /// <summary>T-B7 whole: the limiter's refusal and the two decided after it are one answer, header for header.</summary>
+    [Fact]
+    public async Task EveryRefusal_IsTheSameAnswer_HeaderForHeader()
+    {
+        await using var host = await StartAsync(CheckRunning);
+        const string overAllowance = "203.0.113.10";
+        for (var i = 0; i < 20; i++)
+        {
+            await SignInAsync(host, "person1@example.com", "wrong", address: overAllowance);
+        }
+
+        var byTheBotCheck = await SignInAsync(host, "person1@example.com", "wrong", address: overAllowance);
+        for (var i = 0; i < 19; i++)
+        {
+            await SignInAsync(host, "person1@example.com", "wrong", address: overAllowance, botToken: PassedToken);
+        }
+
+        var byTheLimiter = await SignInAsync(host, "person1@example.com", "wrong", address: overAllowance, botToken: PassedToken);
+        for (var i = 0; i < 20; i++)
+        {
+            await SignInAsync(host, "person2@example.com", RightPassword, address: "198.51.100.20");
+        }
+
+        var byTheAccountsWindow = await SignInAsync(host, "person2@example.com", RightPassword, address: "198.51.100.20");
+
+        Warnings(host).Should().Contain(line => line.Contains("limiter login,") && line.Contains("client 203.0.113.10"))
+            .And.Contain(line => line.Contains("limiter login/account,"));
+        var expected = await AnswerOf(byTheLimiter);
+        expected.Headers.Should().Contain("Retry-After: 60");
+        (await AnswerOf(byTheBotCheck)).Should().BeEquivalentTo(expected, "refused above the allowance without a passed check");
+        (await AnswerOf(byTheAccountsWindow)).Should().BeEquivalentTo(expected, "refused by the account's own window");
+    }
+
+    [Fact]
+    public async Task ForgotPassword_CheckRunning_AboveTheAllowance_OnlyAPassedCheckGoesOn_UpToTwice()
+    {
+        await using var host = await StartAsync(CheckRunning);
+        host.Sender.Setup(s => s.Send(It.IsAny<Auth.Application.Features.Authentication.ForgotPassword.ForgotPasswordCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<Auth.Application.Features.Authentication.ForgotPassword.ForgotPasswordResponse>> request, CancellationToken _) =>
+            {
+                // What BotDefenseBehavior does over the allowance; the handler never marks: it mails.
+                var botCheck = host.SignInBotCheckOfTheRequest;
+                return Task.FromResult(
+                    botCheck.RequiresPassedCheck && ((Auth.Application.Features.Authentication.ForgotPassword.ForgotPasswordCommand)request).BotToken != PassedToken
+                        ? (ErrorOr<Auth.Application.Features.Authentication.ForgotPassword.ForgotPasswordResponse>)botCheck.Refuse()
+                        : new Auth.Application.Features.Authentication.ForgotPassword.ForgotPasswordResponse(DateTime.UtcNow, "p***@example.com"));
+            });
+
+        for (var i = 0; i < 20; i++)
+        {
+            (await PostAsync(host, ForgotPassword, """{"email":"person1@example.com"}""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        await ShouldBeTheLimitersRefusalAsync(await PostAsync(host, ForgotPassword, """{"email":"person1@example.com"}"""));
+        for (var i = 0; i < 19; i++)
+        {
+            (await PostAsync(host, ForgotPassword, $$"""{"email":"person1@example.com","botToken":"{{PassedToken}}"}""")).StatusCode
+                .Should().Be(HttpStatusCode.OK, "a passed check carries the request above the allowance");
+        }
+
+        await ShouldBeTheLimitersRefusalAsync(await PostAsync(host, ForgotPassword, $$"""{"email":"person1@example.com","botToken":"{{PassedToken}}"}"""));
+    }
+
+    /// <summary>A refusal as a client sees it: status, headers (but the date), and the problem without its trace id.</summary>
+    private static async Task<(int Status, List<string> Headers, string Body)> AnswerOf(HttpResponseMessage response)
+    {
+        var headers = response.Headers.Concat(response.Content.Headers)
+            .Where(header => !string.Equals(header.Key, "Date", StringComparison.OrdinalIgnoreCase))
+            .Select(header => $"{header.Key}: {string.Join(",", header.Value)}")
+            .OrderBy(line => line, StringComparer.Ordinal)
+            .ToList();
+        var problem = System.Text.Json.Nodes.JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        problem.Remove("traceId");
+        return ((int)response.StatusCode, headers, problem.ToJsonString());
+    }
+
+    #endregion
+
     #region Host
 
     /// <summary>The API's "login" policy and rejection handler, as Program.cs registers them.</summary>

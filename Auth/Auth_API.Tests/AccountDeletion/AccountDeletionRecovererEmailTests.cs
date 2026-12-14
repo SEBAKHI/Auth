@@ -75,6 +75,7 @@ public class AccountDeletionRecovererEmailTests
         _builder.Object,
         rule ?? TestHelpers.PasskeyOnlyAdministratorRuleOff(),
         Mock.Of<IPublisher>(),
+        new SignInAllowanceSpy(),
         NullLogger<AccountDeletionRecoverer>.Instance);
 
     private static AccountDeletionRequest Request(AccountDeletionSource source = AccountDeletionSource.PublicWeb) =>
@@ -360,7 +361,7 @@ public class AccountDeletionRecovererEmailTests
             _store.Object, challenges.Object, sender.Object, new FakeCredentialHasher(),
             Mock.Of<IJwtTokenService>(), TestHelpers.CreateSecondFactorLockout(), _builder.Object,
             TestHelpers.PasskeyOnlyAdministratorRuleOn(new QualifyingSecondFactors(Totp: false, Passkey: true), holdsPlatformAuthority: true),
-            Mock.Of<IPublisher>(), NullLogger<AccountDeletionRecoverer>.Instance);
+            Mock.Of<IPublisher>(), new SignInAllowanceSpy(), NullLogger<AccountDeletionRecoverer>.Instance);
 
         var sent = await recoverer.SendEmailCodeAsync(_user, Request(), "203.0.113.7", CancellationToken.None);
 

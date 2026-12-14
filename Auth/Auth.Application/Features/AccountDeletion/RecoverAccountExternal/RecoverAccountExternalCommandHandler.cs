@@ -69,10 +69,6 @@ public class RecoverAccountExternalCommandHandler
             return tokenResult.Errors;
         }
 
-        // The provider's token verified: the attempt gives its place in the sign-in allowance
-        // back, whatever comes next (OI-326 B1, E4).
-        _signInAllowance.SecretAccepted();
-
         if (!tokenResult.Value.EmailVerified)
         {
             return ExternalAuthErrors.EmailNotVerifiedByProvider;
@@ -91,7 +87,8 @@ public class RecoverAccountExternalCommandHandler
             return UserErrors.InvalidCredentials;
         }
 
-        // The account's own window of sign-ins (OI-326 B1), before anything is spent.
+        // The account's own window of sign-ins (OI-326 B1), before anything is spent. The recovery
+        // marks its success once the second factor, when one is asked, is proven too.
         if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
         {
             return windowFull;

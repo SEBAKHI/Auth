@@ -1083,4 +1083,20 @@ public class VerifyTwoFactorLoginCommandHandlerTests
     }
 
     #endregion
+
+    [Fact]
+    public async Task Handle_CorrectCode_ThenAPasskeyOnlyRefusal_StillMarksTheSuccess()
+    {
+        var userId = Guid.NewGuid();
+        SetupHappyPath(userId, out var user, out _);
+        _totpServiceMock.Setup(s => s.ValidateCode(PlainSecret, "123456")).Returns(MatchedStep);
+        SetupBuild(user, CreateLoginResponse());
+
+        var result = await HandlerWith(TestHelpers.PasskeyOnlyAdministratorRuleOn(
+                new QualifyingSecondFactors(Totp: false, Passkey: true), holdsPlatformAuthority: true))
+            .Handle(CreateCommand(), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(Auth.Domain.Errors.AuthErrors.PasskeyRequired.Code);
+        _signInAllowance.SecretsAccepted.Should().Be(1, "a refusal after the code was spent is no failure");
+    }
 }

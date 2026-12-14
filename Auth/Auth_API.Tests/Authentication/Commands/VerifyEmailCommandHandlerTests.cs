@@ -699,4 +699,17 @@ public class VerifyEmailCommandHandlerTests
     }
 
     #endregion
+
+    [Fact]
+    public async Task Handle_ValidOtpByEmail_ThenAPasskeyOnlyRefusal_StillMarksTheSuccess()
+    {
+        var (user, _) = ArrangeByEmail(codeIsRight: true);
+
+        var result = await HandlerWith(TestHelpers.PasskeyOnlyAdministratorRuleOn(
+                new QualifyingSecondFactors(Totp: false, Passkey: true), holdsPlatformAuthority: true))
+            .Handle(new VerifyEmailCommand(null, "123456", user.Email, "127.0.0.1", "agent"), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(AuthErrors.PasskeyRequired.Code);
+        _signInAllowance.SecretsAccepted.Should().Be(1, "a refusal after a right code is no failure");
+    }
 }

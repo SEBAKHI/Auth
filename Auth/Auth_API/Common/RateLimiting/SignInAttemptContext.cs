@@ -32,6 +32,14 @@ public sealed class SignInAttemptContext(SignInAccountWindows accounts) : ISignI
     /// <summary>A refusal decided after the rate limiter ran; null when there is none.</summary>
     public SignInRefusal? Refusal { get; private set; }
 
+    /// <summary>
+    /// Whether the request's place goes back when it ends: its handler marked a success, and nothing
+    /// refused it after the limiter. A request refused as the limiter refuses keeps its place, as one
+    /// the limiter refused never had one to give back: otherwise a right secret that a full account
+    /// window refuses before it is spent could be sent again and again without counting.
+    /// </summary>
+    public bool GivesItsPlaceBack => Succeeded && Refusal is null;
+
     /// <summary>The admission the allowance gave this request, before the rate limiter.</summary>
     public void Hold(SignInAdmission admission) => _admission = admission;
 

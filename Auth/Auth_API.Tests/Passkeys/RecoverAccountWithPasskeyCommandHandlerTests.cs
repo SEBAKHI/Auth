@@ -319,6 +319,7 @@ public class RecoverAccountWithPasskeyCommandHandlerTests
         fixture.Builder.Object,
         rule,
         _publisher.Object,
+        fixture.SignInAllowance,
         NullLogger<AccountDeletionRecoverer>.Instance);
 
     private async Task<ErrorOr<LoginResponse>> Recover(PasskeySignInFixture fixture, PasskeyOnlyAdministratorRule rule) =>

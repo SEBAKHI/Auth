@@ -145,9 +145,9 @@ public class SetUpOrganizationCommandHandler
 
             case OrganizationProvisioningStatus.AlreadySetUp:
                 // A second submit, a double click, or a return through authorize:
-                // nothing was written, and the answer is the same as the first time,
-                // its place in the sign-in allowance given back as well.
-                _signInAllowance.SecretAccepted();
+                // nothing was written, and the answer is the same as the first time.
+                // It keeps its place in the sign-in allowance: only the setting up gives
+                // it back, so the same session cannot repeat this answer without limit.
                 return new SetUpOrganizationResult(false, outcome.Value.OrganizationId);
 
             case OrganizationProvisioningStatus.LimitReached:

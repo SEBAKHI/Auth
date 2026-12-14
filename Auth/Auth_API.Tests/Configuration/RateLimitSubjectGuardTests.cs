@@ -53,6 +53,12 @@ public sealed class RateLimitSubjectGuardTests
             "a refusal decided inside a handler is answered as the limiter answers");
         program.Should().Contain("builder.Services.AddSingleton(_ => new SignInFailureBudget(() => settingsVersion(), LoginAllowance));")
             .And.Contain("builder.Services.AddSingleton(_ => new SignInAccountWindows(() => settingsVersion(), LoginAllowance));");
+
+        // No test runs Program.cs: without these, every handler that marks a success fails to resolve.
+        program.Should().Contain("builder.Services.AddScoped<SignInAttemptContext>();")
+            .And.Contain("builder.Services.AddScoped<ISignInAllowance>(sp => sp.GetRequiredService<SignInAttemptContext>());")
+            .And.Contain("builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService<SignInAttemptContext>());",
+                "the handlers and the bot check share the request's one context, which the middleware and the filter read");
     }
 
     [Fact]

@@ -284,14 +284,14 @@ public class BotDefenseBehaviorTests
     }
 
     [Fact]
-    public async Task Handle_OverTheAllowance_Enforce_ACheckThatCouldNotRun_IsRefused_EvenWhereTheFailModeLetsItThrough()
+    public async Task Handle_OverTheAllowance_Enforce_ACheckThatCouldNotRun_IsRefused_WithoutSpendingTheFailModesAllowance()
     {
         _signInAllowance.RequiresPassedCheck = true;
 
         var result = await SignIn(BotDefenseTestDoubles.Settings(), token: "a-token");
 
-        _allowance.Asked.Should().ContainSingle( "the fail mode let the request through its own allowance");
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError, "but only a passed verdict carries an attempt above the sign-in allowance");
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError, "only a passed verdict carries an attempt above the sign-in allowance");
+        _allowance.Asked.Should().BeEmpty("refused before the fail mode spends a permit that sign-ins within their allowance need");
         _handlerRuns.Should().Be(0);
     }
 

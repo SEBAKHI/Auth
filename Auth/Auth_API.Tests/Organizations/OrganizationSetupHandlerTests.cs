@@ -1028,17 +1028,25 @@ public class OrganizationSetupHandlerTests
 
     // --- OI-326 B1: the sign-in allowance ---
 
-    [Theory]
-    [InlineData(OrganizationProvisioningStatus.Provisioned)]
-    [InlineData(OrganizationProvisioningStatus.AlreadySetUp)]
-    public async Task SetUp_OrAlreadySetUp_MarksTheSuccess(OrganizationProvisioningStatus status)
+    [Fact]
+    public async Task SetUp_MarksTheSuccess()
     {
-        ProvisionAnswers(new OrganizationProvisioningOutcome(status, Guid.NewGuid(), status == OrganizationProvisioningStatus.Provisioned));
+        ProvisionAnswers(new OrganizationProvisioningOutcome(OrganizationProvisioningStatus.Provisioned, Guid.NewGuid(), true));
 
         (await Handler().Handle(Create(), CancellationToken.None)).IsError.Should().BeFalse();
 
         _signInAllowance.SecretsAccepted.Should().Be(1);
         _signInAllowance.AccountsAsked.Should().BeEmpty("it signs nobody in");
+    }
+
+    [Fact]
+    public async Task AlreadySetUp_MarksNothing_SoTheSameSessionCannotRepeatItWithoutLimit()
+    {
+        ProvisionAnswers(new OrganizationProvisioningOutcome(OrganizationProvisioningStatus.AlreadySetUp, Guid.NewGuid(), false));
+
+        (await Handler().Handle(Create(), CancellationToken.None)).IsError.Should().BeFalse();
+
+        _signInAllowance.SecretsAccepted.Should().Be(0, "only the setting up gives the place back");
     }
 
     [Fact]

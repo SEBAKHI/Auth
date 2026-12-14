@@ -184,6 +184,8 @@ public sealed class FirstPartyHost : IAsyncDisposable
                         options.DefaultApiVersion = new ApiVersion(1, 0);
                         options.AssumeDefaultVersionWhenUnspecified = true;
                         options.ApiVersionReader = new UrlSegmentApiVersionReader();
+                        // As Program.cs reports them, where a test compares whole answers (OI-326 B1).
+                        options.ReportApiVersions = signInAllowance is not null;
                     }).AddMvc();
                 })
                 .Configure(app =>

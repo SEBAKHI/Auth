@@ -71,6 +71,7 @@ public class RecoverAccountCommandHandlerTests
             _loginResponseBuilderMock.Object,
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             _publisherMock.Object,
+            _signInAllowance,
             _recovererLoggerMock.Object);
 
         _handler = new RecoverAccountCommandHandler(
@@ -636,6 +637,21 @@ public class RecoverAccountCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ASecondFactorThatIsMissing_OrWrong_MarksNothing_ARightOneMarksOnce()
+    {
+        var user = SetupPendingDeletionUser(twoFactorEnabled: true);
+        GivenFactor(user.Id, isEnabled: false);
+        _totpServiceMock.Setup(s => s.ValidateCode(PlainSecret, "000000")).Returns((long?)null);
+
+        (await _handler.Handle(CreateCommand(), CancellationToken.None)).FirstError.Should().Be(UserErrors.TwoFactorRequired);
+        (await _handler.Handle(CreateCommand(twoFactorCode: "000000"), CancellationToken.None)).IsError.Should().BeTrue();
+        _signInAllowance.SecretsAccepted.Should().Be(0, "a right password alone does not complete a request that asks for a second factor");
+
+        (await _handler.Handle(CreateCommand(twoFactorCode: "123456"), CancellationToken.None)).IsError.Should().BeFalse();
+        _signInAllowance.SecretsAccepted.Should().Be(1, "both secrets proven");
+    }
+
+    [Fact]
     public async Task Handle_TheRequestForAnEmailedCode_NeverMarksASuccess_ItMails()
     {
         SetupPendingDeletionUser();
@@ -648,7 +664,7 @@ public class RecoverAccountCommandHandlerTests
     }
 
     [Fact]
-    public async Task External_AVerifiedToken_MarksTheSuccess_AndAFullWindowRefusesBeforeTheRecovery()
+    public async Task External_AVerifiedToken_ItsAccountsWindowFull_IsRefusedBeforeTheRecovery_MarkingNothing()
     {
         var user = SetupPendingDeletionUser();
         var provider = new Mock<IExternalAuthProvider>();
@@ -673,7 +689,7 @@ public class RecoverAccountCommandHandlerTests
             CancellationToken.None);
 
         result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        _signInAllowance.SecretsAccepted.Should().Be(1, "the provider's token verified: its place goes back");
+        _signInAllowance.SecretsAccepted.Should().Be(0, "refused before the recovery proved its secrets");
         _signInAllowance.AccountsAsked.Should().Equal(user.Id);
         VerifyNothingRecovered();
     }

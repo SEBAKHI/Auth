@@ -65,7 +65,8 @@ public class RecoverLockPolicyTests
         new FakeCredentialHasher(),
         new Mock<IJwtTokenService>().Object,
         TestHelpers.CreateSecondFactorLockout(),
-        _builder.Object, TestHelpers.PasskeyOnlyAdministratorRuleOff(), _publisher.Object, NullLogger<AccountDeletionRecoverer>.Instance);
+        _builder.Object, TestHelpers.PasskeyOnlyAdministratorRuleOff(), _publisher.Object, new SignInAllowanceSpy(),
+        NullLogger<AccountDeletionRecoverer>.Instance);
 
     private RecoverAccountCommandHandler PasswordEntry() => new(
         _users.Object, _requests.Object, _hasher.Object, _attempts.Object, Recoverer(), new SignInAllowanceSpy(),

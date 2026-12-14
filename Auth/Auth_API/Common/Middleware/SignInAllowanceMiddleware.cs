@@ -67,13 +67,18 @@ public sealed class SignInAllowanceMiddleware
         }
         finally
         {
-            // Only the handler's marker gives the place back; the status says nothing (E4).
-            if (!attempt.Succeeded)
+            try
             {
-                reservation.Failed();
+                // Only the handler's marker gives the place back; the status says nothing (E4).
+                if (!attempt.GivesItsPlaceBack)
+                {
+                    reservation.Failed();
+                }
             }
-
-            reservation.Dispose();
+            finally
+            {
+                reservation.Dispose();
+            }
         }
     }
 

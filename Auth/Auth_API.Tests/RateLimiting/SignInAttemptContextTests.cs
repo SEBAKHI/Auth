@@ -101,7 +101,30 @@ public sealed class SignInAttemptContextTests : IDisposable
         ((ISignInAllowance)refused).SecretAccepted();
 
         refused.Refusal.Should().Be(new SignInRefusal("login/account", TimeSpan.FromSeconds(60)));
-        refused.Succeeded.Should().BeTrue("a right secret is still a success: its place goes back");
+        refused.Succeeded.Should().BeTrue("the handler marked its right secret");
+        refused.GivesItsPlaceBack.Should().BeFalse("refused as the limiter refuses, it keeps its place, or the same unspent secret could be sent again and again");
+    }
+
+    [Fact]
+    public void ABotCheckRefusal_OverTheSlash48Alone_NamesTheLayer()
+    {
+        for (var network = 0; network < 50; network++)
+        {
+            for (var i = 0; i < 20; i++)
+            {
+                using var place = _budget.TryReserve(RateLimitAddress.Parse($"2001:db8:5:{network:x}::1"), passedCheckExtends: true).Reservation!;
+                place.Failed();
+            }
+        }
+
+        var context = new SignInAttemptContext(_accounts);
+        context.Hold(_budget.TryReserve(RateLimitAddress.Parse("2001:db8:5:ff::1"), passedCheckExtends: true));
+        ((ISignInAllowanceBotCheck)context).RequiresPassedCheck.Should().BeTrue();
+
+        ((ISignInAllowanceBotCheck)context).Refuse();
+
+        context.Refusal.Should().Be(new SignInRefusal("login/48", TimeSpan.FromSeconds(60)));
+        context.GivesItsPlaceBack.Should().BeFalse();
     }
 
     [Fact]

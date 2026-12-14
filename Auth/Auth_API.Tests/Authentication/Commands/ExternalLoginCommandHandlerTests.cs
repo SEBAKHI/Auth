@@ -1560,4 +1560,18 @@ public class ExternalLoginCommandHandlerTests
     }
 
     #endregion
+
+    [Fact]
+    public async Task Handle_AVerifiedTokenWithAnUnverifiedAddress_StillMarksTheSuccess()
+    {
+        var command = CreateCommand();
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateExternalUserInfo(emailVerified: false));
+
+        (await _handler.Handle(command, CancellationToken.None)).IsError.Should().BeTrue();
+
+        _signInAllowance.SecretsAccepted.Should().Be(1, "the provider's token verified: a refusal after it is no failure");
+    }
 }

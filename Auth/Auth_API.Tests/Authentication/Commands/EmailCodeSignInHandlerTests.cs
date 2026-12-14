@@ -745,6 +745,7 @@ public class EmailCodeSignInHandlerTests
             Builder.Object,
             PasskeyRule,
             Publisher.Object,
+            SignInAllowance,
             new Mock<ILogger<Auth.Application.Features.AccountDeletion.Common.AccountDeletionRecoverer>>().Object);
 
         // The restore writes the deletion columns only: the status and the lock come back as they were.
@@ -905,7 +906,7 @@ public class EmailCodeSignInHandlerTests
 
         result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
         scenario.Consumed.Should().Be(0, "refused before the code is spent, so it still signs in later");
-        scenario.SignInAllowance.SecretsAccepted.Should().Be(1, "the code was right: the place goes back");
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(1, "the code was right; the refusal after it still keeps the place (SignInAttemptContextTests)");
     }
 
     [Fact]
@@ -933,6 +934,7 @@ public class EmailCodeSignInHandlerTests
         result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
         scenario.Consumed.Should().Be(0);
         scenario.Users.Verify(u => u.RestoreAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(0, "refused before the recovery proved its secrets");
     }
 
     [Fact]
