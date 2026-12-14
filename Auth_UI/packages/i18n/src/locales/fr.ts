@@ -2875,7 +2875,7 @@ export const fr: TranslationResources = {
     rateLimiting: {
       title: "Limitation de débit (API)",
       description:
-        "Limitation des requêtes par IP cliente. Une couche d'une défense en profondeur : elle ralentit les abus automatisés tandis que le verrouillage de compte stoppe la devinette de mots de passe. Les limites modifiées s'appliquent immédiatement aux nouvelles fenêtres client.",
+        "Limitation des requêtes par client. Un client est compté sur son réseau : une adresse IPv4, ou un /64 IPv6, dont le /48 dispose en plus de cinquante fois chaque limite ; une action qui exige une personne connectée est comptée sur cette personne. Une couche d'une défense en profondeur : elle ralentit les abus automatisés tandis que le verrouillage de compte stoppe la devinette de mots de passe. Les limites modifiées s'appliquent immédiatement aux nouvelles fenêtres client.",
       groups: {
         windows:
           "À quelle fréquence un client peut appeler",
@@ -2883,7 +2883,7 @@ export const fr: TranslationResources = {
       },
       loginPermitLimit: "Requêtes d'authentification par fenêtre",
       loginPermitLimitHint:
-        "Nombre de requêtes d'authentification qu'une même IP cliente peut effectuer avant d'être refusée avec un 429. Plus large que la seule connexion : connexion externe, mot de passe oublié, vérification d'e-mail et renvoi, double authentification, ouverture et acceptation d'invitations, suppression et récupération de compte, et défis d'opération sur les secrets. La création de compte et le point de terminaison de jetons OAuth sont comptés séparément, ci-dessous. Première de deux couches : elle ralentit un attaquant qui parcourt de nombreux comptes, tandis que le verrouillage de compte arrête celui qui essaie de nombreux mots de passe sur un seul.",
+        "Nombre de requêtes d'authentification qu'un même client peut effectuer avant d'être refusé avec un 429. Un client est compté sur son réseau : une adresse IPv4, ou un /64 IPv6, dont le /48 dispose en plus de cinquante fois ce nombre. Une action faite une fois connecté (confirmer à nouveau son identité, modifier la double authentification ou les clés d'accès) est comptée sur cette personne ; une réinitialisation qu'un administrateur envoie à l'adresse de quelqu'un d'autre reste comptée sur le réseau. Plus large que la seule connexion : connexion externe, mot de passe oublié, vérification d'e-mail et renvoi, double authentification, ouverture et acceptation d'invitations, suppression et récupération de compte, et défis d'opération sur les secrets. La création de compte et le point de terminaison de jetons OAuth sont comptés séparément, ci-dessous. Première de deux couches : elle ralentit un attaquant qui parcourt de nombreux comptes, tandis que le verrouillage de compte arrête celui qui essaie de nombreux mots de passe sur un seul.",
       loginWindowSeconds: "Fenêtre de comptage d'authentification (secondes)",
       loginWindowSecondsHint:
         "Durée sur laquelle le compte ci-dessus est mesuré. La fenêtre est fixe et non glissante : le compteur revient à zéro à sa fin, et un client ayant épuisé son quota attend jusque-là. L'allonger resserre la limite et allonge l'attente après un refus, en même temps.",
@@ -2907,7 +2907,7 @@ export const fr: TranslationResources = {
         "Durée sur laquelle le compte d'inscriptions ci-dessus est mesuré, selon la même mécanique de fenêtre fixe : le compteur revient à zéro à la fin de la fenêtre au lieu de glisser. Les deux champs s'appliquent aux nouvelles fenêtres clientes dès l'enregistrement : une limite d'événement peut donc être relevée pour la journée puis abaissée ensuite, sans redémarrage — et elle devrait l'être, car un quota d'inscription large se dépense aussi facilement par un automate que par une vraie foule.",
       signInPagePermitLimit: "Chargements de page de connexion par fenêtre",
       signInPagePermitLimitHint:
-        "Ce que les pages de connexion et d'inscription dépensent avant que quiconque se connecte. Ouvrir une page de connexion dépense la liste des fournisseurs externes activés et, si les clés d'accès sont activées, les options de clé d'accès ; chaque clic sur Google ou Apple dépense ensuite un nonce (Google deux si sa première demande échoue). Dimensionnez ce nombre pour ces requêtes par adresse IP cliente et par fenêtre. Séparé de la limite d'authentification parce qu'ouvrir une page n'est pas tenter de se connecter — tant que les deux partageaient un quota, ouvrir la page d'inscription en dépensait deux sur vingt, et une adresse partagée comme un bureau ou un opérateur mobile ne pouvait mener à bien qu'environ six inscriptions par minute, quelle que soit la limite d'inscription.",
+        "Ce que les pages de connexion et d'inscription dépensent avant que quiconque se connecte. Ouvrir une page de connexion dépense la liste des fournisseurs externes activés et, si les clés d'accès sont activées, les options de clé d'accès ; chaque clic sur Google ou Apple dépense ensuite un nonce (Google deux si sa première demande échoue). Dimensionnez ce nombre pour ces requêtes par réseau et par fenêtre : une adresse IPv4, ou un /64 IPv6, dont le /48 dispose en plus de cinquante fois ce nombre. Les écrans qui utilisent cette limite une fois connecté comptent sur la personne. Séparé de la limite d'authentification parce qu'ouvrir une page n'est pas tenter de se connecter — tant que les deux partageaient un quota, ouvrir la page d'inscription en dépensait deux sur vingt, et une adresse partagée comme un bureau ou un opérateur mobile ne pouvait mener à bien qu'environ six inscriptions par minute, quelle que soit la limite d'inscription.",
       signInPageWindowSeconds: "Fenêtre de comptage de la page de connexion (secondes)",
       signInPageWindowSecondsHint:
         "La période couverte par le compte ci-dessus. Soixante secondes est le choix habituel ; une fenêtre plus longue lisse les pics et les pénalise plus longtemps.",
@@ -2939,7 +2939,7 @@ export const fr: TranslationResources = {
       twoFactorEmailCodePermitLimit:
         "Codes de double authentification par e-mail, par fenêtre",
       twoFactorEmailCodePermitLimitHint:
-        "Combien de codes de configuration de la double authentification une adresse IP cliente peut demander par fenêtre avant d'être refusée avec 429. Chaque demande envoie un e-mail. Ce n'est pas ce qui protège une boîte aux lettres d'un afflux de codes : c'est la limite par compte des paramètres E-mail (codes par compte et par fenêtre), qu'aucun nombre d'adresses ne contourne.",
+        "Combien de codes de configuration de la double authentification une personne connectée peut demander par fenêtre avant d'être refusée avec 429. Chaque demande envoie un e-mail. Ce n'est pas ce qui protège une boîte aux lettres d'un afflux de codes : c'est la limite par compte des paramètres E-mail (codes par compte et par fenêtre), qu'aucun nombre d'adresses ne contourne.",
       twoFactorEmailCodeWindowSeconds:
         "Fenêtre des codes de double authentification par e-mail (secondes)",
       twoFactorEmailCodeWindowSecondsHint:
@@ -2982,7 +2982,7 @@ export const fr: TranslationResources = {
     gatewayRateLimiting: {
       title: "Limitation de débit (passerelle)",
       description:
-        "Limitation par adresse IP cliente en périphérie, appliquée avant que la requête n'atteigne l'API. L'anneau externe ; la section API ci-dessus est l'anneau interne. Une modification enregistrée parvient à la passerelle en 30 secondes environ, car il s'agit d'un processus distinct qui récupère ses réglages au lieu de partager cette base de données.",
+        "Limitation par réseau client en périphérie, appliquée avant que la requête n'atteigne l'API : une adresse IPv4, ou un /64 IPv6, dont le /48 dispose en plus de cinquante fois chaque limite. L'anneau externe ; la section API ci-dessus est l'anneau interne. Une modification enregistrée parvient à la passerelle en 30 secondes environ, car il s'agit d'un processus distinct qui récupère ses réglages au lieu de partager cette base de données.",
       groups: {
         global: "Le plafond au-dessus de tout",
         perRoute: "Limites par route",

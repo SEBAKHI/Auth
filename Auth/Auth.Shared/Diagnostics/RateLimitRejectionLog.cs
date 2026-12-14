@@ -49,14 +49,19 @@ public static class RateLimitRejectionLog
     /// <param name="context">The refused request.</param>
     /// <param name="limiter">
     /// The allowance that ran out. This is the field an operator searches on, so
-    /// it carries the policy name rather than a description of it.
+    /// it carries the policy name rather than a description of it, followed by
+    /// <c>/48</c> when the client's IPv6 /48 refused rather than its own network
+    /// (OI-326): the /48 is shared, so a neighbour's traffic may have spent it.
     /// </param>
     /// <param name="clientId">
-    /// The client's address. Every limiter in both hosts partitions by it, except
-    /// the API's token requests whose client assertion verifies, which draw on
-    /// their application's budget (OI-178) and are still named here by address. So
-    /// this says who was refused — and, read against <paramref name="limiter"/>,
-    /// whether one caller is spending an allowance or a crowd is sharing one.
+    /// The client's network, as both hosts write it
+    /// (<c>RateLimitAddress.Network</c>): an IPv4 address, an IPv6 /64, or
+    /// <c>unknown</c>. One string therefore finds a client in both hosts' lines.
+    /// A request counted elsewhere is still named here by its network: on its
+    /// signed-in person (OI-326), or on its application's budget when its client
+    /// assertion verifies (OI-178). So this says where the refused request came
+    /// from — and, read against <paramref name="limiter"/>, whether one caller is
+    /// spending an allowance or a crowd is sharing one.
     /// </param>
     /// <param name="retryAfterSeconds">What the caller was told to wait.</param>
     public static void Write(

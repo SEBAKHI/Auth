@@ -2830,14 +2830,14 @@ export const tr: TranslationResources = {
     rateLimiting: {
       title: "Hız sınırlama (API)",
       description:
-        "İstemci IP'si başına istek kısıtlaması. Katmanlı savunmanın bir katmanı: hesap kilitleme parola tahminini durdururken bu, otomatik kötüye kullanımı yavaşlatır. Değiştirilen sınırlar yeni istemci pencerelerine hemen uygulanır.",
+        "İstemci başına istek kısıtlaması. İstemci ağına göre sayılır: bir IPv4 adresi ya da bir IPv6 /64 ağı; bu ağın /48'i ise her sınırın elli katını taşır. Oturum açmış bir kişi gerektiren işlem ise o kişiye göre sayılır. Katmanlı savunmanın bir katmanı: hesap kilitleme parola tahminini durdururken bu, otomatik kötüye kullanımı yavaşlatır. Değiştirilen sınırlar yeni istemci pencerelerine hemen uygulanır.",
       groups: {
         windows: "Bir istemci ne sıklıkta çağırabilir",
         concurrency: "Aynı anda ne kadar iş çalışır",
       },
       loginPermitLimit: "Pencere başına kimlik doğrulama isteği",
       loginPermitLimitHint:
-        "Tek bir istemci IP'sinin 429 ile reddedilmeden önce yapabileceği kimlik doğrulama isteği sayısı. Yalnızca oturum açmayı değil; harici oturum açmayı, parolamı unuttum akışını, e-posta doğrulamayı ve yeniden göndermeyi, iki adımlı doğrulamayı, davet açmayı ve kabul etmeyi, hesap silme ile kurtarmayı ve gizli anahtar işlem doğrulamalarını da kapsar. Yeni hesap oluşturma ve OAuth token uç noktası ise aşağıda ayrıca sayılır. İki katmanın ilkidir: bu, çok sayıda hesabı deneyen saldırganı yavaşlatır; hesap kilitleme ise tek hesapta çok sayıda parola deneyeni durdurur.",
+        "Tek bir istemcinin 429 ile reddedilmeden önce yapabileceği kimlik doğrulama isteği sayısı. İstemci ağına göre sayılır: bir IPv4 adresi ya da bir IPv6 /64 ağı; bu ağın /48'i ise bu sayının elli katını taşır. Oturum açıkken yapılan bir işlem (kimliğini yeniden doğrulamak, iki adımlı doğrulamayı ya da geçiş anahtarlarını değiştirmek) bunun yerine o kişiye göre sayılır; yöneticinin başka birinin adresine gönderdiği sıfırlama ise ağda kalır. Yalnızca oturum açmayı değil; harici oturum açmayı, parolamı unuttum akışını, e-posta doğrulamayı ve yeniden göndermeyi, iki adımlı doğrulamayı, davet açmayı ve kabul etmeyi, hesap silme ile kurtarmayı ve gizli anahtar işlem doğrulamalarını da kapsar. Yeni hesap oluşturma ve OAuth token uç noktası ise aşağıda ayrıca sayılır. İki katmanın ilkidir: bu, çok sayıda hesabı deneyen saldırganı yavaşlatır; hesap kilitleme ise tek hesapta çok sayıda parola deneyeni durdurur.",
       loginWindowSeconds: "Kimlik doğrulama sayım penceresi (saniye)",
       loginWindowSecondsHint:
         "Yukarıdaki sayımın ölçüldüğü süre. Pencere kayan değil sabittir: süre bittiğinde sayaç sıfırlanır ve hakkını tüketen istemci o ana kadar bekler. Uzatmak hem sınırı sıkılaştırır hem de ret sonrası beklemeyi uzatır.",
@@ -2861,7 +2861,7 @@ export const tr: TranslationResources = {
         "Yukarıdaki kayıt sayımının ölçüldüğü süre, aynı sabit pencere mekaniğiyle: sayaç kayarak değil, pencere bittiğinde sıfırlanır. Her iki alan da kaydettiğiniz anda yeni istemci pencerelerine uygulanır; böylece bir etkinlik sınırı gün için yükseltilip sonrasında yeniden başlatma olmadan düşürülebilir — ve düşürülmelidir, çünkü geniş bir kayıt hakkını otomatik bir çağıran da gerçek bir kalabalık kadar kolay harcar.",
       signInPagePermitLimit: "Pencere başına oturum açma sayfası yüklemesi",
       signInPagePermitLimitHint:
-        "Oturum açma ve kayıt sayfalarının kimse oturum açmadan önce harcadığı istekler. Bir oturum açma sayfasını açmak, etkin dış sağlayıcıların listesini ve geçiş anahtarları açıksa geçiş anahtarı seçeneklerini harcar; ardından her Google veya Apple tıklaması bir nonce harcar (Google, ilk isteği başarısız olursa iki). Bu sayıyı, pencere başına istemci IP'si başına bu isteklere göre ayarlayın. Kimlik doğrulama sınırından ayrıldı, çünkü bir sayfayı açmak oturum açma girişimi değildir — ikisi aynı hakkı paylaşırken kayıt sayfasını açmak yirmi hakkın ikisini harcıyordu ve ofis ya da mobil operatör gibi paylaşılan tek bir adres, kayıt sınırı ne kadar yüksek olursa olsun dakikada yalnızca yaklaşık altı kayıt tamamlayabiliyordu.",
+        "Oturum açma ve kayıt sayfalarının kimse oturum açmadan önce harcadığı istekler. Bir oturum açma sayfasını açmak, etkin dış sağlayıcıların listesini ve geçiş anahtarları açıksa geçiş anahtarı seçeneklerini harcar; ardından her Google veya Apple tıklaması bir nonce harcar (Google, ilk isteği başarısız olursa iki). Bu sayıyı, pencere başına ağ başına bu isteklere göre ayarlayın: bir IPv4 adresi ya da bir IPv6 /64 ağı; bu ağın /48'i bu sayının elli katını taşır. Bu sınırı kullanan ve oturum açıkken açılan ekranlar ise kişiye göre sayılır. Kimlik doğrulama sınırından ayrıldı, çünkü bir sayfayı açmak oturum açma girişimi değildir — ikisi aynı hakkı paylaşırken kayıt sayfasını açmak yirmi hakkın ikisini harcıyordu ve ofis ya da mobil operatör gibi paylaşılan tek bir adres, kayıt sınırı ne kadar yüksek olursa olsun dakikada yalnızca yaklaşık altı kayıt tamamlayabiliyordu.",
       signInPageWindowSeconds: "Oturum açma sayfası sayım penceresi (saniye)",
       signInPageWindowSecondsHint:
         "Yukarıdaki sayımın kapsadığı süre. Altmış saniye olağan seçimdir; daha uzun pencere ani yükleri yumuşatır ve daha uzun süre cezalandırır.",
@@ -2890,7 +2890,7 @@ export const tr: TranslationResources = {
       twoFactorEmailCodePermitLimit:
         "Pencere başına iki adımlı doğrulama e-posta kodu",
       twoFactorEmailCodePermitLimitHint:
-        "Bir istemci IP'sinin, 429 ile reddedilmeden önce pencere başına isteyebileceği iki adımlı doğrulama kurulum kodu sayısı. Her istek bir e-posta gönderir. Posta kutusunu kod yağmurundan koruyan bu sınır değil, E-posta ayarlarındaki hesap başına sınırdır (pencere başına hesap başına kod); hiçbir sayıda adres onu aşamaz.",
+        "Oturum açmış bir kişinin, 429 ile reddedilmeden önce pencere başına isteyebileceği iki adımlı doğrulama kurulum kodu sayısı. Her istek bir e-posta gönderir. Posta kutusunu kod yağmurundan koruyan bu sınır değil, E-posta ayarlarındaki hesap başına sınırdır (pencere başına hesap başına kod); hiçbir sayıda adres onu aşamaz.",
       twoFactorEmailCodeWindowSeconds:
         "İki adımlı doğrulama e-posta kodu penceresi (saniye)",
       twoFactorEmailCodeWindowSecondsHint:
@@ -2932,7 +2932,7 @@ export const tr: TranslationResources = {
     gatewayRateLimiting: {
       title: "İstek hızı sınırlama (Ağ geçidi)",
       description:
-        "İstek API'ye ulaşmadan önce, uçta istemci IP'si başına uygulanan sınırlama. Dış halka; yukarıdaki API bölümü ise iç halka. Kaydedilen değişiklik ağ geçidine yaklaşık 30 saniye içinde ulaşır: ağ geçidi bu veritabanını paylaşmayan, ayarlarını kendisi çeken ayrı bir süreçtir.",
+        "İstek API'ye ulaşmadan önce, uçta istemci ağı başına uygulanan sınırlama: bir IPv4 adresi ya da bir IPv6 /64 ağı; bu ağın /48'i her sınırın elli katını taşır. Dış halka; yukarıdaki API bölümü ise iç halka. Kaydedilen değişiklik ağ geçidine yaklaşık 30 saniye içinde ulaşır: ağ geçidi bu veritabanını paylaşmayan, ayarlarını kendisi çeken ayrı bir süreçtir.",
       groups: {
         global: "Her şeyin üstündeki tavan",
         perRoute: "Rota bazlı sınırlar",

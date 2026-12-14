@@ -9,6 +9,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Infrastructure.Authentication;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
@@ -22,7 +23,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using Auth.Shared.RateLimiting;
 
 namespace Auth_API.Tests.Authentication;
 
@@ -105,6 +105,7 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
                                 _settingsVersion,
                                 RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
                                 wide,
+                                "token",
                                 perAddress: () => new FixedWindowBudget(PerAddress, 3600),
                                 perApplication: () => new FixedWindowBudget(PerApplication, 3600)));
                         options.OnRejected = (context, _) =>

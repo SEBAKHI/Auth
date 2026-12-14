@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common.Authentication;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
@@ -19,7 +20,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using Auth.Shared.RateLimiting;
 
 namespace Auth_API.Tests.OrganizationManagement.ApplicationDirectory;
 

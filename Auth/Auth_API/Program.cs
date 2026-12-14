@@ -16,7 +16,6 @@ using Auth_API.Common.Middleware;
 using Auth_API.Common.Passkeys;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Media.Filters;
-using Auth_API.Modules.UserManagement.Controllers;
 using Auth_API.Tools;
 using Auth.Application.Interfaces;
 using Auth.Application.Common;
@@ -55,9 +54,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -1306,6 +1303,10 @@ builder.Services.AddSingleton<IBotFallbackLimiter>(_ => new BotFallbackLimiter(
         builder.Configuration.GetValue("RateLimiting:BotFallbackPermitLimit", 5),
         builder.Configuration.GetValue("RateLimiting:BotFallbackWindowSeconds", 300))));
 
+// The /48 buckets of every rate-limit policy below that counts a network (OI-326, Q5); each
+// policy names its own. Disposed when the host stops.
+var rateLimitWideLayer = new RateLimitWideLayer();
+
 // Rate Limiting
 builder.Services.AddRateLimiter(options =>
 {
@@ -1339,28 +1340,13 @@ builder.Services.AddRateLimiter(options =>
     // per endpoint group below; a new group gets its own named policy plus its own
     // registry fields.
 
-    // The /48 buckets of every policy below that counts a network; each policy names its own.
-    var wide = new RateLimitWideLayer();
+    var wide = rateLimitWideLayer;
 
-    // Signed-in actions that send mail to an address other than the caller's own count on
-    // the network even for a person (OI-326): the mail is what their bucket bounds, and
-    // counted per person, one owner of many accounts would multiply it. Each is named by
-    // its action, so a rename fails the build; RateLimitSubjectGuardTests holds the list.
-    var mailsAnotherAddress = new HashSet<(Type Controller, string Action)>
-    {
-        // An administrator sends a reset link to another person's address.
-        (typeof(UsersController), nameof(UsersController.SendPasswordReset)),
-        // An administrator resets another person's second factor, and that person is emailed.
-        (typeof(UsersController), nameof(UsersController.ResetTwoFactor))
-    };
-
-    bool CountsOnAddress(Endpoint endpoint) =>
-        endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action
-        && mailsAnotherAddress.Contains((action.ControllerTypeInfo.AsType(), action.MethodInfo.Name));
-
-    // The subject of every named policy below that is not classified before the limiter.
+    // The subject of the address-or-person policies below: the signed-in person where the
+    // endpoint requires one, the network otherwise (RateLimitSubject.Caller). A signed-in action
+    // that mails another person's address carries [RateLimitByNetwork] and counts on the network.
     RateLimitSubject Caller(HttpContext httpContext) =>
-        RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)), CountsOnAddress);
+        RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)));
 
     // Interactive auth endpoints (login, external-login, verify-email,
     // forgot-password, 2FA, invitation accept) and the signed-in actions that prove a
@@ -1416,6 +1402,7 @@ builder.Services.AddRateLimiter(options =>
             settingsVersion(),
             RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
             wide,
+            "token",
             perAddress: () => new FixedWindowBudget(
                 builder.Configuration.GetValue("RateLimiting:TokenPermitLimit", 300),
                 builder.Configuration.GetValue("RateLimiting:TokenWindowSeconds", 60)),
@@ -1690,8 +1677,11 @@ builder.Services.AddRateLimiter(options =>
                 .GetRequiredService<ILoggerFactory>()
                 .CreateLogger("Auth_API.RateLimiting"),
             context.HttpContext,
-            RateLimitRejectionLog.PolicyOf(context.HttpContext) ?? "unnamed",
-            ClientIpResolver.Resolve(context.HttpContext),
+            // A refusal by a /48 bucket says so: a neighbour's traffic may have spent it (OI-326).
+            (RateLimitRejectionLog.PolicyOf(context.HttpContext) ?? "unnamed")
+                + (RateLimitWideLayer.Refused(context.Lease) ? "/48" : ""),
+            // The network, as the gateway logs it: one string finds a client in both hosts' lines.
+            RateLimitAddress.Parse(ClientIpResolver.Resolve(context.HttpContext)).Network,
             retryAfterSeconds);
 
         // No body of its own (ADR 0001): the status-code pages write the problem, with
@@ -1792,6 +1782,7 @@ if (!builder.Environment.IsDevelopment())
 }
 
 var app = builder.Build();
+app.Lifetime.ApplicationStopped.Register(rateLimitWideLayer.Dispose);
 
 // Serilog levels: seed the switches from the effective configuration and
 // keep them following configuration changes (system-settings saves reload
@@ -1928,16 +1919,9 @@ Task WriteHealthResponse(HttpContext httpContext, HealthReport report)
 
 // Both probes carry the public-surface concurrency ceiling (see the policy):
 // they are exempt from the gateway token and answer anonymous callers directly.
-app.MapHealthChecks("/health", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("live"),
-    ResponseWriter = WriteHealthResponse
-}).RequireRateLimiting("public-surface");
-app.MapHealthChecks("/ready", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("ready"),
-    ResponseWriter = WriteHealthResponse
-}).RequireRateLimiting("public-surface");
+// Mapped in HealthProbeEndpoints, where the rate-limit classification test builds
+// them too (OI-326); this file maps nothing else outside the controllers.
+app.MapHealthProbes(WriteHealthResponse);
 
 app.MapControllers();
 

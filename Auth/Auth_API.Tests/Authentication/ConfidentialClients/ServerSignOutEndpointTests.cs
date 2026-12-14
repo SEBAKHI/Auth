@@ -115,6 +115,8 @@ public class ServerSignOutEndpointTests
         const int TokenLimit = 3;
         await using var host = await StartAsync([ConsoleApp], cookieEnabled: false, configureRateLimiter: options =>
         {
+            // A plain per-address bucket standing in for the token policy: this test proves which
+            // budget the endpoint spends, not the key Program.cs builds (OI-326: the parsed network).
             options.AddPolicy("token", httpContext => RateLimitPartition.GetFixedWindowLimiter(
                 $"v0:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = TokenLimit, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));

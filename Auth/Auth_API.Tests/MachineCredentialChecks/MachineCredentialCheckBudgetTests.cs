@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Auth.Domain.Constants;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common.Authentication;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
@@ -14,7 +15,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using Auth.Shared.RateLimiting;
 
 namespace Auth_API.Tests.MachineCredentialChecks;
 
@@ -155,6 +155,23 @@ public sealed class MachineCredentialCheckBudgetTests : IAsyncLifetime
                 ["scope"] = string.Join(' ', MachineClients.Scopes.All),
             },
         });
+
+    /// <summary>OI-326 (F4): the credential checks' address budget counts on the /64, and on its /48 at fifty times.</summary>
+    [Fact]
+    public async Task AnonymousChecks_FromOneSlash48_ShareFiftyTimesTheAddressesBudget()
+    {
+        for (var n = 0; n < RateLimitWideLayer.Factor; n++)
+        {
+            for (var i = 0; i < Limit; i++)
+            {
+                (await CallAsync(ApiKeyPath, null, $"2001:db8:c:{n:x}::1")).Should().NotBe(HttpStatusCode.TooManyRequests);
+            }
+        }
+
+        (await CallAsync(ApiKeyPath, null, $"2001:db8:c:{RateLimitWideLayer.Factor:x}::1")).Should().Be(HttpStatusCode.TooManyRequests,
+            "the fifty-first /64 has its own share, but its /48 holds fifty");
+        (await CallAsync(ApiKeyPath, null, "2001:db8:d:1::1")).Should().NotBe(HttpStatusCode.TooManyRequests, "another /48 has its own");
+    }
 
     [Fact]
     public async Task TwoApplicationsBehindOneAddress_CountApart()

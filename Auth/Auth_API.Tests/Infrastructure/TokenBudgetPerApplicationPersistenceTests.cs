@@ -2,13 +2,13 @@ using System.Threading.RateLimiting;
 using Auth.Application.Configuration;
 using Auth.Application.SystemSettings;
 using Auth.Infrastructure.Persistence;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Internal.Controllers;
 using Auth_API.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
-using Auth.Shared.RateLimiting;
 
 namespace Auth_API.Tests.Infrastructure;
 
@@ -74,7 +74,7 @@ public class TokenBudgetPerApplicationPersistenceTests
     {
         using var wide = new RateLimitWideLayer();
         var partition = TokenRequestClass.Refused.Partition(
-            settingsVersion: 0, RateLimitAddress.Parse("198.51.100.66"), wide, () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(1, 60));
+            settingsVersion: 0, RateLimitAddress.Parse("198.51.100.66"), wide, "token", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(1, 60));
         using var limiter = partition.Factory(partition.PartitionKey);
 
         limiter.IdleDuration.Should().BeNull("it holds nothing, so it never needs replacing");

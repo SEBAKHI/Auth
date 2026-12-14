@@ -167,6 +167,10 @@ builder.Services.AddReverseProxy()
         });
     });
 
+// The /48 buckets of every limiter below (OI-326, Q5); each names its own. Disposed when the
+// host stops.
+var rateLimitWideLayer = new RateLimitWideLayer();
+
 // Rate Limiting
 builder.Services.AddRateLimiter(options =>
 {
@@ -238,8 +242,7 @@ builder.Services.AddRateLimiter(options =>
         }
     }
 
-    // The /48 buckets of every limiter below; each names its own.
-    var wide = new RateLimitWideLayer();
+    var wide = rateLimitWideLayer;
 
     // Global rate limit.
     //
@@ -485,12 +488,15 @@ builder.Services.AddRateLimiter(options =>
                 .GetRequiredService<ILoggerFactory>()
                 .CreateLogger("API_Gateway.RateLimiting"),
             context.HttpContext,
-            GlobalBucketIsEmpty(globalLimiter, context.HttpContext)
+            (GlobalBucketIsEmpty(globalLimiter, context.HttpContext)
                 ? "global"
                 : RateLimitRejectionLog.PolicyOf(context.HttpContext)
                     ?? context.HttpContext.GetEndpoint()?.Metadata
                         .GetMetadata<RouteModel>()?.Config.RateLimiterPolicy
-                    ?? "global",
+                    ?? "global")
+                // A refusal by a /48 bucket says so: a neighbour's traffic may have spent it (OI-326).
+                + (RateLimitWideLayer.Refused(context.Lease) ? "/48" : ""),
+            // The network, as the API logs it: one string finds a client in both hosts' lines.
             ClientId(context.HttpContext).Network,
             retryAfter);
 
@@ -569,6 +575,7 @@ builder.Services.AddCors();
 builder.Services.AddSingleton<ICorsPolicyProvider, DynamicCorsPolicyProvider>();
 
 var app = builder.Build();
+app.Lifetime.ApplicationStopped.Register(rateLimitWideLayer.Dispose);
 
 // Request logging
 app.UseSerilogRequestLogging(options =>

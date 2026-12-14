@@ -33,6 +33,7 @@ using Auth.Application.Features.Users.UpdateUser;
 using Auth.Application.DTOs;
 using Auth.Domain.Constants;
 using Auth.Domain.Enums;
+using Auth.Shared.RateLimiting;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -509,6 +510,7 @@ public class UsersController : ApiController
     [HttpPost("{id:guid}/two-factor/reset")]
     [RequirePermission(PermissionCodes.Users.ResetTwoFactor)]
     [EnableRateLimiting("login")]
+    [RateLimitByNetwork]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -540,6 +542,7 @@ public class UsersController : ApiController
     [HttpPost("{id:guid}/password-reset")]
     [RequirePermission(PermissionCodes.Users.Manage)]
     [EnableRateLimiting("login")]
+    [RateLimitByNetwork]
     [ProducesResponseType(typeof(PasswordResetLinkResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

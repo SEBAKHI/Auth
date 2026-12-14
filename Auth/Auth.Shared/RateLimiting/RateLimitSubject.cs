@@ -44,8 +44,11 @@ public sealed class RateLimitAddress
     /// <summary>
     /// Reads an address as a forwarded header or a socket states it: <c>203.0.113.7</c>,
     /// <c>203.0.113.7:51234</c>, <c>2001:db8::7</c>, <c>[2001:db8::7]:443</c>,
-    /// <c>2001:db8::7%eth0</c>. Anything else, a port that is not digits and a zone on an IPv4
-    /// address included, is <see cref="Unknown"/>.
+    /// <c>2001:db8::7%eth0</c>. A port that is not digits, a zone on an IPv4 address, and any text
+    /// <see cref="IPAddress"/> does not read as an address are <see cref="Unknown"/>. Not every
+    /// accepted text is canonical: <see cref="IPAddress"/> also reads shorthand forms such as
+    /// <c>203.1</c> or a hexadecimal part, each as one address, so each still counts on that one
+    /// address's bucket, never a bucket of its own.
     /// </summary>
     public static RateLimitAddress Parse(string? text)
     {
@@ -180,22 +183,18 @@ public sealed class RateLimitSubject
     /// <see cref="IAuthorizeData"/> and no <see cref="IAllowAnonymous"/>, the rule authorization
     /// itself applies, and every scheme it names is the one that verified the request: an
     /// endpoint that authenticates with another scheme would refuse this principal anyway, so it
-    /// is no identity there. <paramref name="countsOnAddress"/> keeps the endpoints it names on
+    /// is no identity there. An endpoint marked <see cref="RateLimitByNetworkAttribute"/> counts on
     /// the address even for a person.
     /// </remarks>
     /// <param name="context">The request, after authentication.</param>
     /// <param name="address">The client's network, the subject whenever no person is.</param>
-    /// <param name="countsOnAddress">Endpoints that count on the address even for a signed-in person.</param>
-    public static RateLimitSubject Caller(
-        HttpContext context,
-        RateLimitAddress address,
-        Func<Endpoint, bool>? countsOnAddress = null)
+    public static RateLimitSubject Caller(HttpContext context, RateLimitAddress address)
     {
         var endpoint = context.GetEndpoint();
         return endpoint is not null
             && context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult is { Succeeded: true } verified
             && RequiresPerson(endpoint, verified.Ticket!.AuthenticationScheme)
-            && countsOnAddress?.Invoke(endpoint) != true
+            && endpoint.Metadata.GetMetadata<RateLimitByNetworkAttribute>() is null
             && verified.Principal!.FindFirst(SubjectClaim)?.Value is { Length: > 0 } subject
             ? new RateLimitSubject($"sub:{subject}", null)
             : Address(address);
@@ -246,6 +245,14 @@ public sealed class RateLimitSubject
 }
 
 /// <summary>
+/// Marks a signed-in action that counts on the network even for its signed-in person (OI-326):
+/// one whose mail reaches an address other than the caller's own. That mail is what its bucket
+/// bounds, and counted per person, one owner of many accounts would multiply it.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
+public sealed class RateLimitByNetworkAttribute : Attribute;
+
+/// <summary>
 /// The second IPv6 layer (Q5, OI-149): every bucket that counts an address also counts its /48,
 /// at <see cref="Factor"/> times the bucket's own permits, in the same window.
 /// </summary>
@@ -257,16 +264,29 @@ public sealed class RateLimitSubject
 /// </para>
 /// <para>
 /// Shared by the limiters of its owner (a host's rate limiter, or one allowance of its own); each
-/// policy names its own scope, so no two policies share a /48 bucket. The
-/// permits come from the policy's own window when a /48 window opens, so they follow a saved
-/// change; there is no setting of their own. No queue: the layer exists to refuse many networks
-/// at once, and holding their requests would help none of them.
+/// policy names its own scope, so no two policies share a /48 bucket. A /48 bucket takes its
+/// permits from the policy's window when the bucket is created; the settings version in its key
+/// is what makes a saved change apply, through a fresh bucket. There is no setting of its own.
+/// No queue: the layer exists to refuse many networks at once, and holding their requests would
+/// help none of them.
 /// </para>
 /// </remarks>
 public sealed class RateLimitWideLayer : IDisposable
 {
     /// <summary>How many times a bucket's permits its /48 holds.</summary>
     public const int Factor = 50;
+
+    /// <summary>The metadata a refusal by this layer carries, so a log can name the layer.</summary>
+    internal const string RefusalMetadata = "RATE_LIMIT_WIDE_LAYER";
+
+    /// <summary>The permits of the /48 of a bucket that holds <paramref name="permitLimit"/>.</summary>
+    public static int PermitsFor(int permitLimit) => (int)Math.Min((long)permitLimit * Factor, int.MaxValue);
+
+    /// <summary>
+    /// Whether <paramref name="lease"/> is a refusal by a /48 bucket, rather than by the network's
+    /// own: a neighbour's traffic, not the client's own, may have spent it.
+    /// </summary>
+    public static bool Refused(RateLimitLease lease) => lease.TryGetMetadata(RefusalMetadata, out _);
 
     private readonly Lazy<PartitionedRateLimiter<WideBucket>> _buckets = new(() =>
         PartitionedRateLimiter.Create<WideBucket, string>(bucket =>
@@ -289,7 +309,7 @@ public sealed class RateLimitWideLayer : IDisposable
 
     private static FixedWindowRateLimiterOptions Widen(FixedWindowRateLimiterOptions options) => new()
     {
-        PermitLimit = (int)Math.Min((long)options.PermitLimit * Factor, int.MaxValue),
+        PermitLimit = PermitsFor(options.PermitLimit),
         Window = options.Window,
         QueueLimit = 0
     };
@@ -312,8 +332,10 @@ internal readonly record struct WideBucket(string Key, Func<FixedWindowRateLimit
 /// would refuse is refused there and spends nothing from its /64. This matters because the
 /// framework asks a limiter twice when its first answer is a refusal, so a /64 permit taken
 /// before each refusal would be spent twice, and a network under a /48 that others filled would
-/// stay refused after the /48 recovered. Only a /48 that fills between the question and the
-/// spending costs the /64 one permit.
+/// stay refused after the /48 recovered. Only a /48 that fills after the question costs the /64:
+/// between the question and the spending, one permit; or while the request waits in the /64's
+/// queue, where a bucket has one, the permit of the next window it was granted: up to the queue's
+/// size per window while the /48 stays full. Fixed-window permits are never given back.
 /// </para>
 /// <para>
 /// Replenished by the partitioned limiter that holds it, as the framework's own fixed windows are,
@@ -407,7 +429,7 @@ internal sealed class LayeredFixedWindowLimiter : ReplenishingRateLimiter
         var probe = _wide.AttemptAcquire(_bucket, 0);
         if (!probe.IsAcquired)
         {
-            return probe;
+            return new WideRefusal(probe);
         }
 
         probe.Dispose();
@@ -416,7 +438,7 @@ internal sealed class LayeredFixedWindowLimiter : ReplenishingRateLimiter
 
     /// <summary>
     /// The /48's answer for a request the /64 let through: both leases, or the /48's refusal, which
-    /// carries the /48's own wait.
+    /// carries the /48's own wait and names the layer.
     /// </summary>
     private RateLimitLease ThroughWide(RateLimitLease own, int permitCount)
     {
@@ -437,7 +459,36 @@ internal sealed class LayeredFixedWindowLimiter : ReplenishingRateLimiter
         }
 
         own.Dispose();
-        return wide;
+        return new WideRefusal(wide);
+    }
+
+    /// <summary>A /48's refusal: its own wait, and the metadata that names the layer.</summary>
+    private sealed class WideRefusal(RateLimitLease refusal) : RateLimitLease
+    {
+        public override bool IsAcquired => false;
+
+        public override IEnumerable<string> MetadataNames => refusal.MetadataNames.Append(RateLimitWideLayer.RefusalMetadata);
+
+        public override bool TryGetMetadata(string metadataName, out object? metadata)
+        {
+            if (metadataName == RateLimitWideLayer.RefusalMetadata)
+            {
+                metadata = "/48";
+                return true;
+            }
+
+            return refusal.TryGetMetadata(metadataName, out metadata);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                refusal.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 
     private sealed class BothLeases(RateLimitLease own, RateLimitLease wide) : RateLimitLease

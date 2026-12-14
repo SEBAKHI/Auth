@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
@@ -31,8 +30,9 @@ namespace Auth_API.Tests.RateLimiting;
 /// bucket is the one refused.
 /// </summary>
 /// <remarks>
-/// Program.cs's own registration (each policy counts its <c>Caller</c>, and the list of actions
-/// that mail another address) is pinned by <see cref="Configuration.RateLimitSubjectGuardTests"/>.
+/// Program.cs's own registration (each policy counts its <c>Caller</c>) is pinned by
+/// <see cref="Configuration.RateLimitSubjectGuardTests"/>; which actions carry
+/// <see cref="RateLimitByNetworkAttribute"/>, by <see cref="RateLimitSubjectMvcMetadataTests"/>.
 /// </remarks>
 public sealed class RateLimitSubjectEndpointTests : IAsyncLifetime
 {
@@ -61,7 +61,7 @@ public sealed class RateLimitSubjectEndpointTests : IAsyncLifetime
                     {
                         // As Program.cs registers its address-or-person policies, with one permit.
                         options.AddPolicy("login", httpContext =>
-                            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)), CountsOnAddress)
+                            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)))
                                 .FixedWindow("v0:", _wide, "login", () => new FixedWindowRateLimiterOptions
                                 {
                                     PermitLimit = 1,
@@ -106,35 +106,20 @@ public sealed class RateLimitSubjectEndpointTests : IAsyncLifetime
 
     private const string MachineScheme = "MachineClient";
 
-    /// <summary>The same list Program.cs keeps: signed-in actions that mail another address.</summary>
-    private static readonly HashSet<(Type Controller, string Action)> MailsAnotherAddress =
-    [
-        (typeof(UsersController), nameof(UsersController.SendPasswordReset)),
-        (typeof(UsersController), nameof(UsersController.ResetTwoFactor))
-    ];
-
-    private static bool CountsOnAddress(Endpoint endpoint) =>
-        endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action
-        && MailsAnotherAddress.Contains((action.ControllerTypeInfo.AsType(), action.MethodInfo.Name));
-
     private static void Map(IEndpointRouteBuilder endpoints, string path, object[] metadata) =>
         endpoints.MapPost(path, () => Results.Ok()).WithMetadata(metadata);
 
-    /// <summary>The attributes of a real action, its controller's first, as MVC lays them out.</summary>
+    /// <summary>
+    /// The attributes of a real action, its controller's first, as MVC lays them out: the marker of
+    /// an action that mails another address comes with them.
+    /// </summary>
     private static object[] MetadataOf<TController>(string action)
     {
         var method = typeof(TController).GetMethods().Single(m => m.Name == action);
         return
         [
             .. typeof(TController).GetCustomAttributes(inherit: true),
-            .. method.GetCustomAttributes(inherit: true),
-            new ControllerActionDescriptor
-            {
-                ControllerTypeInfo = typeof(TController).GetTypeInfo(),
-                MethodInfo = method,
-                ControllerName = typeof(TController).Name,
-                ActionName = action
-            }
+            .. method.GetCustomAttributes(inherit: true)
         ];
     }
 

@@ -108,7 +108,18 @@ public sealed class RateLimitWideLayerTests : IDisposable
         {
             refused.IsAcquired.Should().BeFalse();
             refused.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter).Should().BeTrue("OnRejected reads the wait from the lease");
-            retryAfter.Should().BeGreaterThan(TimeSpan.Zero);
+            retryAfter.Should().Be(TimeSpan.FromHours(1), "the /48 keeps the policy's own window");
+            RateLimitWideLayer.Refused(refused).Should().BeTrue("the refusal names its layer, for the log");
+        }
+
+        using (var first = _limiter.AttemptAcquire("2001:db8:3:1::7"))
+        using (var second = _limiter.AttemptAcquire("2001:db8:3:1::7"))
+        using (var third = _limiter.AttemptAcquire("2001:db8:3:1::7"))
+        {
+            first.IsAcquired.Should().BeTrue();
+            second.IsAcquired.Should().BeTrue();
+            third.IsAcquired.Should().BeFalse("another /48, whose /64 spent its own share");
+            RateLimitWideLayer.Refused(third).Should().BeFalse("a refusal by the network's own bucket is not the /48's");
         }
 
         Admitted(refusedAddress).Should().BeFalse("the /48 stays spent until its window ends");
@@ -153,6 +164,44 @@ public sealed class RateLimitWideLayerTests : IDisposable
         using var refused = await _limiter.AcquireAsync(InOneSlash48(50));
         refused.IsAcquired.Should().BeFalse("the /48 is spent, and it queues nothing");
         refused.TryGetMetadata(MetadataName.RetryAfter, out _).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// F3: a bucket with a queue (the gateway's global and api buckets) keeps it for an IPv6
+    /// network: a request past the /64's share waits in the /64's queue, of the policy's size, and
+    /// goes on when the window opens again. The window is long enough that it cannot open between
+    /// two statements of the test, and short enough to wait for.
+    /// </summary>
+    [Fact]
+    public async Task AQueuedRequest_WaitsInTheSlash64sQueue_AndGoesOnWhenItsWindowOpens()
+    {
+        using var wide = new RateLimitWideLayer();
+        using var limiter = PartitionedRateLimiter.Create<string, string>(address =>
+            RateLimitSubject.Address(RateLimitAddress.Parse(address)).FixedWindow("v0:", wide, "queued", () => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 1,
+                Window = TimeSpan.FromSeconds(2),
+                QueueLimit = 1,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+            }));
+        const string address = "2001:db8:e:1::7";
+
+        using (var first = await limiter.AcquireAsync(address))
+        {
+            first.IsAcquired.Should().BeTrue();
+        }
+
+        var queued = limiter.AcquireAsync(address).AsTask();
+        queued.IsCompleted.Should().BeFalse("the /64 spent its share: the request waits in its queue");
+        limiter.GetStatistics(address)!.CurrentQueuedCount.Should().Be(1);
+
+        using (var overflow = await limiter.AcquireAsync(address))
+        {
+            overflow.IsAcquired.Should().BeFalse("the queue holds one, the policy's size");
+        }
+
+        using var admitted = await queued.WaitAsync(TimeSpan.FromSeconds(10));
+        admitted.IsAcquired.Should().BeTrue("the window opened again, and the /48 had room");
     }
 
     [Fact]
