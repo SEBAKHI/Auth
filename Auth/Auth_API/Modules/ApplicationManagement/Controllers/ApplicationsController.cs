@@ -96,7 +96,7 @@ public class ApplicationsController : ApiController
         return result.Match(
             branding =>
             {
-                Response.Headers.CacheControl = "public, max-age=60";
+                Response.AllowPublicReuseForAMinute();
                 return Ok(branding);
             },
             errors => Problem(errors));

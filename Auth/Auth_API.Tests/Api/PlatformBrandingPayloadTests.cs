@@ -112,6 +112,8 @@ public class PlatformBrandingPayloadTests
         // Parenthesized: a bare ?. would skip the assertion when the header is absent.
         (response.Headers.CacheControl?.ToString()).Should().Be("public, max-age=60",
             "OI-325: the same for every visitor, reused a minute, so a console change reaches the next visitor within the minute");
+        response.Headers.Vary.Should().Contain("Origin",
+            "read without an Origin, the copy a shared cache keeps must not reach a browser that sends one");
     }
 
     [Fact]

@@ -58,7 +58,7 @@ public class PlatformController : ApiController
         return result.Match(
             branding =>
             {
-                Response.Headers.CacheControl = "public, max-age=60";
+                Response.AllowPublicReuseForAMinute();
                 return Ok(branding);
             },
             errors => Problem(errors));
@@ -111,7 +111,7 @@ public class PlatformController : ApiController
         // but only briefly: the policy is edited live from the console, and an
         // operator's change has to reach the next visitor within the minute,
         // not after a day of serving the old minimum.
-        Response.Headers.CacheControl = "public, max-age=60";
+        Response.AllowPublicReuseForAMinute();
 
         return result.Match(
             policy => Ok(policy),
@@ -138,7 +138,7 @@ public class PlatformController : ApiController
     {
         var result = await _sender.Send(new GetBotDefenseConfigQuery(), cancellationToken);
 
-        Response.Headers.CacheControl = "public, max-age=60";
+        Response.AllowPublicReuseForAMinute();
 
         return result.Match(
             config => Ok(config),
