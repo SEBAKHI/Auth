@@ -62,6 +62,7 @@ public class VerifyTwoFactorLoginMethodTests
         _builder.Object,
         Mock.Of<IDomainEventDispatcher>(),
         TestHelpers.PasskeyOnlyAdministratorRuleOff(),
+        new SignInAllowanceSpy(),
         Mock.Of<ILogger<VerifyTwoFactorLoginCommandHandler>>());
 
     private TwoFactorChallenge GivenEmailSignIn(AuthenticationMethods primary, params string[] codes)

@@ -25,6 +25,12 @@ namespace Auth.Application.Behaviors;
 /// Refusals are returned as ErrorOr errors, as <see cref="ValidationBehavior{TRequest,TResponse}"/>
 /// returns its own; nothing is thrown. There is no bypass: no header, account or address list
 /// skips the check.
+/// <para>
+/// A sign-in attempt that arrived above its network's failure allowance (OI-326, owner decision
+/// Q3 (b)) goes on only when its verdict is <c>Passed</c>, reached here once, as for every request;
+/// otherwise it is refused by the allowance, whatever the mode (<see cref="ISignInAllowanceBotCheck"/>).
+/// Under Enforce the check's own refusals come first, unchanged.
+/// </para>
 /// </remarks>
 public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IRequest<TResponse>
@@ -34,17 +40,20 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
     private readonly IBotDefenseVerifier _verifier;
     private readonly BotDefenseFailurePolicy _failurePolicy;
     private readonly IBotDefenseVerdictRecorder _recorder;
+    private readonly ISignInAllowanceBotCheck _overAllowance;
 
     public BotDefenseBehavior(
         IOptionsMonitor<BotDefenseSettings> settings,
         IBotDefenseVerifier verifier,
         BotDefenseFailurePolicy failurePolicy,
-        IBotDefenseVerdictRecorder recorder)
+        IBotDefenseVerdictRecorder recorder,
+        ISignInAllowanceBotCheck overAllowance)
     {
         _settings = settings;
         _verifier = verifier;
         _failurePolicy = failurePolicy;
         _recorder = recorder;
+        _overAllowance = overAllowance;
     }
 
     public async Task<TResponse> Handle(
@@ -60,7 +69,8 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
         var settings = _settings.CurrentValue;
         if (settings.Mode == BotDefenseMode.Off)
         {
-            return await next();
+            // No check runs, so an attempt that needs a passed one has none to show.
+            return _overAllowance.RequiresPassedCheck ? RefusedOverAllowance() : await next();
         }
 
         var verdict = await _verifier.VerifyAsync(protectedRequest.BotToken, protectedRequest.Action, cancellationToken);
@@ -69,7 +79,7 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
         if (settings.Mode == BotDefenseMode.Monitor
             || verdict.Kind is BotDefenseVerdictKind.Passed or BotDefenseVerdictKind.Unconfigured)
         {
-            return await next();
+            return await GoOnAsync(verdict, next);
         }
 
         Error? refusal = verdict.Kind switch
@@ -91,6 +101,17 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
             return (dynamic)decision.Errors;
         }
 
-        return await next();
+        return await GoOnAsync(verdict, next);
     }
+
+    /// <summary>
+    /// Lets a request the check did not refuse go on, unless it arrived above its network's sign-in
+    /// failure allowance (Q3 (b)): then only a <c>Passed</c> verdict carries it.
+    /// </summary>
+    private async Task<TResponse> GoOnAsync(BotDefenseVerdict verdict, RequestHandlerDelegate<TResponse> next) =>
+        _overAllowance.RequiresPassedCheck && verdict.Kind != BotDefenseVerdictKind.Passed
+            ? RefusedOverAllowance()
+            : await next();
+
+    private TResponse RefusedOverAllowance() => (dynamic)new List<Error> { _overAllowance.Refuse() };
 }

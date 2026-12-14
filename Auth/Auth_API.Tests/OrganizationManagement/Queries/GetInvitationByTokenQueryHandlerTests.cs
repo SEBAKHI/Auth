@@ -19,6 +19,7 @@ public class GetInvitationByTokenQueryHandlerTests
     private readonly Mock<IUserRepository> _userRepoMock = new();
     private readonly Mock<IRoleRepository> _roleRepoMock = new();
     private readonly FakeCredentialHasher _tokenKeyServiceMock = new();
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private readonly Mock<IApplicationRepository> _applicationRepoMock = new();
     private readonly GetInvitationByTokenQueryHandler _handler;
 
@@ -36,6 +37,7 @@ public class GetInvitationByTokenQueryHandlerTests
             _applicationRepoMock.Object,
             _tokenKeyServiceMock,
             ApplicationTestImages.Composer(),
+            _signInAllowance,
             new Mock<ILogger<GetInvitationByTokenQueryHandler>>().Object);
     }
 
@@ -210,4 +212,31 @@ public class GetInvitationByTokenQueryHandlerTests
         result.IsError.Should().BeFalse();
         result.Value.Status.Should().Be("Accepted");
     }
+
+    #region OI-326 B1: the sign-in allowance
+
+    [Fact]
+    public async Task Handle_ATokenThatNamesAnInvitation_MarksTheSuccess()
+    {
+        SetupValidInvitation();
+
+        (await _handler.Handle(new GetInvitationByTokenQuery(Token), CancellationToken.None)).IsError.Should().BeFalse();
+
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.AccountsAsked.Should().BeEmpty("a preview signs nobody in");
+    }
+
+    [Fact]
+    public async Task Handle_AnUnknownToken_MarksNothing()
+    {
+        _orgRepoMock
+            .Setup(r => r.GetInvitationByTokenHashAsync(It.IsAny<CredentialHashCandidates>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((OrganizationInvitation?)null);
+
+        (await _handler.Handle(new GetInvitationByTokenQuery(Token), CancellationToken.None)).IsError.Should().BeTrue();
+
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    #endregion
 }

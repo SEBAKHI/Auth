@@ -44,6 +44,7 @@ public class RecoverAccountWithEmailCodeCommandHandler
     private readonly ITwoFactorChallengeService _twoFactorChallengeService;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
     private readonly AccountDeletionRecoverer _recoverer;
+    private readonly ISignInAllowance _signInAllowance;
 
     public RecoverAccountWithEmailCodeCommandHandler(
         EmailCodeCheck codeCheck,
@@ -52,8 +53,10 @@ public class RecoverAccountWithEmailCodeCommandHandler
         EmailCodeFullProofRule fullProof,
         ITwoFactorChallengeService twoFactorChallengeService,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
-        AccountDeletionRecoverer recoverer)
+        AccountDeletionRecoverer recoverer,
+        ISignInAllowance signInAllowance)
     {
+        _signInAllowance = signInAllowance;
         _codeCheck = codeCheck;
         _accounts = accounts;
         _pendingRegistrations = pendingRegistrations;
@@ -72,6 +75,10 @@ public class RecoverAccountWithEmailCodeCommandHandler
             return checkedRow.Errors;
         }
 
+        // The code matched: the attempt gives its place in the sign-in allowance back, whatever
+        // comes next (OI-326 B1, E4).
+        _signInAllowance.SecretAccepted();
+
         var row = checkedRow.Value;
 
         var account = await _accounts.ResolveAsync(row.Email.Value, cancellationToken);
@@ -89,6 +96,12 @@ public class RecoverAccountWithEmailCodeCommandHandler
 
         var user = account.Value.User!;
         var deletionRequest = account.Value.DeletionRequest!;
+
+        // The account's own window of sign-ins (OI-326 B1), before anything is spent.
+        if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
+        {
+            return windowFull;
+        }
 
         // D-S20-4 (ii-s), asked before the password step: an administrator whose only usable
         // factor is a passkey recovers with the passkey's own entry, so the page is not sent on

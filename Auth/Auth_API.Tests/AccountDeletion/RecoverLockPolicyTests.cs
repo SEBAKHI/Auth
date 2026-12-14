@@ -68,7 +68,7 @@ public class RecoverLockPolicyTests
         _builder.Object, TestHelpers.PasskeyOnlyAdministratorRuleOff(), _publisher.Object, NullLogger<AccountDeletionRecoverer>.Instance);
 
     private RecoverAccountCommandHandler PasswordEntry() => new(
-        _users.Object, _requests.Object, _hasher.Object, _attempts.Object, Recoverer(),
+        _users.Object, _requests.Object, _hasher.Object, _attempts.Object, Recoverer(), new SignInAllowanceSpy(),
         TestHelpers.CreateOptions(TestHelpers.CreatePasswordSettings()), NullLogger<RecoverAccountCommandHandler>.Instance);
 
     private static RecoverAccountCommand Command() => new("owner@example.com", "the-password", null, "203.0.113.7", "Agent/1.0");
@@ -192,7 +192,7 @@ public class RecoverLockPolicyTests
             .Setup(r => r.CountFailedAttemptsForUserFromIpAsync(deleted.Id, It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(50);
         var handler = new RecoverAccountCommandHandler(
-            _users.Object, _requests.Object, _hasher.Object, _attempts.Object, Recoverer(),
+            _users.Object, _requests.Object, _hasher.Object, _attempts.Object, Recoverer(), new SignInAllowanceSpy(),
             TestHelpers.CreateOptions(settings), NullLogger<RecoverAccountCommandHandler>.Instance);
 
         var result = await handler.Handle(Command(), CancellationToken.None);
@@ -244,6 +244,7 @@ public class RecoverLockPolicyTests
             .Setup(r => r.GetByProviderAsync("google", "provider-user", It.IsAny<CancellationToken>()))
             .ReturnsAsync(TestHelpers.CreateUserExternalLogin(userId: deleted.Id, provider: "google", providerUserId: "provider-user"));
         return new RecoverAccountExternalCommandHandler(
-            providers.Object, links.Object, _users.Object, _requests.Object, Recoverer(), TestHelpers.CreateExternalNonceGuard());
+            providers.Object, links.Object, _users.Object, _requests.Object, Recoverer(), TestHelpers.CreateExternalNonceGuard(),
+            new SignInAllowanceSpy());
     }
 }

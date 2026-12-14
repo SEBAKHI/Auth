@@ -10,6 +10,8 @@ using Auth.Application.Interfaces;
 using Auth.Shared.Http.ErrorContract;
 using Auth_API.Common.Errors;
 using Auth_API.Common.FirstParty;
+using Auth_API.Common.Middleware;
+using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Authentication.Controllers;
 using Auth_Localization.Extensions;
 using MediatR;
@@ -87,12 +89,18 @@ public sealed class FirstPartyHost : IAsyncDisposable
     /// pipeline, so every other test here runs unthrottled as before. When set, the
     /// limiter sits where Program.cs puts it: after authentication, before authorization.
     /// </param>
+    /// <param name="signInAllowance">
+    /// The bot check's settings under which the sign-in allowance (OI-326 B1) runs, wired as
+    /// Program.cs wires it: its middleware before the limiter, its scoped context, its result
+    /// filter, at the login policy's default numbers (20 a minute). Null leaves it out.
+    /// </param>
     public static async Task<FirstPartyHost> StartAsync(
         string[] firstPartyOrigins,
         bool? cookieEnabled,
         string[]? corsOrigins = null,
         Action<IdentityProviderSettings>? configureIdp = null,
-        Action<RateLimiterOptions>? configureRateLimiter = null)
+        Action<RateLimiterOptions>? configureRateLimiter = null,
+        BotDefenseSettings? signInAllowance = null)
     {
         var sender = new Mock<ISender>();
         var idpSessions = new Mock<IIdpSessionReader>();
@@ -142,7 +150,28 @@ public sealed class FirstPartyHost : IAsyncDisposable
                         services.AddRateLimiter(configureRateLimiter);
                     }
 
-                    services.AddControllers()
+                    if (signInAllowance is not null)
+                    {
+                        services.AddSingleton(_ => new SignInFailureBudget(() => 0, () => new FixedWindowBudget(20, 60)));
+                        services.AddSingleton(_ => new SignInAccountWindows(() => 0, () => new FixedWindowBudget(20, 60)));
+                        services.AddScoped<SignInAttemptContext>();
+                        services.AddScoped<ISignInAllowance>(provider => provider.GetRequiredService<SignInAttemptContext>());
+                        services.AddScoped<ISignInAllowanceBotCheck>(provider => provider.GetRequiredService<SignInAttemptContext>());
+                        services.Configure<BotDefenseSettings>(settings =>
+                        {
+                            settings.Mode = signInAllowance.Mode;
+                            settings.SiteKey = signInAllowance.SiteKey;
+                            settings.TurnstileSecret = signInAllowance.TurnstileSecret;
+                        });
+                    }
+
+                    services.AddControllers(options =>
+                        {
+                            if (signInAllowance is not null)
+                            {
+                                options.Filters.Add<SignInAllowanceResultFilter>(SignInAllowanceResultFilter.FilterOrder);
+                            }
+                        })
                         .AddJsonOptions(options => options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase)
                         .AddApiErrorContract()
                         .ConfigureApplicationPartManager(parts =>
@@ -163,6 +192,11 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     app.UseErrorContract();
                     app.UseRouting();
                     app.UseAuthentication();
+                    if (signInAllowance is not null)
+                    {
+                        app.UseMiddleware<SignInAllowanceMiddleware>();
+                    }
+
                     if (configureRateLimiter is not null)
                     {
                         app.UseRateLimiter();
@@ -183,7 +217,8 @@ public sealed class FirstPartyHost : IAsyncDisposable
         string? origin = null,
         IEnumerable<string>? cookies = null,
         bool signedIn = false,
-        Guid? sessionId = null)
+        Guid? sessionId = null,
+        Guid? asUser = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
@@ -199,9 +234,9 @@ public sealed class FirstPartyHost : IAsyncDisposable
             request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", cookies));
         }
 
-        if (signedIn)
+        if (signedIn || asUser is not null)
         {
-            request.Headers.TryAddWithoutValidation(TestUserHandler.UserHeader, Guid.NewGuid().ToString());
+            request.Headers.TryAddWithoutValidation(TestUserHandler.UserHeader, (asUser ?? Guid.NewGuid()).ToString());
         }
 
         if (sessionId is { } session)
@@ -211,6 +246,19 @@ public sealed class FirstPartyHost : IAsyncDisposable
 
         return Client.SendAsync(request);
     }
+
+    /// <summary>
+    /// The sign-in allowance of the request a mocked handler is answering now (OI-326 B1), as the
+    /// real handler receives it.
+    /// </summary>
+    public ISignInAllowance SignInAllowanceOfTheRequest =>
+        Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext!
+            .RequestServices.GetRequiredService<ISignInAllowance>();
+
+    /// <summary>The bot-check side of the same request's allowance.</summary>
+    public ISignInAllowanceBotCheck SignInBotCheckOfTheRequest =>
+        Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext!
+            .RequestServices.GetRequiredService<ISignInAllowanceBotCheck>();
 
     public static string RefreshCookieOf(string origin) => FirstPartyOriginResolver.CookieNameFor(origin);
 

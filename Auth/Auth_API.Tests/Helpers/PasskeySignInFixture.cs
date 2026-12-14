@@ -138,8 +138,11 @@ internal sealed class PasskeySignInFixture : IDisposable
     /// <summary>How many times the challenge store was asked to spend a challenge.</summary>
     public int ConsumeCalls => _consumed;
 
+    /// <summary>What the ceremony told the sign-in allowance (OI-326 B1).</summary>
+    public SignInAllowanceSpy SignInAllowance { get; } = new();
+
     public PasskeyAssertionCeremony Ceremony() =>
-        new(Feature, Challenges.Object, Passkeys.Object, Verifier, new FakeCredentialHasher(), Revocation.Object, TimeProvider.System, CeremonyLog);
+        new(Feature, Challenges.Object, Passkeys.Object, Verifier, new FakeCredentialHasher(), Revocation.Object, TimeProvider.System, SignInAllowance, CeremonyLog);
 
     public BeginPasskeyAssertionCommandHandler Begin() =>
         new(Feature, Challenges.Object, Verifier, Mock.Of<ISecureTokenGenerator>(t => t.Generate() == Handle), new FakeCredentialHasher(), TimeProvider.System);

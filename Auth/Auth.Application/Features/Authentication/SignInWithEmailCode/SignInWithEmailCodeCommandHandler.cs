@@ -53,6 +53,7 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
     private readonly ILoginResponseBuilder _loginResponseBuilder;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<SignInWithEmailCodeCommandHandler> _logger;
 
     public SignInWithEmailCodeCommandHandler(
@@ -68,9 +69,11 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
         ILoginResponseBuilder loginResponseBuilder,
         IDomainEventDispatcher eventDispatcher,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
+        ISignInAllowance signInAllowance,
         ILogger<SignInWithEmailCodeCommandHandler> logger)
     {
         _passkeyOnlyAdministrator = passkeyOnlyAdministrator;
+        _signInAllowance = signInAllowance;
         _codeCheck = codeCheck;
         _accounts = accounts;
         _pendingRegistrations = pendingRegistrations;
@@ -94,6 +97,10 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
             return checkedRow.Errors;
         }
 
+        // The code matched: the attempt gives its place in the sign-in allowance back, whatever
+        // comes next (OI-326 B1, E4).
+        _signInAllowance.SecretAccepted();
+
         var row = checkedRow.Value;
 
         // 2. The account the address belongs to. The mailbox's holder has proven
@@ -110,6 +117,12 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
         }
 
         var user = account.Value.User!;
+
+        // The account's own window of sign-ins (OI-326 B1), before the code is spent.
+        if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
+        {
+            return windowFull;
+        }
 
         // 3. The lock and the status, as they are after a repair: a concurrent failure
         // may have locked the row again in between.

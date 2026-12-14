@@ -390,7 +390,7 @@ public class AccountDeletionRecovererEmailTests
         _sender.Setup(s => s.SendAsync(locked, It.IsAny<TwoFactorChallenge>(), "203.0.113.7", It.IsAny<int?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new EmailCodeSent(DateTime.UtcNow, "o***@example.com", 2));
         var handler = new RecoverAccountCommandHandler(
-            _users.Object, _requests.Object, hasher.Object, new Mock<ILoginAttemptRepository>().Object, Recoverer(),
+            _users.Object, _requests.Object, hasher.Object, new Mock<ILoginAttemptRepository>().Object, Recoverer(), new SignInAllowanceSpy(),
             TestHelpers.CreateOptions(TestHelpers.CreatePasswordSettings()), NullLogger<RecoverAccountCommandHandler>.Instance);
 
         var sent = await handler.Handle(

@@ -354,4 +354,45 @@ public class VerifyPasskeyAssertionCommandHandlerTests
         fixture.PasskeyLive = false;
         return response;
     }
+
+    // ── OI-326 B1: the sign-in allowance ──
+
+    [Fact]
+    public async Task AVerifiedPasskey_MarksTheSuccessOnce_AfterAskingItsOwnersWindow()
+    {
+        using var fixture = new PasskeySignInFixture();
+
+        var result = await fixture.SignInAsync(staySignedIn: false);
+
+        result.IsError.Should().BeFalse();
+        fixture.SignInAllowance.SecretsAccepted.Should().Be(1);
+        fixture.SignInAllowance.AccountsAsked.Should().Equal(fixture.Owner.Id);
+    }
+
+    [Fact]
+    public async Task ACorruptSignature_MarksNothing()
+    {
+        using var fixture = new PasskeySignInFixture();
+        var options = await fixture.OptionsAsync();
+        var response = fixture.Authenticator.Assert(
+            options, PasskeySignInFixture.Origin, PasskeySignInFixture.OwnerHandle, new CeremonyTweaks { CorruptSignature = true });
+
+        var result = await fixture.Verify().Handle(fixture.VerifyCommand(response), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        fixture.SignInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ItsOwnersWindowFull_IsRefusedBeforeTheSignatureIsChecked()
+    {
+        using var fixture = new PasskeySignInFixture();
+        fixture.SignInAllowance.FullAccounts.Add(fixture.Owner.Id);
+
+        var result = await fixture.SignInAsync(staySignedIn: false);
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
+        fixture.Passkeys.Verify(p => p.TryRecordAssertionAsync(It.IsAny<UserPasskey>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
+        fixture.SignInAllowance.SecretsAccepted.Should().Be(0);
+    }
 }

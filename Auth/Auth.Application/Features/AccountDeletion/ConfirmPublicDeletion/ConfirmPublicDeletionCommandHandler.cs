@@ -1,4 +1,5 @@
 using Auth.Application.Features.AccountDeletion.Common;
+using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
@@ -19,17 +20,20 @@ public class ConfirmPublicDeletionCommandHandler
     private readonly IAccountDeletionRequestRepository _requestRepository;
     private readonly DeletionOtpService _otpService;
     private readonly AccountDeletionRequestor _requestor;
+    private readonly ISignInAllowance _signInAllowance;
 
     public ConfirmPublicDeletionCommandHandler(
         IUserRepository userRepository,
         IAccountDeletionRequestRepository requestRepository,
         DeletionOtpService otpService,
-        AccountDeletionRequestor requestor)
+        AccountDeletionRequestor requestor,
+        ISignInAllowance signInAllowance)
     {
         _userRepository = userRepository;
         _requestRepository = requestRepository;
         _otpService = otpService;
         _requestor = requestor;
+        _signInAllowance = signInAllowance;
     }
 
     public async Task<ErrorOr<Success>> Handle(
@@ -42,6 +46,10 @@ public class ConfirmPublicDeletionCommandHandler
         {
             return otpResult.Errors;
         }
+
+        // The code is right: the attempt gives its place in the sign-in allowance back, whatever
+        // comes next (OI-326 B1, E4). No account window: this signs nobody in.
+        _signInAllowance.SecretAccepted();
 
         var userId = otpResult.Value.UserId;
         var user = userId.HasValue

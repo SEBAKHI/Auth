@@ -42,6 +42,7 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
     private readonly IAccountLockout _accountLockout;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
     private readonly Auth.Application.Configuration.RegistrationSettings _registrationSettings;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<ExternalLoginCommandHandler> _logger;
 
     public ExternalLoginCommandHandler(
@@ -64,8 +65,10 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
         IAccountLockout accountLockout,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
         Microsoft.Extensions.Options.IOptionsSnapshot<Auth.Application.Configuration.RegistrationSettings> registrationSettings,
+        ISignInAllowance signInAllowance,
         ILogger<ExternalLoginCommandHandler> logger)
     {
+        _signInAllowance = signInAllowance;
         _providerFactory = providerFactory;
         _externalLoginRepository = externalLoginRepository;
         _userRepository = userRepository;
@@ -113,6 +116,10 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
         if (tokenResult.IsError)
             return tokenResult.Errors;
 
+        // The provider's token verified: the attempt gives its place in the sign-in allowance
+        // back, whatever comes next (OI-326 B1, E4).
+        _signInAllowance.SecretAccepted();
+
         var externalUser = tokenResult.Value;
 
         // 3. SECURITY: Reject unverified emails to prevent account hijacking
@@ -147,6 +154,12 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
                 return UserErrors.NotFound(existingExternalLogin.UserId);
             }
 
+            // The account's own window of sign-ins (OI-326 B1), before anything is written.
+            if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
+            {
+                return windowFull;
+            }
+
             // Update cached provider info
             existingExternalLogin.UpdateFromProvider(
                 externalUser.Email, externalUser.DisplayName, externalUser.PictureUrl);
@@ -169,6 +182,12 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
 
             if (user != null)
             {
+                // The account's own window of sign-ins (OI-326 B1), before it is linked.
+                if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
+                {
+                    return windowFull;
+                }
+
                 // Link external provider to existing user
                 _logger.LogInformation(
                     "Linking {Provider} to existing user {UserId} ({Email})",

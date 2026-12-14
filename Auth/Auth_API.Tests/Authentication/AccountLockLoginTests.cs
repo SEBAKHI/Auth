@@ -46,7 +46,11 @@ internal sealed class LoginLockFixture
             .ReturnsAsync(new LoginResponse { Token = new TokenResponse { AccessToken = "a", RefreshToken = "r", ExpiresIn = 900, RefreshExpiresIn = 604800 } });
     }
 
-    public LoginCommandHandler Handler() => new(
+    /// <summary>What the handler told the sign-in allowance (OI-326 B1), unless a test passes its own.</summary>
+    public SignInAllowanceSpy SignInAllowance { get; } = new();
+
+    /// <param name="signInAllowance">The request's sign-in allowance; <see cref="SignInAllowance"/> when null.</param>
+    public LoginCommandHandler Handler(ISignInAllowance? signInAllowance = null) => new(
         Users.Object,
         Attempts.Object,
         Deletions.Object,
@@ -54,8 +58,10 @@ internal sealed class LoginLockFixture
         Builder.Object,
         Challenges.Object,
         new Mock<IDomainEventDispatcher>().Object,
-        TestHelpers.CreatePasswordDoor(Users.Object, Attempts.Object, Hasher.Object, Settings, LockLog),
+        TestHelpers.CreatePasswordDoor(Users.Object, Attempts.Object, Hasher.Object, Settings, LockLog,
+            signInAllowance: signInAllowance ?? SignInAllowance),
         TestHelpers.PasskeyOnlyAdministratorRuleOff(),
+        signInAllowance ?? SignInAllowance,
         TestHelpers.CreateOptions(Settings),
         NullLogger<LoginCommandHandler>.Instance);
 

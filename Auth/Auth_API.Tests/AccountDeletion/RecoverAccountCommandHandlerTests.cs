@@ -41,6 +41,7 @@ public class RecoverAccountCommandHandlerTests
     private readonly Mock<ILogger<AccountDeletionRecoverer>> _recovererLoggerMock = new();
     private readonly TwoFactorSettings _twoFactorSettings = new();
     private readonly AccountDeletionRecoverer _recoverer;
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private readonly RecoverAccountCommandHandler _handler;
 
     public RecoverAccountCommandHandlerTests()
@@ -78,6 +79,7 @@ public class RecoverAccountCommandHandlerTests
             _passwordHasherMock.Object,
             _loginAttemptRepositoryMock.Object,
             _recoverer,
+            _signInAllowance,
             TestHelpers.CreateOptions(TestHelpers.CreatePasswordSettings()),
             new Mock<ILogger<RecoverAccountCommandHandler>>().Object);
     }
@@ -469,7 +471,7 @@ public class RecoverAccountCommandHandlerTests
             .ReturnsAsync(TestHelpers.CreateUserExternalLogin(userId: user.Id, provider: "google", providerUserId: "provider-user"));
         var external = new RecoverAccountExternalCommandHandler(
             providers.Object, links.Object, _userRepositoryMock.Object, _requestRepositoryMock.Object,
-            _recoverer, TestHelpers.CreateExternalNonceGuard());
+            _recoverer, TestHelpers.CreateExternalNonceGuard(), _signInAllowance);
 
         var result = await external.Handle(
             new RecoverAccountExternalCommand(
@@ -594,4 +596,87 @@ public class RecoverAccountCommandHandlerTests
         _stateStoreMock.Verify(s => s.TryReserveAttemptAsync(It.IsAny<Guid>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()), Times.Never);
         VerifyNothingRecovered();
     }
+
+    #region OI-326 B1: the sign-in allowance
+
+    [Fact]
+    public async Task Handle_ValidCredentials_MarksTheSuccess_AfterAskingTheAccountsWindow()
+    {
+        var user = SetupPendingDeletionUser();
+
+        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.AccountsAsked.Should().Equal(user.Id);
+    }
+
+    [Fact]
+    public async Task Handle_WrongPassword_MarksNothing()
+    {
+        SetupPendingDeletionUser();
+
+        var result = await _handler.Handle(CreateCommand(password: "wrong"), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(UserErrors.InvalidCredentials.Code);
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_AccountWindowFull_IsRefusedBeforeTheHash()
+    {
+        var user = SetupPendingDeletionUser();
+        _signInAllowance.FullAccounts.Add(user.Id);
+
+        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
+        _passwordHasherMock.Verify(h => h.VerifyPassword(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        VerifyNothingRecovered();
+    }
+
+    [Fact]
+    public async Task Handle_TheRequestForAnEmailedCode_NeverMarksASuccess_ItMails()
+    {
+        SetupPendingDeletionUser();
+
+        await _handler.Handle(
+            new SendDeletionRecoveryEmailCodeCommand("test@example.com", "correct", "127.0.0.1", "TestAgent/1.0"), CancellationToken.None);
+
+        _passwordHasherMock.Verify(h => h.VerifyPassword("correct", It.IsAny<string>()), Times.Once, "the password was checked, and right");
+        _signInAllowance.SecretsAccepted.Should().Be(0, "a request that mails keeps its place, right password or not");
+    }
+
+    [Fact]
+    public async Task External_AVerifiedToken_MarksTheSuccess_AndAFullWindowRefusesBeforeTheRecovery()
+    {
+        var user = SetupPendingDeletionUser();
+        var provider = new Mock<IExternalAuthProvider>();
+        provider
+            .Setup(p => p.ValidateTokenAsync("id-token", TestHelpers.IssuedExternalNonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ExternalUserInfo("provider-user", "test@example.com", "Test", "User", "Test User", null, true));
+        var providers = new Mock<IExternalAuthProviderFactory>();
+        providers.Setup(p => p.GetProvider("google")).Returns(provider.Object);
+        var links = new Mock<IUserExternalLoginRepository>();
+        links
+            .Setup(r => r.GetByProviderAsync("google", "provider-user", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestHelpers.CreateUserExternalLogin(userId: user.Id, provider: "google", providerUserId: "provider-user"));
+        var external = new RecoverAccountExternalCommandHandler(
+            providers.Object, links.Object, _userRepositoryMock.Object, _requestRepositoryMock.Object,
+            _recoverer, TestHelpers.CreateExternalNonceGuard(), _signInAllowance);
+        _signInAllowance.FullAccounts.Add(user.Id);
+
+        var result = await external.Handle(
+            new RecoverAccountExternalCommand(
+                "google", "id-token", TestHelpers.IssuedExternalNonce, null, "203.0.113.7", "Agent/1.0",
+                NonceCookie: TestHelpers.IssuedExternalNonceCookie),
+            CancellationToken.None);
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
+        _signInAllowance.SecretsAccepted.Should().Be(1, "the provider's token verified: its place goes back");
+        _signInAllowance.AccountsAsked.Should().Equal(user.Id);
+        VerifyNothingRecovered();
+    }
+
+    #endregion
 }

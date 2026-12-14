@@ -28,6 +28,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly PasswordDoor _passwordDoor;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly PasswordSettings _passwordSettings;
     private readonly ILogger<LoginCommandHandler> _logger;
 
@@ -41,9 +42,11 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
         IDomainEventDispatcher eventDispatcher,
         PasswordDoor passwordDoor,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
+        ISignInAllowance signInAllowance,
         IOptionsSnapshot<PasswordSettings> passwordSettings,
         ILogger<LoginCommandHandler> logger)
     {
+        _signInAllowance = signInAllowance;
         _userRepository = userRepository;
         _loginAttemptRepository = loginAttemptRepository;
         _accountDeletionRequestRepository = accountDeletionRequestRepository;
@@ -202,6 +205,12 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
             return UserErrors.InvalidCredentials;
         }
 
+        // The account's own window of sign-ins (OI-326 B1), before the hash, as at the door.
+        if (_signInAllowance.AccountRefusal(deleted.Id) is { } windowFull)
+        {
+            return windowFull;
+        }
+
         if (!_passwordHasher.VerifyPassword(request.Password, deleted.PasswordHash))
         {
             await RecordFailureAsync(deleted.Id, request.Email, LoginFailureReasons.InvalidPassword,
@@ -219,6 +228,10 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
 
             return UserErrors.InvalidCredentials;
         }
+
+        // The password is accepted, as the door accepts one after its second judgement: the
+        // attempt gives its place in the sign-in allowance back (OI-326 B1, E4).
+        _signInAllowance.SecretAccepted();
 
         return UserErrors.AccountPendingDeletion(active.GraceEndsAtUtc);
     }

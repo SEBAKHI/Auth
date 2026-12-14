@@ -71,6 +71,7 @@ public sealed class PasswordDoor
     private readonly ILoginAttemptRepository _loginAttemptRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IAccountLockout _accountLockout;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly PasswordSettings _passwordSettings;
     private readonly ILogger<PasswordDoor> _logger;
 
@@ -79,6 +80,7 @@ public sealed class PasswordDoor
         ILoginAttemptRepository loginAttemptRepository,
         IPasswordHasher passwordHasher,
         IAccountLockout accountLockout,
+        ISignInAllowance signInAllowance,
         IOptionsSnapshot<PasswordSettings> passwordSettings,
         ILogger<PasswordDoor> logger)
     {
@@ -86,6 +88,7 @@ public sealed class PasswordDoor
         _loginAttemptRepository = loginAttemptRepository;
         _passwordHasher = passwordHasher;
         _accountLockout = accountLockout;
+        _signInAllowance = signInAllowance;
         _passwordSettings = passwordSettings.Value;
         _logger = logger;
     }
@@ -116,6 +119,14 @@ public sealed class PasswordDoor
             }
 
             user = repaired;
+        }
+
+        // The account's own window of sign-ins (OI-326 B1), asked before anything below reads,
+        // writes or hashes: a right password no longer spends its network's allowance, so this is
+        // what bounds the hashes one known password can cause. Nothing is recorded for it.
+        if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
+        {
+            return windowFull;
         }
 
         // Check account status
@@ -199,6 +210,10 @@ public sealed class PasswordDoor
         {
             return lateRefusal;
         }
+
+        // The password is accepted: the attempt gives its place in the sign-in allowance back,
+        // whatever the caller does next (OI-326 B1, E4).
+        _signInAllowance.SecretAccepted();
 
         return new PasswordAccepted(user, verifiedHash);
     }

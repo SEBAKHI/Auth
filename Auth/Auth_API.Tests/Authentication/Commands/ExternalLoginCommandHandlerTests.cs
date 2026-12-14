@@ -33,6 +33,7 @@ public class ExternalLoginCommandHandlerTests
     private readonly Mock<IDomainEventDispatcher> _eventDispatcherMock;
     private readonly List<IDomainEvent> _dispatchedEvents = [];
     private readonly Mock<ILogger<ExternalLoginCommandHandler>> _loggerMock;
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private readonly Mock<IExternalAuthProvider> _providerMock;
     private readonly Mock<ILoginAttemptRepository> _loginAttemptRepositoryMock = new();
     private readonly ExternalLoginCommandHandler _handler;
@@ -88,6 +89,7 @@ public class ExternalLoginCommandHandlerTests
             TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             TestHelpers.CreateOptions(new RegistrationSettings()),
+            _signInAllowance,
             _loggerMock.Object);
     }
 
@@ -157,6 +159,7 @@ public class ExternalLoginCommandHandlerTests
             TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             TestHelpers.CreateOptions(new RegistrationSettings()),
+            _signInAllowance,
             _loggerMock.Object);
 
     /// <summary>
@@ -184,6 +187,7 @@ public class ExternalLoginCommandHandlerTests
             TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             TestHelpers.CreateOptions(new RegistrationSettings { AllowExternalProvisioning = false }),
+            _signInAllowance,
             _loggerMock.Object);
 
     [Fact]
@@ -802,6 +806,7 @@ public class ExternalLoginCommandHandlerTests
         TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
         passkeyOnlyAdministrator ?? TestHelpers.PasskeyOnlyAdministratorRuleOff(),
         TestHelpers.CreateOptions(new RegistrationSettings()),
+        _signInAllowance,
         _loggerMock.Object);
 
     /// <summary>
@@ -1489,4 +1494,70 @@ public class ExternalLoginCommandHandlerTests
         result.IsError.Should().BeFalse();
         VerifyBuiltWith(persistent: ticked);
     }
+
+    #region OI-326 B1: the sign-in allowance
+
+    private (ExternalLoginCommand Command, User User) ArrangeExistingExternalLogin()
+    {
+        var command = CreateCommand();
+        var user = TestHelpers.CreateUser();
+        var externalUser = CreateExternalUserInfo();
+        var externalLogin = TestHelpers.CreateUserExternalLogin(userId: user.Id);
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(externalUser);
+        _externalLoginRepositoryMock
+            .Setup(r => r.GetByProviderAsync(command.Provider, externalUser.ProviderUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(externalLogin);
+        _userRepositoryMock.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(CreateLoginResponse());
+        return (command, user);
+    }
+
+    [Fact]
+    public async Task Handle_VerifiedToken_MarksTheSuccess_AfterAskingTheAccountsWindow()
+    {
+        var (command, user) = ArrangeExistingExternalLogin();
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.AccountsAsked.Should().Equal(user.Id);
+    }
+
+    [Fact]
+    public async Task Handle_TokenThatDoesNotVerify_MarksNothing()
+    {
+        var command = CreateCommand();
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Error.Validation("Token.Invalid", "Invalid token"));
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_AccountWindowFull_IsRefusedBeforeAnythingIsWritten()
+    {
+        var (command, user) = ArrangeExistingExternalLogin();
+        _signInAllowance.FullAccounts.Add(user.Id);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
+        _externalLoginRepositoryMock.Verify(r => r.UpdateAsync(It.IsAny<UserExternalLogin>(), It.IsAny<CancellationToken>()), Times.Never);
+        _loginResponseBuilderMock.Verify(
+            b => b.BuildAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()),
+            Times.Never);
+    }
+
+    #endregion
 }

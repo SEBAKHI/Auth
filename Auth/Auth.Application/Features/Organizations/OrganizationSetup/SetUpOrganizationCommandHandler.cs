@@ -43,6 +43,7 @@ public class SetUpOrganizationCommandHandler
     private readonly IRoleRepository _roleRepository;
     private readonly IPublisher _publisher;
     private readonly OrganizationSettings _settings;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<SetUpOrganizationCommandHandler> _logger;
 
     public SetUpOrganizationCommandHandler(
@@ -51,6 +52,7 @@ public class SetUpOrganizationCommandHandler
         IRoleRepository roleRepository,
         IPublisher publisher,
         IOptionsSnapshot<OrganizationSettings> settings,
+        ISignInAllowance signInAllowance,
         ILogger<SetUpOrganizationCommandHandler> logger)
     {
         _setupSession = setupSession;
@@ -58,6 +60,7 @@ public class SetUpOrganizationCommandHandler
         _roleRepository = roleRepository;
         _publisher = publisher;
         _settings = settings.Value;
+        _signInAllowance = signInAllowance;
         _logger = logger;
     }
 
@@ -119,6 +122,8 @@ public class SetUpOrganizationCommandHandler
         switch (outcome.Value.Status)
         {
             case OrganizationProvisioningStatus.Provisioned:
+                // Set up: the request gives its place in the sign-in allowance back (OI-326 B1, E4).
+                _signInAllowance.SecretAccepted();
                 var organizationId = outcome.Value.OrganizationId!.Value;
                 _logger.LogInformation(
                     "Organization {OrganizationId} set up for application {ApplicationId} by user {UserId} (created: {Created})",
@@ -140,7 +145,9 @@ public class SetUpOrganizationCommandHandler
 
             case OrganizationProvisioningStatus.AlreadySetUp:
                 // A second submit, a double click, or a return through authorize:
-                // nothing was written, and the answer is the same as the first time.
+                // nothing was written, and the answer is the same as the first time,
+                // its place in the sign-in allowance given back as well.
+                _signInAllowance.SecretAccepted();
                 return new SetUpOrganizationResult(false, outcome.Value.OrganizationId);
 
             case OrganizationProvisioningStatus.LimitReached:

@@ -989,7 +989,8 @@ public static class TestHelpers
         IPasswordHasher passwordHasher,
         PasswordSettings? passwordSettings = null,
         Microsoft.Extensions.Logging.ILogger<Auth.Application.Features.Authentication.Common.AccountLockout>? lockoutLogger = null,
-        Microsoft.Extensions.Logging.ILogger<Auth.Application.Features.Authentication.Common.PasswordDoor>? logger = null)
+        Microsoft.Extensions.Logging.ILogger<Auth.Application.Features.Authentication.Common.PasswordDoor>? logger = null,
+        ISignInAllowance? signInAllowance = null)
     {
         var settings = passwordSettings ?? CreatePasswordSettings();
 
@@ -998,6 +999,7 @@ public static class TestHelpers
             loginAttempts,
             passwordHasher,
             CreateAccountLockout(userRepository, settings, logger: lockoutLogger),
+            signInAllowance ?? new SignInAllowanceSpy(),
             CreateOptions(settings),
             logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<Auth.Application.Features.Authentication.Common.PasswordDoor>.Instance);
     }

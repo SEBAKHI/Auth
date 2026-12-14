@@ -81,7 +81,7 @@ public class OrganizationSetupHandlerTests
 
     private SetUpOrganizationCommandHandler Handler() => new(
         Session(), _organizations.Object, _roles.Object, _publisher.Object,
-        TestHelpers.CreateOptions(_settings), _stepLog);
+        TestHelpers.CreateOptions(_settings), _signInAllowance, _stepLog);
 
     private GetOrganizationSetupQueryHandler QueryHandler() => new(
         Session(), _organizations.Object, TestHelpers.CreateOptions(_settings));
@@ -804,6 +804,7 @@ public class OrganizationSetupHandlerTests
     private readonly Mock<IApplicationMfaPolicy> _mfaPolicy = new();
     private readonly CapturingLogger<OrganizationSetupSession> _sessionLog = new();
     private readonly CapturingLogger<SetUpOrganizationCommandHandler> _stepLog = new();
+    private readonly SignInAllowanceSpy _signInAllowance = new();
 
     private void Enforce() =>
         _idpSettings.ApplicationMfaEnforcement = nameof(ApplicationMfaEnforcementMode.Enforce);
@@ -1024,4 +1025,29 @@ public class OrganizationSetupHandlerTests
     }
 
     #endregion
+
+    // --- OI-326 B1: the sign-in allowance ---
+
+    [Theory]
+    [InlineData(OrganizationProvisioningStatus.Provisioned)]
+    [InlineData(OrganizationProvisioningStatus.AlreadySetUp)]
+    public async Task SetUp_OrAlreadySetUp_MarksTheSuccess(OrganizationProvisioningStatus status)
+    {
+        ProvisionAnswers(new OrganizationProvisioningOutcome(status, Guid.NewGuid(), status == OrganizationProvisioningStatus.Provisioned));
+
+        (await Handler().Handle(Create(), CancellationToken.None)).IsError.Should().BeFalse();
+
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.AccountsAsked.Should().BeEmpty("it signs nobody in");
+    }
+
+    [Fact]
+    public async Task AtTheLimit_MarksNothing()
+    {
+        ProvisionAnswers(new OrganizationProvisioningOutcome(OrganizationProvisioningStatus.LimitReached));
+
+        (await Handler().Handle(Create(), CancellationToken.None)).IsError.Should().BeTrue();
+
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
 }

@@ -64,9 +64,9 @@ public class CredentialHasherSourceGuardTests
         App + "Passkeys/ReauthenticateWithPasskey/ReauthenticateWithPasskeyCommandHandler.cs:118 Candidates IdpSession",
         App + "Authentication/StepUpTwoFactor/StepUpTwoFactorCommandHandler.cs:117 Candidates IdpSession",
         App + "Authentication/TokenExchange/ExchangeAuthorizationCodeCommandHandler.cs:160 Candidates AuthorizationCode",
-        App + "Authentication/VerifyTwoFactorLogin/VerifyTwoFactorLoginCommandHandler.cs:79 Candidates TwoFactorChallenge",
+        App + "Authentication/VerifyTwoFactorLogin/VerifyTwoFactorLoginCommandHandler.cs:82 Candidates TwoFactorChallenge",
         App + "Organizations/AcceptInvitation/AcceptInvitationCommandHandler.cs:57 Candidates Invitation",
-        App + "Organizations/GetInvitationByToken/GetInvitationByTokenQueryHandler.cs:49 Candidates Invitation",
+        App + "Organizations/GetInvitationByToken/GetInvitationByTokenQueryHandler.cs:52 Candidates Invitation",
         App + "Organizations/InviteMember/InviteMemberCommandHandler.cs:187 Hash Invitation",
         App + "Organizations/RegisterWithInvitation/RegisterWithInvitationCommandHandler.cs:102 Candidates Invitation",
         App + "Organizations/ResendInvitation/ResendInvitationCommandHandler.cs:77 Hash Invitation",
@@ -78,7 +78,7 @@ public class CredentialHasherSourceGuardTests
         // registration's: the page's re-issue read, the issue, and the consume of the ceremony.
         App + "Passkeys/BeginPasskeyAssertion/BeginPasskeyAssertionCommandHandler.cs:69 Candidates WebAuthnChallenge",
         App + "Passkeys/BeginPasskeyAssertion/BeginPasskeyAssertionCommandHandler.cs:81 Hash WebAuthnChallenge",
-        App + "Passkeys/Common/PasskeyAssertionCeremony.cs:118 Candidates WebAuthnChallenge",
+        App + "Passkeys/Common/PasskeyAssertionCeremony.cs:121 Candidates WebAuthnChallenge",
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:77 Candidates WebhookKey",
         // S11 PR B: the issuing form a matched webhook key is compared with, to re-fingerprint it.
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:97 Hash WebhookKey",

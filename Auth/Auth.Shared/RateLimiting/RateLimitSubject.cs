@@ -173,6 +173,13 @@ public sealed class RateLimitSubject
         new($"ip:{address.Network}", address.WideNetwork is { } wide ? $"ip48:{wide}" : null);
 
     /// <summary>
+    /// Counted on the person <paramref name="subject"/> names, which the caller has verified: the
+    /// <see cref="SubjectClaim"/> of a verified principal, or the account whose secret a sign-in
+    /// proved (OI-326 B1).
+    /// </summary>
+    public static RateLimitSubject Person(string subject) => new($"sub:{subject}", null);
+
+    /// <summary>
     /// Counted on the signed-in person when the endpoint requires one and the request proved it;
     /// on <paramref name="address"/> otherwise.
     /// </summary>
@@ -196,7 +203,7 @@ public sealed class RateLimitSubject
             && RequiresPerson(endpoint, verified.Ticket!.AuthenticationScheme)
             && endpoint.Metadata.GetMetadata<RateLimitByNetworkAttribute>() is null
             && verified.Principal!.FindFirst(SubjectClaim)?.Value is { Length: > 0 } subject
-            ? new RateLimitSubject($"sub:{subject}", null)
+            ? Person(subject)
             : Address(address);
     }
 
@@ -276,8 +283,11 @@ public sealed class RateLimitWideLayer : IDisposable
     /// <summary>How many times a bucket's permits its /48 holds.</summary>
     public const int Factor = 50;
 
-    /// <summary>The metadata a refusal by this layer carries, so a log can name the layer.</summary>
-    internal const string RefusalMetadata = "RATE_LIMIT_WIDE_LAYER";
+    /// <summary>
+    /// The metadata a refusal by this layer carries, so a log can name the layer. Public so that an
+    /// allowance of its own, refused on its /48, names the layer the same way (OI-326 B1).
+    /// </summary>
+    public const string RefusalMetadata = "RATE_LIMIT_WIDE_LAYER";
 
     /// <summary>The permits of the /48 of a bucket that holds <paramref name="permitLimit"/>.</summary>
     public static int PermitsFor(int permitLimit) => (int)Math.Min((long)permitLimit * Factor, int.MaxValue);

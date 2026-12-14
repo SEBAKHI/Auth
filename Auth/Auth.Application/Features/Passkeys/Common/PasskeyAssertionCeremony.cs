@@ -55,6 +55,7 @@ public sealed class PasskeyAssertionCeremony
     private readonly ICredentialHasher _credentialHasher;
     private readonly ICredentialRevocationService _credentialRevocation;
     private readonly TimeProvider _timeProvider;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<PasskeyAssertionCeremony> _logger;
 
     public PasskeyAssertionCeremony(
@@ -65,8 +66,10 @@ public sealed class PasskeyAssertionCeremony
         ICredentialHasher credentialHasher,
         ICredentialRevocationService credentialRevocation,
         TimeProvider timeProvider,
+        ISignInAllowance signInAllowance,
         ILogger<PasskeyAssertionCeremony> logger)
     {
+        _signInAllowance = signInAllowance;
         _feature = feature;
         _challengeRepository = challengeRepository;
         _passkeyRepository = passkeyRepository;
@@ -145,6 +148,12 @@ public sealed class PasskeyAssertionCeremony
             return Refused(userHandle is null ? "the response carries no user handle" : "the user handle is not the passkey owner's", passkey);
         }
 
+        // The owner's own window of sign-ins (OI-326 B1), before the signature is checked.
+        if (_signInAllowance.AccountRefusal(passkey.UserId) is { } windowFull)
+        {
+            return windowFull;
+        }
+
         // 6. The library's check against what was offered and the key that was stored.
         var storedSignCount = passkey.SignCount;
         var verified = await _verifier.VerifyAssertionAsync(
@@ -189,6 +198,10 @@ public sealed class PasskeyAssertionCeremony
         {
             return Refused("the passkey was removed, reset or used by another sign-in meanwhile", passkey);
         }
+
+        // The ceremony succeeded: the attempt gives its place in the sign-in allowance back,
+        // whatever comes next (OI-326 B1, E4).
+        _signInAllowance.SecretAccepted();
 
         return passkey;
     }

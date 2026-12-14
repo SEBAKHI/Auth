@@ -38,7 +38,7 @@ public class RegisterWithInvitationCommandHandler
     private readonly ICredentialHasher _credentialHasher;
     private readonly RegistrationSettings _registrationSettings;
     private readonly EmailSettings _emailSettings;
-
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<RegisterWithInvitationCommandHandler> _logger;
 
     public RegisterWithInvitationCommandHandler(
@@ -54,7 +54,7 @@ public class RegisterWithInvitationCommandHandler
         ICredentialHasher credentialHasher,
         IOptionsSnapshot<RegistrationSettings> registrationSettings,
         IOptionsSnapshot<EmailSettings> emailSettings,
-
+        ISignInAllowance signInAllowance,
         ILogger<RegisterWithInvitationCommandHandler> logger)
     {
         _pendingRegistrationConsumer = pendingRegistrationConsumer;
@@ -69,7 +69,7 @@ public class RegisterWithInvitationCommandHandler
         _reservationGuard = reservationGuard;
         _mediator = mediator;
         _eventDispatcher = eventDispatcher;
-
+        _signInAllowance = signInAllowance;
         _logger = logger;
     }
 
@@ -200,6 +200,10 @@ public class RegisterWithInvitationCommandHandler
         user.ConfirmEmail(user.Id);
 
         await _userRepository.CreateAsync(user, cancellationToken);
+
+        // The account exists: the request gives its place in the sign-in allowance back,
+        // whatever comes next (OI-326 B1, E4).
+        _signInAllowance.SecretAccepted();
 
         // The invitation proved the address; a verify-first row pending for it
         // is moot now that a Users row exists.

@@ -612,6 +612,9 @@ public class EmailCodeSignInHandlerTests
 
         private IPendingRegistrationRepository PendingRepository => PendingStore ?? Pending.Object;
         public CapturingLogger<SignInWithEmailCodeCommandHandler> Logger { get; } = new();
+
+        /// <summary>What the handlers told the sign-in allowance (OI-326 B1).</summary>
+        public SignInAllowanceSpy SignInAllowance { get; } = new();
         public RegistrationSettings Registration { get; } = new();
         public EmailSettings Email { get; } = new() { Enabled = true };
 
@@ -713,14 +716,14 @@ public class EmailCodeSignInHandlerTests
             new SignInWithEmailCodeCommandHandler(
                 CodeCheck(), Accounts(), PendingRepository, Users.Object, Lockout.Object, Attempts.Object,
                 new EmailCodeFullProofRule(Claims.Object), Challenges.Object, Revocation.Object, Builder.Object,
-                Events.Object, PasskeyRule, Logger)
+                Events.Object, PasskeyRule, SignInAllowance, Logger)
                 .Handle(new SignInWithEmailCodeCommand(Handle, Code, requireFullProof, staySignedIn, "device", "203.0.113.7", "TestAgent/1.0"),
                     CancellationToken.None);
 
         public Task<ErrorOr<LoginResponse>> RecoverAsync(string? twoFactorCode = null) =>
             new RecoverAccountWithEmailCodeCommandHandler(
                 CodeCheck(), Accounts(), PendingRepository, new EmailCodeFullProofRule(Claims.Object), Challenges.Object,
-                PasskeyRule, Recoverer())
+                PasskeyRule, Recoverer(), SignInAllowance)
                 .Handle(new RecoverAccountWithEmailCodeCommand(Handle, Code, twoFactorCode, false, "203.0.113.7", "TestAgent/1.0", "device"),
                     CancellationToken.None);
 
@@ -863,4 +866,85 @@ public class EmailCodeSignInHandlerTests
 
         public Task<int> CleanupExpiredAsync(DateTime olderThanUtc, int batchSize, CancellationToken cancellationToken) => Task.FromResult(0);
     }
+
+    #region OI-326 B1: the sign-in allowance
+
+    [Fact]
+    public async Task SignIn_ARightCode_MarksTheSuccess_AndAsksTheAccountsWindowBeforeSpendingIt()
+    {
+        var user = TestHelpers.CreateUser(email: Address, passwordHash: null);
+        var scenario = new Scenario().WithAccount(user);
+
+        var result = await scenario.SignInAsync();
+
+        result.IsError.Should().BeFalse();
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(1);
+        scenario.SignInAllowance.AccountsAsked.Should().Equal(user.Id);
+    }
+
+    [Fact]
+    public async Task SignIn_AWrongCode_MarksNothing()
+    {
+        var scenario = new Scenario().WithAccount(TestHelpers.CreateUser(email: Address)).CodeAnswers(PendingRegistrationCodeOutcome.Wrong);
+
+        var result = await scenario.SignInAsync();
+
+        result.IsError.Should().BeTrue();
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(0);
+        scenario.SignInAllowance.AccountsAsked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SignIn_AccountWindowFull_IsRefused_AndTheCodeIsNotSpent()
+    {
+        var user = TestHelpers.CreateUser(email: Address, passwordHash: null);
+        var scenario = new Scenario().WithAccount(user);
+        scenario.SignInAllowance.FullAccounts.Add(user.Id);
+
+        var result = await scenario.SignInAsync();
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
+        scenario.Consumed.Should().Be(0, "refused before the code is spent, so it still signs in later");
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(1, "the code was right: the place goes back");
+    }
+
+    [Fact]
+    public async Task Recover_ARightCode_MarksTheSuccess_AndAsksTheAccountsWindowBeforeSpendingIt()
+    {
+        var user = TestHelpers.CreateUser(email: Address, isDeleted: true, passwordHash: null);
+        var scenario = new Scenario().WithAccountWaitingForDeletion(user);
+
+        var result = await scenario.RecoverAsync();
+
+        result.IsError.Should().BeFalse();
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(1);
+        scenario.SignInAllowance.AccountsAsked.Should().Equal(user.Id);
+    }
+
+    [Fact]
+    public async Task Recover_AccountWindowFull_IsRefused_AndNothingIsSpent()
+    {
+        var user = TestHelpers.CreateUser(email: Address, isDeleted: true, passwordHash: null);
+        var scenario = new Scenario().WithAccountWaitingForDeletion(user);
+        scenario.SignInAllowance.FullAccounts.Add(user.Id);
+
+        var result = await scenario.RecoverAsync();
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
+        scenario.Consumed.Should().Be(0);
+        scenario.Users.Verify(u => u.RestoreAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Recover_AWrongCode_MarksNothing()
+    {
+        var user = TestHelpers.CreateUser(email: Address, isDeleted: true, passwordHash: null);
+        var scenario = new Scenario().WithAccountWaitingForDeletion(user).CodeAnswers(PendingRegistrationCodeOutcome.Wrong);
+
+        (await scenario.RecoverAsync()).IsError.Should().BeTrue();
+
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    #endregion
 }

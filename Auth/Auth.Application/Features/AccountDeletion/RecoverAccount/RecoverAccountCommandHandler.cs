@@ -42,6 +42,7 @@ public class RecoverAccountCommandHandler
     private readonly IPasswordHasher _passwordHasher;
     private readonly ILoginAttemptRepository _loginAttemptRepository;
     private readonly AccountDeletionRecoverer _recoverer;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly PasswordSettings _passwordSettings;
     private readonly ILogger<RecoverAccountCommandHandler> _logger;
 
@@ -51,9 +52,11 @@ public class RecoverAccountCommandHandler
         IPasswordHasher passwordHasher,
         ILoginAttemptRepository loginAttemptRepository,
         AccountDeletionRecoverer recoverer,
+        ISignInAllowance signInAllowance,
         IOptionsSnapshot<PasswordSettings> passwordSettings,
         ILogger<RecoverAccountCommandHandler> logger)
     {
+        _signInAllowance = signInAllowance;
         _userRepository = userRepository;
         _requestRepository = requestRepository;
         _passwordHasher = passwordHasher;
@@ -68,6 +71,7 @@ public class RecoverAccountCommandHandler
     {
         var authenticated = await AuthenticateAsync(
             new PendingDeletionCredentials(request.Email, request.Password, request.IpAddress, request.UserAgent),
+            acceptsTheSecret: true,
             cancellationToken);
         if (authenticated.IsError)
         {
@@ -83,8 +87,10 @@ public class RecoverAccountCommandHandler
     public async Task<ErrorOr<EmailCodeSent>> Handle(
         SendDeletionRecoveryEmailCodeCommand request, CancellationToken cancellationToken)
     {
+        // It mails a code: its place in the sign-in allowance never goes back (OI-326 B1).
         var authenticated = await AuthenticateAsync(
             new PendingDeletionCredentials(request.Email, request.Password, request.IpAddress, request.UserAgent),
+            acceptsTheSecret: false,
             cancellationToken);
         if (authenticated.IsError)
         {
@@ -102,8 +108,14 @@ public class RecoverAccountCommandHandler
     /// shared recovery's, after the cancel (D-151-1 (b)), so the emailed code goes to an
     /// administrator-locked account too.
     /// </summary>
+    /// <param name="request">The credentials.</param>
+    /// <param name="acceptsTheSecret">
+    /// Whether a right password gives the attempt's place in the sign-in allowance back (OI-326
+    /// B1): the recovery's does; the request for an emailed code mails, so it never does.
+    /// </param>
+    /// <param name="cancellationToken">The request's token.</param>
     private async Task<ErrorOr<(User User, AccountDeletionRequest Request)>> AuthenticateAsync(
-        PendingDeletionCredentials request, CancellationToken cancellationToken)
+        PendingDeletionCredentials request, bool acceptsTheSecret, CancellationToken cancellationToken)
     {
         var user = await _userRepository.GetByEmailIncludeDeletedAsync(request.Email, cancellationToken);
         if (user is null || !user.IsDeleted || user.PasswordHash is null)
@@ -118,6 +130,12 @@ public class RecoverAccountCommandHandler
         {
             await RecordFailureAsync(user, request, LoginFailureReasons.SourceLocked, cancellationToken);
             return UserErrors.InvalidCredentials;
+        }
+
+        // The account's own window of sign-ins (OI-326 B1), before the hash, as at the sign-in.
+        if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
+        {
+            return windowFull;
         }
 
         if (!_passwordHasher.VerifyPassword(request.Password, user.PasswordHash))
@@ -138,6 +156,13 @@ public class RecoverAccountCommandHandler
         {
             await RecordFailureAsync(user, request, LoginFailureReasons.SourceLocked, cancellationToken);
             return UserErrors.InvalidCredentials;
+        }
+
+        // The password is accepted, as the sign-in door accepts one after its second judgement:
+        // a recovery gives its place in the sign-in allowance back (OI-326 B1, E4).
+        if (acceptsTheSecret)
+        {
+            _signInAllowance.SecretAccepted();
         }
 
         // No lock refuses a recovery that proved the password. One raised by wrong
