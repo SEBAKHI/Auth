@@ -40,7 +40,7 @@
          NOT referenced: they ship inside the Microsoft.AspNetCore.App shared framework
          referenced above, so an explicit PackageReference is redundant (NU1510).
          JwtBearer is not part of that framework, so it stays. -->
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.13" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <!-- Transitive pin for GHSA-jhxf-6qff-p2jg: JwtBearer brings Microsoft.IdentityModel.Tokens, which requires only
          Microsoft.Bcl.Cryptography >= 10.0.2. The pin also raises that floor in this package's own dependencies, so
          an application that installs the SDK resolves the fixed version. On net10.0 the package only forwards to the
