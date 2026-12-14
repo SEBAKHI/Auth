@@ -1,13 +1,13 @@
 using Auth.Application.Interfaces;
-using Auth.Domain.Errors;
 using Auth.Shared.RateLimiting;
 using Auth_API.Common.RateLimiting;
 
 namespace Auth_API.Tests.RateLimiting;
 
 /// <summary>
-/// OI-326 B1: one request's attempt as the allowance sees it. A success counts on its account once,
-/// only when it gives a place back, and never after a refusal; a refusal names its window.
+/// OI-326 B1: one request's attempt as the allowance sees it. A success that names an account takes
+/// one success from that account's window, once, and only when it holds a place; past a full window
+/// it keeps its place, and nothing refuses. The bot check's refusal names its layer.
 /// </summary>
 public sealed class SignInAttemptContextTests : IDisposable
 {
@@ -33,76 +33,81 @@ public sealed class SignInAttemptContextTests : IDisposable
     }
 
     [Fact]
-    public void ASuccessNamingAnAccount_CountsOnItOnce_InEitherOrder()
+    public void ASuccessNamingAnAccount_TakesOneSuccessFromItsWindow_OncePerRequest()
     {
         var account = Guid.NewGuid();
-        for (var i = 0; i < 10; i++)
+        for (var i = 0; i < 20; i++)
         {
-            ISignInAllowance askedFirst = Attempt();
-            askedFirst.AccountRefusal(account).Should().BeNull();
-            askedFirst.SecretAccepted();
-            askedFirst.SecretAccepted();
-
-            ISignInAllowance markedFirst = Attempt();
-            markedFirst.SecretAccepted();
-            markedFirst.AccountRefusal(account).Should().BeNull();
+            var attempt = Attempt();
+            ((ISignInAllowance)attempt).SecretAccepted(account);
+            ((ISignInAllowance)attempt).SecretAccepted(account);
+            attempt.GivesItsPlaceBack.Should().BeTrue("the window had room: one success taken per request, however often it marks");
         }
 
-        ISignInAllowance twentyFirst = Attempt();
-        twentyFirst.AccountRefusal(account).Should().NotBeNull("twenty successes, each counted once, fill the window");
+        var twentyFirst = Attempt();
+        ((ISignInAllowance)twentyFirst).SecretAccepted(account);
+
+        twentyFirst.Succeeded.Should().BeTrue("the secret was right, and the handler answers as it does");
+        twentyFirst.Refusal.Should().BeNull("a full window refuses nobody");
+        twentyFirst.GivesItsPlaceBack.Should().BeFalse("past the window, the success keeps its place: one failure of its network");
     }
 
     [Fact]
-    public void AFailedAttempt_CountsNothingOnItsAccount()
+    public void AMarkThatNamesNoAccount_GivesItsPlaceBack_AndALaterMarkThatNamesOne_TakesFromItsWindow()
+    {
+        var account = Guid.NewGuid();
+        for (var i = 0; i < 20; i++)
+        {
+            ISignInAllowance spent = Attempt();
+            spent.SecretAccepted(account);
+        }
+
+        var unnamed = Attempt();
+        ((ISignInAllowance)unnamed).SecretAccepted(provedAccount: null);
+        unnamed.GivesItsPlaceBack.Should().BeTrue("a success that names no account gives its place back as before");
+
+        // An emailed code matches before its account is known, then names it.
+        var namedLater = Attempt();
+        ((ISignInAllowance)namedLater).SecretAccepted(provedAccount: null);
+        ((ISignInAllowance)namedLater).SecretAccepted(account);
+        namedLater.GivesItsPlaceBack.Should().BeFalse("the account it named had no room left");
+    }
+
+    [Fact]
+    public void AFailedAttempt_TakesNothingFromAnyWindow()
     {
         var account = Guid.NewGuid();
         for (var i = 0; i < 50; i++)
         {
-            ISignInAllowance attempt = Attempt();
-            attempt.AccountRefusal(account).Should().BeNull("a window fills only with successes");
+            Attempt().GivesItsPlaceBack.Should().BeFalse("a failure never gives back");
+        }
+
+        for (var i = 0; i < 20; i++)
+        {
+            var success = Attempt();
+            ((ISignInAllowance)success).SecretAccepted(account);
+            success.GivesItsPlaceBack.Should().BeTrue("the failures took nothing from the account's window");
         }
     }
 
     [Fact]
-    public void WithoutAPlace_ASuccessCountsNothing_ButTheWindowIsStillAsked()
+    public void WithoutAPlace_ASuccessTakesNothingFromTheWindow()
     {
         var account = Guid.NewGuid();
         for (var i = 0; i < 30; i++)
         {
-            ISignInAllowance signedIn = new SignInAttemptContext(_accounts);
-            signedIn.AccountRefusal(account).Should().BeNull();
-            signedIn.SecretAccepted();
+            // A signed-in person proving themself again: no place to give back, nothing taken.
+            var signedIn = new SignInAttemptContext(_accounts);
+            ((ISignInAllowance)signedIn).SecretAccepted(account);
+            signedIn.Refusal.Should().BeNull();
         }
 
         for (var i = 0; i < 20; i++)
         {
-            ISignInAllowance attempt = Attempt();
-            attempt.AccountRefusal(account).Should().BeNull();
-            attempt.SecretAccepted();
+            var attempt = Attempt();
+            ((ISignInAllowance)attempt).SecretAccepted(account);
+            attempt.GivesItsPlaceBack.Should().BeTrue("the signed-in proofs took nothing from the window");
         }
-
-        ISignInAllowance proving = new SignInAttemptContext(_accounts);
-        proving.AccountRefusal(account).Should().NotBeNull("a person proving themself again is refused by a full window too");
-    }
-
-    [Fact]
-    public void AFullWindow_RefusesWithThePlaceholder_AndNamesTheAccountsWindow()
-    {
-        var account = Guid.NewGuid();
-        for (var i = 0; i < 20; i++)
-        {
-            ISignInAllowance attempt = Attempt();
-            attempt.SecretAccepted();
-            attempt.AccountRefusal(account);
-        }
-
-        var refused = Attempt();
-        ((ISignInAllowance)refused).AccountRefusal(account).Should().Be(UserErrors.AccountLockedUntil(null));
-        ((ISignInAllowance)refused).SecretAccepted();
-
-        refused.Refusal.Should().Be(new SignInRefusal("login/account", TimeSpan.FromSeconds(60)));
-        refused.Succeeded.Should().BeTrue("the handler marked its right secret");
-        refused.GivesItsPlaceBack.Should().BeFalse("refused as the limiter refuses, it keeps its place, or the same unspent secret could be sent again and again");
     }
 
     [Fact]

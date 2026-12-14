@@ -33,11 +33,17 @@ namespace Auth_API.Common.RateLimiting;
 /// where no check runs, every attempt is refused until the window ends. Each layer decides from
 /// its own window; a reservation holds a place in both layers and settles both.
 /// </para>
+/// <para>
+/// One reading of the allowance per reservation: its numbers are in every key, beside the settings
+/// version, and travel with the key to size the window. So a window is only ever compared with the
+/// reading that sized it, and a reading that changes them opens fresh windows, as a saved change
+/// does, whatever brought it (a reloaded file, the database settings switched off, the short gap
+/// while they reload).
+/// </para>
 /// </remarks>
 public sealed class SignInFailureBudget : IDisposable
 {
-    private readonly PartitionedRateLimiter<string> _failures;
-    private readonly PartitionedRateLimiter<string> _wideFailures;
+    private readonly PartitionedRateLimiter<FailureWindow> _failures;
     private readonly ConcurrentDictionary<string, int> _inFlight = new();
     private readonly Func<int> _settingsVersion;
     private readonly Func<FixedWindowBudget> _allowance;
@@ -49,12 +55,10 @@ public sealed class SignInFailureBudget : IDisposable
         _settingsVersion = settingsVersion;
         _allowance = allowance;
 
-        // Each layer's window counts failures up to twice its allowance: the second allowance is the
-        // one a passed bot check opens.
-        _failures = PartitionedRateLimiter.Create<string, string>(key =>
-            RateLimitPartition.GetFixedWindowLimiter(key, _ => Twice(allowance()).Options()));
-        _wideFailures = PartitionedRateLimiter.Create<string, string>(key =>
-            RateLimitPartition.GetFixedWindowLimiter(key, _ => Twice(Wide(allowance())).Options()));
+        // Each layer's window counts failures up to twice its allowance, the reading its key names:
+        // the second allowance is the one a passed bot check opens.
+        _failures = PartitionedRateLimiter.Create<FailureWindow, string>(window =>
+            RateLimitPartition.GetFixedWindowLimiter(window.Key, _ => Twice(window.Allowance).Options()));
     }
 
     /// <summary>
@@ -69,46 +73,44 @@ public sealed class SignInFailureBudget : IDisposable
     public SignInAdmission TryReserve(RateLimitAddress clientAddress, bool passedCheckExtends)
     {
         var subject = RateLimitSubject.Address(clientAddress);
-        var prefix = $"v{_settingsVersion()}:";
         var allowance = _allowance();
+        var prefix = $"v{_settingsVersion()}:{allowance.PermitLimit}/{allowance.WindowSeconds}:";
         var wait = TimeSpan.FromSeconds(allowance.WindowSeconds);
 
-        var key = subject.Key(prefix);
-        var own = TryHold(_failures, key, allowance.PermitLimit, passedCheckExtends);
-        if (own == Standing.Full)
+        var own = new FailureWindow(subject.Key(prefix), allowance);
+        var ownStanding = TryHold(own, passedCheckExtends);
+        if (ownStanding == Standing.Full)
         {
             return SignInAdmission.Refused(wait, byWideLayer: false);
         }
 
-        var wideKey = subject.WideKey(prefix);
-        var wide = wideKey is null
-            ? Standing.WithinAllowance
-            : TryHold(_wideFailures, wideKey, Wide(allowance).PermitLimit, passedCheckExtends);
-        if (wide == Standing.Full)
+        FailureWindow? wide = subject.WideKey(prefix) is { } wideKey ? new FailureWindow(wideKey, Wide(allowance)) : null;
+        var wideStanding = wide is { } wideWindow ? TryHold(wideWindow, passedCheckExtends) : Standing.WithinAllowance;
+        if (wideStanding == Standing.Full)
         {
-            Release(key);
+            Release(own.Key);
             return SignInAdmission.Refused(wait, byWideLayer: true);
         }
 
         return SignInAdmission.Admitted(
-            new Reservation(this, key, wideKey),
-            requiresPassedCheck: own == Standing.OverAllowance || wide == Standing.OverAllowance,
-            overOnWideLayerAlone: own != Standing.OverAllowance && wide == Standing.OverAllowance,
+            new Reservation(this, own, wide),
+            requiresPassedCheck: ownStanding == Standing.OverAllowance || wideStanding == Standing.OverAllowance,
+            overOnWideLayerAlone: ownStanding != Standing.OverAllowance && wideStanding == Standing.OverAllowance,
             wait);
     }
 
     /// <summary>
-    /// One more attempt running in the layer <paramref name="key"/> names, and where that leaves the
-    /// layer; nothing held when it is <see cref="Standing.Full"/>.
+    /// One more attempt running in <paramref name="window"/>, and where that leaves its layer; nothing
+    /// held when it is <see cref="Standing.Full"/>.
     /// </summary>
-    private Standing TryHold(PartitionedRateLimiter<string> failures, string key, int allowance, bool passedCheckExtends)
+    private Standing TryHold(FailureWindow window, bool passedCheckExtends)
     {
-        var running = _inFlight.AddOrUpdate(key, 1, (_, count) => count + 1);
+        var running = _inFlight.AddOrUpdate(window.Key, 1, (_, count) => count + 1);
+        var allowance = window.Allowance.PermitLimit;
         var ceiling = Twice(allowance);
 
-        // The allowance is read again here; the key carries the settings version, so a saved change
-        // opens a fresh partition sized by the same reading.
-        var failed = ceiling - (failures.GetStatistics(key)?.CurrentAvailablePermits ?? ceiling);
+        // The window was sized by the reading its key names, the one compared here.
+        var failed = ceiling - (_failures.GetStatistics(window)?.CurrentAvailablePermits ?? ceiling);
         var taken = failed + running;
         if (taken <= allowance)
         {
@@ -120,7 +122,7 @@ public sealed class SignInFailureBudget : IDisposable
             return Standing.OverAllowance;
         }
 
-        Release(key);
+        Release(window.Key);
         return Standing.Full;
     }
 
@@ -140,11 +142,7 @@ public sealed class SignInFailureBudget : IDisposable
 
     private static int Twice(int permits) => (int)Math.Min(2L * permits, int.MaxValue);
 
-    public void Dispose()
-    {
-        _failures.Dispose();
-        _wideFailures.Dispose();
-    }
+    public void Dispose() => _failures.Dispose();
 
     private enum Standing
     {
@@ -158,28 +156,31 @@ public sealed class SignInFailureBudget : IDisposable
         Full,
     }
 
+    /// <summary>One layer's window of failures: its key, which names the reading, and that reading.</summary>
+    internal readonly record struct FailureWindow(string Key, FixedWindowBudget Allowance);
+
     /// <summary>One attempt's place in both layers, held until disposed.</summary>
     public sealed class Reservation : IDisposable
     {
         private readonly SignInFailureBudget _budget;
-        private readonly string _key;
-        private readonly string? _wideKey;
+        private readonly FailureWindow _own;
+        private readonly FailureWindow? _wide;
         private bool _released;
 
-        internal Reservation(SignInFailureBudget budget, string key, string? wideKey)
+        internal Reservation(SignInFailureBudget budget, FailureWindow own, FailureWindow? wide)
         {
             _budget = budget;
-            _key = key;
-            _wideKey = wideKey;
+            _own = own;
+            _wide = wide;
         }
 
         /// <summary>The attempt ended without a marked success: one failure on the network, and on its /48.</summary>
         public void Failed()
         {
-            using var failure = _budget._failures.AttemptAcquire(_key);
-            if (_wideKey is not null)
+            using var failure = _budget._failures.AttemptAcquire(_own);
+            if (_wide is { } wide)
             {
-                using var wideFailure = _budget._wideFailures.AttemptAcquire(_wideKey);
+                using var wideFailure = _budget._failures.AttemptAcquire(wide);
             }
         }
 
@@ -189,10 +190,10 @@ public sealed class SignInFailureBudget : IDisposable
             if (!_released)
             {
                 _released = true;
-                _budget.Release(_key);
-                if (_wideKey is not null)
+                _budget.Release(_own.Key);
+                if (_wide is { } wide)
                 {
-                    _budget.Release(_wideKey);
+                    _budget.Release(wide.Key);
                 }
             }
         }

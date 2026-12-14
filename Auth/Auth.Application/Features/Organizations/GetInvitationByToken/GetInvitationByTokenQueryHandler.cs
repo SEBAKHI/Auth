@@ -57,7 +57,7 @@ public class GetInvitationByTokenQueryHandler : IRequestHandler<GetInvitationByT
 
         // The token names an invitation: the request gives its place in the sign-in allowance
         // back (OI-326 B1, E4).
-        _signInAllowance.SecretAccepted();
+        _signInAllowance.SecretAccepted(provedAccount: null);
 
         var organization = await _organizationRepository.GetByIdAsync(invitation.OrganizationId, cancellationToken);
         var role = await _roleRepository.GetByIdAsync(invitation.RoleId, cancellationToken);

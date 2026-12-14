@@ -497,7 +497,8 @@ public class DelegationConsentPageHandlerTests
         await Post();
 
         _signInAllowance.SecretsAccepted.Should().Be(2, "granted now, or already: the success path, each time");
-        _signInAllowance.AccountsAsked.Should().BeEmpty("it signs nobody in");
+        _signInAllowance.AccountsNamed.Should().HaveCount(2, "each names the person its single sign-on session proved")
+            .And.Subject.Distinct().Should().ContainSingle();
     }
 
     [Fact]

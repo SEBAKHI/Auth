@@ -3,20 +3,31 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Auth.Application.Configuration;
 using Auth.Application.DTOs;
+using Auth.Application.Features.Authentication.Common;
+using Auth.Application.Features.Authentication.ExternalLogin;
 using Auth.Application.Features.Authentication.Login;
 using Auth.Application.Features.Authentication.SignInWithEmailCode;
 using Auth.Application.Features.Authentication.StepUpTwoFactor;
+using Auth.Application.Features.Passkeys.VerifyPasskeyAssertion;
+using Auth.Application.Features.Users.Common;
+using Auth.Application.Interfaces;
+using Auth.Domain.Entities;
 using Auth.Domain.Errors;
+using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.Primitives;
+using Auth.Domain.ValueObjects;
 using Auth.Shared.Http.ErrorContract;
 using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Common.Errors;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
+using Auth_API.Tests.Helpers;
 using ErrorOr;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Auth_API.Tests.RateLimiting;
 
@@ -33,6 +44,8 @@ public sealed class SignInAllowanceEndpointTests
     private const string EmailCodeSignIn = "/api/v1/Auth/email-code/sign-in";
     private const string ForgotPassword = "/api/v1/Auth/forgot-password";
     private const string StepUp = "/api/v1/auth/2fa/step-up";
+    private const string PasskeySignIn = "/api/v1/auth/passkeys/assertion/verify";
+    private const string ExternalSignIn = "/api/v1/Auth/external-login";
     private const string RightPassword = "the right one";
     private const string PassedToken = "a token the check passes";
 
@@ -148,7 +161,7 @@ public sealed class SignInAllowanceEndpointTests
     {
         await using var host = await StartAsync(CheckOff, (host, _) =>
         {
-            host.SignInAllowanceOfTheRequest.SecretAccepted();
+            host.SignInAllowanceOfTheRequest.SecretAccepted(provedAccount: null);
             return Task.FromResult((ErrorOr<LoginResponse>)UserErrors.EmailNotConfirmed);
         });
 
@@ -220,39 +233,155 @@ public sealed class SignInAllowanceEndpointTests
 
     #endregion
 
-    #region T-B5: each account's window
+    #region The account's window decides the give-back, and refuses nobody (the review's F1, in place of T-B5)
 
     [Fact]
-    public async Task AnAccountsTwentyFirstSuccess_IsRefused_OnAnyPath_AnotherAccountGoesOn()
+    public async Task Login_TheTwentyFirstSuccessOfAnAccount_IsAnsweredAsItsHandlerAnswers_AndKeepsItsPlace()
+    {
+        await using var host = await StartAsync(CheckOff);
+
+        for (var i = 0; i < 21; i++)
+        {
+            (await SignInAsync(host, "person1@example.com", RightPassword)).StatusCode
+                .Should().Be(HttpStatusCode.OK, "no window refuses: the sign-in is answered as its handler answers");
+        }
+
+        // Another account from the same network still gives its place back.
+        for (var i = 0; i < 20; i++)
+        {
+            (await SignInAsync(host, "person2@example.com", RightPassword)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // The twenty-first success kept its place: the network's allowance is refused one failure earlier.
+        for (var i = 0; i < 19; i++)
+        {
+            (await SignInAsync(host, "person3@example.com", "wrong")).StatusCode.Should().Be(Failed);
+        }
+
+        await ShouldBeTheLimitersRefusalAsync(await SignInAsync(host, "person3@example.com", "wrong"));
+        Warnings(host).Should().ContainSingle(line => line.Contains("limiter login,"))
+            .And.NotContain(line => line.Contains("login/account"));
+    }
+
+    [Fact]
+    public async Task AcrossEntries_TwentyRightPasswords_ThenTheEmailedCodeOfTheSameAccount_GoesOn_AndKeepsItsPlace()
     {
         await using var host = await StartAsync(CheckOff);
         host.Sender.Setup(s => s.Send(It.IsAny<SignInWithEmailCodeCommand>(), It.IsAny<CancellationToken>()))
             .Returns((IRequest<ErrorOr<LoginResponse>> _, CancellationToken _) =>
             {
-                // The code names person1's pending row; the handler asks the account before spending it.
-                var allowance = host.SignInAllowanceOfTheRequest;
-                allowance.SecretAccepted();
-                return Task.FromResult(allowance.AccountRefusal(Accounts["person1@example.com"]) is { } refusal
-                    ? (ErrorOr<LoginResponse>)refusal
-                    : FirstPartyHost.SignIn());
+                // The code names person1's pending row and signs that account in.
+                host.SignInAllowanceOfTheRequest.SecretAccepted(Accounts["person1@example.com"]);
+                return Task.FromResult((ErrorOr<LoginResponse>)FirstPartyHost.SignIn());
             });
 
         for (var i = 0; i < 20; i++)
         {
-            (await SignInAsync(host, "person1@example.com", RightPassword)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await SignInAsync(host, "person1@example.com", RightPassword, address: "198.51.100.30")).StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
-        var byPassword = await SignInAsync(host, "person1@example.com", RightPassword);
-        await ShouldBeTheLimitersRefusalAsync(byPassword);
-        var byCode = await PostAsync(host, EmailCodeSignIn, """{"pendingId":"p","otp":"123456"}""");
-        await ShouldBeTheLimitersRefusalAsync(byCode);
-        Warnings(host).Count(line => line.Contains("limiter login/account,")).Should().Be(2);
+        for (var i = 0; i < 20; i++)
+        {
+            (await PostAsync(host, EmailCodeSignIn, """{"pendingId":"p","otp":"123456"}""")).StatusCode
+                .Should().Be(HttpStatusCode.OK, "the account's window refuses no entry");
+        }
 
-        (await SignInAsync(host, "person2@example.com", RightPassword)).StatusCode.Should().Be(HttpStatusCode.OK, "another account's window is its own");
+        (await SignInAsync(host, "person2@example.com", "wrong")).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests, "each code past the window kept its place: the network's allowance is full");
+        Warnings(host).Should().ContainSingle(line => line.Contains("limiter login,") && line.Contains("client 203.0.113.7"))
+            .And.NotContain(line => line.Contains("login/account"));
     }
 
     [Fact]
-    public async Task AnUnknownAccount_IsNeverRefusedByAnAccountWindow()
+    public async Task AStrangerFillsATwoStepAccountsWindow_TheOwnersPasskeyFromAnotherNetwork_StillSignsIn()
+    {
+        var owner = Accounts["person1@example.com"];
+        await using var host = await StartAsync(CheckOff, (host, _) =>
+        {
+            // A two-step account: its right password is marked, then the second factor is asked.
+            host.SignInAllowanceOfTheRequest.SecretAccepted(owner);
+            return Task.FromResult((ErrorOr<LoginResponse>)new LoginResponse { RequiresTwoFactor = true, TwoFactorChallengeToken = "a-challenge" });
+        });
+        PasskeySignInNames(host, owner);
+
+        for (var i = 0; i < 20; i++)
+        {
+            (await SignInAsync(host, "person1@example.com", RightPassword, address: "203.0.113.50")).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await PostAsync(host, PasskeySignIn, """{"credential":{"id":"x"}}""", address: "198.51.100.60")).StatusCode
+            .Should().Be(HttpStatusCode.OK, "a stranger holding the password cannot shut the owner out of the passkey entry");
+        Warnings(host).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task APasskeyOnlyAdministratorsWindowFullOfRightPasswords_StillLetsThePasskeyIn()
+    {
+        var administrator = Accounts["person1@example.com"];
+        await using var host = await StartAsync(CheckOff, (host, _) =>
+        {
+            // The password is right, and the passkey-only rule refuses it after the mark.
+            host.SignInAllowanceOfTheRequest.SecretAccepted(administrator);
+            return Task.FromResult((ErrorOr<LoginResponse>)AuthErrors.PasskeyRequired);
+        });
+        PasskeySignInNames(host, administrator);
+
+        for (var i = 0; i < 20; i++)
+        {
+            var answered = await SignInAsync(host, "person1@example.com", RightPassword, address: "203.0.113.51");
+            (await FirstPartyHost.ProblemCodeAsync(answered)).Should().Be(AuthErrors.PasskeyRequired.Code);
+        }
+
+        (await PostAsync(host, PasskeySignIn, """{"credential":{"id":"x"}}""", address: "198.51.100.61")).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+        Warnings(host).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FortyRightPasswordsOfOneAccountAtOnce_FromTwoSlash64s_AtMostTwentyGiveBack()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var arrived = 0;
+        var account = Accounts["person1@example.com"];
+        await using var host = await StartAsync(CheckOff, async (host, command) =>
+        {
+            var allowance = host.SignInAllowanceOfTheRequest;
+            if (command.Password != RightPassword)
+            {
+                return UserErrors.InvalidCredentials;
+            }
+
+            // Every success waits until all forty have arrived, then marks.
+            Interlocked.Increment(ref arrived);
+            await release.Task;
+            allowance.SecretAccepted(account);
+            return FirstPartyHost.SignIn();
+        });
+
+        const string first = "2001:db8:a:1::1";
+        const string second = "2001:db8:a:2::1";
+        var burst = Enumerable.Range(0, 40)
+            .Select(i => SignInAsync(host, "person1@example.com", RightPassword, address: i % 2 == 0 ? first : second))
+            .ToList();
+        await WaitUntilAsync(() => Volatile.Read(ref arrived) == 40);
+        release.SetResult();
+        (await Task.WhenAll(burst)).Should().OnlyContain(response => response.StatusCode == HttpStatusCode.OK);
+
+        // What the two networks still admit is their allowances less the successes that kept their place.
+        var admitted = 0;
+        foreach (var network in new[] { first, second })
+        {
+            while ((await SignInAsync(host, "person2@example.com", "wrong", address: network)).StatusCode == Failed)
+            {
+                admitted++;
+            }
+        }
+
+        admitted.Should().Be(20, "one atomic take per success: twenty gave their place back, the other twenty kept it");
+    }
+
+    [Fact]
+    public async Task AnUnknownAccount_NeverTouchesAnAccountWindow()
     {
         await using var host = await StartAsync(CheckOff);
 
@@ -261,9 +390,104 @@ public sealed class SignInAllowanceEndpointTests
             (await SignInAsync(host, "nobody@example.com", RightPassword)).StatusCode.Should().Be(Failed);
         }
 
-        // The network's allowance refuses it, never a window of an account that does not exist.
+        // The network's allowance refuses it, and no request is answered or logged as an account's window.
         await ShouldBeTheLimitersRefusalAsync(await SignInAsync(host, "nobody@example.com", RightPassword));
-        Warnings(host).Should().NotContain(line => line.Contains("login/account"));
+        Warnings(host).Should().ContainSingle(line => line.Contains("limiter login,"))
+            .And.NotContain(line => line.Contains("login/account"));
+    }
+
+    /// <summary>The passkey sign-in, as its ceremony marks: the passkey's owner named.</summary>
+    private static void PasskeySignInNames(FirstPartyHost host, Guid owner) =>
+        host.Sender.Setup(s => s.Send(It.IsAny<VerifyPasskeyAssertionCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<LoginResponse>> _, CancellationToken _) =>
+            {
+                host.SignInAllowanceOfTheRequest.SecretAccepted(owner);
+                return Task.FromResult((ErrorOr<LoginResponse>)FirstPartyHost.SignIn());
+            });
+
+    #endregion
+
+    #region An account created from a provider's token keeps its place (the review's F2)
+
+    [Fact]
+    public async Task ExternalSignIn_AccountsCreatedFromOneNetwork_TheTwentyFirstIsTheLimitersRefusal()
+    {
+        await using var host = await StartAsync(CheckOff);
+        var external = new ExternalSignIns();
+        host.Sender.Setup(s => s.Send(It.IsAny<ExternalLoginCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<LoginResponse>> request, CancellationToken cancellationToken) =>
+                external.Handler(host.SignInAllowanceOfTheRequest).Handle((ExternalLoginCommand)request, cancellationToken));
+
+        for (var i = 1; i <= 20; i++)
+        {
+            (await ExternalSignInAsync(host, $"identity{i}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        external.Created.Should().Be(20);
+        await ShouldBeTheLimitersRefusalAsync(await ExternalSignInAsync(host, "identity21"));
+        external.Created.Should().Be(20, "the refused one never reached the handler: each creation counted on the network");
+    }
+
+    private static Task<HttpResponseMessage> ExternalSignInAsync(FirstPartyHost host, string providerToken) =>
+        PostAsync(
+            host,
+            ExternalSignIn,
+            System.Text.Json.JsonSerializer.Serialize(new { provider = "google", idToken = providerToken, nonce = TestHelpers.IssuedExternalNonce }),
+            cookie: $"{ExternalNonceCookie.Name}={TestHelpers.IssuedExternalNonceCookie}");
+
+    /// <summary>
+    /// The real external sign-in handler over stand-in stores, built around each request's own
+    /// allowance: every provider token names an identity, and an address, that no account has.
+    /// </summary>
+    private sealed class ExternalSignIns
+    {
+        private readonly Mock<IExternalAuthProviderFactory> _providers = new();
+        private readonly Mock<IExternalAuthProvider> _provider = new();
+        private readonly Mock<IUserRepository> _users = new();
+        private readonly Mock<IPermissionRepository> _permissions = new();
+        private readonly Mock<ILoginResponseBuilder> _sessions = new();
+
+        public ExternalSignIns()
+        {
+            _providers.Setup(f => f.GetProvider("google")).Returns(_provider.Object);
+            _provider
+                .Setup(p => p.ValidateTokenAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string token, string? _, CancellationToken _) =>
+                    (ErrorOr<ExternalUserInfo>)new ExternalUserInfo($"{token}-id", $"{token}@example.com", "New", "Person", "New Person", null, true));
+            _users.Setup(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
+                .Callback(() => Created++)
+                .ReturnsAsync((User user, CancellationToken _) => user);
+            _permissions.Setup(r => r.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+            _sessions
+                .Setup(b => b.BuildAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+                .ReturnsAsync(FirstPartyHost.SignIn());
+        }
+
+        /// <summary>How many accounts the handler created.</summary>
+        public int Created { get; private set; }
+
+        public ExternalLoginCommandHandler Handler(ISignInAllowance allowance) => new(
+            _providers.Object,
+            new Mock<IUserExternalLoginRepository>().Object,
+            _users.Object,
+            _permissions.Object,
+            new Mock<IAccountDeletionRequestRepository>().Object,
+            new IdentifierReservationGuard(new Mock<IAccountDeletionTombstoneRepository>().Object, new Mock<IIdentifierHasher>().Object),
+            [],
+            new Mock<IPerUserCryptoService>().Object,
+            new Mock<IExternalAvatarImporter>().Object,
+            new Mock<IPersonalOrganizationCreator>().Object,
+            new Mock<IPendingRegistrationConsumer>().Object,
+            _sessions.Object,
+            new Mock<ITwoFactorChallengeService>().Object,
+            TestHelpers.CreateExternalNonceGuard(),
+            new Mock<IDomainEventDispatcher>().Object,
+            new Mock<ILoginAttemptRepository>().Object,
+            TestHelpers.CreateAccountLockout(_users.Object),
+            TestHelpers.PasskeyOnlyAdministratorRuleOff(),
+            TestHelpers.CreateOptions(new RegistrationSettings()),
+            allowance,
+            NullLogger<ExternalLoginCommandHandler>.Instance);
     }
 
     #endregion
@@ -318,42 +542,7 @@ public sealed class SignInAllowanceEndpointTests
 
     #region Review round: refusals keep their place, and are one answer
 
-    /// <summary>
-    /// A right secret that a full account window refuses before it is spent keeps its place, as the
-    /// limiter's own refusal never gave one back: sent again and again, it fills the network's
-    /// allowance instead of costing the server without end.
-    /// </summary>
-    [Fact]
-    public async Task ARefusalAfterTheLimiter_KeepsItsPlace_SoAnUnspentSecretCannotBeRepeatedWithoutLimit()
-    {
-        await using var host = await StartAsync(CheckOff);
-        host.Sender.Setup(s => s.Send(It.IsAny<SignInWithEmailCodeCommand>(), It.IsAny<CancellationToken>()))
-            .Returns((IRequest<ErrorOr<LoginResponse>> _, CancellationToken _) =>
-            {
-                var allowance = host.SignInAllowanceOfTheRequest;
-                allowance.SecretAccepted();
-                return Task.FromResult(allowance.AccountRefusal(Accounts["person1@example.com"]) is { } refusal
-                    ? (ErrorOr<LoginResponse>)refusal
-                    : FirstPartyHost.SignIn());
-            });
-
-        for (var i = 0; i < 20; i++)
-        {
-            (await SignInAsync(host, "person1@example.com", RightPassword, address: "198.51.100.30")).StatusCode.Should().Be(HttpStatusCode.OK);
-        }
-
-        for (var i = 0; i < 20; i++)
-        {
-            (await PostAsync(host, EmailCodeSignIn, """{"pendingId":"p","otp":"123456"}""")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        }
-
-        Warnings(host).Count(line => line.Contains("limiter login/account,")).Should().Be(20);
-        (await SignInAsync(host, "person2@example.com", "wrong")).StatusCode
-            .Should().Be(HttpStatusCode.TooManyRequests, "the twenty refused codes kept their places: the network's allowance is full");
-        Warnings(host).Should().Contain(line => line.Contains("limiter login,") && line.Contains("client 203.0.113.7"));
-    }
-
-    /// <summary>T-B7 whole: the limiter's refusal and the two decided after it are one answer, header for header.</summary>
+    /// <summary>T-B7 whole: the limiter's refusal and the bot check's, decided after it, are one answer, header for header.</summary>
     [Fact]
     public async Task EveryRefusal_IsTheSameAnswer_HeaderForHeader()
     {
@@ -371,19 +560,11 @@ public sealed class SignInAllowanceEndpointTests
         }
 
         var byTheLimiter = await SignInAsync(host, "person1@example.com", "wrong", address: overAllowance, botToken: PassedToken);
-        for (var i = 0; i < 20; i++)
-        {
-            await SignInAsync(host, "person2@example.com", RightPassword, address: "198.51.100.20");
-        }
 
-        var byTheAccountsWindow = await SignInAsync(host, "person2@example.com", RightPassword, address: "198.51.100.20");
-
-        Warnings(host).Should().Contain(line => line.Contains("limiter login,") && line.Contains("client 203.0.113.10"))
-            .And.Contain(line => line.Contains("limiter login/account,"));
+        Warnings(host).Should().Contain(line => line.Contains("limiter login,") && line.Contains("client 203.0.113.10"));
         var expected = await AnswerOf(byTheLimiter);
         expected.Headers.Should().Contain("Retry-After: 60");
         (await AnswerOf(byTheBotCheck)).Should().BeEquivalentTo(expected, "refused above the allowance without a passed check");
-        (await AnswerOf(byTheAccountsWindow)).Should().BeEquivalentTo(expected, "refused by the account's own window");
     }
 
     [Fact]
@@ -454,7 +635,7 @@ public sealed class SignInAllowanceEndpointTests
     /// <param name="settings">The bot check's settings.</param>
     /// <param name="login">
     /// The stand-in login handler; null uses the one that does what LoginCommandHandler does with the
-    /// allowance: the account's window first, then the password, then the marker.
+    /// allowance: the password, then the marker naming the account.
     /// </param>
     private async Task<FirstPartyHost> StartAsync(
         BotDefenseSettings settings,
@@ -483,23 +664,12 @@ public sealed class SignInAllowanceEndpointTests
             return botCheck.Refuse();
         }
 
-        var allowance = host.SignInAllowanceOfTheRequest;
-        if (!Accounts.TryGetValue(command.Email, out var account))
+        if (!Accounts.TryGetValue(command.Email, out var account) || command.Password != RightPassword)
         {
             return UserErrors.InvalidCredentials;
         }
 
-        if (allowance.AccountRefusal(account) is { } refusal)
-        {
-            return refusal;
-        }
-
-        if (command.Password != RightPassword)
-        {
-            return UserErrors.InvalidCredentials;
-        }
-
-        allowance.SecretAccepted();
+        host.SignInAllowanceOfTheRequest.SecretAccepted(account);
         return FirstPartyHost.SignIn();
     }
 
@@ -512,7 +682,7 @@ public sealed class SignInAllowanceEndpointTests
             address: address);
 
     private static Task<HttpResponseMessage> PostAsync(
-        FirstPartyHost host, string path, string json, string address = "203.0.113.7", Guid? asUser = null)
+        FirstPartyHost host, string path, string json, string address = "203.0.113.7", Guid? asUser = null, string? cookie = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
@@ -523,6 +693,11 @@ public sealed class SignInAllowanceEndpointTests
         if (asUser is { } user)
         {
             request.Headers.TryAddWithoutValidation("X-Test-User", user.ToString());
+        }
+
+        if (cookie is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Cookie", cookie);
         }
 
         return host.Client.SendAsync(request);

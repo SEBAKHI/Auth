@@ -196,4 +196,44 @@ public sealed class SignInFailureBudgetTests : IDisposable
         RateLimitWideLayer.Refused(lease).Should().BeFalse();
         partition.PartitionKey.Should().StartWith("v7|", "the key carries the settings version, and no address spells it");
     }
+
+    #region One reading of the allowance per reservation (the review's F3, from the correctness lens's probes)
+
+    [Fact]
+    public void RaisingTheNumber_WithoutAVersionBump_StillAdmitsANetworkThatHasNotFailed()
+    {
+        var limit = 20;
+        using var budget = new SignInFailureBudget(() => 3, () => new FixedWindowBudget(limit, 3600));
+        budget.TryReserve(Network("203.0.113.7"), passedCheckExtends: false).Reservation!.Dispose();
+
+        // A reloaded file, or the database settings switched off: the number changes, the version does not.
+        limit = 40;
+
+        budget.TryReserve(Network("203.0.113.7"), passedCheckExtends: false).Reservation
+            .Should().NotBeNull("the network has no failure in its window");
+    }
+
+    [Fact]
+    public void LoweringTheNumber_WithoutAVersionBump_RefusesAtTheNewNumber()
+    {
+        var limit = 20;
+        using var budget = new SignInFailureBudget(() => 3, () => new FixedWindowBudget(limit, 3600));
+        using (var first = budget.TryReserve(Network("203.0.113.8"), passedCheckExtends: false).Reservation!)
+        {
+            first.Failed();
+        }
+
+        limit = 10;
+        var admitted = 0;
+        while (admitted < 100 && budget.TryReserve(Network("203.0.113.8"), passedCheckExtends: false).Reservation is { } next)
+        {
+            next.Failed();
+            next.Dispose();
+            admitted++;
+        }
+
+        admitted.Should().Be(10, "the new number sizes the window it is compared with: ten failures fill an allowance of ten");
+    }
+
+    #endregion
 }

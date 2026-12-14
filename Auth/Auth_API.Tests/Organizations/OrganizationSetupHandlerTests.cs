@@ -1036,7 +1036,7 @@ public class OrganizationSetupHandlerTests
         (await Handler().Handle(Create(), CancellationToken.None)).IsError.Should().BeFalse();
 
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsAsked.Should().BeEmpty("it signs nobody in");
+        _signInAllowance.AccountsNamed.Should().ContainSingle("it names the person its single sign-on session proved");
     }
 
     [Fact]

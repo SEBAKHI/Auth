@@ -10,8 +10,9 @@ namespace Auth_API.Tests.Authentication;
 
 /// <summary>
 /// OI-326 B1 at the password sign-in (the door and the handler): the success marker only after a
-/// right password, whatever the sign-in does next (T-B3); and the account's own window asked
-/// before the password hash, so its twenty-first success in a window never reaches the hasher (T-B5).
+/// right password, whatever the sign-in does next, naming the account (T-B3); and the account's own
+/// window, which refuses nobody: its twenty-first success in a window is answered as the handler
+/// answers, and only keeps its place (the review's F1, in place of T-B5).
 /// </summary>
 public sealed class SignInAllowanceLoginTests : IDisposable
 {
@@ -37,7 +38,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
     #region T-B3: the marker
 
     [Fact]
-    public async Task RightPassword_MarksTheSuccess_AfterAskingTheAccountsWindow()
+    public async Task RightPassword_MarksTheSuccess_NamingTheAccount()
     {
         var user = _fx.Given(UserStatus.Active, 0, null);
         _fx.PasswordIs(true);
@@ -46,7 +47,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
 
         result.IsError.Should().BeFalse();
         _fx.SignInAllowance.SecretsAccepted.Should().Be(1);
-        _fx.SignInAllowance.AccountsAsked.Should().Equal(user.Id);
+        _fx.SignInAllowance.AccountsNamed.Should().Equal(user.Id);
     }
 
     [Fact]
@@ -85,7 +86,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
 
         result.FirstError.Code.Should().Be(UserErrors.InvalidCredentials.Code);
         _fx.SignInAllowance.SecretsAccepted.Should().Be(0, "an account that does not exist is a failure");
-        _fx.SignInAllowance.AccountsAsked.Should().BeEmpty("no window is asked for an account that does not exist");
+        _fx.SignInAllowance.AccountsNamed.Should().BeEmpty("no window is touched for an account that does not exist");
     }
 
     [Fact]
@@ -104,28 +105,10 @@ public sealed class SignInAllowanceLoginTests : IDisposable
 
     #endregion
 
-    #region T-B5: the account's window, before the hash
+    #region The account's window: it decides the give-back, and refuses nobody
 
     [Fact]
-    public async Task AFullWindow_IsRefusedBeforeTheHash_RecordingNothing()
-    {
-        var user = _fx.Given(UserStatus.Active, 0, null);
-        _fx.PasswordIs(true);
-        _fx.SignInAllowance.FullAccounts.Add(user.Id);
-
-        var result = await _fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
-
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        _fx.VerifyPasswordChecked(Times.Never());
-        _fx.Recorded.Should().BeEmpty("the window's refusal is no failed password: nothing counts towards a lock");
-        _fx.Users.Verify(
-            r => r.RecordFailedLoginAsync(It.IsAny<Guid>(), It.IsAny<int?>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
-            Times.Never());
-        _fx.SignInAllowance.SecretsAccepted.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task TheTwentyFirstSuccessOfAnAccount_IsRefusedBeforeTheHasherIsCalled_AnotherAccountGoesOn()
+    public async Task TheTwentyFirstSuccessOfAnAccount_IsAnsweredAsItsHandlerAnswers_AndKeepsItsPlace_AnotherAccountGivesBack()
     {
         _fx.Given(UserStatus.Active, 0, null);
         _fx.PasswordIs(true);
@@ -134,15 +117,16 @@ public sealed class SignInAllowanceLoginTests : IDisposable
         {
             var request = Request();
             (await _fx.Handler(request).Handle(LoginLockFixture.Command(), CancellationToken.None)).IsError.Should().BeFalse();
-            request.Succeeded.Should().BeTrue();
+            request.GivesItsPlaceBack.Should().BeTrue();
         }
 
         var twentyFirst = Request();
-        var refused = await _fx.Handler(twentyFirst).Handle(LoginLockFixture.Command(), CancellationToken.None);
+        var answered = await _fx.Handler(twentyFirst).Handle(LoginLockFixture.Command(), CancellationToken.None);
 
-        refused.FirstError.Should().Be(UserErrors.AccountLockedUntil(null), "the placeholder the API answers with its 429");
-        twentyFirst.Refusal!.Limiter.Should().Be("login/account");
-        _fx.VerifyPasswordChecked(Times.Exactly(20));
+        answered.IsError.Should().BeFalse("no window refuses: the sign-in is answered as the handler answers it");
+        twentyFirst.Refusal.Should().BeNull();
+        twentyFirst.GivesItsPlaceBack.Should().BeFalse("past the window, the success keeps its place as one failure");
+        _fx.VerifyPasswordChecked(Times.Exactly(21));
 
         var other = TestHelpers.CreateUser(email: "other@example.com");
         _fx.Users.Setup(r => r.GetByEmailAsync("other@example.com", It.IsAny<CancellationToken>())).ReturnsAsync(other);
@@ -150,11 +134,12 @@ public sealed class SignInAllowanceLoginTests : IDisposable
         var otherRequest = Request();
         (await _fx.Handler(otherRequest).Handle(
                 new LoginCommand("other@example.com", "a password", "203.0.113.7", "agent"), CancellationToken.None))
-            .IsError.Should().BeFalse("another account's window is its own, from the same network too");
+            .IsError.Should().BeFalse();
+        otherRequest.GivesItsPlaceBack.Should().BeTrue("another account's window is its own, from the same network too");
     }
 
     [Fact]
-    public async Task AnUnknownAccount_IsNeverRefusedByAWindow()
+    public async Task AnUnknownAccount_NeverTouchesAWindow()
     {
         _fx.Users.Setup(r => r.GetByEmailAsync(LoginLockFixture.Email, It.IsAny<CancellationToken>())).ReturnsAsync((User?)null);
 
@@ -163,6 +148,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
             var request = Request();
             (await _fx.Handler(request).Handle(LoginLockFixture.Command(), CancellationToken.None))
                 .FirstError.Code.Should().Be(UserErrors.InvalidCredentials.Code);
+            request.Succeeded.Should().BeFalse();
             request.Refusal.Should().BeNull();
         }
     }
@@ -184,7 +170,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
     }
 
     [Fact]
-    public async Task PendingDeletion_RightPassword_MarksTheSuccess_AfterAskingTheAccountsWindow()
+    public async Task PendingDeletion_RightPassword_MarksTheSuccess_NamingTheAccount()
     {
         var deleted = GivenPendingDeletion();
         _fx.PasswordIs(true);
@@ -193,7 +179,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
 
         result.FirstError.Code.Should().Be("User.AccountPendingDeletion");
         _fx.SignInAllowance.SecretsAccepted.Should().Be(1);
-        _fx.SignInAllowance.AccountsAsked.Should().Equal(deleted.Id);
+        _fx.SignInAllowance.AccountsNamed.Should().Equal(deleted.Id);
     }
 
     [Fact]
@@ -205,19 +191,6 @@ public sealed class SignInAllowanceLoginTests : IDisposable
         await _fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
 
         _fx.SignInAllowance.SecretsAccepted.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task PendingDeletion_AFullWindow_IsRefusedBeforeTheHash()
-    {
-        var deleted = GivenPendingDeletion();
-        _fx.PasswordIs(true);
-        _fx.SignInAllowance.FullAccounts.Add(deleted.Id);
-
-        var result = await _fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
-
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        _fx.VerifyPasswordChecked(Times.Never());
     }
 
     #endregion

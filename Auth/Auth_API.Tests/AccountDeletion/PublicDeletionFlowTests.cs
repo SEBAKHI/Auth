@@ -267,7 +267,7 @@ public class PublicDeletionFlowTests
     #region OI-326 B1: the sign-in allowance
 
     [Fact]
-    public async Task Confirm_ARightCode_MarksTheSuccess_WithoutAnAccountWindow()
+    public async Task Confirm_ARightCode_MarksTheSuccess_NamingItsAccount()
     {
         var user = TestHelpers.CreateUser(email: "a@b.com");
         var verification = AccountDeletionVerification.Create(user.Id, "a@b.com", "otp-hash");
@@ -282,7 +282,7 @@ public class PublicDeletionFlowTests
         await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
 
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsAsked.Should().BeEmpty("it signs nobody in");
+        _signInAllowance.AccountsNamed.Should().Equal(user.Id);
     }
 
     [Fact]

@@ -366,7 +366,7 @@ public class VerifyPasskeyAssertionCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         fixture.SignInAllowance.SecretsAccepted.Should().Be(1);
-        fixture.SignInAllowance.AccountsAsked.Should().Equal(fixture.Owner.Id);
+        fixture.SignInAllowance.AccountsNamed.Should().Equal(fixture.Owner.Id);
     }
 
     [Fact]
@@ -380,19 +380,6 @@ public class VerifyPasskeyAssertionCommandHandlerTests
         var result = await fixture.Verify().Handle(fixture.VerifyCommand(response), CancellationToken.None);
 
         result.IsError.Should().BeTrue();
-        fixture.SignInAllowance.SecretsAccepted.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task ItsOwnersWindowFull_IsRefusedBeforeTheSignatureIsChecked()
-    {
-        using var fixture = new PasskeySignInFixture();
-        fixture.SignInAllowance.FullAccounts.Add(fixture.Owner.Id);
-
-        var result = await fixture.SignInAsync(staySignedIn: false);
-
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        fixture.Passkeys.Verify(p => p.TryRecordAssertionAsync(It.IsAny<UserPasskey>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
         fixture.SignInAllowance.SecretsAccepted.Should().Be(0);
     }
 }

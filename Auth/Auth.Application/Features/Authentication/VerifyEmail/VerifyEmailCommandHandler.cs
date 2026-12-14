@@ -91,13 +91,6 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
                 // Do not reveal account existence on the anonymous email-keyed path.
                 return EmailVerificationErrors.InvalidOrExpiredOtp;
             }
-
-            // This path signs the account in: its own window of sign-ins (OI-326 B1), before an
-            // attempt is reserved or the code checked.
-            if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
-            {
-                return windowFull;
-            }
         }
 
         // Already verified. On the admin path that is a real answer. On the
@@ -164,8 +157,8 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
         }
 
         // The code is right: the attempt gives its place in the sign-in allowance back, whatever
-        // comes next (OI-326 B1, E4).
-        _signInAllowance.SecretAccepted();
+        // comes next (OI-326 B1, E4), naming the account.
+        _signInAllowance.SecretAccepted(user.Id);
 
         // OTP is valid - consume the token, then confirm the email. Two correct
         // codes arriving together both reach this line, and only the one that

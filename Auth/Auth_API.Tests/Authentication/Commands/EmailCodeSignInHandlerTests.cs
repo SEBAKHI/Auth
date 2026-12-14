@@ -723,7 +723,7 @@ public class EmailCodeSignInHandlerTests
         public Task<ErrorOr<LoginResponse>> RecoverAsync(string? twoFactorCode = null) =>
             new RecoverAccountWithEmailCodeCommandHandler(
                 CodeCheck(), Accounts(), PendingRepository, new EmailCodeFullProofRule(Claims.Object), Challenges.Object,
-                PasskeyRule, Recoverer(), SignInAllowance)
+                PasskeyRule, Recoverer())
                 .Handle(new RecoverAccountWithEmailCodeCommand(Handle, Code, twoFactorCode, false, "203.0.113.7", "TestAgent/1.0", "device"),
                     CancellationToken.None);
 
@@ -880,7 +880,7 @@ public class EmailCodeSignInHandlerTests
 
         result.IsError.Should().BeFalse();
         scenario.SignInAllowance.SecretsAccepted.Should().Be(1);
-        scenario.SignInAllowance.AccountsAsked.Should().Equal(user.Id);
+        scenario.SignInAllowance.AccountsNamed.Should().Equal(user.Id);
     }
 
     [Fact]
@@ -892,21 +892,7 @@ public class EmailCodeSignInHandlerTests
 
         result.IsError.Should().BeTrue();
         scenario.SignInAllowance.SecretsAccepted.Should().Be(0);
-        scenario.SignInAllowance.AccountsAsked.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task SignIn_AccountWindowFull_IsRefused_AndTheCodeIsNotSpent()
-    {
-        var user = TestHelpers.CreateUser(email: Address, passwordHash: null);
-        var scenario = new Scenario().WithAccount(user);
-        scenario.SignInAllowance.FullAccounts.Add(user.Id);
-
-        var result = await scenario.SignInAsync();
-
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        scenario.Consumed.Should().Be(0, "refused before the code is spent, so it still signs in later");
-        scenario.SignInAllowance.SecretsAccepted.Should().Be(1, "the code was right; the refusal after it still keeps the place (SignInAttemptContextTests)");
+        scenario.SignInAllowance.AccountsNamed.Should().BeEmpty();
     }
 
     [Fact]
@@ -919,22 +905,7 @@ public class EmailCodeSignInHandlerTests
 
         result.IsError.Should().BeFalse();
         scenario.SignInAllowance.SecretsAccepted.Should().Be(1);
-        scenario.SignInAllowance.AccountsAsked.Should().Equal(user.Id);
-    }
-
-    [Fact]
-    public async Task Recover_AccountWindowFull_IsRefused_AndNothingIsSpent()
-    {
-        var user = TestHelpers.CreateUser(email: Address, isDeleted: true, passwordHash: null);
-        var scenario = new Scenario().WithAccountWaitingForDeletion(user);
-        scenario.SignInAllowance.FullAccounts.Add(user.Id);
-
-        var result = await scenario.RecoverAsync();
-
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        scenario.Consumed.Should().Be(0);
-        scenario.Users.Verify(u => u.RestoreAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        scenario.SignInAllowance.SecretsAccepted.Should().Be(0, "refused before the recovery proved its secrets");
+        scenario.SignInAllowance.AccountsNamed.Should().Equal(user.Id);
     }
 
     [Fact]

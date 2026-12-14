@@ -17,13 +17,15 @@ namespace Auth.Application.Interfaces;
 /// for every address).
 /// </para>
 /// <para>
-/// An attempt that proves an account's secret also counts on that account's own window, at the
-/// sign-in allowance's numbers (<see cref="AccountRefusal"/>), so one right password cannot turn
-/// the place it gives back into unbounded password hashing from one network.
+/// A success that names the account its secret proved gives its place back only while that
+/// account's own window, at the sign-in allowance's numbers, has room; past that, it keeps its
+/// place as one failure. So one right password cannot turn the place it gives back into unbounded
+/// password hashing from one network. The window refuses nobody: neither a stranger holding one
+/// factor nor anyone else can shut an account's owner out of any entry with it.
 /// </para>
 /// <para>
-/// Outside such a surface (a signed-in person proving themself again) both are harmless: there is
-/// no place to give back, and the account's window is still asked.
+/// Outside such a surface (a signed-in person proving themself again) the mark is harmless: there
+/// is no place to give back, and nothing is taken from the account's window.
 /// </para>
 /// </remarks>
 public interface ISignInAllowance
@@ -31,22 +33,13 @@ public interface ISignInAllowance
     /// <summary>
     /// The success marker: the secret this request checks was right, whatever the attempt does
     /// next (a second factor, a confirmation, the account's state). The request's place goes back
-    /// when it ends; and when <see cref="AccountRefusal"/> named an account, the success counts on
-    /// that account's window.
+    /// when it ends, unless the account it names has had its window's worth of successes.
     /// </summary>
-    void SecretAccepted();
-
-    /// <summary>
-    /// Asks, without spending anything, whether the account <paramref name="accountId"/> may have
-    /// another sign-in in its window, and names it as the account this attempt counts on.
-    /// </summary>
-    /// <returns>
-    /// Null when it may. Otherwise the error to return at once, before anything else is checked or
-    /// written; the API answers the request with its rate limiter's own refusal. A window fills only
-    /// with successes, which need the secret, so the answer tells nothing about an account to
-    /// someone who does not hold it.
-    /// </returns>
-    Error? AccountRefusal(Guid accountId);
+    /// <param name="provedAccount">
+    /// The account the secret proved, where the endpoint knows one; null where it knows none. A
+    /// request takes one success from that account's window, once, at its first mark that names it.
+    /// </param>
+    void SecretAccepted(Guid? provedAccount);
 }
 
 /// <summary>

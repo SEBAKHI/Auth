@@ -93,13 +93,6 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
             return TwoFactorErrors.ChallengeInvalid;
         }
 
-        // The account's own window of sign-ins (OI-326 B1), before any attempt is reserved or
-        // any code checked.
-        if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
-        {
-            return windowFull;
-        }
-
         // Account state may have changed within the challenge window.
         var statusCheck = AuthenticationHelper.CheckAccountStatus(user);
         if (statusCheck.IsError)
@@ -209,8 +202,8 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
         }
 
         // The code is spent and the factor settled: the attempt gives its place in the sign-in
-        // allowance back, whatever comes next (OI-326 B1, E4).
-        _signInAllowance.SecretAccepted();
+        // allowance back, whatever comes next (OI-326 B1, E4), naming the account.
+        _signInAllowance.SecretAccepted(user.Id);
 
         // D-S20-4 (ii-s): an administrator whose only usable second factor is a passkey
         // signs in with the passkey alone — a challenge opened before the account became one,

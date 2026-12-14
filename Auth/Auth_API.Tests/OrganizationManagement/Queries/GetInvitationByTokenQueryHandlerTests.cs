@@ -223,7 +223,7 @@ public class GetInvitationByTokenQueryHandlerTests
         (await _handler.Handle(new GetInvitationByTokenQuery(Token), CancellationToken.None)).IsError.Should().BeFalse();
 
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsAsked.Should().BeEmpty("a preview signs nobody in");
+        _signInAllowance.AccountsNamed.Should().BeEmpty("a preview signs nobody in");
     }
 
     [Fact]

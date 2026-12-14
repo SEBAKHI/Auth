@@ -36,8 +36,7 @@ public class RecoverAccountExternalNonceTests
         _requests.Object,
         // Never reached: the refusal comes first.
         recoverer: null!,
-        TestHelpers.CreateExternalNonceGuard(logger: _guardLog),
-        new SignInAllowanceSpy());
+        TestHelpers.CreateExternalNonceGuard(logger: _guardLog));
 
     [Theory]
     [InlineData("victims-nonce", null, "MissingCookie")]

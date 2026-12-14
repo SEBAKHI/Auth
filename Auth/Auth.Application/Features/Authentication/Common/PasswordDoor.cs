@@ -121,14 +121,6 @@ public sealed class PasswordDoor
             user = repaired;
         }
 
-        // The account's own window of sign-ins (OI-326 B1), asked before anything below reads,
-        // writes or hashes: a right password no longer spends its network's allowance, so this is
-        // what bounds the hashes one known password can cause. Nothing is recorded for it.
-        if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
-        {
-            return windowFull;
-        }
-
         // Check account status
         var statusCheck = AuthenticationHelper.CheckAccountStatus(user);
         if (statusCheck.IsError)
@@ -212,8 +204,8 @@ public sealed class PasswordDoor
         }
 
         // The password is accepted: the attempt gives its place in the sign-in allowance back,
-        // whatever the caller does next (OI-326 B1, E4).
-        _signInAllowance.SecretAccepted();
+        // whatever the caller does next (OI-326 B1, E4), while the account's own window has room.
+        _signInAllowance.SecretAccepted(user.Id);
 
         return new PasswordAccepted(user, verifiedHash);
     }

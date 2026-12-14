@@ -34,23 +34,10 @@ public static class BearerTokenRejection
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class SameAnswerAsBlacklistAttribute : Attribute, IResourceFilter
 {
-    private static readonly string[] VersionReportHeaders = ["api-supported-versions", "api-deprecated-versions"];
-
     public void OnResourceExecuting(ResourceExecutingContext context)
     {
         var response = context.HttpContext.Response;
-        response.OnStarting(() =>
-        {
-            if (response.StatusCode == StatusCodes.Status401Unauthorized)
-            {
-                foreach (var header in VersionReportHeaders)
-                {
-                    response.Headers.Remove(header);
-                }
-            }
-
-            return Task.CompletedTask;
-        });
+        ApiVersionReportHeaders.RemoveWhenStarting(response, () => response.StatusCode == StatusCodes.Status401Unauthorized);
     }
 
     public void OnResourceExecuted(ResourceExecutedContext context)

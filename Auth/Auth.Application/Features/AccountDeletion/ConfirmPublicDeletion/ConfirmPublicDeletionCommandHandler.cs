@@ -48,8 +48,8 @@ public class ConfirmPublicDeletionCommandHandler
         }
 
         // The code is right: the attempt gives its place in the sign-in allowance back, whatever
-        // comes next (OI-326 B1, E4). No account window: this signs nobody in.
-        _signInAllowance.SecretAccepted();
+        // comes next (OI-326 B1, E4), naming the account the code belongs to.
+        _signInAllowance.SecretAccepted(otpResult.Value.UserId);
 
         var userId = otpResult.Value.UserId;
         var user = userId.HasValue

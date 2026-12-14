@@ -182,14 +182,20 @@ public class RateLimitVisibilityGuardTests
 
     /// <summary>
     /// The API's rejection handler: the shared writer its <c>OnRejected</c> names, which the
-    /// sign-in allowance's refusals answer through too (OI-326 B1). Its Program.cs must name it.
+    /// sign-in allowance's refusals answer through too (OI-326 B1). Its Program.cs must name it, and
+    /// its <c>OnRejected</c> must answer through <c>Answer</c>: the checks that read the whole file
+    /// would otherwise pass on <c>Answer</c> alone.
     /// </summary>
     private static string ApiRejectionHandler()
     {
         ReadSource("Auth_API", "Program.cs").Should().Contain("options.OnRejected = RateLimitRefusal.OnRejected;",
             "the API's limiter refuses through the one writer every refusal of this host uses");
 
-        return ReadSource("Auth_API", "Common", "RateLimiting", "RateLimitRefusal.cs");
+        var writer = ReadSource("Auth_API", "Common", "RateLimiting", "RateLimitRefusal.cs");
+        Between(writer, "public static ValueTask OnRejected(", "public static void Answer(").Should().Contain("Answer(",
+            "the limiter's own rejection handler answers through the shared writer, not beside it");
+
+        return writer;
     }
 
     /// <summary>

@@ -659,7 +659,7 @@ public class VerifyEmailCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsAsked.Should().Equal(user.Id);
+        _signInAllowance.AccountsNamed.Should().Equal(user.Id);
     }
 
     [Fact]
@@ -674,20 +674,7 @@ public class VerifyEmailCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_ByEmail_AccountWindowFull_IsRefusedBeforeAnAttemptIsReserved()
-    {
-        var (user, token) = ArrangeByEmail(codeIsRight: true);
-        _signInAllowance.FullAccounts.Add(user.Id);
-
-        var result = await _handler.Handle(new VerifyEmailCommand(null, "123456", user.Email, "127.0.0.1", "agent"), CancellationToken.None);
-
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        _tokenRepositoryMock.Verify(r => r.TryReserveAttemptAsync(token.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
-        _otpHasherMock.Verify(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Handle_ValidOtpByUserId_MarksTheSuccess_WithoutAskingAWindow_ForItSignsNobodyIn()
+    public async Task Handle_ValidOtpByUserId_MarksTheSuccess_NamingTheAccount()
     {
         var (user, _) = ArrangeByEmail(codeIsRight: true);
 
@@ -695,7 +682,7 @@ public class VerifyEmailCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsAsked.Should().BeEmpty();
+        _signInAllowance.AccountsNamed.Should().Equal(user.Id);
     }
 
     #endregion

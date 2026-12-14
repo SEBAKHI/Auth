@@ -42,7 +42,6 @@ public class RecoverAccountCommandHandler
     private readonly IPasswordHasher _passwordHasher;
     private readonly ILoginAttemptRepository _loginAttemptRepository;
     private readonly AccountDeletionRecoverer _recoverer;
-    private readonly ISignInAllowance _signInAllowance;
     private readonly PasswordSettings _passwordSettings;
     private readonly ILogger<RecoverAccountCommandHandler> _logger;
 
@@ -52,11 +51,9 @@ public class RecoverAccountCommandHandler
         IPasswordHasher passwordHasher,
         ILoginAttemptRepository loginAttemptRepository,
         AccountDeletionRecoverer recoverer,
-        ISignInAllowance signInAllowance,
         IOptionsSnapshot<PasswordSettings> passwordSettings,
         ILogger<RecoverAccountCommandHandler> logger)
     {
-        _signInAllowance = signInAllowance;
         _userRepository = userRepository;
         _requestRepository = requestRepository;
         _passwordHasher = passwordHasher;
@@ -123,12 +120,6 @@ public class RecoverAccountCommandHandler
         {
             await RecordFailureAsync(user, request, LoginFailureReasons.SourceLocked, cancellationToken);
             return UserErrors.InvalidCredentials;
-        }
-
-        // The account's own window of sign-ins (OI-326 B1), before the hash, as at the sign-in.
-        if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
-        {
-            return windowFull;
         }
 
         if (!_passwordHasher.VerifyPassword(request.Password, user.PasswordHash))

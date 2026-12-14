@@ -1051,7 +1051,7 @@ public class VerifyTwoFactorLoginCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         _signInAllowance.SecretsAccepted.Should().Be(1, "the code is spent and the factor settled");
-        _signInAllowance.AccountsAsked.Should().Equal(userId);
+        _signInAllowance.AccountsNamed.Should().Equal(userId);
     }
 
     [Fact]
@@ -1064,22 +1064,6 @@ public class VerifyTwoFactorLoginCommandHandlerTests
 
         result.IsError.Should().BeTrue();
         _signInAllowance.SecretsAccepted.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Handle_AccountWindowFull_IsRefusedBeforeAnyAttemptIsReservedOrCodeChecked()
-    {
-        var userId = Guid.NewGuid();
-        SetupHappyPath(userId, out _, out _);
-        _signInAllowance.FullAccounts.Add(userId);
-
-        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
-
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        _stateStoreMock.Verify(s => s.TryReserveAttemptAsync(It.IsAny<Guid>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()), Times.Never);
-        _challengeRepositoryMock.Verify(
-            r => r.TryReserveAttemptAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
-        _totpServiceMock.Verify(s => s.ValidateCode(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     #endregion

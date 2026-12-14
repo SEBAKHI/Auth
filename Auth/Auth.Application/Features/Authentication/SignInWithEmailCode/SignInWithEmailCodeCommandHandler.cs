@@ -97,32 +97,27 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
             return checkedRow.Errors;
         }
 
-        // The code matched: the attempt gives its place in the sign-in allowance back, whatever
-        // comes next (OI-326 B1, E4).
-        _signInAllowance.SecretAccepted();
-
         var row = checkedRow.Value;
 
         // 2. The account the address belongs to. The mailbox's holder has proven
         // themself, so the answer may say what the address is.
+        // From here the code has matched: every answer gives the attempt's place in the sign-in
+        // allowance back, whatever comes next (OI-326 B1, E4), naming the account where there is one.
         var account = await _accounts.ResolveAsync(row.Email.Value, cancellationToken);
         if (account.IsError)
         {
+            _signInAllowance.SecretAccepted(provedAccount: null);
             return account.Errors;
         }
 
         if (account.Value.Next.Step != EmailCodeSteps.SignIn)
         {
+            _signInAllowance.SecretAccepted(account.Value.User?.Id);
             return new LoginResponse { NextStep = account.Value.Next };
         }
 
         var user = account.Value.User!;
-
-        // The account's own window of sign-ins (OI-326 B1), before the code is spent.
-        if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
-        {
-            return windowFull;
-        }
+        _signInAllowance.SecretAccepted(user.Id);
 
         // 3. The lock and the status, as they are after a repair: a concurrent failure
         // may have locked the row again in between.

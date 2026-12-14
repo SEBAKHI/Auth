@@ -26,7 +26,6 @@ public class RecoverAccountExternalCommandHandler
     private readonly IAccountDeletionRequestRepository _requestRepository;
     private readonly AccountDeletionRecoverer _recoverer;
     private readonly ExternalNonceGuard _nonceGuard;
-    private readonly ISignInAllowance _signInAllowance;
 
     public RecoverAccountExternalCommandHandler(
         IExternalAuthProviderFactory providerFactory,
@@ -34,8 +33,7 @@ public class RecoverAccountExternalCommandHandler
         IUserRepository userRepository,
         IAccountDeletionRequestRepository requestRepository,
         AccountDeletionRecoverer recoverer,
-        ExternalNonceGuard nonceGuard,
-        ISignInAllowance signInAllowance)
+        ExternalNonceGuard nonceGuard)
     {
         _providerFactory = providerFactory;
         _externalLoginRepository = externalLoginRepository;
@@ -43,7 +41,6 @@ public class RecoverAccountExternalCommandHandler
         _requestRepository = requestRepository;
         _recoverer = recoverer;
         _nonceGuard = nonceGuard;
-        _signInAllowance = signInAllowance;
     }
 
     public async Task<ErrorOr<LoginResponse>> Handle(
@@ -85,13 +82,6 @@ public class RecoverAccountExternalCommandHandler
         if (user is null || !user.IsDeleted)
         {
             return UserErrors.InvalidCredentials;
-        }
-
-        // The account's own window of sign-ins (OI-326 B1), before anything is spent. The recovery
-        // marks its success once the second factor, when one is asked, is proven too.
-        if (_signInAllowance.AccountRefusal(user.Id) is { } windowFull)
-        {
-            return windowFull;
         }
 
         // No lock refuses here. One raised by wrong passwords is admitted and left in

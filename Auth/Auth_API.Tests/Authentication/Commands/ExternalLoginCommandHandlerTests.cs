@@ -1518,7 +1518,7 @@ public class ExternalLoginCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_VerifiedToken_MarksTheSuccess_AfterAskingTheAccountsWindow()
+    public async Task Handle_SigningInToTheLinkedAccount_MarksNamingIt()
     {
         var (command, user) = ArrangeExistingExternalLogin();
 
@@ -1526,7 +1526,7 @@ public class ExternalLoginCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsAsked.Should().Equal(user.Id);
+        _signInAllowance.AccountsNamed.Should().Equal(user.Id);
     }
 
     [Fact]
@@ -1545,18 +1545,44 @@ public class ExternalLoginCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_AccountWindowFull_IsRefusedBeforeAnythingIsWritten()
+    public async Task Handle_AnAccountCreatedFromAProvidersToken_MarksNothing_SoItKeepsItsPlace()
     {
-        var (command, user) = ArrangeExistingExternalLogin();
-        _signInAllowance.FullAccounts.Add(user.Id);
+        var command = CreateCommand();
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateExternalUserInfo());
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(CreateLoginResponse());
 
         var result = await _handler.Handle(command, CancellationToken.None);
 
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        _externalLoginRepositoryMock.Verify(r => r.UpdateAsync(It.IsAny<UserExternalLogin>(), It.IsAny<CancellationToken>()), Times.Never);
-        _loginResponseBuilderMock.Verify(
-            b => b.BuildAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()),
-            Times.Never);
+        result.IsError.Should().BeFalse();
+        _userRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Once());
+        _signInAllowance.SecretsAccepted.Should().Be(0, "an account created here keeps its place: one attempt on its network, as before B1");
+    }
+
+    [Fact]
+    public async Task Handle_LinkingAnAccountThatAlreadyExisted_MarksNamingIt()
+    {
+        var command = CreateCommand();
+        var existing = TestHelpers.CreateUser(email: "external@test.com");
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateExternalUserInfo());
+        _userRepositoryMock.Setup(r => r.GetByEmailAsync("external@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(existing, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(CreateLoginResponse());
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _userRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never());
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.AccountsNamed.Should().Equal(existing.Id);
     }
 
     #endregion

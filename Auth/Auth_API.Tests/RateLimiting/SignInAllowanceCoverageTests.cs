@@ -1,5 +1,6 @@
 using System.Reflection;
 using Asp.Versioning;
+using Auth.Application.Features.AccountDeletion.Common;
 using Auth.Application.Features.AccountDeletion.ConfirmPublicDeletion;
 using Auth.Application.Features.AccountDeletion.PublicRequestDeletion;
 using Auth.Application.Features.AccountDeletion.RecoverAccount;
@@ -59,13 +60,13 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
         ["PasskeysController.VerifyAssertion"] = [typeof(PasskeyAssertionCeremony)],
         ["PasskeysController.RecoverWithAssertion"] = [typeof(PasskeyAssertionCeremony)],
         ["AuthController.SignInWithEmailCode"] = [typeof(SignInWithEmailCodeCommandHandler)],
-        ["AuthController.RecoverAccountWithEmailCode"] = [typeof(RecoverAccountWithEmailCodeCommandHandler)],
+        ["AuthController.RecoverAccountWithEmailCode"] = [typeof(AccountDeletionRecoverer)],
         ["AuthController.ExternalLogin"] = [typeof(ExternalLoginCommandHandler)],
-        ["AuthController.RecoverAccountExternal"] = [typeof(RecoverAccountExternalCommandHandler)],
+        ["AuthController.RecoverAccountExternal"] = [typeof(AccountDeletionRecoverer)],
         ["AuthController.VerifyEmail"] = [typeof(VerifyEmailCommandHandler)],
         ["AuthController.ConfirmPublicDeletion"] = [typeof(ConfirmPublicDeletionCommandHandler)],
         // Its recovery only; the request for an emailed code on the same endpoint mails, and never does.
-        ["AuthController.RecoverAccount"] = [typeof(RecoverAccountCommandHandler)],
+        ["AuthController.RecoverAccount"] = [typeof(AccountDeletionRecoverer)],
         ["InvitationsController.GetInvitationByToken"] = [typeof(GetInvitationByTokenQueryHandler)],
         ["InvitationsController.RegisterWithInvitation"] = [typeof(RegisterWithInvitationCommandHandler)],
         ["AuthController.GrantDelegationConsent"] = [typeof(GrantDelegationConsentCommandHandler)],

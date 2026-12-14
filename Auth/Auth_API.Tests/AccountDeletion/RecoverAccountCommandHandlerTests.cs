@@ -80,7 +80,6 @@ public class RecoverAccountCommandHandlerTests
             _passwordHasherMock.Object,
             _loginAttemptRepositoryMock.Object,
             _recoverer,
-            _signInAllowance,
             TestHelpers.CreateOptions(TestHelpers.CreatePasswordSettings()),
             new Mock<ILogger<RecoverAccountCommandHandler>>().Object);
     }
@@ -472,7 +471,7 @@ public class RecoverAccountCommandHandlerTests
             .ReturnsAsync(TestHelpers.CreateUserExternalLogin(userId: user.Id, provider: "google", providerUserId: "provider-user"));
         var external = new RecoverAccountExternalCommandHandler(
             providers.Object, links.Object, _userRepositoryMock.Object, _requestRepositoryMock.Object,
-            _recoverer, TestHelpers.CreateExternalNonceGuard(), _signInAllowance);
+            _recoverer, TestHelpers.CreateExternalNonceGuard());
 
         var result = await external.Handle(
             new RecoverAccountExternalCommand(
@@ -609,7 +608,7 @@ public class RecoverAccountCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsAsked.Should().Equal(user.Id);
+        _signInAllowance.AccountsNamed.Should().Equal(user.Id);
     }
 
     [Fact]
@@ -621,19 +620,6 @@ public class RecoverAccountCommandHandlerTests
 
         result.FirstError.Code.Should().Be(UserErrors.InvalidCredentials.Code);
         _signInAllowance.SecretsAccepted.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Handle_AccountWindowFull_IsRefusedBeforeTheHash()
-    {
-        var user = SetupPendingDeletionUser();
-        _signInAllowance.FullAccounts.Add(user.Id);
-
-        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
-
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        _passwordHasherMock.Verify(h => h.VerifyPassword(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-        VerifyNothingRecovered();
     }
 
     [Fact]
@@ -661,37 +647,6 @@ public class RecoverAccountCommandHandlerTests
 
         _passwordHasherMock.Verify(h => h.VerifyPassword("correct", It.IsAny<string>()), Times.Once, "the password was checked, and right");
         _signInAllowance.SecretsAccepted.Should().Be(0, "a request that mails keeps its place, right password or not");
-    }
-
-    [Fact]
-    public async Task External_AVerifiedToken_ItsAccountsWindowFull_IsRefusedBeforeTheRecovery_MarkingNothing()
-    {
-        var user = SetupPendingDeletionUser();
-        var provider = new Mock<IExternalAuthProvider>();
-        provider
-            .Setup(p => p.ValidateTokenAsync("id-token", TestHelpers.IssuedExternalNonce, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ExternalUserInfo("provider-user", "test@example.com", "Test", "User", "Test User", null, true));
-        var providers = new Mock<IExternalAuthProviderFactory>();
-        providers.Setup(p => p.GetProvider("google")).Returns(provider.Object);
-        var links = new Mock<IUserExternalLoginRepository>();
-        links
-            .Setup(r => r.GetByProviderAsync("google", "provider-user", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(TestHelpers.CreateUserExternalLogin(userId: user.Id, provider: "google", providerUserId: "provider-user"));
-        var external = new RecoverAccountExternalCommandHandler(
-            providers.Object, links.Object, _userRepositoryMock.Object, _requestRepositoryMock.Object,
-            _recoverer, TestHelpers.CreateExternalNonceGuard(), _signInAllowance);
-        _signInAllowance.FullAccounts.Add(user.Id);
-
-        var result = await external.Handle(
-            new RecoverAccountExternalCommand(
-                "google", "id-token", TestHelpers.IssuedExternalNonce, null, "203.0.113.7", "Agent/1.0",
-                NonceCookie: TestHelpers.IssuedExternalNonceCookie),
-            CancellationToken.None);
-
-        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
-        _signInAllowance.SecretsAccepted.Should().Be(0, "refused before the recovery proved its secrets");
-        _signInAllowance.AccountsAsked.Should().Equal(user.Id);
-        VerifyNothingRecovered();
     }
 
     #endregion
