@@ -46,7 +46,7 @@ rather than described.
 
     <!-- Package Identity -->
     <PackageId>AuthSystem.Sdk</PackageId>
-    <Version>2.3.1</Version>
+    <Version>2.3.2</Version>
     <Authors>AuthSystem Contributors</Authors>
     <Company>AuthSystem</Company>
     <Description>SDK for integrating external .NET applications with the AuthSystem. Provides JWT, API Key, and Webhook Key authentication handlers with permission-based authorization.</Description>
@@ -80,12 +80,18 @@ rather than described.
          referenced above, so an explicit PackageReference is redundant (NU1510).
          JwtBearer is not part of that framework, so it stays. -->
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.13" />
+    <!-- Transitive pin for GHSA-jhxf-6qff-p2jg: JwtBearer brings Microsoft.IdentityModel.Tokens, which requires only
+         Microsoft.Bcl.Cryptography >= 10.0.2. The pin also raises that floor in this package's own dependencies, so
+         an application that installs the SDK resolves the fixed version. On net10.0 the package only forwards to the
+         shared framework: an application is fixed by the .NET 10.0.16 runtime, not by this pin. Remove it when the
+         Microsoft.IdentityModel.Tokens that JwtBearer brings requires 10.0.16 or later. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
 </Project>
 ```
 
-**Package metadata that is present today.** `PackageId` is `AuthSystem.Sdk`, `Version` is `2.3.1`,
+**Package metadata that is present today.** `PackageId` is `AuthSystem.Sdk`, `Version` is `2.3.2`,
 `Authors` is `AuthSystem Contributors`, `Company` is `AuthSystem`, and there is a `Description`,
 `PackageTags`, and `RepositoryType`. The license is `MIT` (`PackageLicenseExpression`), and both
 `RepositoryUrl` and `PackageProjectUrl` point at `https://github.com/SEBAKHI/Auth`.
@@ -555,7 +561,7 @@ it from documentation.
 The version is one line in `Auth/Auth.Sdk/Auth.Sdk.csproj`:
 
 ```xml
-<Version>2.3.1</Version>
+<Version>2.3.2</Version>
 ```
 
 Changing that single value changes the package version, the assembly version, and the file version
@@ -638,6 +644,12 @@ with `ImportParameters` instead of `ImportFromPem`, so it works in an IIS applic
 the user profile. A SEC1 key is accepted as before. A public-key-only PEM is now a configuration error when
 the machine client is first used (2.3.0 accepted it and failed later, at signing); a PEM that holds more
 than one private key stays one.
+
+2.3.2 (2026-12, OI-328), no API change: the package depends on `Microsoft.Bcl.Cryptography` 10.0.16 or later.
+The identity-model packages that JwtBearer brings ask only for 10.0.2, the version that GHSA-jhxf-6qff-p2jg
+(CVE-2026-128145, a denial of service through crafted JSON or CBOR) flags, so an application that installs 2.3.2
+no longer resolves it. On net10.0 that package only forwards to the shared framework: whatever SDK version it
+uses, an application is protected only when it runs on the .NET 10.0.16 runtime or later.
 
 **Once published, the SDK follows Semantic Versioning 2.0.0 — "SemVer" for short.** The scheme is three
 numbers and an optional label:
