@@ -204,6 +204,71 @@ public sealed class RateLimitWideLayerTests : IDisposable
         admitted.IsAcquired.Should().BeTrue("the window opened again, and the /48 had room");
     }
 
+    /// <summary>
+    /// The cost the layered window documents: a /48 that has room when asked, but not for the
+    /// whole request, refuses it after the /64 granted it. The /64's permits are spent and the
+    /// /48's are not; the refusal still names its layer and says how long to wait.
+    /// </summary>
+    [Fact]
+    public void ASlash48WithRoomForLessThanTheRequest_RefusesIt_AfterItsSlash64GrantedIt()
+    {
+        // Ninety-nine of the /48's hundred permits: one is left.
+        for (var n = 0; n < 49; n++)
+        {
+            for (var i = 0; i < Permits; i++)
+            {
+                Admitted(InOneSlash48(n)).Should().BeTrue();
+            }
+        }
+
+        Admitted(InOneSlash48(49)).Should().BeTrue();
+
+        var address = InOneSlash48(50);
+        using (var refused = _limiter.AttemptAcquire(address, Permits))
+        {
+            refused.IsAcquired.Should().BeFalse("the /48 has one permit left, and the request asks for two");
+            RateLimitWideLayer.Refused(refused).Should().BeTrue();
+            refused.MetadataNames.Should().Contain(MetadataName.RetryAfter.Name);
+            refused.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter).Should().BeTrue();
+            retryAfter.Should().Be(TimeSpan.FromHours(1));
+        }
+
+        _limiter.GetStatistics(address)!.TotalSuccessfulLeases.Should().Be(1,
+            "the /64 granted the request before the /48 refused it");
+        Admitted(InOneSlash48(49)).Should().BeTrue("the /48's last permit was not spent");
+    }
+
+    /// <summary>
+    /// An admitted request holds a lease from each layer. Both windows name the wait they can
+    /// carry, so the pair names it once, and an admitted request carries none.
+    /// </summary>
+    [Fact]
+    public void AnAdmittedRequest_HoldsBothLayers_AndCarriesNoWait()
+    {
+        using var lease = _limiter.AttemptAcquire(InOneSlash48(7));
+
+        lease.IsAcquired.Should().BeTrue();
+        lease.MetadataNames.Should().Equal(MetadataName.RetryAfter.Name);
+        lease.TryGetMetadata(MetadataName.RetryAfter, out _).Should().BeFalse();
+        RateLimitWideLayer.Refused(lease).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The partitioned limiter that holds a layered window replenishes it, as it does the
+    /// framework's own windows: the window runs no timer of its own, and says so.
+    /// </summary>
+    [Fact]
+    public void TheLayeredWindow_IsReplenishedByItsHolder_EveryWindow()
+    {
+        var partition = RateLimitSubject.Address(RateLimitAddress.Parse("2001:db8:5:1::7")).FixedWindow("v0:", _wide, "policy",
+            () => new FixedWindowRateLimiterOptions { PermitLimit = Permits, Window = TimeSpan.FromHours(1), QueueLimit = 0 });
+        using var limiter = partition.Factory(partition.PartitionKey);
+
+        var window = limiter.Should().BeAssignableTo<ReplenishingRateLimiter>().Subject;
+        window.IsAutoReplenishing.Should().BeFalse("the holder replenishes it");
+        window.ReplenishmentPeriod.Should().Be(TimeSpan.FromHours(1));
+    }
+
     [Fact]
     public void EachScope_HasItsOwnSlash48Buckets()
     {
