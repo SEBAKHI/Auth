@@ -18,7 +18,8 @@ export function App() {
     <DirectionProvider>
       <AppVersionMonitor />
       <QueryClientProvider client={queryClient}>
-        <BrandingProvider>
+        {/* The console saves the branding and reads it back: always from the server (OI-325). */}
+        <BrandingProvider fresh>
           <AuthProvider>
             <ThemeSync />
             <TooltipProvider delayDuration={300}>

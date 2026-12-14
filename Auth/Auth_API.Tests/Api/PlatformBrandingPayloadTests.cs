@@ -25,10 +25,10 @@ namespace Auth_API.Tests.Api;
 /// <summary>
 /// OI-165: <c>GET /Platform/branding</c> is anonymous and tells the sign-in page
 /// whether to show "Stay signed in". It publishes that one boolean, never the
-/// administrator's mode (the page acts on nothing else), and stays uncached, so a
-/// console change reaches the next visitor; the server applies the setting to
-/// every sign-in whatever the page shows. Read off the real controller's
-/// response, as a browser receives it.
+/// administrator's mode (the page acts on nothing else); the server applies the
+/// setting to every sign-in whatever the page shows. OI-325: a browser may reuse
+/// the answer for a minute, so a console change reaches the next visitor within
+/// the minute. Read off the real controller's response, as a browser receives it.
 /// </summary>
 public class PlatformBrandingPayloadTests
 {
@@ -109,7 +109,11 @@ public class PlatformBrandingPayloadTests
         body.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(PublishedFields,
             "the mode itself is never published");
         body.GetProperty("platformName").GetString().Should().Be(PlatformSettings.DefaultPlatformName);
-        response.Headers.CacheControl.Should().BeNull("a console change must reach the next visitor");
+        // Parenthesized: a bare ?. would skip the assertion when the header is absent.
+        (response.Headers.CacheControl?.ToString()).Should().Be("public, max-age=60",
+            "OI-325: the same for every visitor, reused a minute, so a console change reaches the next visitor within the minute");
+        response.Headers.Vary.Should().Contain("Origin",
+            "read without an Origin, the copy a shared cache keeps must not reach a browser that sends one");
     }
 
     [Fact]

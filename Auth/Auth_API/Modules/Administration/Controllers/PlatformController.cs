@@ -49,8 +49,18 @@ public class PlatformController : ApiController
     {
         var result = await _sender.Send(new GetPlatformBrandingQuery(), cancellationToken);
 
+        // OI-325: identical for every caller, and read on every page that shows the sign-in
+        // pages or the account bar, so a browser may reuse it for a minute, like the password
+        // policy below: a console change reaches the next visitor within the minute. The
+        // sign-in switches it carries are hints for the page; the server enforces each one.
+        // The console's own read asks the server every time (BrandingProvider's fresh read).
+        // On the 200 only: a failure is not kept.
         return result.Match(
-            branding => Ok(branding),
+            branding =>
+            {
+                Response.AllowPublicReuseForAMinute();
+                return Ok(branding);
+            },
             errors => Problem(errors));
     }
 
@@ -101,7 +111,7 @@ public class PlatformController : ApiController
         // but only briefly: the policy is edited live from the console, and an
         // operator's change has to reach the next visitor within the minute,
         // not after a day of serving the old minimum.
-        Response.Headers.CacheControl = "public, max-age=60";
+        Response.AllowPublicReuseForAMinute();
 
         return result.Match(
             policy => Ok(policy),
@@ -128,7 +138,7 @@ public class PlatformController : ApiController
     {
         var result = await _sender.Send(new GetBotDefenseConfigQuery(), cancellationToken);
 
-        Response.Headers.CacheControl = "public, max-age=60";
+        Response.AllowPublicReuseForAMinute();
 
         return result.Match(
             config => Ok(config),

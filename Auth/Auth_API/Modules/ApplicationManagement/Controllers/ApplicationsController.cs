@@ -88,8 +88,17 @@ public class ApplicationsController : ApiController
         var query = new GetPublicBrandingQuery(clientId);
         var result = await _sender.Send(query, cancellationToken);
 
+        // OI-325: the same for every caller, and read by the application's sign-in pages and on
+        // every page that shows its account bar, so a browser may reuse it for a minute: an
+        // administrator's change reaches the next visitor within the minute. On the 200 only: a
+        // 404 is not kept, so an application switched on a moment ago shows at once, and a
+        // passing failure does not last a minute.
         return result.Match(
-            branding => Ok(branding),
+            branding =>
+            {
+                Response.AllowPublicReuseForAMinute();
+                return Ok(branding);
+            },
             errors => Problem(errors));
     }
 
