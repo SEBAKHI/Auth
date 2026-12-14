@@ -157,7 +157,11 @@ public class TokenEndpointBudgetTests
         return host;
     }
 
-    /// <summary>The partition Program.cs builds for both policies: settings version, then client address.</summary>
+    /// <summary>
+    /// A plain per-address partition standing in for both policies: these tests prove which budget
+    /// each endpoint spends, not the key. Program.cs keys on the parsed network (OI-326), pinned by
+    /// RateLimitSubjectGuardTests and proved by RateLimitAddressTests.
+    /// </summary>
     private static RateLimitPartition<string> PerAddress(HttpContext httpContext, int permitLimit) =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: $"v0:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",

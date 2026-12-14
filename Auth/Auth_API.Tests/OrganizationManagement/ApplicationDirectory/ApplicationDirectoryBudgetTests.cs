@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Auth.Application.SystemSettings;
 using Auth.Domain.Entities;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common.Authentication;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
@@ -58,11 +59,15 @@ public sealed class ApplicationDirectoryBudgetTests : IAsyncLifetime
                     services.AddAuthorization();
                     services.AddRateLimiter(options =>
                     {
+                        var wide = new RateLimitWideLayer();
+
                         // As Program.cs registers it.
                         options.AddPolicy("app-read", httpContext =>
                             ApplicationReadClassificationMiddleware.Partition(
                                 httpContext,
                                 1,
+                                wide,
+                                "app-read",
                                 perApplication: () => new FixedWindowBudget(PerApplication, 3600),
                                 perAddress: () => new FixedWindowBudget(PerAddress, 3600)));
                         options.OnRejected = (context, _) =>
@@ -141,6 +146,47 @@ public sealed class ApplicationDirectoryBudgetTests : IAsyncLifetime
         {
             (await CallAsync(TokenFor("shop"))).Should().Be(HttpStatusCode.OK);
         }
+    }
+
+    /// <summary>
+    /// OI-326 (F4): an application's budget at an IPv6 client counts on the client's /64, and the
+    /// /64s of one /48 share fifty times it.
+    /// </summary>
+    [Fact]
+    public async Task AnApplicationsSlash64s_ShareFiftyTimesItsBudget_PerSlash48()
+    {
+        var token = TokenFor("crm");
+        for (var n = 0; n < RateLimitWideLayer.Factor; n++)
+        {
+            for (var i = 0; i < PerApplication; i++)
+            {
+                (await CallAsync(token, $"2001:db8:9:{n:x}::1")).Should().Be(HttpStatusCode.OK);
+            }
+        }
+
+        (await CallAsync(token, $"2001:db8:9:{RateLimitWideLayer.Factor:x}::1")).Should().Be(HttpStatusCode.TooManyRequests,
+            "the fifty-first /64 has its own share, but its /48 holds fifty");
+        (await CallAsync(token, "2001:db8:a:1::1")).Should().Be(HttpStatusCode.OK, "another /48 has its own");
+    }
+
+    /// <summary>OI-326 (F4): without a token, the address's budget counts on the /64, and on its /48 at fifty times.</summary>
+    [Fact]
+    public async Task AnonymousReads_FromOneSlash48_ShareFiftyTimesTheAddressesBudget()
+    {
+        (await CallAsync(null, "2001:db8:b:1::1")).Should().NotBe(HttpStatusCode.TooManyRequests);
+        (await CallAsync(null, "2001:db8:b:1::2")).Should().NotBe(HttpStatusCode.TooManyRequests);
+        (await CallAsync(null, "2001:db8:b:1::3")).Should().Be(HttpStatusCode.TooManyRequests, "one /64, one address budget");
+
+        for (var n = 2; n < RateLimitWideLayer.Factor + 1; n++)
+        {
+            for (var i = 0; i < PerAddress; i++)
+            {
+                (await CallAsync(null, $"2001:db8:b:{n:x}::1")).Should().NotBe(HttpStatusCode.TooManyRequests);
+            }
+        }
+
+        (await CallAsync(null, $"2001:db8:b:{RateLimitWideLayer.Factor + 1:x}::1")).Should().Be(HttpStatusCode.TooManyRequests,
+            "fifty /64s spent the /48's fifty budgets");
     }
 
     [Fact]

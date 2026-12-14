@@ -1,0 +1,297 @@
+using System.Text.RegularExpressions;
+
+namespace Auth_API.Tests.Configuration;
+
+/// <summary>
+/// OI-326 PR A, source-level: how each limiter in both hosts chooses what a request counts on.
+/// The behaviour is proved in <see cref="RateLimiting.RateLimitSubjectEndpointTests"/>,
+/// <see cref="RateLimiting.RateLimitWideLayerTests"/> and the classification of the built
+/// endpoints in <see cref="RateLimiting.RateLimitSubjectMvcMetadataTests"/>; these pin that both
+/// Program.cs files are built that way.
+/// </summary>
+public sealed class RateLimitSubjectGuardTests
+{
+    /// <summary>The API's policies that count the signed-in person where an endpoint requires one.</summary>
+    private static readonly string[] CallerPolicyNames = RateLimiting.RateLimitSubjectMvcMetadataTests.CallerPolicies;
+
+    public static readonly TheoryData<string> CallerPolicies = new(CallerPolicyNames);
+
+    #region The API
+
+    [Theory]
+    [MemberData(nameof(CallerPolicies))]
+    public void EachCallerPolicy_CountsItsCaller_UnderItsOwnScope(string policy)
+    {
+        var body = PolicyBody(ApiProgram(), policy);
+
+        body.Should().MatchRegex(
+            $@"^options\.AddPolicy\(""{Regex.Escape(policy)}"", httpContext =>\s*Caller\(httpContext\)\.FixedWindow\(\$""v\{{settingsVersion\(\)\}}:"", wide, ""{Regex.Escape(policy)}"", \(\) => new FixedWindowRateLimiterOptions",
+            "the subject decides person or network, and the scope keeps each policy's /48 buckets its own");
+    }
+
+    [Fact]
+    public void TheApisCaller_IsTheSharedSubject_OnTheResolvedNetwork()
+    {
+        ApiProgram().Should().MatchRegex(
+            @"RateLimitSubject Caller\(HttpContext httpContext\) =>\s*RateLimitSubject\.Caller\(httpContext, RateLimitAddress\.Parse\(ClientIpResolver\.Resolve\(httpContext\)\)\);",
+            "the address is the resolver's, parsed; the person only where the endpoint requires one");
+    }
+
+    /// <summary>S3: no key is built from an address as it was written.</summary>
+    [Fact]
+    public void NoApiPolicy_KeysTheAddressAsWritten()
+    {
+        var limiter = ApiLimiterSection();
+
+        // The two process-wide concurrency ceilings (image-upload, public-surface) key on no address.
+        limiter.Should().NotContain("RateLimitPartition.GetFixedWindowLimiter(");
+        limiter.Should().NotContain("?? \"unknown\"");
+        Regex.Matches(limiter, @"ClientIpResolver\.Resolve\(httpContext\)").Count
+            .Should().Be(Regex.Matches(limiter, @"RateLimitAddress\.Parse\(ClientIpResolver\.Resolve\(httpContext\)\)").Count)
+            .And.BeGreaterThan(0, "every address read for a key is parsed first");
+    }
+
+    [Theory]
+    [InlineData("token", @"TokenRequestClass\.Of\(httpContext\)\.Partition\(\s*settingsVersion\(\),\s*RateLimitAddress\.Parse\(ClientIpResolver\.Resolve\(httpContext\)\),\s*wide,\s*""token"",")]
+    [InlineData("app-read", @"ApplicationReadClassificationMiddleware\.Partition\(\s*httpContext,\s*settingsVersion\(\),\s*wide,\s*""app-read"",")]
+    [InlineData("apikey-validate", @"ApplicationReadClassificationMiddleware\.Partition\(\s*httpContext,\s*settingsVersion\(\),\s*wide,\s*""apikey-validate"",")]
+    public void TheSelfClassifyingPolicies_KeepTheirLogic_OnTheNetwork_UnderTheirOwnScope(string policy, string call)
+    {
+        PolicyBody(ApiProgram(), policy).Should().MatchRegex(call);
+    }
+
+    /// <summary>
+    /// The classifiers keep their logic; the address part is the parsed network, with its /48
+    /// under the scope the policy passes (F4 for app-read and apikey-validate).
+    /// </summary>
+    [Fact]
+    public void TheSelfClassifyingPartitions_CountTheParsedNetwork_WithItsSlash48()
+    {
+        var tokenClass = ReadSource("Auth_API", "Common", "RateLimiting", "TokenRequestClass.cs");
+        tokenClass.Should().Contain("RateLimitSubject.Address(clientAddress).FixedWindow($\"v{settingsVersion}:\", wide, scope,");
+
+        var applicationRead = ReadSource("Auth_API", "Common", "Middleware", "ApplicationReadClassificationMiddleware.cs");
+        applicationRead.Should().Contain("RateLimitSubject.Address(RateLimitAddress.Parse(ClientIpResolver.Resolve(context)))");
+        applicationRead.Should().NotContain("ClientIpResolver.Resolve(context) ?? ");
+        applicationRead.Should().NotContain("RateLimitPartition.GetFixedWindowLimiter(", "both partitions are the network's, with its /48");
+        Regex.Matches(applicationRead, @"address\.FixedWindow\(\s*\$""v\{settingsVersion\}[^""]*"", wide, scope,").Count
+            .Should().Be(2, "the application's partition at an address and the address's own, each with its /48");
+
+        var botFallback = ReadSource("Auth_API", "Common", "RateLimiting", "BotFallbackLimiter.cs");
+        botFallback.Should().Contain("RateLimitSubject.Address(address).FixedWindow(");
+        botFallback.Should().Contain("_limiter.AttemptAcquire(RateLimitAddress.Parse(clientIp))");
+    }
+
+    /// <summary>F1: the token endpoint's failure allowance is charged on the parsed network.</summary>
+    [Fact]
+    public void TheTokenFailureAllowance_IsChargedOnTheParsedNetwork()
+    {
+        var middleware = ReadSource("Auth_API", "Common", "Middleware", "TokenClientClassificationMiddleware.cs");
+        middleware.Should().Contain("_failures.TryReserve(RateLimitAddress.Parse(ClientIpResolver.Resolve(context)))");
+        middleware.Should().NotContain("ClientIpResolver.Resolve(context) ?? ");
+
+        var budget = ReadSource("Auth_API", "Common", "RateLimiting", "TokenAssertionFailureBudget.cs");
+        budget.Should().Contain("public Reservation? TryReserve(RateLimitAddress clientAddress)");
+        budget.Should().Contain("RateLimitWideLayer.PermitsFor(");
+    }
+
+    /// <summary>
+    /// The person rule reads the schemes an <c>[Authorize]</c> attribute names. A named
+    /// authorization policy could name schemes of its own, so the API registers none, and no
+    /// attribute names a policy directly (F7); the permission policies the provider builds are
+    /// checked in <see cref="RateLimiting.RateLimitSubjectMvcMetadataTests"/>.
+    /// </summary>
+    [Fact]
+    public void TheApi_RegistersNoNamedAuthorizationPolicy()
+    {
+        ApiProgram().Should().Contain("builder.Services.AddAuthorization();");
+
+        var sources = ApiSources().Select(File.ReadAllText).ToList();
+        sources.Should().HaveCountGreaterThan(0);
+        sources.Should().NotContain(source => source.Contains("AddAuthorization(options", StringComparison.Ordinal)
+            || source.Contains("AddAuthorizationBuilder(", StringComparison.Ordinal)
+            || source.Contains("AddAuthenticationSchemes(", StringComparison.Ordinal)
+            || Regex.IsMatch(source, @"\[Authorize\([^\]]*Policy\s*="));
+    }
+
+    /// <summary>
+    /// The classification reads the endpoints <see cref="RateLimiting.RateLimitSubjectMvcMetadataTests"/>
+    /// builds: every controller's, and the health probes (F7). Program.cs maps nothing else, so no
+    /// endpoint can opt into a caller policy where the classification does not see it. The OpenAPI
+    /// document is mapped in Development only and carries no limiter.
+    /// </summary>
+    [Fact]
+    public void TheApi_MapsEndpointsOnlyWhereTheClassificationBuildsThem()
+    {
+        Regex.Matches(ApiProgram(), @"\bapp\.(?<call>Map\w*|UseEndpoints)\(")
+            .Select(match => match.Groups["call"].Value)
+            .Should().BeEquivalentTo(["MapOpenApi", "MapHealthProbes", "MapControllers"],
+                "an endpoint mapped elsewhere belongs in HealthProbeEndpoints or a mapper the classification test builds");
+    }
+
+    #endregion
+
+    #region The gateway
+
+    /// <summary>T-A6.</summary>
+    [Fact]
+    public void TheGatewaysClientId_IsTheNormalizedNetwork()
+    {
+        var program = GatewayProgram();
+
+        program.Should().MatchRegex(
+            @"static RateLimitAddress ClientId\(HttpContext context\) =>\s*RateLimitAddress\.From\(context\.Connection\.RemoteIpAddress\);",
+            "the socket's address, as an IPv4 address or an IPv6 /64, never as written");
+
+        var limiter = GatewayLimiterSection();
+        limiter.Should().NotContain("RemoteIpAddress?.ToString()", "an address as written would be a key of its own");
+        limiter.Should().NotContain("RemoteIpAddress}", "an address as written would be a key of its own");
+    }
+
+    /// <summary>T-A6: every bucket at the edge, the global one included, counts the network and its /48.</summary>
+    [Fact]
+    public void EveryGatewayBucket_CountsTheNetwork_AndItsSlash48_UnderItsOwnScope()
+    {
+        var limiter = GatewayLimiterSection();
+        limiter.Should().NotContain("RateLimitPartition.GetFixedWindowLimiter(");
+
+        var program = GatewayProgram();
+        var global = program[program.IndexOf("var globalLimiter = ", StringComparison.Ordinal)..program.IndexOf("options.GlobalLimiter = globalLimiter;", StringComparison.Ordinal)];
+        Buckets(global).Should().Equal("global");
+
+        var policies = Regex.Matches(program, @"options\.AddPolicy\(""(?<name>[^""]+)""").Select(match => match.Groups["name"].Value).ToList();
+        policies.Should().HaveCountGreaterThan(0);
+        foreach (var policy in policies)
+        {
+            Buckets(PolicyBody(program, policy)).Should().NotBeEmpty().And.OnlyContain(scope => scope == policy,
+                "the {0} policy's /48 buckets are its own", policy);
+        }
+
+        Buckets(PolicyBody(program, "token")).Should().HaveCount(2, "the plain and the assertion-bearing buckets, each layered");
+    }
+
+    #endregion
+
+    #region Both hosts
+
+    /// <summary>F8: each host's /48 layer is disposed when the host stops.</summary>
+    [Theory]
+    [InlineData("Auth_API")]
+    [InlineData("API_Gateway")]
+    public void EachHost_DisposesItsSlash48Layer(string project)
+    {
+        var program = ReadSource(project, "Program.cs");
+
+        program.Should().Contain("var rateLimitWideLayer = new RateLimitWideLayer();");
+        program.Should().Contain("app.Lifetime.ApplicationStopped.Register(rateLimitWideLayer.Dispose);");
+        program.Should().NotContain("var wide = new RateLimitWideLayer();", "the layer the policies use is the one the host disposes");
+    }
+
+    /// <summary>
+    /// F5: both hosts log the network a refusal counted on, the same string at each, and a refusal
+    /// by the /48 layer names that layer.
+    /// </summary>
+    [Fact]
+    public void BothRejectionLogs_NameTheNetwork_AndTheLayer()
+    {
+        var api = ApiProgram();
+        api.Should().Contain("RateLimitAddress.Parse(ClientIpResolver.Resolve(context.HttpContext)).Network");
+        api.Should().Contain("RateLimitWideLayer.Refused(context.Lease)");
+
+        var gateway = GatewayProgram();
+        gateway.Should().Contain("ClientId(context.HttpContext).Network");
+        gateway.Should().Contain("RateLimitWideLayer.Refused(context.Lease)");
+    }
+
+    #endregion
+
+    #region T-A7: no window or queue moved
+
+    [Fact]
+    public void NoQueueChanged()
+    {
+        var gateway = GatewayProgram();
+        PolicyBody(gateway, "api").Should().Contain("QueueLimit = 10");
+        foreach (var policy in new[] { "auth", "token", "register", "registration-followup", "app-read", "passkey-lookup", "admin" })
+        {
+            Regex.Matches(PolicyBody(gateway, policy), @"QueueLimit = (?<value>\w+)").Select(match => match.Groups["value"].Value)
+                .Should().NotBeEmpty().And.OnlyContain(value => value == "0", "the {0} policy queues nothing", policy);
+        }
+
+        var global = gateway[gateway.IndexOf("var globalLimiter = ", StringComparison.Ordinal)..gateway.IndexOf("options.GlobalLimiter = globalLimiter;", StringComparison.Ordinal)];
+        global.Should().Contain("QueueLimit = limits.GlobalQueueLimit").And.Contain("QueueProcessingOrder = QueueProcessingOrder.OldestFirst");
+
+        foreach (var policy in CallerPolicyNames)
+        {
+            PolicyBody(ApiProgram(), policy).Should().Contain("QueueLimit = 0");
+        }
+    }
+
+    #endregion
+
+    #region Helpers
+
+    /// <summary>The scopes of every bucket built in <paramref name="body"/>.</summary>
+    private static List<string> Buckets(string body) =>
+        Regex.Matches(body, @"RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*\$""v\{SettingsVersion\(context\)\}:(assertion:)?"",\s*wide,\s*""(?<scope>[^""]+)"",")
+            .Select(match => match.Groups["scope"].Value)
+            .ToList();
+
+    /// <summary>One policy's registration: from its AddPolicy to the next, or to the rejection handler.</summary>
+    private static string PolicyBody(string program, string policy)
+    {
+        var start = program.IndexOf($"options.AddPolicy(\"{policy}\"", StringComparison.Ordinal);
+        start.Should().BeGreaterThan(0, "the {0} policy must be registered", policy);
+        var ends = new[]
+        {
+            program.IndexOf("options.AddPolicy(", start + 1, StringComparison.Ordinal),
+            program.IndexOf("options.OnRejected", start + 1, StringComparison.Ordinal)
+        }.Where(index => index > 0);
+        return program[start..ends.Min()];
+    }
+
+    private static string ApiLimiterSection()
+    {
+        var program = ApiProgram();
+        var start = program.IndexOf("builder.Services.AddRateLimiter(", StringComparison.Ordinal);
+        return program[start..program.IndexOf("options.OnRejected", start, StringComparison.Ordinal)];
+    }
+
+    private static string GatewayLimiterSection()
+    {
+        var program = GatewayProgram();
+        var start = program.IndexOf("builder.Services.AddRateLimiter(", StringComparison.Ordinal);
+        return program[start..program.IndexOf("options.OnRejected", start, StringComparison.Ordinal)];
+    }
+
+    /// <summary>The API's own source files, generated ones left out.</summary>
+    private static IEnumerable<string> ApiSources()
+    {
+        var separator = Path.DirectorySeparatorChar;
+        return Directory.GetFiles(Path.Combine(SolutionDirectory(), "Auth_API"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{separator}obj{separator}", StringComparison.Ordinal)
+                && !file.Contains($"{separator}bin{separator}", StringComparison.Ordinal));
+    }
+
+    private static string ApiProgram() => ReadSource("Auth_API", "Program.cs");
+
+    private static string GatewayProgram() => ReadSource("API_Gateway", "Program.cs");
+
+    private static string ReadSource(params string[] relativeParts)
+        => File.ReadAllText(Path.Combine(SolutionDirectory(), Path.Combine(relativeParts))).Replace("\r\n", "\n");
+
+    private static string SolutionDirectory()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Auth.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        directory.Should().NotBeNull("the tests must run from inside the solution tree");
+        return directory!.FullName;
+    }
+
+    #endregion
+}

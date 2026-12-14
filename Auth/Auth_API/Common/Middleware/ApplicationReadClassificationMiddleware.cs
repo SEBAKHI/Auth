@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using Auth.Domain.Constants;
 using Auth.Shared.Http;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -101,19 +102,23 @@ public sealed class ApplicationReadClassificationMiddleware
 
     /// <summary>
     /// The partition this request counts in: its validated application's at its address, or its
-    /// address's. Keys carry the settings version, like every other policy's, so a saved limit
-    /// applies to fresh partitions.
+    /// address's. The address is the client's network (<see cref="RateLimitAddress"/>: an IPv6
+    /// address counts as its /64, and its /48 counts in <paramref name="wide"/> as well, OI-326).
+    /// Keys carry the settings version, like every other policy's, so a saved limit applies to
+    /// fresh partitions.
     /// </summary>
     public static RateLimitPartition<string> Partition(
         HttpContext context,
         int settingsVersion,
+        RateLimitWideLayer wide,
+        string scope,
         Func<FixedWindowBudget> perApplication,
         Func<FixedWindowBudget> perAddress)
     {
-        var address = ClientIpResolver.Resolve(context) ?? "unknown";
+        var address = RateLimitSubject.Address(RateLimitAddress.Parse(ClientIpResolver.Resolve(context)));
         return context.Items.TryGetValue(ItemKey, out var marked) && marked is ApplicationReadBudget budget
-            // "|", never ":": an address key is "v{version}:" followed by whatever address the
-            // resolver read, so no address can spell an application's key. The tag and the
+            // "|", never ":": an address key is "v{version}:" followed by a parsed network, so no
+            // address can spell an application's key. The tag and the
             // application code come before the address and cannot hold "|": the tags are this
             // file's constants; the userinfo scheme accepts only a code-shaped audience; and the
             // machine scheme checks no shape of its own, but only a token this issuer signed
@@ -121,9 +126,9 @@ public sealed class ApplicationReadClassificationMiddleware
             // code rule keeps free of "|". So no pair of application and address can spell
             // another pair's key, and a machine read ("mach") never shares a user read's ("app")
             // partition, nor a credential check ("mchk") either.
-            ? RateLimitPartition.GetFixedWindowLimiter(
-                $"v{settingsVersion}|{budget.Tag}|{budget.Application}|{address}", _ => perApplication().Options())
-            : RateLimitPartition.GetFixedWindowLimiter($"v{settingsVersion}:{address}", _ => perAddress().Options());
+            ? address.FixedWindow(
+                $"v{settingsVersion}|{budget.Tag}|{budget.Application}|", wide, scope, () => perApplication().Options())
+            : address.FixedWindow($"v{settingsVersion}:", wide, scope, () => perAddress().Options());
     }
 
     /// <summary>

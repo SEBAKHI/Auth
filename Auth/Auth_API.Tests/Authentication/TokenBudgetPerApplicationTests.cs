@@ -9,6 +9,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Infrastructure.Authentication;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
@@ -96,11 +97,15 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
                     services.AddSingleton(new TokenAssertionSightings(TimeProvider.System));
                     services.AddRateLimiter(options =>
                     {
+                        var wide = new RateLimitWideLayer();
+
                         // As Program.cs registers it.
                         options.AddPolicy("token", httpContext =>
                             TokenRequestClass.Of(httpContext).Partition(
                                 _settingsVersion,
-                                ClientIpResolver.Resolve(httpContext) ?? "unknown",
+                                RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+                                wide,
+                                "token",
                                 perAddress: () => new FixedWindowBudget(PerAddress, 3600),
                                 perApplication: () => new FixedWindowBudget(PerApplication, 3600)));
                         options.OnRejected = (context, _) =>

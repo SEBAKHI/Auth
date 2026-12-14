@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common.Authentication;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
@@ -54,11 +55,15 @@ public sealed class MachineDirectoryBudgetTests : IAsyncLifetime
                     services.AddAuthorization();
                     services.AddRateLimiter(options =>
                     {
+                        var wide = new RateLimitWideLayer();
+
                         // As Program.cs registers it: one policy for both doors.
                         options.AddPolicy("app-read", httpContext =>
                             ApplicationReadClassificationMiddleware.Partition(
                                 httpContext,
                                 1,
+                                wide,
+                                "app-read",
                                 perApplication: () => new FixedWindowBudget(PerApplication, 3600),
                                 perAddress: () => new FixedWindowBudget(PerAddress, 3600)));
                         options.OnRejected = (context, _) =>

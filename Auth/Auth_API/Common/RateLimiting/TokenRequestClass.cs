@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Auth.Shared.RateLimiting;
 
 namespace Auth_API.Common.RateLimiting;
 
@@ -39,7 +40,7 @@ public abstract class TokenRequestClass
 {
     private const string ItemKey = "Auth_API.TokenRequestClass";
 
-    /// <summary>Counted on its client address, as every token request was before OI-178.</summary>
+    /// <summary>Counted on its client's network, as every token request was on its address before OI-178.</summary>
     public static TokenRequestClass ByAddress { get; } = new Address();
 
     /// <summary>Refused at once, without verifying anything.</summary>
@@ -70,27 +71,31 @@ public abstract class TokenRequestClass
 
     /// <summary>
     /// The partition this request counts in. Keys carry the settings version, like every other
-    /// policy's, so a saved limit applies to fresh partitions.
+    /// policy's, so a saved limit applies to fresh partitions. A request counted on its address
+    /// counts on its network (OI-326): an IPv6 address as its /64, whose /48 counts in
+    /// <paramref name="wide"/> as well, under the policy's <paramref name="scope"/>.
     /// </summary>
     public abstract RateLimitPartition<string> Partition(
         int settingsVersion,
-        string clientAddress,
+        RateLimitAddress clientAddress,
+        RateLimitWideLayer wide,
+        string scope,
         Func<FixedWindowBudget> perAddress,
         Func<FixedWindowBudget> perApplication);
 
     private sealed class Address : TokenRequestClass
     {
         public override RateLimitPartition<string> Partition(
-            int settingsVersion, string clientAddress, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
-            RateLimitPartition.GetFixedWindowLimiter($"v{settingsVersion}:{clientAddress}", _ => perAddress().Options());
+            int settingsVersion, RateLimitAddress clientAddress, RateLimitWideLayer wide, string scope, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
+            RateLimitSubject.Address(clientAddress).FixedWindow($"v{settingsVersion}:", wide, scope, () => perAddress().Options());
     }
 
     private sealed class Application(Guid applicationId) : TokenRequestClass
     {
         public override RateLimitPartition<string> Partition(
-            int settingsVersion, string clientAddress, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
-            // "|", never ":": an address key is "v{version}:" followed by whatever address the
-            // resolver read, so no address can spell an application's key.
+            int settingsVersion, RateLimitAddress clientAddress, RateLimitWideLayer wide, string scope, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
+            // "|", never ":": an address key is "v{version}:" followed by a parsed network, so no
+            // address can spell an application's key.
             RateLimitPartition.GetFixedWindowLimiter($"v{settingsVersion}|app|{applicationId:N}", _ => perApplication().Options());
     }
 
@@ -100,7 +105,7 @@ public abstract class TokenRequestClass
         public const string Unpaired = "unpaired";
 
         public override RateLimitPartition<string> Partition(
-            int settingsVersion, string clientAddress, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
+            int settingsVersion, RateLimitAddress clientAddress, RateLimitWideLayer wide, string scope, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
             // The actor's own key with the target, or "unpaired", after it: no address spells it
             // ("|", never ":"), and a limiter compares whole keys, so none is the application's.
             RateLimitPartition.GetFixedWindowLimiter(
@@ -111,7 +116,7 @@ public abstract class TokenRequestClass
     private sealed class RefusedAtOnce : TokenRequestClass
     {
         public override RateLimitPartition<string> Partition(
-            int settingsVersion, string clientAddress, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
+            int settingsVersion, RateLimitAddress clientAddress, RateLimitWideLayer wide, string scope, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
             RateLimitPartition.Get("refused", _ => new RefusingLimiter());
     }
 

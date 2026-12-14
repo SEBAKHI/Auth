@@ -340,8 +340,9 @@ public static class SystemSettingsRegistry
                 new SettingFieldDefinition("RegistrationFollowupPermitLimit", SettingKind.Int, Min: 1, Max: 20000, DefaultValue: 400),
                 new SettingFieldDefinition("RegistrationFollowupWindowSeconds", SettingKind.Int, Min: 1, Max: 3600, DefaultValue: 60),
                 // Sending the code an account enters before it binds its first
-                // second factor. Hygiene per client address, sized like the login
-                // pair: what guards a mailbox from a flood is the per-account cap
+                // second factor. Hygiene per signed-in person (OI-326: every endpoint
+                // of the policy requires one), sized like the login pair: what
+                // guards a mailbox from a flood is the per-account cap
                 // (Email:MaxOtpRequestsPerWindow per Email:RateLimitWindowSeconds),
                 // which no number of addresses gets around.
                 new SettingFieldDefinition("TwoFactorEmailCodePermitLimit", SettingKind.Int, Min: 1, Max: 10000, DefaultValue: 20),

@@ -6,6 +6,7 @@ using Auth.Shared.Configuration;
 using Auth.Shared.Diagnostics;
 using Auth.Shared.Http;
 using Auth.Shared.Http.ErrorContract;
+using Auth.Shared.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.RateLimiting;
@@ -166,6 +167,10 @@ builder.Services.AddReverseProxy()
         });
     });
 
+// The /48 buckets of every limiter below (OI-326, Q5); each names its own. Disposed when the
+// host stops.
+var rateLimitWideLayer = new RateLimitWideLayer();
+
 // Rate Limiting
 builder.Services.AddRateLimiter(options =>
 {
@@ -210,8 +215,15 @@ builder.Services.AddRateLimiter(options =>
     // every client collapses into one bucket and nothing here will notice.
     // Handle that by enabling forwarded headers WITH KnownProxies pinned to
     // that hop — never unconditionally.
-    static string ClientId(HttpContext context) =>
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    //
+    // Counted on the client's network, never the address as written (OI-326,
+    // OI-149): an IPv4 client as it is, also when the socket states it in IPv6
+    // form; an IPv6 client as its /64, because one machine holds a whole /64 and
+    // could send each request from another of its addresses. Every bucket below
+    // also counts the /48 of an IPv6 client (RateLimitWideLayer). No person yet:
+    // this process does not verify tokens.
+    static RateLimitAddress ClientId(HttpContext context) =>
+        RateLimitAddress.From(context.Connection.RemoteIpAddress);
 
     // Asked only from the rejection handler, and only to name which allowance
     // refused. Guarded because it re-runs the partitioner — which resolves the
@@ -229,6 +241,8 @@ builder.Services.AddRateLimiter(options =>
             return false;
         }
     }
+
+    var wide = rateLimitWideLayer;
 
     // Global rate limit.
     //
@@ -249,9 +263,11 @@ builder.Services.AddRateLimiter(options =>
 
         var limits = Limits(context);
 
-        return RateLimitPartition.GetFixedWindowLimiter(
-            $"v{SettingsVersion(context)}:{ClientId(context)}",
-            _ => new FixedWindowRateLimiterOptions
+        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            $"v{SettingsVersion(context)}:",
+            wide,
+            "global",
+            () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limits.GlobalPermitLimit,
                 Window = TimeSpan.FromSeconds(limits.GlobalWindowSeconds),
@@ -267,9 +283,11 @@ builder.Services.AddRateLimiter(options =>
     {
         var limits = Limits(context);
 
-        return RateLimitPartition.GetFixedWindowLimiter(
-            $"v{SettingsVersion(context)}:{ClientId(context)}",
-            _ => new FixedWindowRateLimiterOptions
+        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            $"v{SettingsVersion(context)}:",
+            wide,
+            "auth",
+            () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limits.AuthPermitLimit,
                 Window = TimeSpan.FromSeconds(limits.AuthWindowSeconds),
@@ -299,9 +317,11 @@ builder.Services.AddRateLimiter(options =>
 
         if (!ClientAssertionPresenceMiddleware.IsMarked(context))
         {
-            return RateLimitPartition.GetFixedWindowLimiter(
-                $"v{SettingsVersion(context)}:{ClientId(context)}",
-                _ => new FixedWindowRateLimiterOptions
+            return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+                $"v{SettingsVersion(context)}:",
+                wide,
+                "token",
+                () => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = limits.TokenPermitLimit,
                     Window = TimeSpan.FromSeconds(limits.TokenWindowSeconds),
@@ -309,9 +329,11 @@ builder.Services.AddRateLimiter(options =>
                 });
         }
 
-        return RateLimitPartition.GetFixedWindowLimiter(
-            $"v{SettingsVersion(context)}:assertion:{ClientId(context)}",
-            _ => new FixedWindowRateLimiterOptions
+        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            $"v{SettingsVersion(context)}:assertion:",
+            wide,
+            "token",
+            () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limits.TokenAssertionPermitLimit,
                 Window = TimeSpan.FromSeconds(limits.TokenAssertionWindowSeconds),
@@ -329,9 +351,11 @@ builder.Services.AddRateLimiter(options =>
     {
         var limits = Limits(context);
 
-        return RateLimitPartition.GetFixedWindowLimiter(
-            $"v{SettingsVersion(context)}:{ClientId(context)}",
-            _ => new FixedWindowRateLimiterOptions
+        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            $"v{SettingsVersion(context)}:",
+            wide,
+            "register",
+            () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limits.RegisterPermitLimit,
                 Window = TimeSpan.FromSeconds(limits.RegisterWindowSeconds),
@@ -350,9 +374,11 @@ builder.Services.AddRateLimiter(options =>
     {
         var limits = Limits(context);
 
-        return RateLimitPartition.GetFixedWindowLimiter(
-            $"v{SettingsVersion(context)}:{ClientId(context)}",
-            _ => new FixedWindowRateLimiterOptions
+        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            $"v{SettingsVersion(context)}:",
+            wide,
+            "registration-followup",
+            () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limits.RegistrationFollowupPermitLimit,
                 Window = TimeSpan.FromSeconds(limits.RegistrationFollowupWindowSeconds),
@@ -364,9 +390,11 @@ builder.Services.AddRateLimiter(options =>
     {
         var limits = Limits(context);
 
-        return RateLimitPartition.GetFixedWindowLimiter(
-            $"v{SettingsVersion(context)}:{ClientId(context)}",
-            _ => new FixedWindowRateLimiterOptions
+        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            $"v{SettingsVersion(context)}:",
+            wide,
+            "api",
+            () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limits.ApiPermitLimit,
                 Window = TimeSpan.FromSeconds(limits.ApiWindowSeconds),
@@ -385,9 +413,11 @@ builder.Services.AddRateLimiter(options =>
     {
         var limits = Limits(context);
 
-        return RateLimitPartition.GetFixedWindowLimiter(
-            $"v{SettingsVersion(context)}:{ClientId(context)}",
-            _ => new FixedWindowRateLimiterOptions
+        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            $"v{SettingsVersion(context)}:",
+            wide,
+            "app-read",
+            () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limits.AppReadPermitLimit,
                 Window = TimeSpan.FromSeconds(limits.AppReadWindowSeconds),
@@ -406,9 +436,11 @@ builder.Services.AddRateLimiter(options =>
     {
         var limits = Limits(context);
 
-        return RateLimitPartition.GetFixedWindowLimiter(
-            $"v{SettingsVersion(context)}:{ClientId(context)}",
-            _ => new FixedWindowRateLimiterOptions
+        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            $"v{SettingsVersion(context)}:",
+            wide,
+            "passkey-lookup",
+            () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limits.PasskeyLookupPermitLimit,
                 Window = TimeSpan.FromSeconds(limits.PasskeyLookupWindowSeconds),
@@ -420,9 +452,11 @@ builder.Services.AddRateLimiter(options =>
     {
         var limits = Limits(context);
 
-        return RateLimitPartition.GetFixedWindowLimiter(
-            $"v{SettingsVersion(context)}:{ClientId(context)}",
-            _ => new FixedWindowRateLimiterOptions
+        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            $"v{SettingsVersion(context)}:",
+            wide,
+            "admin",
+            () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = limits.AdminPermitLimit,
                 Window = TimeSpan.FromSeconds(limits.AdminWindowSeconds),
@@ -454,13 +488,16 @@ builder.Services.AddRateLimiter(options =>
                 .GetRequiredService<ILoggerFactory>()
                 .CreateLogger("API_Gateway.RateLimiting"),
             context.HttpContext,
-            GlobalBucketIsEmpty(globalLimiter, context.HttpContext)
+            (GlobalBucketIsEmpty(globalLimiter, context.HttpContext)
                 ? "global"
                 : RateLimitRejectionLog.PolicyOf(context.HttpContext)
                     ?? context.HttpContext.GetEndpoint()?.Metadata
                         .GetMetadata<RouteModel>()?.Config.RateLimiterPolicy
-                    ?? "global",
-            ClientId(context.HttpContext),
+                    ?? "global")
+                // A refusal by a /48 bucket says so: a neighbour's traffic may have spent it (OI-326).
+                + (RateLimitWideLayer.Refused(context.Lease) ? "/48" : ""),
+            // The network, as the API logs it: one string finds a client in both hosts' lines.
+            ClientId(context.HttpContext).Network,
             retryAfter);
 
         // No body of its own (ADR 0001): the status-code pages write the problem with
@@ -538,6 +575,7 @@ builder.Services.AddCors();
 builder.Services.AddSingleton<ICorsPolicyProvider, DynamicCorsPolicyProvider>();
 
 var app = builder.Build();
+app.Lifetime.ApplicationStopped.Register(rateLimitWideLayer.Dispose);
 
 // Request logging
 app.UseSerilogRequestLogging(options =>

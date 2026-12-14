@@ -1,5 +1,6 @@
 using Auth.Application.Features.Authentication.ClassifyTokenClient;
 using Auth.Shared.Http;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common.RateLimiting;
 using MediatR;
 using Microsoft.Extensions.Primitives;
@@ -9,7 +10,7 @@ namespace Auth_API.Common.Middleware;
 
 /// <summary>
 /// Decides, before the rate limiter, which budget a token request counts in (OI-178): its
-/// application's, when the request carries a client assertion that verifies; its address's
+/// application's, when the request carries a client assertion that verifies; its network's
 /// otherwise. A token exchange never counts on its application's own budget (OI-293): on its
 /// pair's when its first <c>audience</c> names an application open to the verified actor,
 /// otherwise on the actor's one budget of exchanges nobody opened. Runs only on endpoints marked
@@ -28,7 +29,7 @@ namespace Auth_API.Common.Middleware;
 /// request). Each verified assertion counts on its application once
 /// (<see cref="TokenAssertionSightings"/>): a grant may refuse before spending it, and a captured
 /// copy must not be replayable onto the application's budget. A copy, like an assertion that does
-/// not verify, is charged to its address's <see cref="TokenAssertionFailureBudget"/>. A form that
+/// not verify, is charged to its network's <see cref="TokenAssertionFailureBudget"/>. A form that
 /// cannot be read is left to model binding, which answers it as before.
 /// </para>
 /// </remarks>
@@ -59,7 +60,7 @@ public sealed class TokenClientClassificationMiddleware
 
     /// <summary>
     /// Only the form the token action accepts (<c>[Consumes]</c>), with a declared length the edge
-    /// would read too. Anything else reaches the limiter unread, counted on its address, and is
+    /// would read too. Anything else reaches the limiter unread, counted on its network, and is
     /// answered after it as before: a multipart body is never parsed, nor a large or chunked one
     /// read, ahead of the limiter.
     /// </summary>
@@ -95,16 +96,16 @@ public sealed class TokenClientClassificationMiddleware
             return TokenRequestClass.ByAddress;
         }
 
-        var clientAddress = ClientIpResolver.Resolve(context) ?? "unknown";
-        using var reservation = _failures.TryReserve(clientAddress);
+        // Charged on the client's network (OI-326), never on the address as written.
+        using var reservation = _failures.TryReserve(RateLimitAddress.Parse(ClientIpResolver.Resolve(context)));
         if (reservation is null)
         {
             return TokenRequestClass.Refused;
         }
 
-        // Every outcome but a verified, first-seen assertion is charged on the address: one that
+        // Every outcome but a verified, first-seen assertion is charged on the network: one that
         // does not verify, a copy of one already counted (a retry carries a new assertion), and a
-        // verification that throws or is abandoned. Otherwise an address could have keys read and
+        // verification that throws or is abandoned. Otherwise a network could have keys read and
         // signatures checked without spending its allowance.
         var reachedApplication = false;
         try

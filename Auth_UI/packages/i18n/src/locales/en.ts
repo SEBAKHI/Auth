@@ -2849,14 +2849,14 @@ export const en = {
     rateLimiting: {
       title: "Rate limiting (API)",
       description:
-        "Per-client-IP request throttling. One layer of a layered defense: it slows automated abuse while account lockout stops password guessing. Changed limits apply to new client windows immediately.",
+        "Request throttling per client. A client is counted on its network: an IPv4 address, or an IPv6 /64, whose /48 also holds fifty times each limit; an action that requires a signed-in person counts on that person instead. One layer of a layered defense: it slows automated abuse while account lockout stops password guessing. Changed limits apply to new client windows immediately.",
       groups: {
         windows: "How often a client may call",
         concurrency: "How much work runs at once",
       },
       loginPermitLimit: "Authentication requests per window",
       loginPermitLimitHint:
-        "How many authentication requests one client IP may make before it is refused with 429. Wider than sign-in alone: external sign-in, forgot-password, email verification and resend, two-factor verification, invitation lookup and acceptance, account deletion and recovery, and secret-operation challenges. Creating an account and the OAuth token endpoint are counted separately, below. The first of two layers — this slows an attacker working across many accounts, while account lockout stops one working through many passwords on a single account.",
+        "How many authentication requests one client may make before it is refused with 429. A client is counted on its network: an IPv4 address, or an IPv6 /64, whose /48 also holds fifty times this number. An action taken while signed in (confirming it is you again, changing two-step verification or passkeys) counts on that person instead; an administrator's reset sent to someone else's address stays on the network. Wider than sign-in alone: external sign-in, forgot-password, email verification and resend, two-factor verification, invitation lookup and acceptance, account deletion and recovery, and secret-operation challenges. Creating an account and the OAuth token endpoint are counted separately, below. The first of two layers — this slows an attacker working across many accounts, while account lockout stops one working through many passwords on a single account.",
       loginWindowSeconds: "Authentication counting window (seconds)",
       loginWindowSecondsHint:
         "The span the count above is measured over. The window is fixed, not rolling: the counter returns to zero when it ends, and a client that has spent its allowance waits until then. Lengthening it tightens the limit and lengthens the wait after a refusal at the same time.",
@@ -2880,7 +2880,7 @@ export const en = {
         "The span the sign-up count above is measured over, on the same fixed-window mechanic: the counter returns to zero when the window ends rather than sliding. Both fields apply to new client windows the moment you save, so an event limit can be raised for the day and lowered afterwards without a restart — and it should be, since a wide sign-up allowance is one an automated caller can spend just as easily as a real crowd.",
       signInPagePermitLimit: "Sign-in page loads per window",
       signInPagePermitLimitHint:
-        "What the sign-in and sign-up pages spend before anyone signs in. Opening a sign-in page spends the list of enabled external providers and, where passkeys are on, the passkey options; each Google or Apple click then spends one nonce (Google two when its first ask fails). Size this number for those requests per client IP per window. Split out of the authentication limit because opening a page is not attempting to sign in — while the two shared an allowance, opening the sign-up page spent two of twenty, and one shared address such as an office or a mobile carrier could complete only about six sign-ups a minute however high the sign-up limit was set.",
+        "What the sign-in and sign-up pages spend before anyone signs in. Opening a sign-in page spends the list of enabled external providers and, where passkeys are on, the passkey options; each Google or Apple click then spends one nonce (Google two when its first ask fails). Size this number for those requests per network and window: an IPv4 address, or an IPv6 /64, whose /48 also holds fifty times this number. Signed-in screens that use this limit count on the person instead. Split out of the authentication limit because opening a page is not attempting to sign in — while the two shared an allowance, opening the sign-up page spent two of twenty, and one shared address such as an office or a mobile carrier could complete only about six sign-ups a minute however high the sign-up limit was set.",
       signInPageWindowSeconds: "Sign-in page counting window (seconds)",
       signInPageWindowSecondsHint:
         "The period the count above covers. Sixty seconds is the usual choice; a longer window smooths bursts and punishes them for longer.",
@@ -2907,7 +2907,7 @@ export const en = {
         "The span the follow-up count above is measured over, on the same fixed-window mechanic as the others: the counter returns to zero when the window ends. Applies to new client windows the moment you save.",
       twoFactorEmailCodePermitLimit: "Two-factor email codes per window",
       twoFactorEmailCodePermitLimitHint:
-        "How many two-factor setup codes one client IP may request per window before it is refused with 429. Each request sends an email. This is not what protects a mailbox from a flood of codes: the per-account limit in the Email settings (codes per account per window) does that, and no number of addresses gets around it.",
+        "How many two-factor setup codes one signed-in person may request per window before it is refused with 429. Each request sends an email. This is not what protects a mailbox from a flood of codes: the per-account limit in the Email settings (codes per account per window) does that, and no number of addresses gets around it.",
       twoFactorEmailCodeWindowSeconds: "Two-factor email code window (seconds)",
       twoFactorEmailCodeWindowSecondsHint:
         "The span the count above is measured over, on the same fixed-window mechanic as the others: the counter returns to zero when the window ends. Applies to new client windows the moment you save.",
@@ -2947,7 +2947,7 @@ export const en = {
     gatewayRateLimiting: {
       title: "Rate limiting (Gateway)",
       description:
-        "Per-client-IP throttling at the edge, applied before a request reaches the API. The outer ring; the API section above is the inner one. A saved change reaches the gateway within about 30 seconds, because it is a separate process that pulls its settings rather than sharing this database.",
+        "Throttling per client network at the edge, applied before a request reaches the API: an IPv4 address, or an IPv6 /64, whose /48 also holds fifty times each limit. The outer ring; the API section above is the inner one. A saved change reaches the gateway within about 30 seconds, because it is a separate process that pulls its settings rather than sharing this database.",
       groups: {
         global: "The ceiling over everything",
         perRoute: "Per-route limits",

@@ -8,6 +8,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Infrastructure.Authentication;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
@@ -97,11 +98,15 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
                     services.AddSingleton(new TokenAssertionSightings(TimeProvider.System));
                     services.AddRateLimiter(options =>
                     {
+                        var wide = new RateLimitWideLayer();
+
                         // As Program.cs registers it.
                         options.AddPolicy("token", httpContext =>
                             TokenRequestClass.Of(httpContext).Partition(
                                 1,
-                                ClientIpResolver.Resolve(httpContext) ?? "unknown",
+                                RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+                                wide,
+                                "token",
                                 perAddress: () => new FixedWindowBudget(PerAddress, 3600),
                                 perApplication: () => new FixedWindowBudget(PerApplication, 3600)));
                         options.OnRejected = (context, _) =>
@@ -253,13 +258,16 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
         var actor = Guid.NewGuid();
         var target = Guid.NewGuid();
 
+        using var wide = new RateLimitWideLayer();
+        var address = RateLimitAddress.Parse("203.0.113.7");
+
         var partition = TokenRequestClass.ForDelegation(actor, target).Partition(
-            7, "203.0.113.7", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60));
+            7, address, wide, "token", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60));
 
         partition.PartitionKey.Should().Be($"v7|app|{actor:N}|{target:N}");
-        TokenRequestClass.ForDelegation(actor, null).Partition(7, "203.0.113.7", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60))
+        TokenRequestClass.ForDelegation(actor, null).Partition(7, address, wide, "token", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60))
             .PartitionKey.Should().Be($"v7|app|{actor:N}|unpaired", "exchanges nobody opened have their own key");
-        TokenRequestClass.ForApplication(actor).Partition(7, "203.0.113.7", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60))
+        TokenRequestClass.ForApplication(actor).Partition(7, address, wide, "token", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60))
             .PartitionKey.Should().Be($"v7|app|{actor:N}", "the actor's own key is unchanged");
     }
 }
