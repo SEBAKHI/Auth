@@ -74,8 +74,8 @@ public class BotDefenseFailModeTests
     {
         var allowance = Allowance(permits: 1);
 
-        allowance.KeyFor("203.0.113.9").Should().Be("v7:203.0.113.9");
-        allowance.KeyFor(null).Should().Be("v7:unknown", "a request without an address shares one bucket, on purpose");
+        allowance.KeyFor("203.0.113.9").Should().Be("v7:ip:203.0.113.9");
+        allowance.KeyFor(null).Should().Be("v7:ip:unknown", "a request without an address shares one bucket, on purpose");
 
         allowance.TryAcquire("203.0.113.9").Should().BeTrue();
         allowance.TryAcquire("203.0.113.9").Should().BeFalse();

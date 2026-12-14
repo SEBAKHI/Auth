@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Auth.Shared.RateLimiting;
 
 namespace Auth_API.Tests.Authentication;
 
@@ -96,11 +97,14 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
                     services.AddSingleton(new TokenAssertionSightings(TimeProvider.System));
                     services.AddRateLimiter(options =>
                     {
+                        var wide = new RateLimitWideLayer();
+
                         // As Program.cs registers it.
                         options.AddPolicy("token", httpContext =>
                             TokenRequestClass.Of(httpContext).Partition(
                                 _settingsVersion,
-                                ClientIpResolver.Resolve(httpContext) ?? "unknown",
+                                RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+                                wide,
                                 perAddress: () => new FixedWindowBudget(PerAddress, 3600),
                                 perApplication: () => new FixedWindowBudget(PerApplication, 3600)));
                         options.OnRejected = (context, _) =>

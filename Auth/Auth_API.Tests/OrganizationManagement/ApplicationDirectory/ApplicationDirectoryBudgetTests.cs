@@ -22,6 +22,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Auth.Shared.RateLimiting;
 
 namespace Auth_API.Tests.OrganizationManagement.ApplicationDirectory;
 
@@ -58,11 +59,15 @@ public sealed class ApplicationDirectoryBudgetTests : IAsyncLifetime
                     services.AddAuthorization();
                     services.AddRateLimiter(options =>
                     {
+                        var wide = new RateLimitWideLayer();
+
                         // As Program.cs registers it.
                         options.AddPolicy("app-read", httpContext =>
                             ApplicationReadClassificationMiddleware.Partition(
                                 httpContext,
                                 1,
+                                wide,
+                                "app-read",
                                 perApplication: () => new FixedWindowBudget(PerApplication, 3600),
                                 perAddress: () => new FixedWindowBudget(PerAddress, 3600)));
                         options.OnRejected = (context, _) =>

@@ -16,6 +16,7 @@ using Auth_API.Common.Middleware;
 using Auth_API.Common.Passkeys;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Media.Filters;
+using Auth_API.Modules.UserManagement.Controllers;
 using Auth_API.Tools;
 using Auth.Application.Interfaces;
 using Auth.Application.Common;
@@ -44,6 +45,7 @@ using Auth.Shared.Configuration;
 using Auth.Shared.Diagnostics;
 using Auth.Shared.Http;
 using Auth.Shared.Http.ErrorContract;
+using Auth.Shared.RateLimiting;
 using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Features.Passkeys.Common;
 using Auth.Application.Features.PrivacyPolicy.Common;
@@ -55,6 +57,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -1308,11 +1311,19 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-    // All policies partition per client IP via ClientIpResolver (X-Forwarded-For),
+    // Every address a policy counts on is read by ClientIpResolver (X-Forwarded-For),
     // never RemoteIpAddress: behind the gateway every request shares one internal
     // peer address (hairpin), which would collapse any per-client bucket into a
     // single global one. A global bucket on an auth path is collective punishment
     // and a self-inflicted DoS — never do it here.
+
+    // What a request counts on is its RateLimitSubject (OI-326, OI-149): the signed-in
+    // person on an endpoint that requires one; otherwise the client's network, an IPv4
+    // address or an IPv6 /64, whose /48 also counts at fifty times the policy's number
+    // (RateLimitWideLayer). An endpoint anyone may call counts on the network even when
+    // the request carries a valid token (I1): counted on the token's holder, every
+    // account an attacker opened would be a fresh bucket for guessing someone else's
+    // password.
 
     // Partition keys are stamped with the system-settings version: limits are
     // read live, but a partition caches its limiter on first hit — the stamp
@@ -1328,22 +1339,46 @@ builder.Services.AddRateLimiter(options =>
     // per endpoint group below; a new group gets its own named policy plus its own
     // registry fields.
 
+    // The /48 buckets of every policy below that counts a network; each policy names its own.
+    var wide = new RateLimitWideLayer();
+
+    // Signed-in actions that send mail to an address other than the caller's own count on
+    // the network even for a person (OI-326): the mail is what their bucket bounds, and
+    // counted per person, one owner of many accounts would multiply it. Each is named by
+    // its action, so a rename fails the build; RateLimitSubjectGuardTests holds the list.
+    var mailsAnotherAddress = new HashSet<(Type Controller, string Action)>
+    {
+        // An administrator sends a reset link to another person's address.
+        (typeof(UsersController), nameof(UsersController.SendPasswordReset)),
+        // An administrator resets another person's second factor, and that person is emailed.
+        (typeof(UsersController), nameof(UsersController.ResetTwoFactor))
+    };
+
+    bool CountsOnAddress(Endpoint endpoint) =>
+        endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action
+        && mailsAnotherAddress.Contains((action.ControllerTypeInfo.AsType(), action.MethodInfo.Name));
+
+    // The subject of every named policy below that is not classified before the limiter.
+    RateLimitSubject Caller(HttpContext httpContext) =>
+        RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)), CountsOnAddress);
+
     // Interactive auth endpoints (login, external-login, verify-email,
-    // forgot-password, 2FA, invitation accept) — per client IP. The OAuth token
-    // and revocation endpoints are NOT here: they have the "token" policy below.
-    // One layer of a layered defense: per-IP throttling here plus
-    // per-account lockout in the login handler (Password:MaxFailedAttempts) — a
-    // single IP cannot brute force, a single account locks after N failures, and
-    // legitimate users never share a bucket.
+    // forgot-password, 2FA, invitation accept) and the signed-in actions that prove a
+    // credential or change one (step-up, reauthentication, second factor, passkeys). The
+    // OAuth token and revocation endpoints are NOT here: they have the "token" policy
+    // below. One layer of a layered defense: throttling here plus per-account lockout
+    // in the login handler (Password:MaxFailedAttempts). An anonymous request counts on
+    // its network, so one network cannot brute force, and a single account locks after
+    // N failures. Everyone behind one public address (an office, a carrier's NAT) shares
+    // that network's bucket on the anonymous endpoints; a signed-in action counts on its
+    // person, so people behind one address do not share it.
     options.AddPolicy("login", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"v{settingsVersion()}:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 20),
-                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:LoginWindowSeconds", 60)),
-                QueueLimit = 0
-            }));
+        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "login", () => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 20),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:LoginWindowSeconds", 60)),
+            QueueLimit = 0
+        }));
 
     // The OAuth token endpoint (POST auth/token) and token revocation (POST
     // auth/revoke), split out of the login policy above (OI-171). A second
@@ -1379,7 +1414,8 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("token", httpContext =>
         TokenRequestClass.Of(httpContext).Partition(
             settingsVersion(),
-            ClientIpResolver.Resolve(httpContext) ?? "unknown",
+            RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+            wide,
             perAddress: () => new FixedWindowBudget(
                 builder.Configuration.GetValue("RateLimiting:TokenPermitLimit", 300),
                 builder.Configuration.GetValue("RateLimiting:TokenWindowSeconds", 60)),
@@ -1406,14 +1442,12 @@ builder.Services.AddRateLimiter(options =>
     // must move together: every request passes the edge first, so this limit
     // alone is invisible.
     options.AddPolicy("register", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"v{settingsVersion()}:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = builder.Configuration.GetValue("RateLimiting:RegisterPermitLimit", 200),
-                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:RegisterWindowSeconds", 60)),
-                QueueLimit = 0
-            }));
+        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "register", () => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:RegisterPermitLimit", 200),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:RegisterWindowSeconds", 60)),
+            QueueLimit = 0
+        }));
 
     // The second and third requests of a verify-first sign-up: the code check
     // and the completion. Their own budget rather than a wider "register",
@@ -1428,14 +1462,12 @@ builder.Services.AddRateLimiter(options =>
     // The gateway has a matching "registration-followup" policy in front of
     // this one, on its own route. Both must move together, as for "register".
     options.AddPolicy("registration-followup", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"v{settingsVersion()}:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = builder.Configuration.GetValue("RateLimiting:RegistrationFollowupPermitLimit", 400),
-                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:RegistrationFollowupWindowSeconds", 60)),
-                QueueLimit = 0
-            }));
+        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "registration-followup", () => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:RegistrationFollowupPermitLimit", 400),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:RegistrationFollowupWindowSeconds", 60)),
+            QueueLimit = 0
+        }));
 
     // What the sign-in and sign-up PAGES spend before anyone signs in: opening a
     // sign-in page spends the list of enabled external providers and, where passkeys
@@ -1455,14 +1487,12 @@ builder.Services.AddRateLimiter(options =>
     // endpoint further along: page rendering is not authentication, and a bucket
     // sized to slow down guessing has no business holding it.
     options.AddPolicy("sign-in-page", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"v{settingsVersion()}:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = builder.Configuration.GetValue("RateLimiting:SignInPagePermitLimit", 60),
-                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:SignInPageWindowSeconds", 60)),
-                QueueLimit = 0
-            }));
+        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "sign-in-page", () => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:SignInPagePermitLimit", 60),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:SignInPageWindowSeconds", 60)),
+            QueueLimit = 0
+        }));
 
     // The sign-in page's question after the address (OI-280, D-S20-10): does this
     // address have a live passkey here? Its own bucket, for two reasons. On the
@@ -1476,14 +1506,12 @@ builder.Services.AddRateLimiter(options =>
     // The gateway has a matching "passkey-lookup" policy in front of this one, on
     // its own route. Both must move together: the lower one is what a client meets.
     options.AddPolicy("passkey-lookup", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"v{settingsVersion()}:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = builder.Configuration.GetValue("RateLimiting:PasskeyLookupPermitLimit", 20),
-                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:PasskeyLookupWindowSeconds", 60)),
-                QueueLimit = 0
-            }));
+        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "passkey-lookup", () => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:PasskeyLookupPermitLimit", 20),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:PasskeyLookupWindowSeconds", 60)),
+            QueueLimit = 0
+        }));
 
     // The Google sign-in's code exchange (S02 PR D: POST auth/external/google/code), which
     // turns the one-time code Google sent to an app's callback page into the ID token. Its own
@@ -1496,42 +1524,37 @@ builder.Services.AddRateLimiter(options =>
     // The gateway forwards it on a route of its own (external-code-route) under its "api"
     // policy, so this is the binding limit.
     options.AddPolicy("external-code", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"v{settingsVersion()}:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = builder.Configuration.GetValue("RateLimiting:ExternalCodePermitLimit", 20),
-                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:ExternalCodeWindowSeconds", 60)),
-                QueueLimit = 0
-            }));
+        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "external-code", () => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:ExternalCodePermitLimit", 20),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:ExternalCodeWindowSeconds", 60)),
+            QueueLimit = 0
+        }));
 
     // Redeeming a reset token cannot be brute forced (the token carries 256 bits
     // of entropy), so this is hygiene for an anonymous endpoint rather than a
     // guessing defence — a stricter per-client bucket than the login policy.
     options.AddPolicy("password-reset", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"v{settingsVersion()}:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = builder.Configuration.GetValue("RateLimiting:PasswordResetPermitLimit", 10),
-                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:PasswordResetWindowSeconds", 60)),
-                QueueLimit = 0
-            }));
+        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "password-reset", () => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:PasswordResetPermitLimit", 10),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:PasswordResetWindowSeconds", 60)),
+            QueueLimit = 0
+        }));
 
     // Sending the code an account enters before it binds its first second factor.
-    // Every send is an email, so the endpoint is throttled at all, per client
-    // address like the login family. What guards a mailbox from a flood is the
+    // Every send is an email, so the endpoint is throttled at all, per caller like
+    // the login family: its endpoints require a person, and each code goes to that
+    // person's own address. What guards a mailbox from a flood is the
     // per-account issuance cap in the handler (Email:MaxOtpRequestsPerWindow), which
     // no number of addresses gets around; this bucket is process hygiene.
     options.AddPolicy("two-factor-email-code", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"v{settingsVersion()}:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = builder.Configuration.GetValue("RateLimiting:TwoFactorEmailCodePermitLimit", 20),
-                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:TwoFactorEmailCodeWindowSeconds", 60)),
-                QueueLimit = 0
-            }));
+        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "two-factor-email-code", () => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:TwoFactorEmailCodePermitLimit", 20),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:TwoFactorEmailCodeWindowSeconds", 60)),
+            QueueLimit = 0
+        }));
 
     // The machine credential checks (OI-128 PR B): an application's own server validating an API
     // key or a webhook key presented to it, or introspecting a token, with its machine token.
@@ -1558,6 +1581,8 @@ builder.Services.AddRateLimiter(options =>
         ApplicationReadClassificationMiddleware.Partition(
             httpContext,
             settingsVersion(),
+            wide,
+            "apikey-validate",
             perApplication: () => new FixedWindowBudget(
                 builder.Configuration.GetValue("RateLimiting:ApiKeyValidatePermitLimit", 60),
                 builder.Configuration.GetValue("RateLimiting:ApiKeyValidateWindowSeconds", 60)),
@@ -1607,6 +1632,8 @@ builder.Services.AddRateLimiter(options =>
         ApplicationReadClassificationMiddleware.Partition(
             httpContext,
             settingsVersion(),
+            wide,
+            "app-read",
             perApplication: () => new FixedWindowBudget(
                 builder.Configuration.GetValue("RateLimiting:AppReadApplicationPermitLimit", 300),
                 builder.Configuration.GetValue("RateLimiting:AppReadApplicationWindowSeconds", 60)),
@@ -1867,9 +1894,9 @@ app.UseAuthentication();
 // request must be throttled before the endpoint runs, and before the blacklist
 // check so a revoked token cannot spend an unbounded number of them.
 //
-// The anonymous policies ("login", "password-reset") are unaffected by the move:
-// their endpoints carry no Authorization header, so the bearer handler is a no-op
-// on them and they partition on the client IP exactly as before.
+// An endpoint anyone may call counts on the client's network whatever the request
+// carries (RateLimitSubject, I1), so a token attached to it chooses no bucket; an
+// endpoint that requires a person counts on the person this step verified.
 //
 // Immediately before it, the token endpoint's classification (OI-178): which
 // budget a token request counts in is decided by verifying its client assertion,

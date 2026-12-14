@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Auth.Shared.RateLimiting;
 
 namespace Auth_API.Tests.MachineCredentialChecks;
 
@@ -49,17 +50,23 @@ public sealed class MachineCredentialCheckBudgetTests : IAsyncLifetime
                     services.AddAuthorization();
                     services.AddRateLimiter(options =>
                     {
+                        var wide = new RateLimitWideLayer();
+
                         // As Program.cs registers it: both partitions read the same two settings.
                         options.AddPolicy("apikey-validate", httpContext =>
                             ApplicationReadClassificationMiddleware.Partition(
                                 httpContext,
                                 1,
+                                wide,
+                                "apikey-validate",
                                 perApplication: () => new FixedWindowBudget(Limit, 3600),
                                 perAddress: () => new FixedWindowBudget(Limit, 3600)));
                         options.AddPolicy("app-read", httpContext =>
                             ApplicationReadClassificationMiddleware.Partition(
                                 httpContext,
                                 1,
+                                wide,
+                                "app-read",
                                 perApplication: () => new FixedWindowBudget(Limit, 3600),
                                 perAddress: () => new FixedWindowBudget(Limit, 3600)));
                         options.OnRejected = (context, _) =>

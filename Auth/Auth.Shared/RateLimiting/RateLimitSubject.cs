@@ -1,0 +1,416 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+
+namespace Auth.Shared.RateLimiting;
+
+/// <summary>
+/// The network a rate-limit bucket counts on when no narrower identity is verified (OI-326,
+/// OI-149): an IPv4 address as it is, an IPv6 address as its /64, or <c>unknown</c>. An IPv6
+/// address also names its /48, which the second layer counts on (<see cref="RateLimitWideLayer"/>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Built only by parsing, so no text a caller sent can become a key as it is: the port and the
+/// zone are dropped; an IPv4 address written in IPv6 form (<c>::ffff:203.0.113.7</c>) is read as
+/// IPv4 before any prefix is taken, or every IPv4 client of a dual-stack listener would share
+/// <c>::/64</c>; and a text that is not an address is <c>unknown</c>.
+/// </para>
+/// <para>
+/// Per /64 because one IPv6 machine holds a whole /64 and can send each request from another of
+/// its addresses: a bucket per address would never fill.
+/// </para>
+/// </remarks>
+public sealed class RateLimitAddress
+{
+    private RateLimitAddress(string network, string? wideNetwork)
+    {
+        Network = network;
+        WideNetwork = wideNetwork;
+    }
+
+    /// <summary>A request without an address, or with a text that is not one: one shared bucket.</summary>
+    public static RateLimitAddress Unknown { get; } = new("unknown", null);
+
+    /// <summary>What the bucket counts on: <c>203.0.113.7</c>, <c>2001:db8:1:2::/64</c> or <c>unknown</c>.</summary>
+    public string Network { get; }
+
+    /// <summary>The IPv6 /48 of the second layer, <c>2001:db8:1::/48</c>; null for IPv4 and unknown.</summary>
+    public string? WideNetwork { get; }
+
+    /// <summary>
+    /// Reads an address as a forwarded header or a socket states it: <c>203.0.113.7</c>,
+    /// <c>203.0.113.7:51234</c>, <c>2001:db8::7</c>, <c>[2001:db8::7]:443</c>,
+    /// <c>2001:db8::7%eth0</c>. Anything else is <see cref="Unknown"/>.
+    /// </summary>
+    public static RateLimitAddress Parse(string? text)
+    {
+        var address = text?.Trim();
+        if (string.IsNullOrEmpty(address))
+        {
+            return Unknown;
+        }
+
+        if (address.StartsWith('['))
+        {
+            // [2001:db8::7]:443 or [2001:db8::7]
+            var close = address.IndexOf(']');
+            if (close < 0)
+            {
+                return Unknown;
+            }
+
+            address = address[1..close];
+        }
+        else
+        {
+            // One colon is an IPv4 address and its port; an IPv6 address has at least two.
+            var colon = address.IndexOf(':');
+            if (colon > 0 && address.IndexOf(':', colon + 1) < 0)
+            {
+                address = address[..colon];
+            }
+        }
+
+        var zone = address.IndexOf('%');
+        if (zone >= 0)
+        {
+            address = address[..zone];
+        }
+
+        return IPAddress.TryParse(address, out var parsed) ? From(parsed) : Unknown;
+    }
+
+    /// <summary>The network <paramref name="address"/> counts on; <see cref="Unknown"/> for none.</summary>
+    public static RateLimitAddress From(IPAddress? address)
+    {
+        if (address is null)
+        {
+            return Unknown;
+        }
+
+        // Before any prefix: ::ffff:203.0.113.7 is the IPv4 client 203.0.113.7.
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        return address.AddressFamily switch
+        {
+            AddressFamily.InterNetwork => new RateLimitAddress(address.ToString(), null),
+            AddressFamily.InterNetworkV6 => new RateLimitAddress(Prefix(address, 64), Prefix(address, 48)),
+            _ => Unknown
+        };
+    }
+
+    /// <inheritdoc />
+    public override string ToString() => Network;
+
+    /// <summary>The first <paramref name="bits"/> bits of an IPv6 address, the rest zero, with the length.</summary>
+    private static string Prefix(IPAddress address, int bits)
+    {
+        var bytes = address.GetAddressBytes();
+        Array.Clear(bytes, bits / 8, bytes.Length - bits / 8);
+        return $"{new IPAddress(bytes)}/{bits}";
+    }
+}
+
+/// <summary>
+/// What one request counts on in a rate-limit bucket (OI-326): the narrowest identity the server
+/// verified at that point, otherwise the client's network.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Keys: <c>{prefix}ip:{network}</c>, <c>{prefix}sub:{subject}</c> and, for the second layer,
+/// <c>{prefix}ip48:{network}</c>. The prefix is the caller's, the settings version first
+/// (<c>v{version}:</c>), so a saved limit opens fresh partitions as before. An address key and a
+/// person key never spell each other: they differ in the word after the prefix.
+/// </para>
+/// <para>
+/// A person is counted only by <see cref="Caller"/>, and only on an endpoint that requires one
+/// (invariant I1). An endpoint that anyone may call counts on the address even when the request
+/// carries a valid token: counted on the token's holder, an attacker would attach a token of an
+/// account of their own to each guess at someone else's password, and every account they opened
+/// would be a fresh bucket.
+/// </para>
+/// </remarks>
+public sealed class RateLimitSubject
+{
+    /// <summary>The JWT claim that names the person, by its JWT name: claims are not mapped here.</summary>
+    public const string SubjectClaim = "sub";
+
+    private readonly string _key;
+    private readonly string? _wideKey;
+
+    private RateLimitSubject(string key, string? wideKey)
+    {
+        _key = key;
+        _wideKey = wideKey;
+    }
+
+    /// <summary>Counted on <paramref name="address"/>, and on its /48 when it has one.</summary>
+    public static RateLimitSubject Address(RateLimitAddress address) =>
+        new($"ip:{address.Network}", address.WideNetwork is { } wide ? $"ip48:{wide}" : null);
+
+    /// <summary>
+    /// Counted on the signed-in person when the endpoint requires one and the request proved it;
+    /// on <paramref name="address"/> otherwise.
+    /// </summary>
+    /// <remarks>
+    /// The person is the <see cref="SubjectClaim"/> of the principal that authentication verified
+    /// before the limiter (<see cref="IAuthenticateResultFeature"/>), so a token that failed, or
+    /// that no scheme ran on, is never read. The endpoint requires a person when it carries
+    /// <see cref="IAuthorizeData"/> and no <see cref="IAllowAnonymous"/>, the rule authorization
+    /// itself applies, and every scheme it names is the one that verified the request: an
+    /// endpoint that authenticates with another scheme would refuse this principal anyway, so it
+    /// is no identity there. <paramref name="countsOnAddress"/> keeps the endpoints it names on
+    /// the address even for a person.
+    /// </remarks>
+    /// <param name="context">The request, after authentication.</param>
+    /// <param name="address">The client's network, the subject whenever no person is.</param>
+    /// <param name="countsOnAddress">Endpoints that count on the address even for a signed-in person.</param>
+    public static RateLimitSubject Caller(
+        HttpContext context,
+        RateLimitAddress address,
+        Func<Endpoint, bool>? countsOnAddress = null)
+    {
+        var endpoint = context.GetEndpoint();
+        return endpoint is not null
+            && context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult is { Succeeded: true } verified
+            && RequiresPerson(endpoint, verified.Ticket!.AuthenticationScheme)
+            && countsOnAddress?.Invoke(endpoint) != true
+            && verified.Principal!.FindFirst(SubjectClaim)?.Value is { Length: > 0 } subject
+            ? new RateLimitSubject($"sub:{subject}", null)
+            : Address(address);
+    }
+
+    /// <summary>This subject's key under <paramref name="prefix"/>.</summary>
+    public string Key(string prefix) => prefix + _key;
+
+    /// <summary>The key of this subject's /48 under <paramref name="prefix"/>; null when it has none.</summary>
+    public string? WideKey(string prefix) => _wideKey is null ? null : prefix + _wideKey;
+
+    /// <summary>
+    /// This subject's fixed-window partition. An IPv6 network is also counted on its /48 in
+    /// <paramref name="wide"/>, at <see cref="RateLimitWideLayer.Factor"/> times the permits of
+    /// <paramref name="options"/>, and a request goes on only when both have room. Every other
+    /// subject is the one window it always was.
+    /// </summary>
+    /// <param name="prefix">The key's prefix, the settings version first.</param>
+    /// <param name="wide">The host's /48 layer.</param>
+    /// <param name="scope">The policy whose /48 buckets these are: no two policies share one.</param>
+    /// <param name="options">The policy's window, read when a window opens.</param>
+    public RateLimitPartition<string> FixedWindow(
+        string prefix,
+        RateLimitWideLayer wide,
+        string scope,
+        Func<FixedWindowRateLimiterOptions> options)
+    {
+        var key = Key(prefix);
+        return WideKey(prefix) is { } wideKey
+            ? RateLimitPartition.Get(key, _ => new LayeredFixedWindowLimiter(options, wide, new WideBucket($"{scope}|{wideKey}", options)))
+            : RateLimitPartition.GetFixedWindowLimiter(key, _ => options());
+    }
+
+    private static bool RequiresPerson(Endpoint endpoint, string verifiedScheme)
+    {
+        if (endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+        {
+            return false;
+        }
+
+        var authorize = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
+        return authorize.Count > 0
+            && authorize.All(data => string.IsNullOrWhiteSpace(data.AuthenticationSchemes)
+                || data.AuthenticationSchemes
+                    .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                    .All(scheme => string.Equals(scheme, verifiedScheme, StringComparison.Ordinal)));
+    }
+}
+
+/// <summary>
+/// The second IPv6 layer (Q5, OI-149): every bucket that counts an address also counts its /48,
+/// at <see cref="Factor"/> times the bucket's own permits, in the same window.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A /48 holds 65,536 networks of /64 and is handed out free, so a bucket per /64 alone leaves one
+/// holder of a /48 that many buckets; behind this layer they share the permits of fifty. No layer
+/// for IPv4: an IPv4 address is already one bucket.
+/// </para>
+/// <para>
+/// One per host; each policy names its own scope, so no two policies share a /48 bucket. The
+/// permits come from the policy's own window when a /48 window opens, so they follow a saved
+/// change; there is no setting of their own. No queue: the layer exists to refuse many networks
+/// at once, and holding their requests would help none of them.
+/// </para>
+/// </remarks>
+public sealed class RateLimitWideLayer : IDisposable
+{
+    /// <summary>How many times a bucket's permits its /48 holds.</summary>
+    public const int Factor = 50;
+
+    private readonly Lazy<PartitionedRateLimiter<WideBucket>> _buckets = new(() =>
+        PartitionedRateLimiter.Create<WideBucket, string>(bucket =>
+            RateLimitPartition.GetFixedWindowLimiter(bucket.Key, _ => Widen(bucket.Options()))));
+
+    internal RateLimitLease AttemptAcquire(WideBucket bucket, int permitCount) =>
+        _buckets.Value.AttemptAcquire(bucket, permitCount);
+
+    internal long Available(WideBucket bucket) =>
+        _buckets.Value.GetStatistics(bucket)?.CurrentAvailablePermits ?? long.MaxValue;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_buckets.IsValueCreated)
+        {
+            _buckets.Value.Dispose();
+        }
+    }
+
+    private static FixedWindowRateLimiterOptions Widen(FixedWindowRateLimiterOptions options) => new()
+    {
+        PermitLimit = (int)Math.Min((long)options.PermitLimit * Factor, int.MaxValue),
+        Window = options.Window,
+        QueueLimit = 0
+    };
+}
+
+/// <summary>One /48 bucket: its key, and the policy window its permits are drawn from.</summary>
+internal readonly record struct WideBucket(string Key, Func<FixedWindowRateLimiterOptions> Options);
+
+/// <summary>
+/// One IPv6 /64's fixed window in front of its /48's: a request goes on only when both have room.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The /64 is asked first, so a request it refuses never spends the /48: one /64 cannot empty the
+/// /48 its neighbours share by sending more than its own share. (A layer held by the host's global
+/// limiter would be asked before the endpoint's own bucket, and would.) When the /48 refuses, the
+/// /64's permit stays spent, as a fixed window's permits always do; that costs only the refused
+/// network itself.
+/// </para>
+/// <para>
+/// Replenished by the partitioned limiter that holds it, as the framework's own fixed windows are,
+/// so a partition carries no timer of its own; disposing it disposes its window.
+/// </para>
+/// </remarks>
+internal sealed class LayeredFixedWindowLimiter : ReplenishingRateLimiter
+{
+    private readonly FixedWindowRateLimiter _own;
+    private readonly RateLimitWideLayer _wide;
+    private readonly WideBucket _bucket;
+
+    public LayeredFixedWindowLimiter(Func<FixedWindowRateLimiterOptions> options, RateLimitWideLayer wide, WideBucket bucket)
+    {
+        var own = options();
+        _own = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = own.PermitLimit,
+            Window = own.Window,
+            QueueLimit = own.QueueLimit,
+            QueueProcessingOrder = own.QueueProcessingOrder,
+            AutoReplenishment = false
+        });
+        _wide = wide;
+        _bucket = bucket;
+    }
+
+    public override TimeSpan? IdleDuration => _own.IdleDuration;
+
+    public override bool IsAutoReplenishing => false;
+
+    public override TimeSpan ReplenishmentPeriod => _own.ReplenishmentPeriod;
+
+    public override bool TryReplenish() => _own.TryReplenish();
+
+    /// <summary>The /64's figures, with the permits either layer still has: none when either has none.</summary>
+    public override RateLimiterStatistics? GetStatistics()
+    {
+        var own = _own.GetStatistics();
+        return own is null
+            ? null
+            : new RateLimiterStatistics
+            {
+                CurrentAvailablePermits = Math.Min(own.CurrentAvailablePermits, _wide.Available(_bucket)),
+                CurrentQueuedCount = own.CurrentQueuedCount,
+                TotalFailedLeases = own.TotalFailedLeases,
+                TotalSuccessfulLeases = own.TotalSuccessfulLeases
+            };
+    }
+
+    protected override RateLimitLease AttemptAcquireCore(int permitCount)
+    {
+        var own = _own.AttemptAcquire(permitCount);
+        return own.IsAcquired ? ThroughWide(own, permitCount) : own;
+    }
+
+    protected override async ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken)
+    {
+        var own = await _own.AcquireAsync(permitCount, cancellationToken).ConfigureAwait(false);
+        return own.IsAcquired ? ThroughWide(own, permitCount) : own;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _own.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    protected override ValueTask DisposeAsyncCore() => _own.DisposeAsync();
+
+    /// <summary>
+    /// The /48's answer for a request the /64 let through: both leases, or the /48's refusal, which
+    /// carries the /48's own wait.
+    /// </summary>
+    private RateLimitLease ThroughWide(RateLimitLease own, int permitCount)
+    {
+        RateLimitLease wide;
+        try
+        {
+            wide = _wide.AttemptAcquire(_bucket, permitCount);
+        }
+        catch
+        {
+            own.Dispose();
+            throw;
+        }
+
+        if (wide.IsAcquired)
+        {
+            return new BothLeases(own, wide);
+        }
+
+        own.Dispose();
+        return wide;
+    }
+
+    private sealed class BothLeases(RateLimitLease own, RateLimitLease wide) : RateLimitLease
+    {
+        public override bool IsAcquired => true;
+
+        public override IEnumerable<string> MetadataNames => own.MetadataNames.Concat(wide.MetadataNames).Distinct();
+
+        public override bool TryGetMetadata(string metadataName, out object? metadata) =>
+            own.TryGetMetadata(metadataName, out metadata) || wide.TryGetMetadata(metadataName, out metadata);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                own.Dispose();
+                wide.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+}
