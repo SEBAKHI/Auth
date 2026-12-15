@@ -1853,4 +1853,7 @@
   <data name="BotDefense.TestingKeyInProduction" xml:space="preserve">
     <value>Cloudflare'in test anahtarları her doğrulamayı geçer ve canlı ortamda (Production) kullanılamaz. Kendi Turnstile widget'ınızın anahtarlarını kullanın.</value>
   </data>
+  <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
+    <value>Tarayıcınız bu isteği bu hizmetin kabul etmediği bir şekilde gönderdi; örneğin başka bir sitedeki bir sayfadan. Kullanmak istediğiniz uygulamayı doğrudan açıp yeniden deneyin.</value>
+  </data>
 </root>

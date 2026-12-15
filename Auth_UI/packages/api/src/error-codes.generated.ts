@@ -132,6 +132,7 @@ export const PUBLISHED_ERROR_CODES = {
   "BotDefense.TokenMissing": "#/botToken",
   "BotDefense.TokenRejected": "#/botToken",
   "BotDefense.Unavailable": "catalog",
+  "BrowserRequest.ContextNotAllowed": "catalog",
   "Code.InvalidFormat": "#/code",
   "Code.Required": "#/code",
   "Code.TooLong": "#/code",

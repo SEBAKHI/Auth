@@ -1911,6 +1911,13 @@ catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
 app.UseStaticFiles(UploadsStaticFiles.Options(imageStorageRoot, imageStorageSettings.RequestPath));
 
 app.UseCors();
+
+// OI-326 B3: a browser request that cannot be a legitimate use is refused here, by the one rule the
+// gateway runs too. After CORS, so the refusal carries its headers and no preflight reaches it;
+// before anything counts, so a refused request takes no sign-in place, no lookup place, no
+// assertion-failure reservation and no limiter partition.
+app.UseApiBrowserRequestBarrier(imageStorageSettings.RequestPath);
+
 // S20 (PK19): every passkey endpoint answers 404 while passkeys do not run — before
 // authentication, so it answers as an address that does not exist.
 app.UseMiddleware<PasskeysAvailabilityMiddleware>();

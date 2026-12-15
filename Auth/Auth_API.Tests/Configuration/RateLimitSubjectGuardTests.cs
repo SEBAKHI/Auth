@@ -326,8 +326,13 @@ public sealed class RateLimitSubjectGuardTests
     #region Helpers
 
     /// <summary>The scopes of every bucket built in <paramref name="body"/>.</summary>
+    /// <remarks>
+    /// A bucket's prefix may carry the barrier's partition for a request it counts apart
+    /// (<c>BrowserRequestBarrier.PartitionPrefix</c>, OI-326 B3): the same network and /48, in a
+    /// partition of their own.
+    /// </remarks>
     private static List<string> Buckets(string body) =>
-        Regex.Matches(body, @"RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*\$""v\{SettingsVersion\(context\)\}:(assertion:)?"",\s*wide,\s*""(?<scope>[^""]+)"",")
+        Regex.Matches(body, @"RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*(BrowserRequestBarrier\.PartitionPrefix\()?\$""v\{SettingsVersion\(context\)\}:(assertion:)?""(, context\))?,\s*wide,\s*""(?<scope>[^""]+)"",")
             .Select(match => match.Groups["scope"].Value)
             .ToList();
 

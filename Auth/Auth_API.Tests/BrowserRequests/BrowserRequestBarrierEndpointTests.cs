@@ -1,0 +1,399 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Auth.Application.Common.BotDefense;
+using Auth.Application.Configuration;
+using Auth.Application.DTOs;
+using Auth.Application.Features.Authentication.Authorize;
+using Auth.Application.Features.Authentication.ClassifyTokenClient;
+using Auth.Application.Features.Authentication.EndSession;
+using Auth.Application.Features.Authentication.ExternalLogin;
+using Auth.Application.Features.Authentication.Login;
+using Auth.Application.Features.Authentication.RefreshToken;
+using Auth.Application.Features.Passkeys.PasskeyLookup;
+using Auth.Application.Features.Users.GetAccountBar;
+using Auth.Domain.Errors;
+using Auth.Shared.Http;
+using Auth.Shared.RateLimiting;
+using Auth_API.Common;
+using Auth_API.Common.Errors;
+using Auth_API.Common.RateLimiting;
+using Auth_API.Tests.Authentication.FirstParty;
+using ErrorOr;
+using MediatR;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace Auth_API.Tests.BrowserRequests;
+
+/// <summary>
+/// OI-326 B3 on the REAL controllers, with the barrier wired through the API's own wiring where
+/// Program.cs puts it: after CORS, before authentication and before the sign-in allowance, the
+/// lookup allowance, the token classification and the limiter. A page on another site makes an
+/// office's browsers send requests no legitimate use sends, and they spend nothing (T-D2); the
+/// legitimate requests of the inventory pass (T-D3); the refusal is the error contract's 403 with
+/// CORS's headers (T-D6), and its line names the rule and the network, never the query (T-D7).
+/// </summary>
+public sealed class BrowserRequestBarrierEndpointTests
+{
+    private const string Login = "/api/v1/Auth/login";
+    private const string Lookup = "/api/v1/auth/passkeys/lookup";
+    private const string Refresh = "/api/v1/Auth/refresh";
+    private const string Token = "/api/v1/Auth/token";
+    private const string Authorize = "/api/v1/Auth/authorize";
+    private const string EndSession = "/api/v1/Auth/end-session";
+
+    /// <summary>The office's network: every count here is on it.</summary>
+    private const string Office = "203.0.113.7";
+
+    /// <summary>A page on another site, whose origin no list holds.</summary>
+    private const string Elsewhere = "https://elsewhere.example.org";
+
+    /// <summary>A linked browser app on another site, whose origin the CORS list holds.</summary>
+    private const string LinkedApp = "https://app.example.net";
+
+    /// <summary>What a page on another site makes a browser send with <c>fetch(…, {mode: "no-cors"})</c>.</summary>
+    private static readonly Headers NoCorsFromElsewhere = new("no-cors", "cross-site", "empty", Elsewhere);
+
+    private static readonly Headers FromTheConsole = new("cors", "same-site", "empty", FirstPartyHost.ConsoleApp);
+    private static readonly Headers FromTheAccountsApp = new("cors", "same-site", "empty", FirstPartyHost.AccountsApp);
+
+    private static readonly HttpStatusCode WrongPassword = (HttpStatusCode)ErrorStatusMap.ToStatusCode(UserErrors.InvalidCredentials);
+
+    private int _signIns;
+    private int _lookups;
+    private int _verifications;
+
+    #region T-D2: a refused request spends nothing
+
+    [Fact]
+    public async Task Login_RefusedRequests_TakeNoPlaceOfTheNetworksSignInAllowance()
+    {
+        await using var host = await StartAsync();
+        for (var i = 0; i < 30; i++)
+        {
+            await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Post, Login, NoCorsFromElsewhere, TextPlain(SignInBody)));
+        }
+
+        _signIns.Should().Be(0);
+        for (var i = 0; i < 20; i++)
+        {
+            (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode
+                .Should().Be(WrongPassword, "the network's twenty failures are whole");
+        }
+
+        (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests, "and the twenty-first is refused at the allowance's own number");
+    }
+
+    [Fact]
+    public async Task Login_FormsPostedFromAnotherSite_TakeNoPlaceOfTheNetworksSignInAllowance()
+    {
+        await using var host = await StartAsync();
+        var aFormFromElsewhere = new Headers("navigate", "cross-site", "document", Elsewhere);
+        for (var i = 0; i < 30; i++)
+        {
+            await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Post, Login, aFormFromElsewhere,
+                new FormUrlEncodedContent(new Dictionary<string, string> { ["email"] = "person@example.com", ["password"] = "wrong" })));
+        }
+
+        _signIns.Should().Be(0);
+        for (var i = 0; i < 20; i++)
+        {
+            (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode.Should().Be(WrongPassword);
+        }
+
+        (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task PasskeyLookup_RefusedRequests_TakeNoPlaceOfTheLookupAllowance()
+    {
+        await using var host = await StartAsync();
+        for (var i = 0; i < 30; i++)
+        {
+            await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Post, Lookup, NoCorsFromElsewhere, TextPlain(LookupBody)));
+        }
+
+        _lookups.Should().Be(0);
+        for (var i = 0; i < 20; i++)
+        {
+            (await SendAsync(host, HttpMethod.Post, Lookup, FromTheConsole, Json(LookupBody))).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await SendAsync(host, HttpMethod.Post, Lookup, FromTheConsole, Json(LookupBody))).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task Refresh_RefusedRequests_AreCountedInNoPartitionOfTheLimiter()
+    {
+        await using var host = await StartAsync(tokenPermits: 5);
+        for (var i = 0; i < 30; i++)
+        {
+            await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Post, Refresh, NoCorsFromElsewhere, TextPlain("{}")));
+        }
+
+        for (var i = 0; i < 5; i++)
+        {
+            (await SendAsync(host, HttpMethod.Post, Refresh, FromTheAccountsApp, Json("{}"))).StatusCode
+                .Should().NotBe(HttpStatusCode.TooManyRequests, "the network's token partition is whole");
+        }
+
+        (await SendAsync(host, HttpMethod.Post, Refresh, FromTheAccountsApp, Json("{}"))).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task TokenWithAnAssertion_RefusedRequests_ReserveNothingOfTheAssertionFailureAllowance()
+    {
+        await using var host = await StartAsync(assertionFailures: 3);
+        for (var i = 0; i < 30; i++)
+        {
+            await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Post, Token, NoCorsFromElsewhere, AssertionForm()));
+        }
+
+        _verifications.Should().Be(0, "no refused request reached the classification");
+        var fromTheLinkedApp = new Headers("cors", "cross-site", "empty", LinkedApp);
+        for (var i = 0; i < 3; i++)
+        {
+            (await SendAsync(host, HttpMethod.Post, Token, fromTheLinkedApp, AssertionForm())).StatusCode
+                .Should().NotBe(HttpStatusCode.TooManyRequests, "the network's allowance of assertions that do not verify is whole");
+        }
+
+        _verifications.Should().Be(3);
+        (await SendAsync(host, HttpMethod.Post, Token, fromTheLinkedApp, AssertionForm())).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests, "the fourth failure is refused before it is verified");
+        _verifications.Should().Be(3);
+    }
+
+    #endregion
+
+    #region T-D3: the inventory's legitimate requests pass
+
+    public static TheoryData<string, string, Headers?> Legitimate => new()
+    {
+        { "POST", Login, FromTheConsole },                                                         // TP
+        { "GET", "/api/v1/Auth/external-providers", FromTheConsole },                              // TG
+        { "GET", "/api/v1/Auth/account-bar", FromTheAccountsApp },                                 // the bar's frame
+        { "POST", Refresh, FromTheAccountsApp },                                                   // RP
+        { "GET", Authorize + "?client_id=app", new Headers("navigate", "cross-site", "document", null) },   // NV
+        { "GET", Authorize + "/resume", new Headers("navigate", "same-site", "document", null) },
+        { "GET", EndSession, new Headers("navigate", "cross-site", "document", null) },
+        { "GET", Authorize + "?client_id=app&prompt=none", new Headers("navigate", "same-site", "iframe", null) },   // IF
+        { "GET", Authorize + "?client_id=app&prompt=none", new Headers("navigate", "cross-site", "iframe", null) },
+        { "POST", Token, new Headers("cors", "cross-site", "empty", LinkedApp) },                  // a linked browser app
+        { "POST", "/api/v1/Auth/revoke", new Headers("cors", "cross-site", "empty", LinkedApp) },
+        { "GET", FirstPartyHost.UploadsPath + "/missing.png", new Headers("no-cors", "cross-site", "image", null) },  // IM
+        { "POST", Login, new Headers(null, null, null, FirstPartyHost.ConsoleApp) },               // no Fetch Metadata
+        { "GET", EndSession, null },                                                               // a server
+    };
+
+    [Theory]
+    [MemberData(nameof(Legitimate))]
+    public async Task ALegitimateBrowserRequest_PassesTheBarrier_OnItsRealEndpoint(string method, string path, Headers? headers)
+    {
+        await using var host = await StartAsync();
+
+        var response = await SendAsync(host, new HttpMethod(method), path, headers,
+            path is Token or "/api/v1/Auth/revoke" ? AssertionForm() : method == "POST" ? Json("{}") : null);
+
+        (await IsTheBarriersRefusalAsync(response)).Should().BeFalse();
+        host.Warnings.Should().NotContain(line => line.StartsWith("Browser request refused", StringComparison.Ordinal));
+    }
+
+    #endregion
+
+    #region T-D6, T-D7: the answer and the line
+
+    [Fact]
+    public async Task TheRefusal_IsA403ProblemWithTheCode_AndCorsHeadersForAnAllowedOrigin()
+    {
+        await using var host = await StartAsync();
+
+        var fromTheConsole = await SendAsync(host, HttpMethod.Post, Login, new Headers("no-cors", "same-site", "empty", FirstPartyHost.ConsoleApp), TextPlain(SignInBody));
+        await ShouldBeRefusedAsync(fromTheConsole);
+        fromTheConsole.Headers.GetValues("Access-Control-Allow-Origin").Should().Equal(FirstPartyHost.ConsoleApp);
+        using (var problem = JsonDocument.Parse(await fromTheConsole.Content.ReadAsStringAsync()))
+        {
+            problem.RootElement.GetProperty("status").GetInt32().Should().Be(403);
+            problem.RootElement.GetProperty("detail").GetString().Should().Be(BrowserRequestErrors.ContextNotAllowed.Description);
+        }
+
+        var fromElsewhere = await SendAsync(host, HttpMethod.Post, Login, NoCorsFromElsewhere, TextPlain(SignInBody));
+        await ShouldBeRefusedAsync(fromElsewhere);
+        fromElsewhere.Headers.Contains("Access-Control-Allow-Origin").Should().BeFalse("CORS answers an origin it does not allow with nothing");
+        _signIns.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TheRefusalsLine_NamesTheRuleAndTheNetwork_AndNeverTheQuery()
+    {
+        await using var host = await StartAsync();
+
+        await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Get,
+            Authorize + "?client_id=app&state=SECRET-STATE&code_challenge=A-CHALLENGE",
+            new Headers("navigate", "cross-site", "iframe", null)));
+
+        var line = host.Warnings.Should().ContainSingle(entry => entry.StartsWith("Browser request refused", StringComparison.Ordinal)).Subject;
+        line.Should().Be(
+            $"Browser request refused GET api/v{{version:apiVersion}}/Auth/authorize: rule 3 (frame-from-another-site), mode navigate, site cross-site, dest iframe, origin none, client {Office}");
+        line.Should().NotContain("SECRET-STATE").And.NotContain("A-CHALLENGE").And.NotContain("client_id");
+        host.Warnings.Should().NotContain(entry => entry.StartsWith("Rate limit refused", StringComparison.Ordinal),
+            "the limiter never saw the request");
+    }
+
+    [Fact]
+    public async Task TheRefusalsLine_NamesTheRoutesTemplate_NeverATokenThePathCarries()
+    {
+        await using var host = await StartAsync();
+
+        await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Get, "/api/v1/Invitations/AN-INVITATION-TOKEN",
+            new Headers("no-cors", "cross-site", "image", null)));
+
+        var line = host.Warnings.Should().ContainSingle(entry => entry.StartsWith("Browser request refused", StringComparison.Ordinal)).Subject;
+        line.Should().Contain("GET api/v{version:apiVersion}/Invitations/{token}: rule 6 (mode-not-allowed)")
+            .And.NotContain("AN-INVITATION-TOKEN");
+    }
+
+    #endregion
+
+    #region Host and requests
+
+    /// <summary>The three Fetch Metadata values and the origin a browser sends; null for one it leaves out.</summary>
+    public sealed record Headers(string? Mode, string? Site, string? Dest, string? Origin);
+
+    private const string SignInBody = """{"email":"person@example.com","password":"wrong"}""";
+    private const string LookupBody = """{"email":"person@example.com"}""";
+
+    private async Task<FirstPartyHost> StartAsync(int tokenPermits = 100, int assertionFailures = 100)
+    {
+        var host = await FirstPartyHost.StartAsync(
+            [FirstPartyHost.ConsoleApp, FirstPartyHost.AccountsApp],
+            cookieEnabled: false,
+            corsOrigins: [FirstPartyHost.ConsoleApp, FirstPartyHost.AccountsApp, FirstPartyHost.Apex, LinkedApp],
+            // The account bar answers the accounts app only.
+            configureIdp: settings => settings.AccountsBaseUrl = FirstPartyHost.AccountsApp,
+            configureRateLimiter: options => Policies(options, tokenPermits),
+            signInAllowance: new BotDefenseSettings(),
+            browserRequestBarrier: true,
+            tokenAssertionFailures: new TokenAssertionFailureBudget(() => 0, () => new FixedWindowBudget(assertionFailures, 3600)));
+
+        // What each handler answers when the request reaches it: these tests are about what runs before.
+        host.Sender.Setup(s => s.Send(It.IsAny<LoginCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<LoginResponse>> _, CancellationToken _) =>
+            {
+                Interlocked.Increment(ref _signIns);
+                return Task.FromResult((ErrorOr<LoginResponse>)UserErrors.InvalidCredentials);
+            });
+        host.Sender.Setup(s => s.Send(It.IsAny<PasskeyLookupQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<bool>> _, CancellationToken _) =>
+            {
+                Interlocked.Increment(ref _lookups);
+                return Task.FromResult((ErrorOr<bool>)false);
+            });
+        host.Sender.Setup(s => s.Send(It.IsAny<ClassifyTokenClientQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<VerifiedTokenClient>> _, CancellationToken _) =>
+            {
+                Interlocked.Increment(ref _verifications);
+                return Task.FromResult((ErrorOr<VerifiedTokenClient>)AuthErrors.InvalidClient);
+            });
+        host.Sender.Setup(s => s.Send(It.IsAny<RefreshTokenCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<TokenResponse>)AuthErrors.InvalidClient);
+        host.Sender.Setup(s => s.Send(It.IsAny<AuthorizeCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<AuthorizeResult>)AuthErrors.InvalidClient);
+        host.Sender.Setup(s => s.Send(It.IsAny<ResumeAuthorizationCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<AuthorizeResult>)AuthErrors.InvalidClient);
+        host.Sender.Setup(s => s.Send(It.IsAny<EndSessionCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<EndSessionResult>)AuthErrors.InvalidClient);
+        host.Sender.Setup(s => s.Send(It.IsAny<GetExternalProvidersQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<IReadOnlyList<ExternalAuthProviderResponse>>)new List<ExternalAuthProviderResponse>());
+        host.Sender.Setup(s => s.Send(It.IsAny<GetAccountBarQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<AccountBarResult>)AccountBarResult.SignIn);
+        return host;
+    }
+
+    /// <summary>The policies of the endpoints these tests call, as Program.cs registers them, at small numbers.</summary>
+    private static void Policies(RateLimiterOptions options, int tokenPermits)
+    {
+        var wide = new RateLimitWideLayer();
+        RateLimitSubject Caller(HttpContext httpContext) =>
+            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)));
+
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        options.AddPolicy("login", httpContext =>
+            SignInAdmission.Of(httpContext) is { } signIn
+                ? signIn.Partition(0)
+                : Caller(httpContext).FixedWindow("v0:", wide, "login", () => new FixedWindowBudget(20, 60).Options()));
+        options.AddPolicy("passkey-lookup", httpContext =>
+            PasskeyLookupAdmission.Of(httpContext) is { } lookup
+                ? lookup.Partition(0)
+                : Caller(httpContext).FixedWindow("v0:", wide, "passkey-lookup", () => new FixedWindowBudget(20, 60).Options()));
+        options.AddPolicy("token", httpContext =>
+            TokenRequestClass.Of(httpContext).Partition(
+                0,
+                RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+                wide,
+                "token",
+                perAddress: () => new FixedWindowBudget(tokenPermits, 60),
+                perApplication: () => new FixedWindowBudget(1000, 60)));
+        options.AddPolicy("authorize", httpContext =>
+            Caller(httpContext).FixedWindow("v0:", wide, "authorize", () => new FixedWindowBudget(1000, 60).Options()));
+        options.AddPolicy("sign-in-page", httpContext =>
+            Caller(httpContext).FixedWindow("v0:", wide, "sign-in-page", () => new FixedWindowBudget(1000, 60).Options()));
+        options.OnRejected = RateLimitRefusal.OnRejected;
+    }
+
+    private static Task<HttpResponseMessage> SendAsync(
+        FirstPartyHost host, HttpMethod method, string pathAndQuery, Headers? headers, HttpContent? content = null)
+    {
+        var request = new HttpRequestMessage(method, pathAndQuery) { Content = content };
+        request.Headers.TryAddWithoutValidation("X-Forwarded-For", Office);
+        if (headers is not null)
+        {
+            Add(BrowserRequestRule.ModeHeader, headers.Mode);
+            Add(BrowserRequestRule.SiteHeader, headers.Site);
+            Add(BrowserRequestRule.DestHeader, headers.Dest);
+            Add("Origin", headers.Origin);
+        }
+
+        return host.Client.SendAsync(request);
+
+        void Add(string name, string? value)
+        {
+            if (value is not null)
+            {
+                request.Headers.TryAddWithoutValidation(name, value);
+            }
+        }
+    }
+
+    private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
+
+    /// <summary>What a no-cors request may carry: a body a page cannot label JSON.</summary>
+    private static StringContent TextPlain(string body) => new(body, Encoding.UTF8, "text/plain");
+
+    private static FormUrlEncodedContent AssertionForm() => new(new Dictionary<string, string>
+    {
+        ["grant_type"] = "refresh_token",
+        ["refresh_token"] = "r",
+        ["client_assertion_type"] = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+        ["client_assertion"] = "not.a.verified.assertion",
+    });
+
+    private static async Task<bool> IsTheBarriersRefusalAsync(HttpResponseMessage response) =>
+        response.StatusCode == HttpStatusCode.Forbidden
+        && response.Content.Headers.ContentType?.MediaType == "application/problem+json"
+        && await FirstPartyHost.ProblemCodeAsync(response) == BrowserRequestErrors.ContextNotAllowed.Code;
+
+    /// <summary>T-D6: the barrier's refusal, as the error contract writes it.</summary>
+    private static async Task ShouldBeRefusedAsync(HttpResponseMessage response)
+    {
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        response.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        (await FirstPartyHost.ProblemCodeAsync(response)).Should().Be(BrowserRequestErrors.ContextNotAllowed.Code);
+    }
+
+    #endregion
+}
