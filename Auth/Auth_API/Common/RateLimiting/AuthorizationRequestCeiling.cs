@@ -10,8 +10,10 @@ namespace Auth_API.Common.RateLimiting;
 /// No number of its own: one window as long as a pending request lives, and the sign-in
 /// allowance's permits for each of its windows in that lifetime. With the defaults, 20 a minute
 /// for an hour: 1,200 an hour per network, and its /48 at fifty times that (Q5). So one network
-/// can keep no more pending requests than it could have made sign-in attempts in the same time,
-/// and a saved change to either number moves the ceiling with it.
+/// starts no more pending requests in a window than it could have made sign-in attempts in that
+/// time. The window is fixed, so requests made near its end live on into the next one: at most
+/// twice the ceiling are pending at once (2,400 with the defaults). A saved change to either
+/// number moves the ceiling with it.
 /// </para>
 /// <para>
 /// Counted on the network until R1 (PR E), which counts a completed request on the person who

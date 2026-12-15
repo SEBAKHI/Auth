@@ -33,7 +33,10 @@ namespace Auth_API.Common.RateLimiting;
 /// What it remembers: per window of each network, how many places are taken; and per network and
 /// account, the lookups that wait for a sign-in, each with the windows it took from. The account is
 /// held as its sign-in proof's key, never as the address that was asked about. Counters are atomic, nothing is locked across
-/// a request, and every entry ends with its window. One reading of the allowance per lookup: its
+/// a request, and every entry ends with its window, timed on the monotonic clock as the
+/// framework's own limiters are, so a step of the wall clock neither stretches nor cuts one. A
+/// lookup the /48 refuses is refused before its network's window is touched, and leaves none
+/// behind. One reading of the allowance per lookup: its
 /// numbers are in every key, so a window is only compared with the reading that opened it, and a
 /// sign-in gives back to the very windows its lookup took from.
 /// </para>
@@ -45,11 +48,11 @@ public sealed class PasskeyLookupAllowance
     private readonly Func<int> _settingsVersion;
     private readonly Func<FixedWindowBudget> _allowance;
     private readonly TimeProvider _clock;
-    private long _nextSweepTicks;
+    private long _nextSweep;
 
     /// <param name="settingsVersion">The system settings version, stamped into every key.</param>
     /// <param name="allowance">The allowance per network, the <c>passkey-lookup</c> policy's numbers, read once per lookup.</param>
-    /// <param name="clock">The clock windows end by; the system's when omitted.</param>
+    /// <param name="clock">The clock whose monotonic count windows end by; the system's when omitted.</param>
     public PasskeyLookupAllowance(Func<int> settingsVersion, Func<FixedWindowBudget> allowance, TimeProvider? clock = null)
     {
         _settingsVersion = settingsVersion;
@@ -63,26 +66,35 @@ public sealed class PasskeyLookupAllowance
         var subject = RateLimitSubject.Address(clientAddress);
         var allowance = _allowance();
         var prefix = $"v{_settingsVersion()}:{allowance.PermitLimit}/{allowance.WindowSeconds}:";
-        var length = TimeSpan.FromSeconds(allowance.WindowSeconds);
-        var now = _clock.GetUtcNow();
+        var wait = TimeSpan.FromSeconds(allowance.WindowSeconds);
+        var length = allowance.WindowSeconds * _clock.TimestampFrequency;
+        var now = _clock.GetTimestamp();
         SweepEnded(now, length);
+
+        // The /48 first, as the layered limiters do: a lookup it refuses takes nothing, and leaves
+        // no window of its network behind.
+        LookupWindow? wide = subject.WideKey(prefix) is { } wideKey
+            ? Current(wideKey, RateLimitWideLayer.PermitsFor(allowance.PermitLimit), now, length)
+            : null;
+        if (wide is { IsFull: true })
+        {
+            return PasskeyLookupAdmission.Refused(clientAddress, wait, byWideLayer: true);
+        }
 
         var own = Current(subject.Key(prefix), allowance.PermitLimit, now, length);
         if (!own.TryTake())
         {
-            return PasskeyLookupAdmission.Refused(clientAddress, length, byWideLayer: false);
+            return PasskeyLookupAdmission.Refused(clientAddress, wait, byWideLayer: false);
         }
 
-        LookupWindow? wide = subject.WideKey(prefix) is { } wideKey
-            ? Current(wideKey, RateLimitWideLayer.PermitsFor(allowance.PermitLimit), now, length)
-            : null;
         if (wide is not null && !wide.TryTake())
         {
+            // The /48 filled between the look and the take: the network's place goes back.
             own.Return();
-            return PasskeyLookupAdmission.Refused(clientAddress, length, byWideLayer: true);
+            return PasskeyLookupAdmission.Refused(clientAddress, wait, byWideLayer: true);
         }
 
-        return PasskeyLookupAdmission.Admitted(clientAddress, new LookupPlace(own, wide), length);
+        return PasskeyLookupAdmission.Admitted(clientAddress, new LookupPlace(own, wide), wait);
     }
 
     /// <summary>
@@ -92,13 +104,13 @@ public sealed class PasskeyLookupAllowance
     /// </summary>
     internal void Asked(RateLimitAddress clientAddress, LookupPlace place, SignInProof account)
     {
-        var now = _clock.GetUtcNow();
+        var now = _clock.GetTimestamp();
         // The lookups before it wait on with it while their window is open; once it has ended,
         // so have the windows of every lookup before it, and none of them can give anything back.
         _asked.AddOrUpdate(
             (clientAddress.Network, account.Key),
             _ => new AskedLookup(place, null),
-            (_, latest) => new AskedLookup(place, latest.Place.Own.Ends > now ? latest : null));
+            (_, latest) => new AskedLookup(place, latest.Place.Own.EndsAt > now ? latest : null));
     }
 
     /// <summary>
@@ -111,7 +123,7 @@ public sealed class PasskeyLookupAllowance
         var key = (clientAddress.Network, proved.Key);
         while (_asked.TryGetValue(key, out var latest))
         {
-            if (latest.Place.Own.Ends <= _clock.GetUtcNow())
+            if (latest.Place.Own.EndsAt <= _clock.GetTimestamp())
             {
                 // Its window has ended, and those of the lookups before it with it: nothing to give back.
                 _asked.TryRemove(KeyValuePair.Create(key, latest));
@@ -131,24 +143,24 @@ public sealed class PasskeyLookupAllowance
     }
 
     /// <summary>The window of <paramref name="key"/> that is open now, opening one when the last has ended.</summary>
-    private LookupWindow Current(string key, int permitLimit, DateTimeOffset now, TimeSpan length) =>
+    private LookupWindow Current(string key, int permitLimit, long now, long length) =>
         _windows.AddOrUpdate(
             key,
             _ => new LookupWindow(permitLimit, now + length),
-            (_, window) => window.Ends > now ? window : new LookupWindow(permitLimit, now + length));
+            (_, window) => window.EndsAt > now ? window : new LookupWindow(permitLimit, now + length));
 
     /// <summary>Forgets every ended window and every lookup of one, at most once per window: the memory stays bounded.</summary>
-    private void SweepEnded(DateTimeOffset now, TimeSpan length)
+    private void SweepEnded(long now, long length)
     {
-        var next = Interlocked.Read(ref _nextSweepTicks);
-        if (now.UtcTicks < next || Interlocked.CompareExchange(ref _nextSweepTicks, (now + length).UtcTicks, next) != next)
+        var next = Interlocked.Read(ref _nextSweep);
+        if (now < next || Interlocked.CompareExchange(ref _nextSweep, now + length, next) != next)
         {
             return;
         }
 
         foreach (var window in _windows)
         {
-            if (window.Value.Ends <= now)
+            if (window.Value.EndsAt <= now)
             {
                 _windows.TryRemove(window);
             }
@@ -156,7 +168,7 @@ public sealed class PasskeyLookupAllowance
 
         foreach (var asked in _asked)
         {
-            if (asked.Value.Place.Own.Ends <= now)
+            if (asked.Value.Place.Own.EndsAt <= now)
             {
                 _asked.TryRemove(asked);
             }
@@ -164,12 +176,15 @@ public sealed class PasskeyLookupAllowance
     }
 
     /// <summary>One layer's window: the places taken in it, up to its permits, until it ends.</summary>
-    internal sealed class LookupWindow(int permitLimit, DateTimeOffset ends)
+    internal sealed class LookupWindow(int permitLimit, long endsAt)
     {
         private int _taken;
 
-        /// <summary>When the window ends, and every place in it with it.</summary>
-        public DateTimeOffset Ends { get; } = ends;
+        /// <summary>When the window ends, and every place in it with it, on the clock's monotonic count.</summary>
+        public long EndsAt { get; } = endsAt;
+
+        /// <summary>Whether every place is taken.</summary>
+        public bool IsFull => Volatile.Read(ref _taken) >= permitLimit;
 
         /// <summary>Takes one place: false, taking nothing, when the window is full.</summary>
         public bool TryTake()

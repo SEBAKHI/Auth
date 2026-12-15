@@ -25,6 +25,10 @@ namespace Auth.Application.Features.Passkeys.PasskeyLookup;
 /// network's allowance (OI-326 B2): a sign-in of that account from the same network, within the
 /// window, gives the lookup's place back. The answer is the same either way, and so is the work:
 /// one read, and for a known address one entry in memory, never the address.</item>
+/// <item>Both reads run to the end even when the caller has gone, so a lookup whose page gave up
+/// waiting still names its account: the place was taken on arrival, and a give-back must not
+/// depend on the caller staying (OI-326 B2, review round). The allowance already bounds how many
+/// lookups one network can start.</item>
 /// </list>
 /// </remarks>
 public sealed class PasskeyLookupQueryHandler : IRequestHandler<PasskeyLookupQuery, ErrorOr<bool>>
@@ -42,15 +46,17 @@ public sealed class PasskeyLookupQueryHandler : IRequestHandler<PasskeyLookupQue
 
     public async Task<ErrorOr<bool>> Handle(PasskeyLookupQuery request, CancellationToken cancellationToken)
     {
+        // Neither read takes the caller's cancellation (see the remarks): the account this lookup
+        // names is what lets a sign-in give its place back.
         // The gate asked the same question before the action ran; in one request the answer is
         // read once (PasskeyFeature keeps it per scope), so this costs no second read.
-        var relyingParty = await _feature.RelyingPartyAsync(cancellationToken);
+        var relyingParty = await _feature.RelyingPartyAsync(CancellationToken.None);
         if (relyingParty is null)
         {
             return false;
         }
 
-        var found = await _passkeys.LookUpForEmailAsync(request.Email, relyingParty.RpId, cancellationToken);
+        var found = await _passkeys.LookUpForEmailAsync(request.Email, relyingParty.RpId, CancellationToken.None);
         if (found.AccountId is { } account)
         {
             _allowance.AccountAsked(SignInProof.Account(account));

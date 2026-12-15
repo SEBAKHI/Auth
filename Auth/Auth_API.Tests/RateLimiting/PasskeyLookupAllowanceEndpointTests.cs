@@ -147,6 +147,58 @@ public sealed class PasskeyLookupAllowanceEndpointTests
         (await LookUpAsync(host, "person1@example.com")).StatusCode.Should().Be(HttpStatusCode.OK, "the account's own sign-in, from the office, answered one");
     }
 
+    /// <summary>
+    /// Review round (finding 2; R4-1's lesson): a lookup whose page gives up while its address is
+    /// being read still names the account, so that account's sign-in from the same network gives the
+    /// place back. The read never takes the caller's cancellation.
+    /// </summary>
+    [Fact]
+    public async Task ALookupWhoseCallerLeavesDuringTheRead_IsStillAnsweredByItsAccountsSignIn()
+    {
+        const string leaving = "person1@example.com";
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = await StartAsync(
+            beforeRead: async (email, cancellationToken) =>
+            {
+                if (email == leaving)
+                {
+                    // A slow read, which ends early only when it is handed the caller's cancellation.
+                    reading.TrySetResult();
+                    await release.Task.WaitAsync(cancellationToken);
+                }
+            },
+            afterHandle: email =>
+            {
+                if (email == leaving)
+                {
+                    handled.TrySetResult();
+                }
+            });
+
+        for (var i = 0; i < 19; i++)
+        {
+            (await LookUpAsync(host, "nobody@example.com")).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using var leaves = new CancellationTokenSource();
+        var lookup = LookUpAsync(host, leaving, cancellation: leaves.Token);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        // The page gives up while the address is read; then the read finishes. The test server ends
+        // the page's call once the request ends, so the read is released before that call is awaited.
+        await leaves.CancelAsync();
+        release.SetResult();
+        await handled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await FluentActions.Awaiting(() => lookup.WaitAsync(TimeSpan.FromSeconds(10)))
+            .Should().ThrowAsync<OperationCanceledException>("the page gave up waiting");
+
+        (await PasswordSignInAsync(host, leaving)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await LookUpAsync(host, "nobody@example.com")).StatusCode.Should().Be(HttpStatusCode.OK,
+            "the sign-in gave back the place of the lookup whose caller left: its account was still named");
+    }
+
     [Fact]
     public async Task WhatTheAllowanceRemembers_NamesTheNetworkAndTheAccount_NeverTheAddress()
     {
@@ -192,7 +244,10 @@ public sealed class PasskeyLookupAllowanceEndpointTests
         options.OnRejected = RateLimitRefusal.OnRejected;
     }
 
-    private static async Task<FirstPartyHost> StartAsync()
+    /// <param name="beforeRead">Runs inside the repository's read, with the token the handler hands it.</param>
+    /// <param name="afterHandle">Runs once the lookup's handler has ended, answered or not, with the address it was asked.</param>
+    private static async Task<FirstPartyHost> StartAsync(
+        Func<string, CancellationToken, Task>? beforeRead = null, Action<string>? afterHandle = null)
     {
         var host = await FirstPartyHost.StartAsync(
             [FirstPartyHost.ConsoleApp], cookieEnabled: false, configureRateLimiter: Policies, signInAllowance: new BotDefenseSettings());
@@ -200,13 +255,31 @@ public sealed class PasskeyLookupAllowanceEndpointTests
         // The real lookup. No address has a passkey here: what is counted is the question, not its answer.
         var passkeys = new Mock<IUserPasskeyRepository>();
         passkeys.Setup(r => r.LookUpForEmailAsync(It.IsAny<string>(), PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string email, string _, CancellationToken _) => Accounts.TryGetValue(email.Trim(), out var account)
-                ? new PasskeyAddressLookup(account, HasLivePasskey: false)
-                : PasskeyAddressLookup.Unknown);
+            .Returns(async (string email, string _, CancellationToken cancellationToken) =>
+            {
+                if (beforeRead is not null)
+                {
+                    await beforeRead(email, cancellationToken);
+                }
+
+                return Accounts.TryGetValue(email.Trim(), out var account)
+                    ? new PasskeyAddressLookup(account, HasLivePasskey: false)
+                    : PasskeyAddressLookup.Unknown;
+            });
         host.Sender.Setup(s => s.Send(It.IsAny<PasskeyLookupQuery>(), It.IsAny<CancellationToken>()))
-            .Returns((IRequest<ErrorOr<bool>> request, CancellationToken cancellationToken) =>
-                new PasskeyLookupQueryHandler(PasskeyTestDoubles.Feature(), passkeys.Object, host.PasskeyLookupAllowanceOfTheRequest)
-                    .Handle((PasskeyLookupQuery)request, cancellationToken));
+            .Returns(async (IRequest<ErrorOr<bool>> request, CancellationToken cancellationToken) =>
+            {
+                var query = (PasskeyLookupQuery)request;
+                try
+                {
+                    return await new PasskeyLookupQueryHandler(PasskeyTestDoubles.Feature(), passkeys.Object, host.PasskeyLookupAllowanceOfTheRequest)
+                        .Handle(query, cancellationToken);
+                }
+                finally
+                {
+                    afterHandle?.Invoke(query.Email);
+                }
+            });
 
         // The three sign-ins, each marking the account it proved, as its real handler does.
         host.Sender.Setup(s => s.Send(It.IsAny<LoginCommand>(), It.IsAny<CancellationToken>()))
@@ -236,8 +309,9 @@ public sealed class PasskeyLookupAllowanceEndpointTests
         return FirstPartyHost.SignIn();
     }
 
-    private static Task<HttpResponseMessage> LookUpAsync(FirstPartyHost host, string email, string address = Office) =>
-        PostAsync(host, Lookup, JsonSerializer.Serialize(new { email }), address);
+    private static Task<HttpResponseMessage> LookUpAsync(
+        FirstPartyHost host, string email, string address = Office, CancellationToken cancellation = default) =>
+        PostAsync(host, Lookup, JsonSerializer.Serialize(new { email }), address, cancellation);
 
     private static Task<HttpResponseMessage> PasswordSignInAsync(
         FirstPartyHost host, string email, string password = RightPassword, string address = Office) =>
@@ -249,7 +323,8 @@ public sealed class PasskeyLookupAllowanceEndpointTests
     private static Task<HttpResponseMessage> EmailCodeSignInAsync(FirstPartyHost host, string email, string address = Office) =>
         PostAsync(host, EmailCodeSignIn, JsonSerializer.Serialize(new { pendingId = email, otp = "123456" }), address);
 
-    private static Task<HttpResponseMessage> PostAsync(FirstPartyHost host, string path, string json, string address)
+    private static Task<HttpResponseMessage> PostAsync(
+        FirstPartyHost host, string path, string json, string address, CancellationToken cancellation = default)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
@@ -257,7 +332,7 @@ public sealed class PasskeyLookupAllowanceEndpointTests
         };
         request.Headers.TryAddWithoutValidation("Origin", FirstPartyHost.ConsoleApp);
         request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
-        return host.Client.SendAsync(request);
+        return host.Client.SendAsync(request, cancellation);
     }
 
     /// <summary>

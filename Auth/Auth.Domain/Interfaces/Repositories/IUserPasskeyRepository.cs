@@ -3,6 +3,18 @@ using Auth.Domain.Entities;
 namespace Auth.Domain.Interfaces.Repositories;
 
 /// <summary>
+/// What the passkey lookup's one read finds for an address (OI-326 B2): the account it belongs to,
+/// none for an unknown address, and whether that account holds a live passkey of the RP ID.
+/// </summary>
+/// <param name="AccountId">The account the address belongs to; null when none does.</param>
+/// <param name="HasLivePasskey">Whether that account holds a live passkey of the RP ID in force.</param>
+public sealed record PasskeyAddressLookup(Guid? AccountId, bool HasLivePasskey)
+{
+    /// <summary>An address no account has: nothing to name, no passkey.</summary>
+    public static PasskeyAddressLookup Unknown { get; } = new(null, false);
+}
+
+/// <summary>
 /// The passkeys of the accounts (S20, PK17): an independent entity with its own
 /// repository, like the external logins — the <see cref="User"/> aggregate owns no
 /// collections.
@@ -18,18 +30,6 @@ namespace Auth.Domain.Interfaces.Repositories;
 /// <c>UserPasskeys</c> table (code deployed before its DACPAC), and writes nothing.
 /// </para>
 /// </remarks>
-/// <summary>
-/// What the passkey lookup's one read finds for an address (OI-326 B2): the account it belongs to,
-/// none for an unknown address, and whether that account holds a live passkey of the RP ID.
-/// </summary>
-/// <param name="AccountId">The account the address belongs to; null when none does.</param>
-/// <param name="HasLivePasskey">Whether that account holds a live passkey of the RP ID in force.</param>
-public sealed record PasskeyAddressLookup(Guid? AccountId, bool HasLivePasskey)
-{
-    /// <summary>An address no account has: nothing to name, no passkey.</summary>
-    public static PasskeyAddressLookup Unknown { get; } = new(null, false);
-}
-
 public interface IUserPasskeyRepository
 {
     /// <summary>The account's live passkeys of <paramref name="rpId"/>, oldest first.</summary>

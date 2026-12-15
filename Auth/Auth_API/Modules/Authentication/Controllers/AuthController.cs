@@ -912,8 +912,10 @@ public class AuthController : ApiController
     /// </remarks>
     [HttpGet("end-session")]
     [AllowAnonymous]
-    // Ends a session by the sign-on cookie: nothing guessed, and an office signing out at once
-    // must not meet a page's number. On the token endpoint's policy (OI-326 B2).
+    // Reads the sign-on cookie to send the browser on to the sign-out screen, where the person
+    // answers (it signs no one out itself, and ends only a session it finds idle): nothing
+    // guessed, and an office signing out at once must not meet a page's number. On the token
+    // endpoint's policy (OI-326 B2).
     [EnableRateLimiting("token")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status302Found)]

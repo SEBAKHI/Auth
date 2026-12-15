@@ -16,7 +16,9 @@ namespace Auth_API.Common.RateLimiting;
 /// <remarks>
 /// <para>
 /// What may be exempt: a read that writes no row, sends no mail and checks no secret, which only
-/// the gateway's general bucket bounds (Q4), and an endpoint the gateway does not pass at all. An
+/// the gateway's general bucket bounds (Q4), and an endpoint the gateway does not pass at all.
+/// Q4 names one read that does check a secret: the account bar reads the sign-on cookie, whose 256
+/// bits cannot be guessed, and writes nothing. An
 /// endpoint that writes a row, sends mail or checks a secret takes a policy, however cheap it
 /// looks: before the gateway counts a signed-in person instead of the network (PR C), the API must
 /// bound every such endpoint behind it on its own (I2).

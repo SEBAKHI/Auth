@@ -99,13 +99,23 @@ public class PasskeyLookupQueryHandlerTests
         result.Value.Should().BeFalse();
     }
 
+    /// <summary>
+    /// OI-326 B2, review round: a caller who has gone (the sign-in page gives up waiting after a few
+    /// seconds) still has the address read and the account named, so that account's sign-in can give
+    /// the lookup's place back. Neither read takes the caller's cancellation: the strict mock answers
+    /// only <see cref="CancellationToken.None"/>.
+    /// </summary>
     [Fact]
-    public async Task Handle_PassesTheCallersCancellation_ToTheRead()
+    public async Task Handle_ACallerWhoHasGone_StillHasTheAddressRead_AndTheAccountNamed()
     {
         using var source = new CancellationTokenSource();
-        _passkeys.Setup(r => r.LookUpForEmailAsync(Address, PasskeyTestDoubles.RpId, source.Token)).ReturnsAsync(PasskeyAddressLookup.Unknown);
+        await source.CancelAsync();
+        _passkeys.Setup(r => r.LookUpForEmailAsync(Address, PasskeyTestDoubles.RpId, CancellationToken.None))
+            .ReturnsAsync(new PasskeyAddressLookup(Account, HasLivePasskey: true));
 
-        (await Handler().Handle(new PasskeyLookupQuery(Address), source.Token)).Value.Should().BeFalse();
+        (await Handler().Handle(new PasskeyLookupQuery(Address), source.Token)).Value.Should().BeTrue();
+
+        _allowance.Asked.Should().Equal(SignInProof.Account(Account));
     }
 
     // ── The address, as the code sign-in's start checks it ──
