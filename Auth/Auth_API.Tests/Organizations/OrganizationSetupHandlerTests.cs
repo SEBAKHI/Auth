@@ -81,7 +81,7 @@ public class OrganizationSetupHandlerTests
 
     private SetUpOrganizationCommandHandler Handler() => new(
         Session(), _organizations.Object, _roles.Object, _publisher.Object,
-        TestHelpers.CreateOptions(_settings), _stepLog);
+        TestHelpers.CreateOptions(_settings), _signInAllowance, _stepLog);
 
     private GetOrganizationSetupQueryHandler QueryHandler() => new(
         Session(), _organizations.Object, TestHelpers.CreateOptions(_settings));
@@ -804,6 +804,7 @@ public class OrganizationSetupHandlerTests
     private readonly Mock<IApplicationMfaPolicy> _mfaPolicy = new();
     private readonly CapturingLogger<OrganizationSetupSession> _sessionLog = new();
     private readonly CapturingLogger<SetUpOrganizationCommandHandler> _stepLog = new();
+    private readonly SignInAllowanceSpy _signInAllowance = new();
 
     private void Enforce() =>
         _idpSettings.ApplicationMfaEnforcement = nameof(ApplicationMfaEnforcementMode.Enforce);
@@ -1024,4 +1025,37 @@ public class OrganizationSetupHandlerTests
     }
 
     #endregion
+
+    // --- OI-326 B1: the sign-in allowance ---
+
+    [Fact]
+    public async Task SetUp_MarksTheSuccess()
+    {
+        ProvisionAnswers(new OrganizationProvisioningOutcome(OrganizationProvisioningStatus.Provisioned, Guid.NewGuid(), true));
+
+        (await Handler().Handle(Create(), CancellationToken.None)).IsError.Should().BeFalse();
+
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.Proofs.Should().ContainSingle("it names the person its single sign-on session proved");
+    }
+
+    [Fact]
+    public async Task AlreadySetUp_MarksNothing_SoTheSameSessionCannotRepeatItWithoutLimit()
+    {
+        ProvisionAnswers(new OrganizationProvisioningOutcome(OrganizationProvisioningStatus.AlreadySetUp, Guid.NewGuid(), false));
+
+        (await Handler().Handle(Create(), CancellationToken.None)).IsError.Should().BeFalse();
+
+        _signInAllowance.SecretsAccepted.Should().Be(0, "only the setting up gives the place back");
+    }
+
+    [Fact]
+    public async Task AtTheLimit_MarksNothing()
+    {
+        ProvisionAnswers(new OrganizationProvisioningOutcome(OrganizationProvisioningStatus.LimitReached));
+
+        (await Handler().Handle(Create(), CancellationToken.None)).IsError.Should().BeTrue();
+
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
 }

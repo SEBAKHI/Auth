@@ -29,6 +29,7 @@ public class LoginCommandHandlerTests
     private readonly Mock<ILogger<LoginCommandHandler>> _loggerMock;
     private readonly PasswordSettings _passwordSettings;
     private readonly LoginCommandHandler _handler;
+    private readonly SignInAllowanceSpy _signInAllowance = new();
 
     public LoginCommandHandlerTests()
     {
@@ -63,8 +64,10 @@ public class LoginCommandHandlerTests
         _twoFactorChallengeServiceMock.Object,
         _eventDispatcherMock.Object,
         TestHelpers.CreatePasswordDoor(
-            _userRepositoryMock.Object, _loginAttemptRepositoryMock.Object, _passwordHasherMock.Object, _passwordSettings),
+            _userRepositoryMock.Object, _loginAttemptRepositoryMock.Object, _passwordHasherMock.Object, _passwordSettings,
+            signInAllowance: _signInAllowance),
         passkeyOnlyAdministrator,
+        _signInAllowance,
         TestHelpers.CreateOptions(_passwordSettings),
         _loggerMock.Object);
 

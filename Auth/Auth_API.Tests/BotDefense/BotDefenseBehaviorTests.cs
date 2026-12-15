@@ -8,6 +8,7 @@ using Auth.Application.Features.Authentication.StartEmailCodeSignIn;
 using Auth.Application.Features.Authentication.StartRegistration;
 using Auth.Application.Features.Platform.GetPasswordPolicy;
 using Auth.Domain.Errors;
+using Auth.Infrastructure.BotDefense;
 using Auth_API.Tests.Helpers;
 using ErrorOr;
 
@@ -30,6 +31,7 @@ public class BotDefenseBehaviorTests
     private readonly FakeSiteverifyClient _client = new();
     private readonly RecordingVerdicts _verdicts = new();
     private readonly CountingAllowance _allowance = new(permits: 5);
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private int _handlerRuns;
 
     private BotDefenseBehavior<TRequest, ErrorOr<TResponse>> Behavior<TRequest, TResponse>(
@@ -39,7 +41,8 @@ public class BotDefenseBehaviorTests
             TestHelpers.CreateOptions(settings),
             BotDefenseTestDoubles.Verifier(settings, _client, production),
             new BotDefenseFailurePolicy(_allowance),
-            _verdicts);
+            _verdicts,
+            _signInAllowance);
 
     private Task<ErrorOr<LoginResponse>> SignIn(BotDefenseSettings settings, string? token, bool production = false) =>
         Behavior<LoginCommand, LoginResponse>(settings, production).Handle(
@@ -225,4 +228,210 @@ public class BotDefenseBehaviorTests
         _client.Calls.Should().BeEmpty();
         _verdicts.Recorded.Should().BeEmpty();
     }
+    #region OI-326 B1 (Q3 b): above the network's sign-in allowance, only a passed check goes on
+
+    [Fact]
+    public async Task Handle_OverTheAllowance_Monitor_APassedCheck_RunsTheHandler_AskingTheVerifierOnce()
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+        _client.Answers(BotDefenseTestDoubles.Accepted(BotDefenseActions.Login));
+
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token: "a-good-token");
+
+        _handlerRuns.Should().Be(1);
+        _client.Calls.Should().ContainSingle("the verdict is reached once, by the one check every request gets");
+        _verdicts.Recorded.Should().ContainSingle();
+        _signInAllowance.OverAllowanceRefusals.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_OverTheAllowance_Monitor_ARefusedToken_IsRefusedByTheAllowance_NotByTheCheck()
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+        _client.Answers(BotDefenseTestDoubles.Refused("invalid-input-response"));
+
+        var result = await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token: "a-token");
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError, "the allowance's refusal, which the API answers with its 429");
+        _signInAllowance.OverAllowanceRefusals.Should().Be(1);
+        _handlerRuns.Should().Be(0, "refused before any read or hash");
+        _client.Calls.Should().ContainSingle("no second verification decides it");
+        _verdicts.Recorded.Single().Verdict.Kind.Should().Be(BotDefenseVerdictKind.Rejected);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("no-answer")]
+    public async Task Handle_OverTheAllowance_Monitor_NoPassedVerdict_IsRefused(string? token)
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+
+        var result = await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token);
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError);
+        _handlerRuns.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_OverTheAllowance_Enforce_AMissingToken_KeepsTheChecksOwnRefusal()
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+
+        var result = await SignIn(BotDefenseTestDoubles.Settings(), token: null);
+
+        result.FirstError.Code.Should().Be(BotDefenseErrors.TokenMissing.Code, "under Enforce the check's own 400 comes first, unchanged");
+        _signInAllowance.OverAllowanceRefusals.Should().Be(0);
+        _handlerRuns.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_OverTheAllowance_Enforce_ACheckThatCouldNotRun_IsRefused_WithoutSpendingTheFailModesAllowance()
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+
+        var result = await SignIn(BotDefenseTestDoubles.Settings(), token: "a-token");
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError, "only a passed verdict carries an attempt above the sign-in allowance");
+        _allowance.Asked.Should().BeEmpty("refused before the fail mode spends a permit that sign-ins within their allowance need");
+        _handlerRuns.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_OverTheAllowance_Enforce_APassedCheck_RunsTheHandler()
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+        _client.Answers(BotDefenseTestDoubles.Accepted(BotDefenseActions.Login));
+
+        await SignIn(BotDefenseTestDoubles.Settings(), token: "a-good-token");
+
+        _handlerRuns.Should().Be(1);
+        _client.Calls.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Handle_OverTheAllowance_Off_IsRefused_WithoutCallingAnyone()
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+
+        var result = await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Off), token: "a-token");
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError, "no check ran, so none passed");
+        _client.Calls.Should().BeEmpty();
+        _handlerRuns.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_OverTheAllowance_Unconfigured_IsRefused()
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+
+        var result = await SignIn(BotDefenseTestDoubles.Settings(siteKey: "", secret: ""), token: null);
+
+        result.FirstError.Should().Be(SignInAllowanceSpy.RefusalError, "no keys, no check: nothing passed");
+        _handlerRuns.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_WithinTheAllowance_Monitor_ARefusedToken_StillRunsTheHandler()
+    {
+        _client.Answers(BotDefenseTestDoubles.Refused("invalid-input-response"));
+
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token: "a-token");
+
+        _handlerRuns.Should().Be(1, "within its allowance an attempt needs no passed check, and Monitor refuses nothing");
+        _signInAllowance.OverAllowanceRefusals.Should().Be(0);
+    }
+
+    #endregion
+
+    #region Deviation 471 (b): the allowance hears whether the provider was asked
+
+    [Theory]
+    [InlineData(BotDefenseMode.Monitor)]
+    [InlineData(BotDefenseMode.Enforce)]
+    public async Task Handle_ATokenPutToTheProvider_TellsTheAllowance_WhateverTheVerdict(BotDefenseMode mode)
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+        _client.Answers(BotDefenseTestDoubles.Refused("invalid-input-response"));
+
+        await SignIn(BotDefenseTestDoubles.Settings(mode), token: "a-token");
+
+        _client.Calls.Should().ContainSingle();
+        _signInAllowance.ProviderAskedCount.Should().Be(1, "the provider was asked about this token: above the allowance, it counts");
+    }
+
+    [Fact]
+    public async Task Handle_APassedToken_TellsTheAllowance()
+    {
+        _client.Answers(BotDefenseTestDoubles.Accepted(BotDefenseActions.Login));
+
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token: "a-good-token");
+
+        _signInAllowance.ProviderAskedCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Handle_AProviderThatGaveNoAnswer_WasStillAsked()
+    {
+        _client.Answers(BotDefenseTestDoubles.NoAnswer(), BotDefenseTestDoubles.NoAnswer());
+
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token: "a-token");
+
+        _client.Calls.Should().NotBeEmpty();
+        _signInAllowance.ProviderAskedCount.Should().Be(1, "a call was made: the question was put, whatever came back");
+    }
+
+    /// <summary>The tokens the check judges without asking the provider: none, and one too long to send.</summary>
+    public static TheoryData<string?> TokensNoProviderSees => new() { null, new string('x', TurnstileBotDefenseVerifier.MaxTokenLength + 1) };
+
+    [Theory]
+    [MemberData(nameof(TokensNoProviderSees))]
+    public async Task Handle_ATokenJudgedWithoutAskingTheProvider_TellsTheAllowanceNothing(string? token)
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token);
+
+        _client.Calls.Should().BeEmpty();
+        _signInAllowance.ProviderAskedCount.Should().Be(0, "nobody was asked: above the allowance it costs its network nothing");
+    }
+
+    /// <summary>
+    /// Round 4 (R4-1): a caller who goes away while the provider is answering is told as asked, and
+    /// its cancellation still goes on up, so leaving mid-call costs what waiting would.
+    /// </summary>
+    [Theory]
+    [InlineData(BotDefenseMode.Monitor)]
+    [InlineData(BotDefenseMode.Enforce)]
+    public async Task Handle_ACallerWhoLeavesWhileTheProviderAnswers_TellsTheAllowance_AndTheCancellationGoesOn(BotDefenseMode mode)
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+        using var caller = new CancellationTokenSource();
+        _client.CallerLeavesMidCall(caller);
+
+        var handling = () => Behavior<LoginCommand, LoginResponse>(BotDefenseTestDoubles.Settings(mode)).Handle(
+            new LoginCommand("person@example.com", "a password", "203.0.113.7", "agent", BotToken: "a-token"),
+            _ =>
+            {
+                _handlerRuns++;
+                return Task.FromResult<ErrorOr<LoginResponse>>(Error.Validation("Handler.Ran", "the handler ran"));
+            },
+            caller.Token);
+
+        await handling.Should().ThrowAsync<OperationCanceledException>("the caller's own cancellation is not swallowed");
+        _client.Calls.Should().ContainSingle("the provider was asked");
+        _signInAllowance.ProviderAskedCount.Should().Be(1, "leaving mid-call counts as asked");
+        _handlerRuns.Should().Be(0);
+        _verdicts.Recorded.Should().BeEmpty("there was no verdict to record");
+    }
+
+    [Fact]
+    public async Task Handle_Off_TellsTheAllowanceNothing()
+    {
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Off), token: "a-token");
+
+        _signInAllowance.ProviderAskedCount.Should().Be(0);
+    }
+
+    #endregion
 }

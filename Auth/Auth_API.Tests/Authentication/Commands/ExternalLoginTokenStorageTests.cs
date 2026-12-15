@@ -75,6 +75,7 @@ public class ExternalLoginTokenStorageTests
             TestHelpers.CreateAccountLockout(new Mock<IUserRepository>().Object),
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             TestHelpers.CreateOptions(new Auth.Application.Configuration.RegistrationSettings()),
+            new SignInAllowanceSpy(),
             new Mock<ILogger<ExternalLoginCommandHandler>>().Object);
     }
 

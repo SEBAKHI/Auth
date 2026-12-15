@@ -27,6 +27,7 @@ public class RegisterWithInvitationCommandHandlerTests
     private readonly Mock<IMediator> _mediatorMock = new();
     private readonly Mock<IDomainEventDispatcher> _eventDispatcherMock = new();
     private readonly FakeCredentialHasher _tokenKeyServiceMock = new();
+    private readonly SignInAllowanceSpy _signInAllowance = new();
 
     private readonly PasswordValidator _passwordValidator;
     private readonly RegisterWithInvitationCommandHandler _handler;
@@ -74,6 +75,7 @@ public class RegisterWithInvitationCommandHandlerTests
             _tokenKeyServiceMock,
             TestHelpers.CreateOptions(settings),
             TestHelpers.CreateOptions(email ?? new EmailSettings()),
+            _signInAllowance,
             new Mock<ILogger<RegisterWithInvitationCommandHandler>>().Object);
     }
 
@@ -358,6 +360,41 @@ public class RegisterWithInvitationCommandHandlerTests
 
         result.FirstError.Code.Should().Be(PasswordErrors.Required.Code);
         _userRepoMock.Verify(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    #endregion
+
+    #region OI-326 B1: the sign-in allowance
+
+    [Fact]
+    public async Task Handle_TheAccountIsCreated_MarksTheSuccess()
+    {
+        SetupInvitation();
+
+        (await _handler.Handle(CreateCommand(), CancellationToken.None)).IsError.Should().BeFalse();
+
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_NoAccountCreated_MarksNothing(bool knownToken)
+    {
+        if (knownToken)
+        {
+            SetupInvitation(userExists: true);
+        }
+        else
+        {
+            _orgRepoMock
+                .Setup(r => r.GetInvitationByTokenHashAsync(It.IsAny<CredentialHashCandidates>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((OrganizationInvitation?)null);
+        }
+
+        (await _handler.Handle(CreateCommand(), CancellationToken.None)).IsError.Should().BeTrue();
+
+        _signInAllowance.SecretsAccepted.Should().Be(0, "only a created account gives the place back");
     }
 
     #endregion

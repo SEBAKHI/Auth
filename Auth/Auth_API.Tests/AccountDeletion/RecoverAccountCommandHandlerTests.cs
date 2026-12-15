@@ -41,6 +41,7 @@ public class RecoverAccountCommandHandlerTests
     private readonly Mock<ILogger<AccountDeletionRecoverer>> _recovererLoggerMock = new();
     private readonly TwoFactorSettings _twoFactorSettings = new();
     private readonly AccountDeletionRecoverer _recoverer;
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private readonly RecoverAccountCommandHandler _handler;
 
     public RecoverAccountCommandHandlerTests()
@@ -70,6 +71,7 @@ public class RecoverAccountCommandHandlerTests
             _loginResponseBuilderMock.Object,
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             _publisherMock.Object,
+            _signInAllowance,
             _recovererLoggerMock.Object);
 
         _handler = new RecoverAccountCommandHandler(
@@ -594,4 +596,58 @@ public class RecoverAccountCommandHandlerTests
         _stateStoreMock.Verify(s => s.TryReserveAttemptAsync(It.IsAny<Guid>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()), Times.Never);
         VerifyNothingRecovered();
     }
+
+    #region OI-326 B1: the sign-in allowance
+
+    [Fact]
+    public async Task Handle_ValidCredentials_MarksTheSuccess_AfterAskingTheAccountsWindow()
+    {
+        var user = SetupPendingDeletionUser();
+
+        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
+    }
+
+    [Fact]
+    public async Task Handle_WrongPassword_MarksNothing()
+    {
+        SetupPendingDeletionUser();
+
+        var result = await _handler.Handle(CreateCommand(password: "wrong"), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(UserErrors.InvalidCredentials.Code);
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_ASecondFactorThatIsMissing_OrWrong_MarksNothing_ARightOneMarksOnce()
+    {
+        var user = SetupPendingDeletionUser(twoFactorEnabled: true);
+        GivenFactor(user.Id, isEnabled: false);
+        _totpServiceMock.Setup(s => s.ValidateCode(PlainSecret, "000000")).Returns((long?)null);
+
+        (await _handler.Handle(CreateCommand(), CancellationToken.None)).FirstError.Should().Be(UserErrors.TwoFactorRequired);
+        (await _handler.Handle(CreateCommand(twoFactorCode: "000000"), CancellationToken.None)).IsError.Should().BeTrue();
+        _signInAllowance.SecretsAccepted.Should().Be(0, "a right password alone does not complete a request that asks for a second factor");
+
+        (await _handler.Handle(CreateCommand(twoFactorCode: "123456"), CancellationToken.None)).IsError.Should().BeFalse();
+        _signInAllowance.SecretsAccepted.Should().Be(1, "both secrets proven");
+    }
+
+    [Fact]
+    public async Task Handle_TheRequestForAnEmailedCode_NeverMarksASuccess_ItMails()
+    {
+        SetupPendingDeletionUser();
+
+        await _handler.Handle(
+            new SendDeletionRecoveryEmailCodeCommand("test@example.com", "correct", "127.0.0.1", "TestAgent/1.0"), CancellationToken.None);
+
+        _passwordHasherMock.Verify(h => h.VerifyPassword("correct", It.IsAny<string>()), Times.Once, "the password was checked, and right");
+        _signInAllowance.SecretsAccepted.Should().Be(0, "a request that mails keeps its place, right password or not");
+    }
+
+    #endregion
 }

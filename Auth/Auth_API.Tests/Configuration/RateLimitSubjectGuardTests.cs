@@ -24,9 +24,41 @@ public sealed class RateLimitSubjectGuardTests
     {
         var body = PolicyBody(ApiProgram(), policy);
 
+        // OI-326 B1: "login" first lets the sign-in allowance's decision stand for an anonymous
+        // attempt (TheLoginPolicy_DefersToTheSignInAllowance_ThenCountsItsCaller); every other
+        // request it counts on its caller, as each caller policy does.
+        var signInFirst = policy == "login"
+            ? @"SignInAdmission\.Of\(httpContext\) is \{ \} signIn\s*\? signIn\.Partition\(settingsVersion\(\)\)\s*:\s*"
+            : "";
         body.Should().MatchRegex(
-            $@"^options\.AddPolicy\(""{Regex.Escape(policy)}"", httpContext =>\s*Caller\(httpContext\)\.FixedWindow\(\$""v\{{settingsVersion\(\)\}}:"", wide, ""{Regex.Escape(policy)}"", \(\) => new FixedWindowRateLimiterOptions",
+            $@"^options\.AddPolicy\(""{Regex.Escape(policy)}"", httpContext =>\s*{signInFirst}Caller\(httpContext\)\.FixedWindow\(\$""v\{{settingsVersion\(\)\}}:"", wide, ""{Regex.Escape(policy)}"", \(\) => new FixedWindowRateLimiterOptions",
             "the subject decides person or network, and the scope keeps each policy's /48 buckets its own");
+    }
+
+    /// <summary>
+    /// OI-326 B1: the sign-in allowance reserves before the limiter, on the anonymous endpoints of
+    /// "login" only, and the policy lets its decision stand there; the token classification stays
+    /// immediately before the limiter.
+    /// </summary>
+    [Fact]
+    public void TheLoginPolicy_DefersToTheSignInAllowance_ThenCountsItsCaller()
+    {
+        var program = ApiProgram();
+
+        PolicyBody(program, "login").Should().Contain("SignInAdmission.Of(httpContext) is { } signIn");
+        program.Should().MatchRegex(
+            @"app\.UseMiddleware<SignInAllowanceMiddleware>\(\);\s*app\.UseMiddleware<ApplicationReadClassificationMiddleware>\(\);\s*app\.UseMiddleware<TokenClientClassificationMiddleware>\(\);\s*app\.UseRateLimiter\(\);",
+            "the place is taken before the limiter reads the decision");
+        program.Should().Contain("options.Filters.Add<SignInAllowanceResultFilter>(SignInAllowanceResultFilter.FilterOrder);",
+            "a refusal decided inside a handler is answered as the limiter answers");
+        program.Should().Contain("builder.Services.AddSingleton(_ => new SignInFailureBudget(() => settingsVersion(), LoginAllowance));")
+            .And.Contain("builder.Services.AddSingleton(_ => new SignInSuccessWindows(() => settingsVersion(), LoginAllowance));");
+
+        // No test runs Program.cs: without these, every handler that marks a success fails to resolve.
+        program.Should().Contain("builder.Services.AddScoped<SignInAttemptContext>();")
+            .And.Contain("builder.Services.AddScoped<ISignInAllowance>(sp => sp.GetRequiredService<SignInAttemptContext>());")
+            .And.Contain("builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService<SignInAttemptContext>());",
+                "the handlers and the bot check share the request's one context, which the middleware and the filter read");
     }
 
     [Fact]
@@ -194,8 +226,10 @@ public sealed class RateLimitSubjectGuardTests
     [Fact]
     public void BothRejectionLogs_NameTheNetwork_AndTheLayer()
     {
-        var api = ApiProgram();
-        api.Should().Contain("RateLimitAddress.Parse(ClientIpResolver.Resolve(context.HttpContext)).Network");
+        // The API refuses through one writer, which its OnRejected names (OI-326 B1).
+        ApiProgram().Should().Contain("options.OnRejected = RateLimitRefusal.OnRejected;");
+        var api = ReadSource("Auth_API", "Common", "RateLimiting", "RateLimitRefusal.cs");
+        api.Should().Contain("RateLimitAddress.Parse(ClientIpResolver.Resolve(context)).Network");
         api.Should().Contain("RateLimitWideLayer.Refused(context.Lease)");
 
         var gateway = GatewayProgram();

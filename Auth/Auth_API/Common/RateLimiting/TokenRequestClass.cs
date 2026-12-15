@@ -119,33 +119,4 @@ public abstract class TokenRequestClass
             int settingsVersion, RateLimitAddress clientAddress, RateLimitWideLayer wide, string scope, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
             RateLimitPartition.Get("refused", _ => new RefusingLimiter());
     }
-
-    /// <summary>
-    /// Refuses every request (the built-in limiters accept no permit limit of zero). It holds
-    /// nothing, so it never idles out and never needs replenishing.
-    /// </summary>
-    private sealed class RefusingLimiter : RateLimiter
-    {
-        public override TimeSpan? IdleDuration => null;
-
-        public override RateLimiterStatistics? GetStatistics() => new() { CurrentAvailablePermits = 0 };
-
-        protected override RateLimitLease AttemptAcquireCore(int permitCount) => new Refusal();
-
-        protected override ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<RateLimitLease>(new Refusal());
-
-        private sealed class Refusal : RateLimitLease
-        {
-            public override bool IsAcquired => false;
-
-            public override IEnumerable<string> MetadataNames => [];
-
-            public override bool TryGetMetadata(string metadataName, out object? metadata)
-            {
-                metadata = null;
-                return false;
-            }
-        }
-    }
 }

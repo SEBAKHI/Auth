@@ -38,6 +38,7 @@ public class PublicDeletionFlowTests
     private readonly Mock<ILogger<DeletionOtpService>> _otpLoggerMock = new();
     private readonly DeletionOtpService _otpService;
     private readonly AccountDeletionRequestor _requestor;
+    private readonly SignInAllowanceSpy _signInAllowance = new();
 
     public PublicDeletionFlowTests()
     {
@@ -88,7 +89,7 @@ public class PublicDeletionFlowTests
         new Mock<ILogger<PublicRequestDeletionCommandHandler>>().Object);
 
     private ConfirmPublicDeletionCommandHandler CreateConfirmHandler() => new(
-        _userRepositoryMock.Object, _requestRepositoryMock.Object, _otpService, _requestor);
+        _userRepositoryMock.Object, _requestRepositoryMock.Object, _otpService, _requestor, _signInAllowance);
 
     [Fact]
     public async Task Request_UnknownEmail_AcknowledgesGenericallyWithoutSendingAnything()
@@ -262,4 +263,61 @@ public class PublicDeletionFlowTests
         _requestRepositoryMock.Verify(
             r => r.TryCreateAsync(It.IsAny<AccountDeletionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    #region OI-326 B1: the sign-in allowance
+
+    [Fact]
+    public async Task Confirm_ARightCode_MarksTheSuccess_NamingItsAccount()
+    {
+        var user = TestHelpers.CreateUser(email: "a@b.com");
+        var verification = AccountDeletionVerification.Create(user.Id, "a@b.com", "otp-hash");
+        _verificationRepositoryMock
+            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { verification });
+        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), "123456", "otp-hash")).Returns(true);
+        _userRepositoryMock
+            .Setup(r => r.GetByIdIncludeDeletedAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+
+        await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
+
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
+    }
+
+    /// <summary>
+    /// Deviation 470 (b): a code whose row names no account still names something, its own row, so
+    /// its success takes from a window like every other.
+    /// </summary>
+    [Fact]
+    public async Task Confirm_ARightCodeWhoseRowNamesNoAccount_NamesTheCodesRow()
+    {
+        var verification = new AccountDeletionVerification(
+            Guid.NewGuid(), userId: null, "a@b.com", "otp-hash", DateTime.UtcNow.AddMinutes(15), usedAt: null, attemptCount: 0, DateTime.UtcNow);
+        _verificationRepositoryMock
+            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { verification });
+        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), "123456", "otp-hash")).Returns(true);
+
+        var result = await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(AccountDeletionErrors.InvalidOtp.Code);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.EmailCode(verification.Id));
+    }
+
+    [Fact]
+    public async Task Confirm_AWrongCode_MarksNothing()
+    {
+        var verification = AccountDeletionVerification.Create(Guid.NewGuid(), "a@b.com", "otp-hash");
+        _verificationRepositoryMock
+            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { verification });
+        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>())).Returns(false);
+
+        await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "000000"), CancellationToken.None);
+
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    #endregion
 }

@@ -33,6 +33,7 @@ public class ExternalLoginCommandHandlerTests
     private readonly Mock<IDomainEventDispatcher> _eventDispatcherMock;
     private readonly List<IDomainEvent> _dispatchedEvents = [];
     private readonly Mock<ILogger<ExternalLoginCommandHandler>> _loggerMock;
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private readonly Mock<IExternalAuthProvider> _providerMock;
     private readonly Mock<ILoginAttemptRepository> _loginAttemptRepositoryMock = new();
     private readonly ExternalLoginCommandHandler _handler;
@@ -66,6 +67,7 @@ public class ExternalLoginCommandHandlerTests
             .Returns(Task.CompletedTask);
         _loggerMock = new Mock<ILogger<ExternalLoginCommandHandler>>();
         _providerMock = new Mock<IExternalAuthProvider>();
+        _providerMock.Setup(p => p.ProviderName).Returns("google");
 
         _handler = new ExternalLoginCommandHandler(
             _providerFactoryMock.Object,
@@ -88,6 +90,7 @@ public class ExternalLoginCommandHandlerTests
             TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             TestHelpers.CreateOptions(new RegistrationSettings()),
+            _signInAllowance,
             _loggerMock.Object);
     }
 
@@ -157,6 +160,7 @@ public class ExternalLoginCommandHandlerTests
             TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             TestHelpers.CreateOptions(new RegistrationSettings()),
+            _signInAllowance,
             _loggerMock.Object);
 
     /// <summary>
@@ -184,6 +188,7 @@ public class ExternalLoginCommandHandlerTests
             TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             TestHelpers.CreateOptions(new RegistrationSettings { AllowExternalProvisioning = false }),
+            _signInAllowance,
             _loggerMock.Object);
 
     [Fact]
@@ -802,6 +807,7 @@ public class ExternalLoginCommandHandlerTests
         TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
         passkeyOnlyAdministrator ?? TestHelpers.PasskeyOnlyAdministratorRuleOff(),
         TestHelpers.CreateOptions(new RegistrationSettings()),
+        _signInAllowance,
         _loggerMock.Object);
 
     /// <summary>
@@ -1488,5 +1494,172 @@ public class ExternalLoginCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         VerifyBuiltWith(persistent: ticked);
+    }
+
+    #region OI-326 B1: the sign-in allowance
+
+    private (ExternalLoginCommand Command, User User) ArrangeExistingExternalLogin()
+    {
+        var command = CreateCommand();
+        var user = TestHelpers.CreateUser();
+        var externalUser = CreateExternalUserInfo();
+        var externalLogin = TestHelpers.CreateUserExternalLogin(userId: user.Id);
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(externalUser);
+        _externalLoginRepositoryMock
+            .Setup(r => r.GetByProviderAsync(command.Provider, externalUser.ProviderUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(externalLogin);
+        _userRepositoryMock.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(CreateLoginResponse());
+        return (command, user);
+    }
+
+    [Fact]
+    public async Task Handle_SigningInToTheLinkedAccount_MarksNamingIt()
+    {
+        var (command, user) = ArrangeExistingExternalLogin();
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
+    }
+
+    [Fact]
+    public async Task Handle_TokenThatDoesNotVerify_MarksNothing()
+    {
+        var command = CreateCommand();
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Error.Validation("Token.Invalid", "Invalid token"));
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_AnAccountCreatedFromAProvidersToken_MarksNothing_SoItKeepsItsPlace()
+    {
+        var command = CreateCommand();
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateExternalUserInfo());
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(CreateLoginResponse());
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _userRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Once());
+        _signInAllowance.SecretsAccepted.Should().Be(0, "an account created here keeps its place: one attempt on its network, as before B1");
+    }
+
+    [Fact]
+    public async Task Handle_LinkingAnAccountThatAlreadyExisted_MarksNamingIt()
+    {
+        var command = CreateCommand();
+        var existing = TestHelpers.CreateUser(email: "external@test.com");
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateExternalUserInfo());
+        _userRepositoryMock.Setup(r => r.GetByEmailAsync("external@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(existing, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(CreateLoginResponse());
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _userRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never());
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(existing.Id));
+    }
+
+    #endregion
+
+    /// <summary>
+    /// Deviation 470 (b): a refusal after a verified token names no account here, so its success takes
+    /// from the window of the person the token named at its provider: never the token, never the address.
+    /// </summary>
+    [Fact]
+    public async Task Handle_AVerifiedTokenWithAnUnverifiedAddress_StillMarksTheSuccess_NamingTheProvidersPerson()
+    {
+        var command = CreateCommand();
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateExternalUserInfo(emailVerified: false));
+
+        (await _handler.Handle(command, CancellationToken.None)).IsError.Should().BeTrue();
+
+        _signInAllowance.SecretsAccepted.Should().Be(1, "the provider's token verified: a refusal after it is no failure");
+        _signInAllowance.Proofs.Should().Equal(SignInProof.ProviderIdentity("google", "provider-user-123"));
+        _signInAllowance.Proofs.Single().Key.Should().Be("provider:google:provider-user-123")
+            .And.NotContain(command.IdToken).And.NotContainEquivalentOf("external@test.com");
+    }
+
+    /// <summary>
+    /// The providers are looked up whatever the case, so the window is the provider's own name: a
+    /// request that spells it otherwise reaches the same window, not a fresh one.
+    /// </summary>
+    [Fact]
+    public async Task Handle_TheProvidersNameSpelledOtherwise_NamesTheSameWindow()
+    {
+        var command = CreateCommand(provider: "GoOgLe");
+        _providerFactoryMock.Setup(f => f.GetProvider("GoOgLe")).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateExternalUserInfo(emailVerified: false));
+
+        (await _handler.Handle(command, CancellationToken.None)).IsError.Should().BeTrue();
+
+        _signInAllowance.Proofs.Should().Equal(SignInProof.ProviderIdentity("google", "provider-user-123"));
+    }
+
+    /// <summary>Deviation 470 (b): the never-recycle refusal names the provider's person too.</summary>
+    [Fact]
+    public async Task Handle_AnAddressReservedForever_MarksTheSuccess_NamingTheProvidersPerson()
+    {
+        var command = CreateCommand();
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateExternalUserInfo());
+        _tombstoneRepositoryMock
+            .Setup(r => r.ExistsByEmailHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(UserErrors.DuplicateEmail("external@test.com").Code);
+        _userRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never());
+        _signInAllowance.Proofs.Should().Equal(SignInProof.ProviderIdentity("google", "provider-user-123"));
+    }
+
+    /// <summary>Deviation 470 (b): a server that creates no accounts from providers names the provider's person.</summary>
+    [Fact]
+    public async Task Handle_ProvisioningClosed_MarksTheSuccess_NamingTheProvidersPerson()
+    {
+        var command = CreateCommand();
+        _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateExternalUserInfo());
+
+        var result = await CreateHandlerRefusingProvisioning().Handle(command, CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(UserErrors.ExternalRegistrationClosed.Code);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.ProviderIdentity("google", "provider-user-123"));
     }
 }

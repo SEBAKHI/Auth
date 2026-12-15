@@ -45,6 +45,7 @@ public class DelegationConsentPageHandlerTests
     private readonly Mock<IApplicationMfaPolicy> _mfa = new();
     private readonly List<string> _calls = [];
     private readonly AdjustableTimeProvider _clock = new();
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private readonly IdentityProviderSettings _settings = new();
     private readonly List<DelegationConsent> _written = [];
     private readonly List<(DelegationConsentGrantedEvent Event, CancellationToken Token)> _published = [];
@@ -126,7 +127,7 @@ public class DelegationConsentPageHandlerTests
             .Handle(new GetDelegationConsentQuery(cookie, clientId, handle ?? _handle), CancellationToken.None);
 
     private Task<ErrorOr<GrantDelegationConsentResult>> Post(string? cookie = Cookie, string? clientId = ClientId, string? handle = null) =>
-        new GrantDelegationConsentCommandHandler(Page(), _consents.Object, _publisher.Object, _clock,
+        new GrantDelegationConsentCommandHandler(Page(), _consents.Object, _publisher.Object, _clock, _signInAllowance,
                 NullLogger<GrantDelegationConsentCommandHandler>.Instance)
             .Handle(new GrantDelegationConsentCommand(cookie, clientId, handle ?? _handle, "203.0.113.9"), CancellationToken.None);
 
@@ -485,5 +486,26 @@ public class DelegationConsentPageHandlerTests
 
         await act.Should().NotThrowAsync();
         log.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error);
+    }
+
+    // --- OI-326 B1: the sign-in allowance ---
+
+    [Fact]
+    public async Task Post_Granted_MarksTheSuccess_AgainToo()
+    {
+        await Post();
+        await Post();
+
+        _signInAllowance.SecretsAccepted.Should().Be(2, "granted now, or already: the success path, each time");
+        _signInAllowance.Proofs.Should().HaveCount(2, "each names the person its single sign-on session proved")
+            .And.Subject.Distinct().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Post_WithoutASession_MarksNothing()
+    {
+        (await Post(cookie: null)).Value.SignInRequired.Should().BeTrue();
+
+        _signInAllowance.SecretsAccepted.Should().Be(0);
     }
 }

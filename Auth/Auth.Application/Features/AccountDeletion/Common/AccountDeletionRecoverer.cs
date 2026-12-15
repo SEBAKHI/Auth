@@ -64,6 +64,7 @@ public class AccountDeletionRecoverer
     private readonly ILoginResponseBuilder _loginResponseBuilder;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
     private readonly IPublisher _publisher;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<AccountDeletionRecoverer> _logger;
 
     public AccountDeletionRecoverer(
@@ -79,8 +80,10 @@ public class AccountDeletionRecoverer
         ILoginResponseBuilder loginResponseBuilder,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
         IPublisher publisher,
+        ISignInAllowance signInAllowance,
         ILogger<AccountDeletionRecoverer> logger)
     {
+        _signInAllowance = signInAllowance;
         _requestRepository = requestRepository;
         _userRepository = userRepository;
         _secondFactorVerifier = secondFactorVerifier;
@@ -177,6 +180,13 @@ public class AccountDeletionRecoverer
                 methods = methods.With(verified.Value);
             }
         }
+
+        // Every secret the request carried is proven: the entry's proof, and the second factor
+        // when the account asks one. Only now does the recovery give its place in the sign-in
+        // allowance back (OI-326 B1, E4), whatever comes next: a wrong or missing second factor,
+        // like any refusal before it, keeps the place, so a known first factor cannot stand in
+        // for unlimited guesses at the second. It names the account.
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         if (spendFirstProof is not null && !await spendFirstProof(cancellationToken))
         {

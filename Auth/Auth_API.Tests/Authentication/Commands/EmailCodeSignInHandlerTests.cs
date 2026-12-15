@@ -612,6 +612,9 @@ public class EmailCodeSignInHandlerTests
 
         private IPendingRegistrationRepository PendingRepository => PendingStore ?? Pending.Object;
         public CapturingLogger<SignInWithEmailCodeCommandHandler> Logger { get; } = new();
+
+        /// <summary>What the handlers told the sign-in allowance (OI-326 B1).</summary>
+        public SignInAllowanceSpy SignInAllowance { get; } = new();
         public RegistrationSettings Registration { get; } = new();
         public EmailSettings Email { get; } = new() { Enabled = true };
 
@@ -686,6 +689,9 @@ public class EmailCodeSignInHandlerTests
                 .Returns(Task.CompletedTask);
         }
 
+        /// <summary>The id of the pending row whose code the scenario sends.</summary>
+        public Guid RowId => _row.Id;
+
         public Scenario CodeAnswers(PendingRegistrationCodeOutcome outcome) { _outcome = outcome; return this; }
         public Scenario ConsumeAnswers(bool consumed) { _consume = consumed; return this; }
         public Scenario WithAccount(User user) { _live = user; return this; }
@@ -713,7 +719,7 @@ public class EmailCodeSignInHandlerTests
             new SignInWithEmailCodeCommandHandler(
                 CodeCheck(), Accounts(), PendingRepository, Users.Object, Lockout.Object, Attempts.Object,
                 new EmailCodeFullProofRule(Claims.Object), Challenges.Object, Revocation.Object, Builder.Object,
-                Events.Object, PasskeyRule, Logger)
+                Events.Object, PasskeyRule, SignInAllowance, Logger)
                 .Handle(new SignInWithEmailCodeCommand(Handle, Code, requireFullProof, staySignedIn, "device", "203.0.113.7", "TestAgent/1.0"),
                     CancellationToken.None);
 
@@ -742,6 +748,7 @@ public class EmailCodeSignInHandlerTests
             Builder.Object,
             PasskeyRule,
             Publisher.Object,
+            SignInAllowance,
             new Mock<ILogger<Auth.Application.Features.AccountDeletion.Common.AccountDeletionRecoverer>>().Object);
 
         // The restore writes the deletion columns only: the status and the lock come back as they were.
@@ -863,4 +870,100 @@ public class EmailCodeSignInHandlerTests
 
         public Task<int> CleanupExpiredAsync(DateTime olderThanUtc, int batchSize, CancellationToken cancellationToken) => Task.FromResult(0);
     }
+
+    #region OI-326 B1: the sign-in allowance
+
+    [Fact]
+    public async Task SignIn_ARightCode_MarksTheSuccess_AndAsksTheAccountsWindowBeforeSpendingIt()
+    {
+        var user = TestHelpers.CreateUser(email: Address, passwordHash: null);
+        var scenario = new Scenario().WithAccount(user);
+
+        var result = await scenario.SignInAsync();
+
+        result.IsError.Should().BeFalse();
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(1);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
+    }
+
+    [Fact]
+    public async Task SignIn_AWrongCode_MarksNothing()
+    {
+        var scenario = new Scenario().WithAccount(TestHelpers.CreateUser(email: Address)).CodeAnswers(PendingRegistrationCodeOutcome.Wrong);
+
+        var result = await scenario.SignInAsync();
+
+        result.IsError.Should().BeTrue();
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(0);
+        scenario.SignInAllowance.Proofs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Recover_ARightCode_MarksTheSuccess_AndAsksTheAccountsWindowBeforeSpendingIt()
+    {
+        var user = TestHelpers.CreateUser(email: Address, isDeleted: true, passwordHash: null);
+        var scenario = new Scenario().WithAccountWaitingForDeletion(user);
+
+        var result = await scenario.RecoverAsync();
+
+        result.IsError.Should().BeFalse();
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(1);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
+    }
+
+    [Fact]
+    public async Task Recover_AWrongCode_MarksNothing()
+    {
+        var user = TestHelpers.CreateUser(email: Address, isDeleted: true, passwordHash: null);
+        var scenario = new Scenario().WithAccountWaitingForDeletion(user).CodeAnswers(PendingRegistrationCodeOutcome.Wrong);
+
+        (await scenario.RecoverAsync()).IsError.Should().BeTrue();
+
+        scenario.SignInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Deviation 470 (b): the sign-up step names no account, so its success takes from its code's row,
+    /// keyed on the row's id: never the code, never the address.
+    /// </summary>
+    [Fact]
+    public async Task SignIn_ARightCodeForAFreeAddress_NamesTheCodesRow_NeverTheCodeOrTheAddress()
+    {
+        var scenario = new Scenario();
+
+        var result = await scenario.SignInAsync();
+
+        result.Value.NextStep!.Step.Should().Be(EmailCodeSteps.CompleteAccount);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.EmailCode(scenario.RowId));
+        scenario.SignInAllowance.Proofs.Single().Key.Should().Be($"email-code:{scenario.RowId:D}")
+            .And.NotContain(Code).And.NotContainEquivalentOf(Address);
+    }
+
+    /// <summary>Deviation 470 (b): the resolver's refusal after the code matched takes from the code's row too.</summary>
+    [Fact]
+    public async Task SignIn_ARightCodeForAnAddressThatCannotSignUp_NamesTheCodesRow()
+    {
+        var scenario = new Scenario();
+        scenario.Registration.AllowSelfRegistration = false;
+
+        var result = await scenario.SignInAsync();
+
+        result.FirstError.Code.Should().Be(UserErrors.SelfRegistrationClosed.Code);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.EmailCode(scenario.RowId));
+    }
+
+    /// <summary>A step other than the sign-in that names an account (the recovery) takes from that account's window.</summary>
+    [Fact]
+    public async Task SignIn_ARightCodeForAnAccountWaitingForDeletion_NamesTheAccount()
+    {
+        var user = TestHelpers.CreateUser(email: Address, isDeleted: true);
+        var scenario = new Scenario().WithAccountWaitingForDeletion(user);
+
+        var result = await scenario.SignInAsync();
+
+        result.Value.NextStep!.Step.Should().Be(EmailCodeSteps.Recover);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
+    }
+
+    #endregion
 }

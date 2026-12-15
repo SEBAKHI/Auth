@@ -28,6 +28,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly PasswordDoor _passwordDoor;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly PasswordSettings _passwordSettings;
     private readonly ILogger<LoginCommandHandler> _logger;
 
@@ -41,9 +42,11 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
         IDomainEventDispatcher eventDispatcher,
         PasswordDoor passwordDoor,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
+        ISignInAllowance signInAllowance,
         IOptionsSnapshot<PasswordSettings> passwordSettings,
         ILogger<LoginCommandHandler> logger)
     {
+        _signInAllowance = signInAllowance;
         _userRepository = userRepository;
         _loginAttemptRepository = loginAttemptRepository;
         _accountDeletionRequestRepository = accountDeletionRequestRepository;
@@ -219,6 +222,10 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
 
             return UserErrors.InvalidCredentials;
         }
+
+        // The password is accepted, as the door accepts one after its second judgement: the
+        // attempt gives its place in the sign-in allowance back (OI-326 B1, E4), naming the account.
+        _signInAllowance.SecretAccepted(SignInProof.Account(deleted.Id));
 
         return UserErrors.AccountPendingDeletion(active.GraceEndsAtUtc);
     }

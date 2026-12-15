@@ -25,6 +25,24 @@ namespace Auth.Application.Behaviors;
 /// Refusals are returned as ErrorOr errors, as <see cref="ValidationBehavior{TRequest,TResponse}"/>
 /// returns its own; nothing is thrown. There is no bypass: no header, account or address list
 /// skips the check.
+/// <para>
+/// A sign-in attempt that arrived above its network's failure allowance (OI-326, owner decision
+/// Q3 (b)) goes on only when its verdict is <c>Passed</c>, reached here once, as for every request;
+/// otherwise it is refused by the allowance, whatever the mode (<see cref="ISignInAllowanceBotCheck"/>).
+/// Under Enforce the check's own refusals come first, unchanged.
+/// </para>
+/// <para>
+/// Whether the provider was asked about the token (the verdict made at least one call to it) is
+/// told to the allowance (<see cref="ISignInAllowanceBotCheck.ProviderAsked"/>), whatever the
+/// verdict, and before anything else reads the verdict: above the allowance, only such an attempt
+/// counts when it does not succeed (deviation 471, owner decision (b)). An attempt whose verification
+/// throws is told as asked too: the verifier returns every failure as a verdict, so what escapes it
+/// is the caller's own cancellation, perhaps while the provider is answering, or a defect. So a
+/// request without a token, with a malformed one, or met by an open breaker never spends the second
+/// allowance, while every attempt the provider was asked about, or may have been, and that does not
+/// succeed still does, its caller gone or not: what one network can make the provider check for
+/// nothing stays bounded.
+/// </para>
 /// </remarks>
 public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IRequest<TResponse>
@@ -34,17 +52,20 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
     private readonly IBotDefenseVerifier _verifier;
     private readonly BotDefenseFailurePolicy _failurePolicy;
     private readonly IBotDefenseVerdictRecorder _recorder;
+    private readonly ISignInAllowanceBotCheck _overAllowance;
 
     public BotDefenseBehavior(
         IOptionsMonitor<BotDefenseSettings> settings,
         IBotDefenseVerifier verifier,
         BotDefenseFailurePolicy failurePolicy,
-        IBotDefenseVerdictRecorder recorder)
+        IBotDefenseVerdictRecorder recorder,
+        ISignInAllowanceBotCheck overAllowance)
     {
         _settings = settings;
         _verifier = verifier;
         _failurePolicy = failurePolicy;
         _recorder = recorder;
+        _overAllowance = overAllowance;
     }
 
     public async Task<TResponse> Handle(
@@ -60,16 +81,37 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
         var settings = _settings.CurrentValue;
         if (settings.Mode == BotDefenseMode.Off)
         {
-            return await next();
+            // No check runs, so an attempt that needs a passed one has none to show.
+            return _overAllowance.RequiresPassedCheck ? RefusedOverAllowance() : await next();
         }
 
-        var verdict = await _verifier.VerifyAsync(protectedRequest.BotToken, protectedRequest.Action, cancellationToken);
+        // Deviation 471 (b): in the second allowance only a request whose token was put to the
+        // provider counts when it does not succeed. Whether it was asked never depends on the call
+        // returning: the verifier returns every failure as a verdict, so what escapes it is the
+        // caller's own cancellation, perhaps while the provider is answering, or a defect, and both
+        // count, or leaving mid-call would make the provider work for nothing (round 4, R4-1).
+        BotDefenseVerdict verdict;
+        try
+        {
+            verdict = await _verifier.VerifyAsync(protectedRequest.BotToken, protectedRequest.Action, cancellationToken);
+        }
+        catch (Exception)
+        {
+            _overAllowance.ProviderAsked();
+            throw;
+        }
+
+        if (verdict.Attempts > 0)
+        {
+            _overAllowance.ProviderAsked();
+        }
+
         _recorder.Record(protectedRequest.Action, settings.Mode, verdict);
 
         if (settings.Mode == BotDefenseMode.Monitor
             || verdict.Kind is BotDefenseVerdictKind.Passed or BotDefenseVerdictKind.Unconfigured)
         {
-            return await next();
+            return await GoOnAsync(verdict, next);
         }
 
         Error? refusal = verdict.Kind switch
@@ -84,13 +126,31 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
             return (dynamic)new List<Error> { error };
         }
 
-        // Unavailable or Misconfigured: the check could not judge this request.
+        // Unavailable or Misconfigured: the check could not judge this request. Above the sign-in
+        // allowance nothing short of Passed carries it, so it is refused before the fail mode spends
+        // a permit of the per-address allowance that sign-ins within their allowance need.
+        if (_overAllowance.RequiresPassedCheck)
+        {
+            return RefusedOverAllowance();
+        }
+
         var decision = _failurePolicy.Decide(settings.FailMode, protectedRequest.Action, protectedRequest.ClientIp);
         if (decision.IsError)
         {
             return (dynamic)decision.Errors;
         }
 
-        return await next();
+        return await GoOnAsync(verdict, next);
     }
+
+    /// <summary>
+    /// Lets a request the check did not refuse go on, unless it arrived above its network's sign-in
+    /// failure allowance (Q3 (b)): then only a <c>Passed</c> verdict carries it.
+    /// </summary>
+    private async Task<TResponse> GoOnAsync(BotDefenseVerdict verdict, RequestHandlerDelegate<TResponse> next) =>
+        _overAllowance.RequiresPassedCheck && verdict.Kind != BotDefenseVerdictKind.Passed
+            ? RefusedOverAllowance()
+            : await next();
+
+    private TResponse RefusedOverAllowance() => (dynamic)new List<Error> { _overAllowance.Refuse() };
 }

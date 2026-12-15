@@ -19,6 +19,7 @@ public class GetInvitationByTokenQueryHandlerTests
     private readonly Mock<IUserRepository> _userRepoMock = new();
     private readonly Mock<IRoleRepository> _roleRepoMock = new();
     private readonly FakeCredentialHasher _tokenKeyServiceMock = new();
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private readonly Mock<IApplicationRepository> _applicationRepoMock = new();
     private readonly GetInvitationByTokenQueryHandler _handler;
 
@@ -36,6 +37,7 @@ public class GetInvitationByTokenQueryHandlerTests
             _applicationRepoMock.Object,
             _tokenKeyServiceMock,
             ApplicationTestImages.Composer(),
+            _signInAllowance,
             new Mock<ILogger<GetInvitationByTokenQueryHandler>>().Object);
     }
 
@@ -210,4 +212,37 @@ public class GetInvitationByTokenQueryHandlerTests
         result.IsError.Should().BeFalse();
         result.Value.Status.Should().Be("Accepted");
     }
+
+    #region OI-326 B1: the sign-in allowance
+
+    /// <summary>
+    /// Deviation 470 (b): a preview signs nobody in, so its success takes from the invitation's own
+    /// window, keyed on the invitation's id: never its token, never the invited address.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ATokenThatNamesAnInvitation_MarksTheSuccess_NamingTheInvitation_NeverItsToken()
+    {
+        var (invitation, _, _, _) = SetupValidInvitation();
+
+        (await _handler.Handle(new GetInvitationByTokenQuery(Token), CancellationToken.None)).IsError.Should().BeFalse();
+
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Invitation(invitation.Id));
+        _signInAllowance.Proofs.Single().Key.Should().Be($"invitation:{invitation.Id:D}")
+            .And.NotContain(Token).And.NotContainEquivalentOf("invited@example.com");
+    }
+
+    [Fact]
+    public async Task Handle_AnUnknownToken_MarksNothing()
+    {
+        _orgRepoMock
+            .Setup(r => r.GetInvitationByTokenHashAsync(It.IsAny<CredentialHashCandidates>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((OrganizationInvitation?)null);
+
+        (await _handler.Handle(new GetInvitationByTokenQuery(Token), CancellationToken.None)).IsError.Should().BeTrue();
+
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    #endregion
 }

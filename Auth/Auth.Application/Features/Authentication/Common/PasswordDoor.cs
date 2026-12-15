@@ -71,6 +71,7 @@ public sealed class PasswordDoor
     private readonly ILoginAttemptRepository _loginAttemptRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IAccountLockout _accountLockout;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly PasswordSettings _passwordSettings;
     private readonly ILogger<PasswordDoor> _logger;
 
@@ -79,6 +80,7 @@ public sealed class PasswordDoor
         ILoginAttemptRepository loginAttemptRepository,
         IPasswordHasher passwordHasher,
         IAccountLockout accountLockout,
+        ISignInAllowance signInAllowance,
         IOptionsSnapshot<PasswordSettings> passwordSettings,
         ILogger<PasswordDoor> logger)
     {
@@ -86,6 +88,7 @@ public sealed class PasswordDoor
         _loginAttemptRepository = loginAttemptRepository;
         _passwordHasher = passwordHasher;
         _accountLockout = accountLockout;
+        _signInAllowance = signInAllowance;
         _passwordSettings = passwordSettings.Value;
         _logger = logger;
     }
@@ -199,6 +202,10 @@ public sealed class PasswordDoor
         {
             return lateRefusal;
         }
+
+        // The password is accepted: the attempt gives its place in the sign-in allowance back,
+        // whatever the caller does next (OI-326 B1, E4), while the account's own window has room.
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         return new PasswordAccepted(user, verifiedHash);
     }

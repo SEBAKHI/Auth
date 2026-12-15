@@ -24,6 +24,7 @@ public class GrantDelegationConsentCommandHandler
     private readonly IDelegationConsentRepository _consents;
     private readonly IPublisher _publisher;
     private readonly TimeProvider _clock;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<GrantDelegationConsentCommandHandler> _logger;
 
     public GrantDelegationConsentCommandHandler(
@@ -31,12 +32,14 @@ public class GrantDelegationConsentCommandHandler
         IDelegationConsentRepository consents,
         IPublisher publisher,
         TimeProvider clock,
+        ISignInAllowance signInAllowance,
         ILogger<GrantDelegationConsentCommandHandler> logger)
     {
         _page = page;
         _consents = consents;
         _publisher = publisher;
         _clock = clock;
+        _signInAllowance = signInAllowance;
         _logger = logger;
     }
 
@@ -60,6 +63,10 @@ public class GrantDelegationConsentCommandHandler
         {
             return consent.Errors;
         }
+
+        // Granted, now or before: the request gives its place in the sign-in allowance back
+        // (OI-326 B1, E4), naming the person its single sign-on session proved.
+        _signInAllowance.SecretAccepted(SignInProof.Account(subject.User.Id));
 
         if (!await _consents.TryAddAsync(consent.Value, cancellationToken))
         {

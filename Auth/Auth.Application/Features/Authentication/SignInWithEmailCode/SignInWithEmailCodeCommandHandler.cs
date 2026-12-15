@@ -53,6 +53,7 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
     private readonly ILoginResponseBuilder _loginResponseBuilder;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<SignInWithEmailCodeCommandHandler> _logger;
 
     public SignInWithEmailCodeCommandHandler(
@@ -68,9 +69,11 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
         ILoginResponseBuilder loginResponseBuilder,
         IDomainEventDispatcher eventDispatcher,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
+        ISignInAllowance signInAllowance,
         ILogger<SignInWithEmailCodeCommandHandler> logger)
     {
         _passkeyOnlyAdministrator = passkeyOnlyAdministrator;
+        _signInAllowance = signInAllowance;
         _codeCheck = codeCheck;
         _accounts = accounts;
         _pendingRegistrations = pendingRegistrations;
@@ -98,18 +101,26 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
 
         // 2. The account the address belongs to. The mailbox's holder has proven
         // themself, so the answer may say what the address is.
+        // From here the code has matched: every answer gives the attempt's place in the sign-in
+        // allowance back, whatever comes next (OI-326 B1, E4), up to the window of what it proved
+        // (deviation 470 (b)): the account where the address names one, the pending row otherwise.
         var account = await _accounts.ResolveAsync(row.Email.Value, cancellationToken);
         if (account.IsError)
         {
+            _signInAllowance.SecretAccepted(SignInProof.EmailCode(row.Id));
             return account.Errors;
         }
 
         if (account.Value.Next.Step != EmailCodeSteps.SignIn)
         {
+            _signInAllowance.SecretAccepted(account.Value.User is { } named
+                ? SignInProof.Account(named.Id)
+                : SignInProof.EmailCode(row.Id));
             return new LoginResponse { NextStep = account.Value.Next };
         }
 
         var user = account.Value.User!;
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         // 3. The lock and the status, as they are after a repair: a concurrent failure
         // may have locked the row again in between.

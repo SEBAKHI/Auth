@@ -55,6 +55,7 @@ public sealed class PasskeyAssertionCeremony
     private readonly ICredentialHasher _credentialHasher;
     private readonly ICredentialRevocationService _credentialRevocation;
     private readonly TimeProvider _timeProvider;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<PasskeyAssertionCeremony> _logger;
 
     public PasskeyAssertionCeremony(
@@ -65,8 +66,10 @@ public sealed class PasskeyAssertionCeremony
         ICredentialHasher credentialHasher,
         ICredentialRevocationService credentialRevocation,
         TimeProvider timeProvider,
+        ISignInAllowance signInAllowance,
         ILogger<PasskeyAssertionCeremony> logger)
     {
+        _signInAllowance = signInAllowance;
         _feature = feature;
         _challengeRepository = challengeRepository;
         _passkeyRepository = passkeyRepository;
@@ -189,6 +192,10 @@ public sealed class PasskeyAssertionCeremony
         {
             return Refused("the passkey was removed, reset or used by another sign-in meanwhile", passkey);
         }
+
+        // The ceremony succeeded: the attempt gives its place in the sign-in allowance back,
+        // whatever comes next (OI-326 B1, E4), naming the passkey's owner.
+        _signInAllowance.SecretAccepted(SignInProof.Account(passkey.UserId));
 
         return passkey;
     }

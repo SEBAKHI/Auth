@@ -83,6 +83,8 @@ public class RecoverAccountCommandHandler
     public async Task<ErrorOr<EmailCodeSent>> Handle(
         SendDeletionRecoveryEmailCodeCommand request, CancellationToken cancellationToken)
     {
+        // It mails a code: its place in the sign-in allowance never goes back (OI-326 B1), for only
+        // the recovery itself marks a success.
         var authenticated = await AuthenticateAsync(
             new PendingDeletionCredentials(request.Email, request.Password, request.IpAddress, request.UserAgent),
             cancellationToken);

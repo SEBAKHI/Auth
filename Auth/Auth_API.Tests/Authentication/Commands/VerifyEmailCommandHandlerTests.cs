@@ -22,6 +22,7 @@ public class VerifyEmailCommandHandlerTests
     private readonly Mock<ITwoFactorChallengeService> _twoFactorChallengeServiceMock;
     private readonly Mock<IDomainEventDispatcher> _eventDispatcherMock;
     private readonly Mock<ILogger<VerifyEmailCommandHandler>> _loggerMock;
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private readonly VerifyEmailCommandHandler _handler;
 
     public VerifyEmailCommandHandlerTests()
@@ -47,6 +48,7 @@ public class VerifyEmailCommandHandlerTests
         _eventDispatcherMock.Object,
         TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
         passkeyOnlyAdministrator,
+        _signInAllowance,
         _loggerMock.Object);
 
     [Theory]
@@ -631,5 +633,70 @@ public class VerifyEmailCommandHandlerTests
         _tokenRepositoryMock.Verify(
             r => r.GetValidTokenForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
             "a confirmed account has no code to check and must not look as if it did");
+    }
+
+    #region OI-326 B1: the sign-in allowance
+
+    private (User User, EmailVerificationToken Token) ArrangeByEmail(bool codeIsRight)
+    {
+        var user = TestHelpers.CreateUser(emailConfirmed: false);
+        var token = TestHelpers.CreateEmailVerificationToken(userId: user.Id);
+        _userRepositoryMock.Setup(r => r.GetByEmailAsync(user.Email, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _userRepositoryMock.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _tokenRepositoryMock.Setup(r => r.GetValidTokenForUserAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(token);
+        SetupCodeWins(token);
+        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), "123456", token.OtpHash)).Returns(codeIsRight);
+        SetupTokenBuilder();
+        return (user, token);
+    }
+
+    [Fact]
+    public async Task Handle_ValidOtpByEmail_MarksTheSuccess_AfterAskingTheAccountsWindow()
+    {
+        var (user, _) = ArrangeByEmail(codeIsRight: true);
+
+        var result = await _handler.Handle(new VerifyEmailCommand(null, "123456", user.Email, "127.0.0.1", "agent"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
+    }
+
+    [Fact]
+    public async Task Handle_WrongOtpByEmail_MarksNothing()
+    {
+        var (user, _) = ArrangeByEmail(codeIsRight: false);
+
+        var result = await _handler.Handle(new VerifyEmailCommand(null, "123456", user.Email, "127.0.0.1", "agent"), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Handle_ValidOtpByUserId_MarksTheSuccess_NamingTheAccount()
+    {
+        var (user, _) = ArrangeByEmail(codeIsRight: true);
+
+        var result = await _handler.Handle(new VerifyEmailCommand(user.Id, "123456"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _signInAllowance.SecretsAccepted.Should().Be(1);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
+    }
+
+    #endregion
+
+    [Fact]
+    public async Task Handle_ValidOtpByEmail_ThenAPasskeyOnlyRefusal_StillMarksTheSuccess()
+    {
+        var (user, _) = ArrangeByEmail(codeIsRight: true);
+
+        var result = await HandlerWith(TestHelpers.PasskeyOnlyAdministratorRuleOn(
+                new QualifyingSecondFactors(Totp: false, Passkey: true), holdsPlatformAuthority: true))
+            .Handle(new VerifyEmailCommand(null, "123456", user.Email, "127.0.0.1", "agent"), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(AuthErrors.PasskeyRequired.Code);
+        _signInAllowance.SecretsAccepted.Should().Be(1, "a refusal after a right code is no failure");
     }
 }

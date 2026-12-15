@@ -37,6 +37,7 @@ public class VerifyTwoFactorLoginCommandHandlerTests
     private readonly Mock<ILoginResponseBuilder> _loginResponseBuilderMock;
     private readonly Mock<IDomainEventDispatcher> _eventDispatcherMock;
     private readonly Mock<ILogger<VerifyTwoFactorLoginCommandHandler>> _loggerMock;
+    private readonly SignInAllowanceSpy _signInAllowance = new();
     private readonly TwoFactorSettings _twoFactorSettings = new();
     private readonly SecondFactorVerifier _verifier;
     private readonly VerifyTwoFactorLoginCommandHandler _handler;
@@ -77,6 +78,7 @@ public class VerifyTwoFactorLoginCommandHandlerTests
         _loginResponseBuilderMock.Object,
         _eventDispatcherMock.Object,
         passkeyOnlyAdministrator,
+        _signInAllowance,
         _loggerMock.Object);
 
     private static VerifyTwoFactorLoginCommand CreateCommand(
@@ -1029,5 +1031,56 @@ public class VerifyTwoFactorLoginCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         VerifyBuiltWith(persistent: ticked);
+    }
+
+    #region OI-326 B1: the sign-in allowance
+
+    [Fact]
+    public async Task Handle_ValidCode_MarksTheSuccessOnce_AfterAskingTheAccountsWindow()
+    {
+        var userId = Guid.NewGuid();
+        SetupHappyPath(userId, out _, out _);
+        _totpServiceMock.Setup(s => s.ValidateCode(PlainSecret, "123456")).Returns(MatchedStep);
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(
+                It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(),
+                It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(CreateLoginResponse());
+
+        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _signInAllowance.SecretsAccepted.Should().Be(1, "the code is spent and the factor settled");
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(userId));
+    }
+
+    [Fact]
+    public async Task Handle_WrongCode_MarksNothing()
+    {
+        SetupHappyPath(Guid.NewGuid(), out _, out _);
+        _totpServiceMock.Setup(s => s.ValidateCode(PlainSecret, "000000")).Returns((long?)null);
+
+        var result = await _handler.Handle(CreateCommand(code: "000000"), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    #endregion
+
+    [Fact]
+    public async Task Handle_CorrectCode_ThenAPasskeyOnlyRefusal_StillMarksTheSuccess()
+    {
+        var userId = Guid.NewGuid();
+        SetupHappyPath(userId, out var user, out _);
+        _totpServiceMock.Setup(s => s.ValidateCode(PlainSecret, "123456")).Returns(MatchedStep);
+        SetupBuild(user, CreateLoginResponse());
+
+        var result = await HandlerWith(TestHelpers.PasskeyOnlyAdministratorRuleOn(
+                new QualifyingSecondFactors(Totp: false, Passkey: true), holdsPlatformAuthority: true))
+            .Handle(CreateCommand(), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(Auth.Domain.Errors.AuthErrors.PasskeyRequired.Code);
+        _signInAllowance.SecretsAccepted.Should().Be(1, "a refusal after the code was spent is no failure");
     }
 }

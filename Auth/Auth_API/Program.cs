@@ -1244,6 +1244,9 @@ builder.Services.AddControllers(options =>
     {
         // Surfaces non-blocking password warnings (Warn mode) as an X-Password-Warning response header.
         options.Filters.Add<PasswordWarningResultFilter>();
+        // A sign-in attempt the sign-in allowance refused inside its handler is answered with the
+        // rate limiter's own refusal, before any other filter writes (OI-326 B1).
+        options.Filters.Add<SignInAllowanceResultFilter>(SignInAllowanceResultFilter.FilterOrder);
     })
     .AddJsonOptions(options => ApiJsonOptions.Apply(options.JsonSerializerOptions))
     // Every error is one problem+json shape (ADR 0001): handler results, model-state 400s,
@@ -1288,6 +1291,21 @@ builder.Services.AddSingleton(_ => new TokenAssertionFailureBudget(
 // Each verified client assertion counts on its application's budget once (OI-178);
 // a copy counts on its address.
 builder.Services.AddSingleton<TokenAssertionSightings>();
+
+// The sign-in failure allowance (OI-326 B1, owner decisions Q2 and Q3 (b)): the anonymous
+// endpoints of the "login" policy count the attempts that fail, per network and per /48, and
+// each thing a right secret proves (an account, an invitation, an emailed code's row, a person at
+// a provider) counts its successes. Both at the "login" policy's own numbers, read when a window
+// opens: no new setting. SignInAllowanceMiddleware reserves the place before the limiter; the
+// handlers mark a success, naming what it proved, through ISignInAllowance.
+FixedWindowBudget LoginAllowance() => new(
+    builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 20),
+    builder.Configuration.GetValue("RateLimiting:LoginWindowSeconds", 60));
+builder.Services.AddSingleton(_ => new SignInFailureBudget(() => settingsVersion(), LoginAllowance));
+builder.Services.AddSingleton(_ => new SignInSuccessWindows(() => settingsVersion(), LoginAllowance));
+builder.Services.AddScoped<SignInAttemptContext>();
+builder.Services.AddScoped<ISignInAllowance>(sp => sp.GetRequiredService<SignInAttemptContext>());
+builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService<SignInAttemptContext>());
 
 // The token-exchange grant's audit keeps the first exchange of each session into each
 // application (OI-293); this process remembers which pairs it already audited.
@@ -1353,18 +1371,21 @@ builder.Services.AddRateLimiter(options =>
     // credential or change one (step-up, reauthentication, second factor, passkeys). The
     // OAuth token and revocation endpoints are NOT here: they have the "token" policy
     // below. One layer of a layered defense: throttling here plus per-account lockout
-    // in the login handler (Password:MaxFailedAttempts). An anonymous request counts on
-    // its network, so one network cannot brute force, and a single account locks after
-    // N failures. Everyone behind one public address (an office, a carrier's NAT) shares
-    // that network's bucket on the anonymous endpoints; a signed-in action counts on its
-    // person, so people behind one address do not share it.
+    // in the login handler (Password:MaxFailedAttempts). An anonymous endpoint counts the
+    // attempts that fail, on its network (OI-326 B1), so one network cannot brute force,
+    // and a single account locks after N failures: SignInAllowanceMiddleware decided
+    // before this runs, so its attempts pass without a window, or are refused when the
+    // network's failures and running attempts fill the same number. A signed-in action
+    // counts each attempt on its person, so people behind one address do not share it.
     options.AddPolicy("login", httpContext =>
-        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "login", () => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 20),
-            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:LoginWindowSeconds", 60)),
-            QueueLimit = 0
-        }));
+        SignInAdmission.Of(httpContext) is { } signIn
+            ? signIn.Partition(settingsVersion())
+            : Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "login", () => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 20),
+                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:LoginWindowSeconds", 60)),
+                QueueLimit = 0
+            }));
 
     // The OAuth token endpoint (POST auth/token) and token revocation (POST
     // auth/revoke), split out of the login policy above (OI-171). A second
@@ -1654,44 +1675,10 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0
             }));
 
-    options.OnRejected = (context, _) =>
-    {
-        // Window policies attach RetryAfter; the image-upload and public-surface
-        // concurrency policies cannot (a slot frees when work finishes, not on a
-        // clock), so their rejections land on the fallback. A few seconds is the
-        // honest hint there — sixty would tell a console user to wait a minute
-        // for a queue that drains in one.
-        var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
-            ? retryAfter.TotalSeconds
-            : 5;
-
-        // Name the allowance that ran out. Unambiguous in this process, and only
-        // here: there is no GlobalLimiter in this host (see the note at the top
-        // of this block), so the sole limiter that can refuse a request is the
-        // named policy its endpoint opted into. A null policy would mean a
-        // refusal arrived from a limiter no endpoint asked for, which is not a
-        // state this configuration can reach — so it is logged as "unnamed"
-        // rather than silently treated as one of the known buckets.
-        RateLimitRejectionLog.Write(
-            context.HttpContext.RequestServices
-                .GetRequiredService<ILoggerFactory>()
-                .CreateLogger("Auth_API.RateLimiting"),
-            context.HttpContext,
-            // A refusal by a /48 bucket says so: a neighbour's traffic may have spent it (OI-326).
-            (RateLimitRejectionLog.PolicyOf(context.HttpContext) ?? "unnamed")
-                + (RateLimitWideLayer.Refused(context.Lease) ? "/48" : ""),
-            // The network, as the gateway logs it: one string finds a client in both hosts' lines.
-            RateLimitAddress.Parse(ClientIpResolver.Resolve(context.HttpContext)).Network,
-            retryAfterSeconds);
-
-        // No body of its own (ADR 0001): the status-code pages write the problem, with
-        // Http.RateLimited and the status, like the gateway's refusal of the same request.
-        // The wait travels only in Retry-After, rounded up so a client never retries early.
-        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        context.HttpContext.Response.Headers.RetryAfter =
-            ((int)Math.Ceiling(retryAfterSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return ValueTask.CompletedTask;
-    };
+    // The one refusal of this host: the rejection line, the status and the wait. The sign-in
+    // allowance's refusals decided after the limiter answer through the same writer
+    // (SignInAllowanceResultFilter), so every refusal is the same one (OI-326 B1).
+    options.OnRejected = RateLimitRefusal.OnRejected;
 });
 
 // OpenAPI (.NET 10 native support)
@@ -1898,6 +1885,11 @@ app.UseAuthentication();
 // does not do. Only on the endpoints of the "app-read" and "apikey-validate" policies, so it
 // never touches a token request, and the token classification below stays immediately before
 // the limiter.
+//
+// First, the sign-in allowance (OI-326 B1): an attempt on an anonymous endpoint of the "login"
+// policy takes its place in its network's failure allowance before the limiter, and holds it
+// until its response is complete. Only on those endpoints.
+app.UseMiddleware<SignInAllowanceMiddleware>();
 app.UseMiddleware<ApplicationReadClassificationMiddleware>();
 app.UseMiddleware<TokenClientClassificationMiddleware>();
 app.UseRateLimiter();

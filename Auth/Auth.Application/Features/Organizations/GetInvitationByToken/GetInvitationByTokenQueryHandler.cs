@@ -21,6 +21,7 @@ public class GetInvitationByTokenQueryHandler : IRequestHandler<GetInvitationByT
     private readonly IApplicationRepository _applicationRepository;
     private readonly ICredentialHasher _credentialHasher;
     private readonly IImageUrlComposer _imageUrlComposer;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<GetInvitationByTokenQueryHandler> _logger;
 
     public GetInvitationByTokenQueryHandler(
@@ -30,8 +31,10 @@ public class GetInvitationByTokenQueryHandler : IRequestHandler<GetInvitationByT
         IApplicationRepository applicationRepository,
         ICredentialHasher credentialHasher,
         IImageUrlComposer imageUrlComposer,
+        ISignInAllowance signInAllowance,
         ILogger<GetInvitationByTokenQueryHandler> logger)
     {
+        _signInAllowance = signInAllowance;
         _organizationRepository = organizationRepository;
         _userRepository = userRepository;
         _roleRepository = roleRepository;
@@ -51,6 +54,10 @@ public class GetInvitationByTokenQueryHandler : IRequestHandler<GetInvitationByT
         {
             return OrganizationErrors.InvitationNotFoundByToken;
         }
+
+        // The token names an invitation: the request gives its place in the sign-in allowance
+        // back (OI-326 B1, E4), up to that invitation's window of successes (deviation 470 (b)).
+        _signInAllowance.SecretAccepted(SignInProof.Invitation(invitation.Id));
 
         var organization = await _organizationRepository.GetByIdAsync(invitation.OrganizationId, cancellationToken);
         var role = await _roleRepository.GetByIdAsync(invitation.RoleId, cancellationToken);

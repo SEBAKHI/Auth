@@ -29,6 +29,7 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly IAccountLockout _accountLockout;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<VerifyEmailCommandHandler> _logger;
 
     public VerifyEmailCommandHandler(
@@ -40,8 +41,10 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
         IDomainEventDispatcher eventDispatcher,
         IAccountLockout accountLockout,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
+        ISignInAllowance signInAllowance,
         ILogger<VerifyEmailCommandHandler> logger)
     {
+        _signInAllowance = signInAllowance;
         _userRepository = userRepository;
         _tokenRepository = tokenRepository;
         _otpHasher = otpHasher;
@@ -152,6 +155,10 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
 
             return EmailVerificationErrors.InvalidOrExpiredOtp;
         }
+
+        // The code is right: the attempt gives its place in the sign-in allowance back, whatever
+        // comes next (OI-326 B1, E4), naming the account.
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         // OTP is valid - consume the token, then confirm the email. Two correct
         // codes arriving together both reach this line, and only the one that

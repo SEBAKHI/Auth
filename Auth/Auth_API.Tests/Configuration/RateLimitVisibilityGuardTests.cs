@@ -38,7 +38,7 @@ public class RateLimitVisibilityGuardTests
     [Fact]
     public void AuthApiRejection_IsLogged()
     {
-        var handler = RejectionHandler(ReadSource("Auth_API", "Program.cs"));
+        var handler = ApiRejectionHandler();
 
         handler.Should().Contain("RateLimitRejectionLog.Write(",
             "a refusal that writes nothing cannot be told from a refusal that never happened, "
@@ -120,7 +120,7 @@ public class RateLimitVisibilityGuardTests
     [Fact]
     public void AuthApiRejection_LeavesTheBodyToTheErrorContract()
     {
-        var handler = RejectionHandler(ReadSource("Auth_API", "Program.cs"));
+        var handler = ApiRejectionHandler();
 
         // The status-code pages write the problem (ADR 0001), which carries the status and
         // Http.RateLimited: a body written here would be a second shape for the same refusal.
@@ -179,6 +179,24 @@ public class RateLimitVisibilityGuardTests
     /// <summary>The whole <c>OnRejected</c> handler of a host's Program.cs.</summary>
     private static string RejectionHandler(string source) =>
         Between(source, "options.OnRejected", "};");
+
+    /// <summary>
+    /// The API's rejection handler: the shared writer its <c>OnRejected</c> names, which the
+    /// sign-in allowance's refusals answer through too (OI-326 B1). Its Program.cs must name it, and
+    /// its <c>OnRejected</c> must answer through <c>Answer</c>: the checks that read the whole file
+    /// would otherwise pass on <c>Answer</c> alone.
+    /// </summary>
+    private static string ApiRejectionHandler()
+    {
+        ReadSource("Auth_API", "Program.cs").Should().Contain("options.OnRejected = RateLimitRefusal.OnRejected;",
+            "the API's limiter refuses through the one writer every refusal of this host uses");
+
+        var writer = ReadSource("Auth_API", "Common", "RateLimiting", "RateLimitRefusal.cs");
+        Between(writer, "public static ValueTask OnRejected(", "public static void Answer(").Should().Contain("Answer(",
+            "the limiter's own rejection handler answers through the shared writer, not beside it");
+
+        return writer;
+    }
 
     /// <summary>
     /// A window of text following a marker. Used where a brace-delimited region

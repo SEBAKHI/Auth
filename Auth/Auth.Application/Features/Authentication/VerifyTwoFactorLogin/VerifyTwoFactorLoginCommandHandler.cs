@@ -42,6 +42,7 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
     private readonly ILoginResponseBuilder _loginResponseBuilder;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
+    private readonly ISignInAllowance _signInAllowance;
     private readonly ILogger<VerifyTwoFactorLoginCommandHandler> _logger;
 
     public VerifyTwoFactorLoginCommandHandler(
@@ -54,8 +55,10 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
         ILoginResponseBuilder loginResponseBuilder,
         IDomainEventDispatcher eventDispatcher,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
+        ISignInAllowance signInAllowance,
         ILogger<VerifyTwoFactorLoginCommandHandler> logger)
     {
+        _signInAllowance = signInAllowance;
         _challengeRepository = challengeRepository;
         _secondFactorVerifier = secondFactorVerifier;
         _twoFactorStateStore = twoFactorStateStore;
@@ -197,6 +200,10 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
                 commit, user.Id, request.IpAddress, proof.Value.Method);
             return TwoFactorErrors.ChallengeInvalid;
         }
+
+        // The code is spent and the factor settled: the attempt gives its place in the sign-in
+        // allowance back, whatever comes next (OI-326 B1, E4), naming the account.
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         // D-S20-4 (ii-s): an administrator whose only usable second factor is a passkey
         // signs in with the passkey alone — a challenge opened before the account became one,
