@@ -689,6 +689,9 @@ public class EmailCodeSignInHandlerTests
                 .Returns(Task.CompletedTask);
         }
 
+        /// <summary>The id of the pending row whose code the scenario sends.</summary>
+        public Guid RowId => _row.Id;
+
         public Scenario CodeAnswers(PendingRegistrationCodeOutcome outcome) { _outcome = outcome; return this; }
         public Scenario ConsumeAnswers(bool consumed) { _consume = consumed; return this; }
         public Scenario WithAccount(User user) { _live = user; return this; }
@@ -880,7 +883,7 @@ public class EmailCodeSignInHandlerTests
 
         result.IsError.Should().BeFalse();
         scenario.SignInAllowance.SecretsAccepted.Should().Be(1);
-        scenario.SignInAllowance.AccountsNamed.Should().Equal(user.Id);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
     }
 
     [Fact]
@@ -892,7 +895,7 @@ public class EmailCodeSignInHandlerTests
 
         result.IsError.Should().BeTrue();
         scenario.SignInAllowance.SecretsAccepted.Should().Be(0);
-        scenario.SignInAllowance.AccountsNamed.Should().BeEmpty();
+        scenario.SignInAllowance.Proofs.Should().BeEmpty();
     }
 
     [Fact]
@@ -905,7 +908,7 @@ public class EmailCodeSignInHandlerTests
 
         result.IsError.Should().BeFalse();
         scenario.SignInAllowance.SecretsAccepted.Should().Be(1);
-        scenario.SignInAllowance.AccountsNamed.Should().Equal(user.Id);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
     }
 
     [Fact]
@@ -917,6 +920,49 @@ public class EmailCodeSignInHandlerTests
         (await scenario.RecoverAsync()).IsError.Should().BeTrue();
 
         scenario.SignInAllowance.SecretsAccepted.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Deviation 470 (b): the sign-up step names no account, so its success takes from its code's row,
+    /// keyed on the row's id: never the code, never the address.
+    /// </summary>
+    [Fact]
+    public async Task SignIn_ARightCodeForAFreeAddress_NamesTheCodesRow_NeverTheCodeOrTheAddress()
+    {
+        var scenario = new Scenario();
+
+        var result = await scenario.SignInAsync();
+
+        result.Value.NextStep!.Step.Should().Be(EmailCodeSteps.CompleteAccount);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.EmailCode(scenario.RowId));
+        scenario.SignInAllowance.Proofs.Single().Key.Should().Be($"email-code:{scenario.RowId:D}")
+            .And.NotContain(Code).And.NotContainEquivalentOf(Address);
+    }
+
+    /// <summary>Deviation 470 (b): the resolver's refusal after the code matched takes from the code's row too.</summary>
+    [Fact]
+    public async Task SignIn_ARightCodeForAnAddressThatCannotSignUp_NamesTheCodesRow()
+    {
+        var scenario = new Scenario();
+        scenario.Registration.AllowSelfRegistration = false;
+
+        var result = await scenario.SignInAsync();
+
+        result.FirstError.Code.Should().Be(UserErrors.SelfRegistrationClosed.Code);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.EmailCode(scenario.RowId));
+    }
+
+    /// <summary>A step other than the sign-in that names an account (the recovery) takes from that account's window.</summary>
+    [Fact]
+    public async Task SignIn_ARightCodeForAnAccountWaitingForDeletion_NamesTheAccount()
+    {
+        var user = TestHelpers.CreateUser(email: Address, isDeleted: true);
+        var scenario = new Scenario().WithAccountWaitingForDeletion(user);
+
+        var result = await scenario.SignInAsync();
+
+        result.Value.NextStep!.Step.Should().Be(EmailCodeSteps.Recover);
+        scenario.SignInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
     }
 
     #endregion

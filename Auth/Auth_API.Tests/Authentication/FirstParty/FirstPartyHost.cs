@@ -153,7 +153,7 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     if (signInAllowance is not null)
                     {
                         services.AddSingleton(_ => new SignInFailureBudget(() => 0, () => new FixedWindowBudget(20, 60)));
-                        services.AddSingleton(_ => new SignInAccountWindows(() => 0, () => new FixedWindowBudget(20, 60)));
+                        services.AddSingleton(_ => new SignInSuccessWindows(() => 0, () => new FixedWindowBudget(20, 60)));
                         services.AddScoped<SignInAttemptContext>();
                         services.AddScoped<ISignInAllowance>(provider => provider.GetRequiredService<SignInAttemptContext>());
                         services.AddScoped<ISignInAllowanceBotCheck>(provider => provider.GetRequiredService<SignInAttemptContext>());
@@ -341,6 +341,8 @@ public sealed class FirstPartyHost : IAsyncDisposable
             feature.Controllers.Add(typeof(TwoFactorController).GetTypeInfo());
             // S20 PR B: the passkey sign-in and its recovery are sign-in exits too.
             feature.Controllers.Add(typeof(PasskeysController).GetTypeInfo());
+            // OI-326 B1: the invitation preview is an anonymous surface of the sign-in allowance.
+            feature.Controllers.Add(typeof(Auth_API.Modules.OrganizationManagement.Controllers.InvitationsController).GetTypeInfo());
         }
     }
 

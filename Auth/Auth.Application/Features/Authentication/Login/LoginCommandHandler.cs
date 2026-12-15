@@ -225,7 +225,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
 
         // The password is accepted, as the door accepts one after its second judgement: the
         // attempt gives its place in the sign-in allowance back (OI-326 B1, E4), naming the account.
-        _signInAllowance.SecretAccepted(deleted.Id);
+        _signInAllowance.SecretAccepted(SignInProof.Account(deleted.Id));
 
         return UserErrors.AccountPendingDeletion(active.GraceEndsAtUtc);
     }

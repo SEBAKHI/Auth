@@ -205,7 +205,7 @@ public sealed class PasswordDoor
 
         // The password is accepted: the attempt gives its place in the sign-in allowance back,
         // whatever the caller does next (OI-326 B1, E4), while the account's own window has room.
-        _signInAllowance.SecretAccepted(user.Id);
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         return new PasswordAccepted(user, verifiedHash);
     }

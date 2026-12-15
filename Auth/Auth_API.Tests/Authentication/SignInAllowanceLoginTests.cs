@@ -1,4 +1,5 @@
 using Auth.Application.Features.Authentication.Login;
+using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Errors;
@@ -18,7 +19,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
 {
     private readonly LoginLockFixture _fx = new();
     private readonly SignInFailureBudget _budget = new(() => 1, () => new FixedWindowBudget(20, 60));
-    private readonly SignInAccountWindows _accounts = new(() => 1, () => new FixedWindowBudget(20, 60));
+    private readonly SignInSuccessWindows _accounts = new(() => 1, () => new FixedWindowBudget(20, 60));
     private int _networks;
 
     public void Dispose()
@@ -47,7 +48,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
 
         result.IsError.Should().BeFalse();
         _fx.SignInAllowance.SecretsAccepted.Should().Be(1);
-        _fx.SignInAllowance.AccountsNamed.Should().Equal(user.Id);
+        _fx.SignInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
     }
 
     [Fact]
@@ -86,7 +87,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
 
         result.FirstError.Code.Should().Be(UserErrors.InvalidCredentials.Code);
         _fx.SignInAllowance.SecretsAccepted.Should().Be(0, "an account that does not exist is a failure");
-        _fx.SignInAllowance.AccountsNamed.Should().BeEmpty("no window is touched for an account that does not exist");
+        _fx.SignInAllowance.Proofs.Should().BeEmpty("no window is touched for an account that does not exist");
     }
 
     [Fact]
@@ -179,7 +180,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
 
         result.FirstError.Code.Should().Be("User.AccountPendingDeletion");
         _fx.SignInAllowance.SecretsAccepted.Should().Be(1);
-        _fx.SignInAllowance.AccountsNamed.Should().Equal(deleted.Id);
+        _fx.SignInAllowance.Proofs.Should().Equal(SignInProof.Account(deleted.Id));
     }
 
     [Fact]

@@ -7,15 +7,20 @@ namespace Auth_API.Common.RateLimiting;
 /// <summary>
 /// One request's sign-in attempt, as the sign-in allowance sees it (OI-326 B1): the place
 /// <see cref="Middleware.SignInAllowanceMiddleware"/> reserved for it, the success its handler marks
-/// and the account that success names, and the bot check's refusal decided after the rate limiter
-/// ran, which <see cref="SignInAllowanceResultFilter"/> answers with the limiter's own refusal.
-/// Request-scoped.
+/// and what that success proved, whether the bot check asked its provider about the request's token,
+/// and the bot check's refusal decided after the rate limiter ran, which
+/// <see cref="SignInAllowanceResultFilter"/> answers with the limiter's own refusal. Request-scoped.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A success that names an account takes one success from that account's window when it is marked;
-/// when the window is full, the success still goes on and keeps its place, as one failure of its
-/// network. Nothing here refuses on an account's window (<see cref="SignInAccountWindows"/>).
+/// A success takes one success from the window of what it proved (<see cref="SignInSuccessWindows"/>)
+/// when it is marked; when the window is full, the success still goes on and keeps its place, as one
+/// failure of its network (deviation 470 (b)). Nothing here refuses on such a window.
+/// </para>
+/// <para>
+/// Above the allowance, an attempt that does not give its place back as a success keeps it only
+/// when the bot check asked its provider about its token (deviation 471 (b)); otherwise its place
+/// goes back. Within the allowance every attempt that does not succeed keeps its place.
 /// </para>
 /// <para>
 /// The bot check's refusal needs an error for the handler to return, because a handler's result is
@@ -25,14 +30,15 @@ namespace Auth_API.Common.RateLimiting;
 /// never reaches the client.
 /// </para>
 /// </remarks>
-public sealed class SignInAttemptContext(SignInAccountWindows accounts) : ISignInAllowance, ISignInAllowanceBotCheck
+public sealed class SignInAttemptContext(SignInSuccessWindows successes) : ISignInAllowance, ISignInAllowanceBotCheck
 {
     /// <summary>The rate-limit policy whose allowance this is: the refusal logs name it.</summary>
     public const string PolicyName = "login";
 
     private SignInAdmission? _admission;
-    private bool _accountTaken;
-    private bool _accountsWindowWasFull;
+    private bool _successTaken;
+    private bool _successWindowWasFull;
+    private bool _providerAsked;
 
     /// <summary>Whether the handler marked a success.</summary>
     public bool Succeeded { get; private set; }
@@ -41,33 +47,43 @@ public sealed class SignInAttemptContext(SignInAccountWindows accounts) : ISignI
     public SignInRefusal? Refusal { get; private set; }
 
     /// <summary>
-    /// Whether the request's place goes back when it ends: its handler marked a success, the account
-    /// that success named had room in its window, and nothing refused it after the limiter. A request
-    /// refused as the limiter refuses keeps its place, as one the limiter refused never had one to
-    /// give back.
+    /// Whether the request's place goes back as a success: its handler marked one, what that success
+    /// proved had room in its window, and nothing refused it after the limiter.
     /// </summary>
-    public bool GivesItsPlaceBack => Succeeded && !_accountsWindowWasFull && Refusal is null;
+    public bool GivesItsPlaceBack => Succeeded && !_successWindowWasFull && Refusal is null;
+
+    /// <summary>
+    /// Whether the request's place stays, as one failure of its network, when the request ends: it
+    /// did not give its place back as a success and, above the allowance, the bot check asked its
+    /// provider about its token. A request refused as the limiter refuses keeps its place on that
+    /// condition, as one the limiter refused never had one to give back.
+    /// </summary>
+    public bool KeepsItsPlace => !GivesItsPlaceBack && (!RequiresPassedCheck || _providerAsked);
 
     /// <summary>The admission the allowance gave this request, before the rate limiter.</summary>
     public void Hold(SignInAdmission admission) => _admission = admission;
 
     /// <inheritdoc />
-    public void SecretAccepted(Guid? provedAccount)
+    public void SecretAccepted(SignInProof proved)
     {
+        ArgumentNullException.ThrowIfNull(proved);
         Succeeded = true;
 
-        // One success per request, taken at its first mark that names the account, and only by a
-        // request that holds a place: a signed-in person proving themself again gives nothing back,
-        // so it takes nothing from the window either.
-        if (provedAccount is { } account && !_accountTaken && _admission?.Reservation is not null)
+        // One success per request, taken at its first mark, and only by a request that holds a
+        // place: a signed-in person proving themself again gives nothing back, so it takes nothing
+        // from any window either.
+        if (!_successTaken && _admission?.Reservation is not null)
         {
-            _accountTaken = true;
-            _accountsWindowWasFull = !accounts.TryTake(account);
+            _successTaken = true;
+            _successWindowWasFull = !successes.TryTake(proved);
         }
     }
 
     /// <inheritdoc />
     public bool RequiresPassedCheck => _admission?.RequiresPassedCheck == true;
+
+    /// <inheritdoc />
+    public void ProviderAsked() => _providerAsked = true;
 
     /// <inheritdoc />
     public Error Refuse()

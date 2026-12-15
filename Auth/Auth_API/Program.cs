@@ -1294,14 +1294,15 @@ builder.Services.AddSingleton<TokenAssertionSightings>();
 
 // The sign-in failure allowance (OI-326 B1, owner decisions Q2 and Q3 (b)): the anonymous
 // endpoints of the "login" policy count the attempts that fail, per network and per /48, and
-// each account counts its successes. Both at the "login" policy's own numbers, read when a
-// window opens: no new setting. SignInAllowanceMiddleware reserves the place before the limiter;
-// the handlers mark a success, or name the account, through ISignInAllowance.
+// each thing a right secret proves (an account, an invitation, an emailed code's row, a person at
+// a provider) counts its successes. Both at the "login" policy's own numbers, read when a window
+// opens: no new setting. SignInAllowanceMiddleware reserves the place before the limiter; the
+// handlers mark a success, naming what it proved, through ISignInAllowance.
 FixedWindowBudget LoginAllowance() => new(
     builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 20),
     builder.Configuration.GetValue("RateLimiting:LoginWindowSeconds", 60));
 builder.Services.AddSingleton(_ => new SignInFailureBudget(() => settingsVersion(), LoginAllowance));
-builder.Services.AddSingleton(_ => new SignInAccountWindows(() => settingsVersion(), LoginAllowance));
+builder.Services.AddSingleton(_ => new SignInSuccessWindows(() => settingsVersion(), LoginAllowance));
 builder.Services.AddScoped<SignInAttemptContext>();
 builder.Services.AddScoped<ISignInAllowance>(sp => sp.GetRequiredService<SignInAttemptContext>());
 builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService<SignInAttemptContext>());

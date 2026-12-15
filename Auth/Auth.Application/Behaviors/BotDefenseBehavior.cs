@@ -31,6 +31,15 @@ namespace Auth.Application.Behaviors;
 /// otherwise it is refused by the allowance, whatever the mode (<see cref="ISignInAllowanceBotCheck"/>).
 /// Under Enforce the check's own refusals come first, unchanged.
 /// </para>
+/// <para>
+/// Whether the provider was asked about the token (the verdict made at least one call to it) is
+/// told to the allowance (<see cref="ISignInAllowanceBotCheck.ProviderAsked"/>), whatever the
+/// verdict: above the allowance, only such an attempt counts when it does not succeed (deviation
+/// 471, owner decision (b)). So a request without a token, with a malformed one, or met by an open
+/// breaker never spends the second allowance, while every attempt the provider was asked about and
+/// that does not succeed still does: what one network can make the provider check for nothing
+/// stays bounded.
+/// </para>
 /// </remarks>
 public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IRequest<TResponse>
@@ -75,6 +84,12 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
 
         var verdict = await _verifier.VerifyAsync(protectedRequest.BotToken, protectedRequest.Action, cancellationToken);
         _recorder.Record(protectedRequest.Action, settings.Mode, verdict);
+        if (verdict.Attempts > 0)
+        {
+            // Deviation 471 (b): in the second allowance only a request whose token was put to the
+            // provider counts when it does not succeed.
+            _overAllowance.ProviderAsked();
+        }
 
         if (settings.Mode == BotDefenseMode.Monitor
             || verdict.Kind is BotDefenseVerdictKind.Passed or BotDefenseVerdictKind.Unconfigured)

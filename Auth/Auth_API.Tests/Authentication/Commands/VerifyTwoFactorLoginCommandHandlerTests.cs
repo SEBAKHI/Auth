@@ -1051,7 +1051,7 @@ public class VerifyTwoFactorLoginCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         _signInAllowance.SecretsAccepted.Should().Be(1, "the code is spent and the factor settled");
-        _signInAllowance.AccountsNamed.Should().Equal(userId);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(userId));
     }
 
     [Fact]

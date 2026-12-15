@@ -659,7 +659,7 @@ public class VerifyEmailCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsNamed.Should().Equal(user.Id);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
     }
 
     [Fact]
@@ -682,7 +682,7 @@ public class VerifyEmailCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsNamed.Should().Equal(user.Id);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
     }
 
     #endregion

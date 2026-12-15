@@ -215,15 +215,21 @@ public class GetInvitationByTokenQueryHandlerTests
 
     #region OI-326 B1: the sign-in allowance
 
+    /// <summary>
+    /// Deviation 470 (b): a preview signs nobody in, so its success takes from the invitation's own
+    /// window, keyed on the invitation's id: never its token, never the invited address.
+    /// </summary>
     [Fact]
-    public async Task Handle_ATokenThatNamesAnInvitation_MarksTheSuccess()
+    public async Task Handle_ATokenThatNamesAnInvitation_MarksTheSuccess_NamingTheInvitation_NeverItsToken()
     {
-        SetupValidInvitation();
+        var (invitation, _, _, _) = SetupValidInvitation();
 
         (await _handler.Handle(new GetInvitationByTokenQuery(Token), CancellationToken.None)).IsError.Should().BeFalse();
 
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsNamed.Should().BeEmpty("a preview signs nobody in");
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Invitation(invitation.Id));
+        _signInAllowance.Proofs.Single().Key.Should().Be($"invitation:{invitation.Id:D}")
+            .And.NotContain(Token).And.NotContainEquivalentOf("invited@example.com");
     }
 
     [Fact]

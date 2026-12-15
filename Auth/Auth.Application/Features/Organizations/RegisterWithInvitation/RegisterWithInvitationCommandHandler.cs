@@ -203,7 +203,7 @@ public class RegisterWithInvitationCommandHandler
 
         // The account exists: the request gives its place in the sign-in allowance back,
         // whatever comes next (OI-326 B1, E4), naming it.
-        _signInAllowance.SecretAccepted(user.Id);
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         // The invitation proved the address; a verify-first row pending for it
         // is moot now that a Users row exists.

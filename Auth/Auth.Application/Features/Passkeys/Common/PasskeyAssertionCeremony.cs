@@ -195,7 +195,7 @@ public sealed class PasskeyAssertionCeremony
 
         // The ceremony succeeded: the attempt gives its place in the sign-in allowance back,
         // whatever comes next (OI-326 B1, E4), naming the passkey's owner.
-        _signInAllowance.SecretAccepted(passkey.UserId);
+        _signInAllowance.SecretAccepted(SignInProof.Account(passkey.UserId));
 
         return passkey;
     }

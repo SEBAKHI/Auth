@@ -124,7 +124,7 @@ public class SetUpOrganizationCommandHandler
             case OrganizationProvisioningStatus.Provisioned:
                 // Set up: the request gives its place in the sign-in allowance back (OI-326 B1, E4),
                 // naming the person its single sign-on session proved.
-                _signInAllowance.SecretAccepted(user.Id);
+                _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
                 var organizationId = outcome.Value.OrganizationId!.Value;
                 _logger.LogInformation(
                     "Organization {OrganizationId} set up for application {ApplicationId} by user {UserId} (created: {Created})",

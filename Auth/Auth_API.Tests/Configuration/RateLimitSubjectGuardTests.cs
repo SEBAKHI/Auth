@@ -52,7 +52,7 @@ public sealed class RateLimitSubjectGuardTests
         program.Should().Contain("options.Filters.Add<SignInAllowanceResultFilter>(SignInAllowanceResultFilter.FilterOrder);",
             "a refusal decided inside a handler is answered as the limiter answers");
         program.Should().Contain("builder.Services.AddSingleton(_ => new SignInFailureBudget(() => settingsVersion(), LoginAllowance));")
-            .And.Contain("builder.Services.AddSingleton(_ => new SignInAccountWindows(() => settingsVersion(), LoginAllowance));");
+            .And.Contain("builder.Services.AddSingleton(_ => new SignInSuccessWindows(() => settingsVersion(), LoginAllowance));");
 
         // No test runs Program.cs: without these, every handler that marks a success fails to resolve.
         program.Should().Contain("builder.Services.AddScoped<SignInAttemptContext>();")

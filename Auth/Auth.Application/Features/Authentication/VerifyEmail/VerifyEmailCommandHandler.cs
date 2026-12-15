@@ -158,7 +158,7 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
 
         // The code is right: the attempt gives its place in the sign-in allowance back, whatever
         // comes next (OI-326 B1, E4), naming the account.
-        _signInAllowance.SecretAccepted(user.Id);
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         // OTP is valid - consume the token, then confirm the email. Two correct
         // codes arriving together both reach this line, and only the one that

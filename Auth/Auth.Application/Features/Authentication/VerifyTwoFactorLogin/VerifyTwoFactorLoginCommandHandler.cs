@@ -203,7 +203,7 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
 
         // The code is spent and the factor settled: the attempt gives its place in the sign-in
         // allowance back, whatever comes next (OI-326 B1, E4), naming the account.
-        _signInAllowance.SecretAccepted(user.Id);
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         // D-S20-4 (ii-s): an administrator whose only usable second factor is a passkey
         // signs in with the passkey alone — a challenge opened before the account became one,

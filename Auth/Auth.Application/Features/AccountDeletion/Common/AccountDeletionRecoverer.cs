@@ -186,7 +186,7 @@ public class AccountDeletionRecoverer
         // allowance back (OI-326 B1, E4), whatever comes next: a wrong or missing second factor,
         // like any refusal before it, keeps the place, so a known first factor cannot stand in
         // for unlimited guesses at the second. It names the account.
-        _signInAllowance.SecretAccepted(user.Id);
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         if (spendFirstProof is not null && !await spendFirstProof(cancellationToken))
         {

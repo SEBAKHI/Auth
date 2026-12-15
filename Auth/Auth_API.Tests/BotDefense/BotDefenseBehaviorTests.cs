@@ -8,6 +8,7 @@ using Auth.Application.Features.Authentication.StartEmailCodeSignIn;
 using Auth.Application.Features.Authentication.StartRegistration;
 using Auth.Application.Features.Platform.GetPasswordPolicy;
 using Auth.Domain.Errors;
+using Auth.Infrastructure.BotDefense;
 using Auth_API.Tests.Helpers;
 using ErrorOr;
 
@@ -339,6 +340,68 @@ public class BotDefenseBehaviorTests
 
         _handlerRuns.Should().Be(1, "within its allowance an attempt needs no passed check, and Monitor refuses nothing");
         _signInAllowance.OverAllowanceRefusals.Should().Be(0);
+    }
+
+    #endregion
+
+    #region Deviation 471 (b): the allowance hears whether the provider was asked
+
+    [Theory]
+    [InlineData(BotDefenseMode.Monitor)]
+    [InlineData(BotDefenseMode.Enforce)]
+    public async Task Handle_ATokenPutToTheProvider_TellsTheAllowance_WhateverTheVerdict(BotDefenseMode mode)
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+        _client.Answers(BotDefenseTestDoubles.Refused("invalid-input-response"));
+
+        await SignIn(BotDefenseTestDoubles.Settings(mode), token: "a-token");
+
+        _client.Calls.Should().ContainSingle();
+        _signInAllowance.ProviderAskedCount.Should().Be(1, "the provider was asked about this token: above the allowance, it counts");
+    }
+
+    [Fact]
+    public async Task Handle_APassedToken_TellsTheAllowance()
+    {
+        _client.Answers(BotDefenseTestDoubles.Accepted(BotDefenseActions.Login));
+
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token: "a-good-token");
+
+        _signInAllowance.ProviderAskedCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Handle_AProviderThatGaveNoAnswer_WasStillAsked()
+    {
+        _client.Answers(BotDefenseTestDoubles.NoAnswer(), BotDefenseTestDoubles.NoAnswer());
+
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token: "a-token");
+
+        _client.Calls.Should().NotBeEmpty();
+        _signInAllowance.ProviderAskedCount.Should().Be(1, "a call was made: the question was put, whatever came back");
+    }
+
+    /// <summary>The tokens the check judges without asking the provider: none, and one too long to send.</summary>
+    public static TheoryData<string?> TokensNoProviderSees => new() { null, new string('x', TurnstileBotDefenseVerifier.MaxTokenLength + 1) };
+
+    [Theory]
+    [MemberData(nameof(TokensNoProviderSees))]
+    public async Task Handle_ATokenJudgedWithoutAskingTheProvider_TellsTheAllowanceNothing(string? token)
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Monitor), token);
+
+        _client.Calls.Should().BeEmpty();
+        _signInAllowance.ProviderAskedCount.Should().Be(0, "nobody was asked: above the allowance it costs its network nothing");
+    }
+
+    [Fact]
+    public async Task Handle_Off_TellsTheAllowanceNothing()
+    {
+        await SignIn(BotDefenseTestDoubles.Settings(BotDefenseMode.Off), token: "a-token");
+
+        _signInAllowance.ProviderAskedCount.Should().Be(0);
     }
 
     #endregion

@@ -10,7 +10,9 @@ namespace Auth_API.Common.Middleware;
 /// <summary>
 /// Reserves, before the rate limiter, the place a sign-in attempt holds in its network's failure
 /// allowance (OI-326 B1, owner decision Q2), and settles it when the response is complete: given
-/// back when the handler marked a success, counted as a failure otherwise. Runs on the anonymous
+/// back when the handler marked a success that had room in its window, counted as a failure
+/// otherwise; above the allowance, counted only when the bot check asked its provider about the
+/// attempt's token (<see cref="SignInAttemptContext.KeepsItsPlace"/>). Runs on the anonymous
 /// endpoints of the <c>login</c> policy only; the policy then lets the attempt through without its
 /// window, or refuses it when the allowance did (<see cref="SignInAdmission.Partition"/>).
 /// </summary>
@@ -69,8 +71,10 @@ public sealed class SignInAllowanceMiddleware
         {
             try
             {
-                // Only the handler's marker gives the place back; the status says nothing (E4).
-                if (!attempt.GivesItsPlaceBack)
+                // Only the handler's marker gives the place back; the status says nothing (E4). Above
+                // the allowance, an attempt the bot check never put to its provider gets it back too
+                // (deviation 471 (b)).
+                if (attempt.KeepsItsPlace)
                 {
                     reservation.Failed();
                 }

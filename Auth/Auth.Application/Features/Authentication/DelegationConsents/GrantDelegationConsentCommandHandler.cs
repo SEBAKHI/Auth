@@ -66,7 +66,7 @@ public class GrantDelegationConsentCommandHandler
 
         // Granted, now or before: the request gives its place in the sign-in allowance back
         // (OI-326 B1, E4), naming the person its single sign-on session proved.
-        _signInAllowance.SecretAccepted(subject.User.Id);
+        _signInAllowance.SecretAccepted(SignInProof.Account(subject.User.Id));
 
         if (!await _consents.TryAddAsync(consent.Value, cancellationToken))
         {

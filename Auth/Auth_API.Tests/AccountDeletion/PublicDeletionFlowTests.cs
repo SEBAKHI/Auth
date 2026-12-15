@@ -282,7 +282,27 @@ public class PublicDeletionFlowTests
         await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
 
         _signInAllowance.SecretsAccepted.Should().Be(1);
-        _signInAllowance.AccountsNamed.Should().Equal(user.Id);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
+    }
+
+    /// <summary>
+    /// Deviation 470 (b): a code whose row names no account still names something, its own row, so
+    /// its success takes from a window like every other.
+    /// </summary>
+    [Fact]
+    public async Task Confirm_ARightCodeWhoseRowNamesNoAccount_NamesTheCodesRow()
+    {
+        var verification = new AccountDeletionVerification(
+            Guid.NewGuid(), userId: null, "a@b.com", "otp-hash", DateTime.UtcNow.AddMinutes(15), usedAt: null, attemptCount: 0, DateTime.UtcNow);
+        _verificationRepositoryMock
+            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { verification });
+        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), "123456", "otp-hash")).Returns(true);
+
+        var result = await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(AccountDeletionErrors.InvalidOtp.Code);
+        _signInAllowance.Proofs.Should().Equal(SignInProof.EmailCode(verification.Id));
     }
 
     [Fact]

@@ -366,7 +366,7 @@ public class VerifyPasskeyAssertionCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         fixture.SignInAllowance.SecretsAccepted.Should().Be(1);
-        fixture.SignInAllowance.AccountsNamed.Should().Equal(fixture.Owner.Id);
+        fixture.SignInAllowance.Proofs.Should().Equal(SignInProof.Account(fixture.Owner.Id));
     }
 
     [Fact]

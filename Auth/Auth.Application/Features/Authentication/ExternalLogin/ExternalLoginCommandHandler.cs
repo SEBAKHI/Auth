@@ -118,9 +118,10 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
 
         // The provider's token verified. Signing in to, or linking, an account that already existed
         // gives the attempt's place in the sign-in allowance back, naming that account (OI-326 B1,
-        // E4), and so does every answer that creates nothing. Creating an account keeps the place:
-        // the network's failure allowance bounds the accounts one network can create, as it bounded
-        // every attempt before.
+        // E4), and so does every answer that creates nothing, naming the person the token named at
+        // its provider; each up to that one window of successes (deviation 470 (b)). Creating an
+        // account keeps the place: the network's failure allowance bounds the accounts one network
+        // can create, as it bounded every attempt before.
         var externalUser = tokenResult.Value;
 
         // 3. SECURITY: Reject unverified emails to prevent account hijacking
@@ -129,7 +130,7 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
             _logger.LogWarning(
                 "External login rejected: email not verified by provider {Provider} for {Email}",
                 request.Provider, EmailMasking.Mask(externalUser.Email));
-            _signInAllowance.SecretAccepted(provedAccount: null);
+            _signInAllowance.SecretAccepted(SignInProof.ProviderIdentity(provider.ProviderName, externalUser.ProviderUserId));
             return ExternalAuthErrors.EmailNotVerifiedByProvider;
         }
 
@@ -150,7 +151,7 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
                 // recovery path instead of a dead end.
                 var pendingSignal = await GetPendingDeletionSignalAsync(
                     existingExternalLogin.UserId, cancellationToken);
-                _signInAllowance.SecretAccepted(existingExternalLogin.UserId);
+                _signInAllowance.SecretAccepted(SignInProof.Account(existingExternalLogin.UserId));
                 if (pendingSignal is not null)
                     return pendingSignal.Value;
 
@@ -158,7 +159,7 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
             }
 
             // Signing in to the account this link names.
-            _signInAllowance.SecretAccepted(user.Id);
+            _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
             // Update cached provider info
             existingExternalLogin.UpdateFromProvider(
@@ -183,7 +184,7 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
             if (user != null)
             {
                 // Linking the account that already has this address.
-                _signInAllowance.SecretAccepted(user.Id);
+                _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
                 // Link external provider to existing user
                 _logger.LogInformation(
@@ -203,7 +204,7 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
                     externalUser.Email, cancellationToken);
                 if (deletedByEmail is { IsDeleted: true })
                 {
-                    _signInAllowance.SecretAccepted(deletedByEmail.Id);
+                    _signInAllowance.SecretAccepted(SignInProof.Account(deletedByEmail.Id));
                     var pendingSignal = await GetPendingDeletionSignalAsync(deletedByEmail.Id, cancellationToken);
                     return pendingSignal ?? UserErrors.DuplicateEmail(externalUser.Email);
                 }
@@ -214,7 +215,7 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
                     externalUser.Email, cancellationToken);
                 if (reservation.IsError)
                 {
-                    _signInAllowance.SecretAccepted(provedAccount: null);
+                    _signInAllowance.SecretAccepted(SignInProof.ProviderIdentity(provider.ProviderName, externalUser.ProviderUserId));
                     return reservation.Errors;
                 }
 
@@ -234,7 +235,7 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
                     _logger.LogInformation(
                         "External provisioning refused for {Email} via {Provider} from a closed server",
                         EmailMasking.Mask(externalUser.Email), request.Provider);
-                    _signInAllowance.SecretAccepted(provedAccount: null);
+                    _signInAllowance.SecretAccepted(SignInProof.ProviderIdentity(provider.ProviderName, externalUser.ProviderUserId));
                     return UserErrors.ExternalRegistrationClosed;
                 }
 
