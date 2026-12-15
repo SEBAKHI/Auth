@@ -101,11 +101,13 @@ public interface ISignInAllowanceBotCheck
     bool RequiresPassedCheck { get; }
 
     /// <summary>
-    /// The bot check asked its provider about this request's token (deviation 471, owner decision
-    /// (b)). In the second allowance, a request that does not succeed counts only when its token
-    /// was asked about: one that carried none, or one the check judged without asking (a malformed
-    /// token, the breaker open), or one refused before the check (a bad body, an empty password),
-    /// gets its place back.
+    /// The bot check asked its provider about this request's token, or may have: its verification
+    /// made a call, or threw (deviation 471, owner decision (b)). In the second allowance, a request
+    /// that does not succeed counts only when its token was asked about. A request whose caller
+    /// leaves while the provider is answering counts too, so leaving mid-call costs as much as
+    /// waiting for the answer. One that carried no token, or one the check judged without asking (a
+    /// malformed token, the breaker open), or one refused before the check (a bad body, an empty
+    /// password), gets its place back.
     /// </summary>
     void ProviderAsked();
 

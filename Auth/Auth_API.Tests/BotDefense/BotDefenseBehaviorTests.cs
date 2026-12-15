@@ -396,6 +396,35 @@ public class BotDefenseBehaviorTests
         _signInAllowance.ProviderAskedCount.Should().Be(0, "nobody was asked: above the allowance it costs its network nothing");
     }
 
+    /// <summary>
+    /// Round 4 (R4-1): a caller who goes away while the provider is answering is told as asked, and
+    /// its cancellation still goes on up, so leaving mid-call costs what waiting would.
+    /// </summary>
+    [Theory]
+    [InlineData(BotDefenseMode.Monitor)]
+    [InlineData(BotDefenseMode.Enforce)]
+    public async Task Handle_ACallerWhoLeavesWhileTheProviderAnswers_TellsTheAllowance_AndTheCancellationGoesOn(BotDefenseMode mode)
+    {
+        _signInAllowance.RequiresPassedCheck = true;
+        using var caller = new CancellationTokenSource();
+        _client.CallerLeavesMidCall(caller);
+
+        var handling = () => Behavior<LoginCommand, LoginResponse>(BotDefenseTestDoubles.Settings(mode)).Handle(
+            new LoginCommand("person@example.com", "a password", "203.0.113.7", "agent", BotToken: "a-token"),
+            _ =>
+            {
+                _handlerRuns++;
+                return Task.FromResult<ErrorOr<LoginResponse>>(Error.Validation("Handler.Ran", "the handler ran"));
+            },
+            caller.Token);
+
+        await handling.Should().ThrowAsync<OperationCanceledException>("the caller's own cancellation is not swallowed");
+        _client.Calls.Should().ContainSingle("the provider was asked");
+        _signInAllowance.ProviderAskedCount.Should().Be(1, "leaving mid-call counts as asked");
+        _handlerRuns.Should().Be(0);
+        _verdicts.Recorded.Should().BeEmpty("there was no verdict to record");
+    }
+
     [Fact]
     public async Task Handle_Off_TellsTheAllowanceNothing()
     {

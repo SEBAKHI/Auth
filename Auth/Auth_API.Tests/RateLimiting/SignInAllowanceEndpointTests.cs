@@ -57,6 +57,7 @@ public sealed class SignInAllowanceEndpointTests
     private const string RightPassword = "the right one";
     private const string PassedToken = "a token the check passes";
     private const string RefusedToken = "a token the provider refuses";
+    private const string LeavingToken = "a token whose caller leaves while the provider answers";
     private const string InvitationPreview = "/api/v1/Invitations/";
 
     private static readonly BotDefenseSettings CheckOff = new();
@@ -751,6 +752,33 @@ public sealed class SignInAllowanceEndpointTests
         await ShouldBeTheLimitersRefusalAsync(await SignInAsync(host, "person1@example.com", RightPassword, botToken: PassedToken));
     }
 
+    /// <summary>
+    /// Round 4 (R4-1): a caller who leaves while the provider is answering counts as asked, so leaving
+    /// mid-call costs its network what waiting for the answer would.
+    /// </summary>
+    [Fact]
+    public async Task AboveTheAllowance_CallersWhoLeaveWhileTheProviderAnswers_EachCount_ThenAPassedRightSignInIsRefused()
+    {
+        await using var host = await StartAsync(CheckRunning);
+        await SpendTheAllowanceAsync(host);
+
+        for (var i = 0; i < 20; i++)
+        {
+            using var caller = new CancellationTokenSource();
+            var answering = _provider.NextLeavingCall();
+            var sending = SignInAsync(host, "person1@example.com", RightPassword, botToken: LeavingToken, cancellation: caller.Token);
+            await answering.WaitAsync(TimeSpan.FromSeconds(10));
+            await caller.CancelAsync();
+            await FluentActions.Awaiting(() => sending).Should().ThrowAsync<OperationCanceledException>("the caller went away");
+        }
+
+        // Every request has left the pipeline, its place settled: the twenty spent, then the twenty who left.
+        await WaitUntilAsync(() => Volatile.Read(ref _ended) == 40);
+
+        await ShouldBeTheLimitersRefusalAsync(await SignInAsync(host, "person1@example.com", RightPassword, botToken: PassedToken));
+        Volatile.Read(ref _handled).Should().Be(40, "the passed one was refused before any handler: the twenty who left spent the second allowance");
+    }
+
     /// <summary>Twenty wrong passwords from the network, without a token: its allowance spent, its second one whole.</summary>
     private static async Task SpendTheAllowanceAsync(FirstPartyHost host)
     {
@@ -843,10 +871,11 @@ public sealed class SignInAllowanceEndpointTests
     {
         await using var host = await StartAsync(CheckRunning);
         host.Sender.Setup(s => s.Send(It.IsAny<ForgotPasswordCommand>(), It.IsAny<CancellationToken>()))
-            .Returns((IRequest<ErrorOr<ForgotPasswordResponse>> request, CancellationToken _) =>
+            .Returns((IRequest<ErrorOr<ForgotPasswordResponse>> request, CancellationToken cancellationToken) =>
                 // The handler never marks: it mails.
                 ThroughThePipelineAsync(host, (ForgotPasswordCommand)request, new ForgotPasswordCommandValidator(), () =>
-                    Task.FromResult((ErrorOr<ForgotPasswordResponse>)new ForgotPasswordResponse(DateTime.UtcNow, "p***@example.com"))));
+                    Task.FromResult((ErrorOr<ForgotPasswordResponse>)new ForgotPasswordResponse(DateTime.UtcNow, "p***@example.com")),
+                    cancellationToken));
 
         for (var i = 0; i < 20; i++)
         {
@@ -914,12 +943,19 @@ public sealed class SignInAllowanceEndpointTests
             [FirstPartyHost.ConsoleApp], cookieEnabled: false, configureRateLimiter: Policies, signInAllowance: settings);
 
         host.Sender.Setup(s => s.Send(It.IsAny<LoginCommand>(), It.IsAny<CancellationToken>()))
-            .Returns((IRequest<ErrorOr<LoginResponse>> request, CancellationToken _) =>
+            .Returns(async (IRequest<ErrorOr<LoginResponse>> request, CancellationToken cancellationToken) =>
             {
                 Interlocked.Increment(ref _handled);
                 var command = (LoginCommand)request;
-                return ThroughThePipelineAsync(host, command, new LoginCommandValidator(), () =>
-                    login is not null ? login(host, command) : Task.FromResult(HandleLogin(host, command)));
+                try
+                {
+                    return await ThroughThePipelineAsync(host, command, new LoginCommandValidator(), () =>
+                        login is not null ? login(host, command) : Task.FromResult(HandleLogin(host, command)), cancellationToken);
+                }
+                finally
+                {
+                    Interlocked.Increment(ref _ended);
+                }
             });
 
         return host;
@@ -943,46 +979,89 @@ public sealed class SignInAllowanceEndpointTests
     /// What runs before a bot-checked handler, in Program.cs's order (pinned by
     /// BotDefenseSurfaceGuardTests): the real validation, then the real bot check over
     /// <see cref="StandInProvider"/>, which tells the request's allowance whether its provider was
-    /// asked; then <paramref name="handler"/>.
+    /// asked; then <paramref name="handler"/>. The request's own cancellation goes all the way down,
+    /// as the mediator carries it.
     /// </summary>
     private Task<ErrorOr<TResponse>> ThroughThePipelineAsync<TRequest, TResponse>(
-        FirstPartyHost host, TRequest request, FluentValidation.IValidator<TRequest> validator, Func<Task<ErrorOr<TResponse>>> handler)
+        FirstPartyHost host,
+        TRequest request,
+        FluentValidation.IValidator<TRequest> validator,
+        Func<Task<ErrorOr<TResponse>>> handler,
+        CancellationToken cancellationToken)
         where TRequest : IRequest<ErrorOr<TResponse>>
     {
         var botCheck = new BotDefenseBehavior<TRequest, ErrorOr<TResponse>>(
             TestHelpers.CreateOptions(_botDefense),
-            new StandInProvider(),
+            _provider,
             new BotDefenseFailurePolicy(new CountingAllowance(permits: int.MaxValue)),
             new RecordingVerdicts(),
             host.SignInBotCheckOfTheRequest);
         var validation = new ValidationBehavior<TRequest, ErrorOr<TResponse>>([validator]);
-        return validation.Handle(request, _ => botCheck.Handle(request, _ => handler(), CancellationToken.None), CancellationToken.None);
+        return validation.Handle(request, _ => botCheck.Handle(request, _ => handler(), cancellationToken), cancellationToken);
     }
+
+    /// <summary>The test's provider, shared by every request of its host.</summary>
+    private readonly StandInProvider _provider = new();
+
+    /// <summary>How many login requests have left the pipeline, answered or not.</summary>
+    private int _ended;
 
     /// <summary>
     /// The verdicts a provider reaches, as the real verifier reports them: no token is Missing without
     /// a call; <see cref="PassedToken"/> passes, and any other token is refused, each after one call.
+    /// While it answers <see cref="LeavingToken"/>, it waits for the request's own cancellation and
+    /// throws it, as the siteverify client rethrows a caller who went away.
     /// </summary>
     private sealed class StandInProvider : IBotDefenseVerifier
     {
-        public Task<BotDefenseVerdict> VerifyAsync(string? token, string action, CancellationToken cancellationToken) =>
-            Task.FromResult(string.IsNullOrEmpty(token)
+        private TaskCompletionSource _answering = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Completes once the provider is answering the next request that carries <see cref="LeavingToken"/>.</summary>
+        public Task NextLeavingCall()
+        {
+            _answering = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _answering.Task;
+        }
+
+        public async Task<BotDefenseVerdict> VerifyAsync(string? token, string action, CancellationToken cancellationToken)
+        {
+            if (token == LeavingToken)
+            {
+                _answering.TrySetResult();
+                await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+                throw new InvalidOperationException("The caller never went away: the host did not carry its cancellation.");
+            }
+
+            return string.IsNullOrEmpty(token)
                 ? BotDefenseVerdict.Local(BotDefenseVerdictKind.Missing)
                 : token == PassedToken
                     ? new BotDefenseVerdict(BotDefenseVerdictKind.Passed, [], Attempts: 1)
-                    : new BotDefenseVerdict(BotDefenseVerdictKind.Rejected, ["invalid-input-response"], Attempts: 1));
+                    : new BotDefenseVerdict(BotDefenseVerdictKind.Rejected, ["invalid-input-response"], Attempts: 1);
+        }
     }
 
     private static Task<HttpResponseMessage> SignInAsync(
-        FirstPartyHost host, string email, string password, string address = "203.0.113.7", string? botToken = null) =>
+        FirstPartyHost host,
+        string email,
+        string password,
+        string address = "203.0.113.7",
+        string? botToken = null,
+        CancellationToken cancellation = default) =>
         PostAsync(
             host,
             Login,
             System.Text.Json.JsonSerializer.Serialize(new { email, password, botToken }),
-            address: address);
+            address: address,
+            cancellation: cancellation);
 
     private static Task<HttpResponseMessage> PostAsync(
-        FirstPartyHost host, string path, string json, string address = "203.0.113.7", Guid? asUser = null, string? cookie = null)
+        FirstPartyHost host,
+        string path,
+        string json,
+        string address = "203.0.113.7",
+        Guid? asUser = null,
+        string? cookie = null,
+        CancellationToken cancellation = default)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
@@ -1000,7 +1079,7 @@ public sealed class SignInAllowanceEndpointTests
             request.Headers.TryAddWithoutValidation("Cookie", cookie);
         }
 
-        return host.Client.SendAsync(request);
+        return host.Client.SendAsync(request, cancellation);
     }
 
     private static Task<HttpResponseMessage> GetAsync(FirstPartyHost host, string path, string address = "203.0.113.7")

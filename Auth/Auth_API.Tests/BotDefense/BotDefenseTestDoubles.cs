@@ -80,6 +80,18 @@ internal sealed class FakeSiteverifyClient : ITurnstileSiteverifyClient
 
     public List<(string Secret, string Token)> Calls { get; } = [];
 
+    private CancellationTokenSource? _callerLeaves;
+
+    /// <summary>
+    /// The caller goes away while Cloudflare is answering: the call throws the caller's own
+    /// cancellation, as the real client rethrows it, with no result.
+    /// </summary>
+    public FakeSiteverifyClient CallerLeavesMidCall(CancellationTokenSource caller)
+    {
+        _callerLeaves = caller;
+        return this;
+    }
+
     public FakeSiteverifyClient Answers(params SiteverifyResult[] results)
     {
         foreach (var result in results)
@@ -93,6 +105,12 @@ internal sealed class FakeSiteverifyClient : ITurnstileSiteverifyClient
     public Task<SiteverifyResult> VerifyAsync(string secret, string token, CancellationToken cancellationToken)
     {
         Calls.Add((secret, token));
+        if (_callerLeaves is { } caller)
+        {
+            caller.Cancel();
+            return Task.FromCanceled<SiteverifyResult>(cancellationToken);
+        }
+
         return Task.FromResult(_results.Count > 0 ? _results.Dequeue() : BotDefenseTestDoubles.NoAnswer("no-answer-queued"));
     }
 }

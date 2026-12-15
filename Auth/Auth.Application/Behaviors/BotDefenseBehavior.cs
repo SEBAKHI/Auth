@@ -34,11 +34,14 @@ namespace Auth.Application.Behaviors;
 /// <para>
 /// Whether the provider was asked about the token (the verdict made at least one call to it) is
 /// told to the allowance (<see cref="ISignInAllowanceBotCheck.ProviderAsked"/>), whatever the
-/// verdict: above the allowance, only such an attempt counts when it does not succeed (deviation
-/// 471, owner decision (b)). So a request without a token, with a malformed one, or met by an open
-/// breaker never spends the second allowance, while every attempt the provider was asked about and
-/// that does not succeed still does: what one network can make the provider check for nothing
-/// stays bounded.
+/// verdict, and before anything else reads the verdict: above the allowance, only such an attempt
+/// counts when it does not succeed (deviation 471, owner decision (b)). An attempt whose verification
+/// throws is told as asked too: the verifier returns every failure as a verdict, so what escapes it
+/// is the caller's own cancellation, perhaps while the provider is answering, or a defect. So a
+/// request without a token, with a malformed one, or met by an open breaker never spends the second
+/// allowance, while every attempt the provider was asked about, or may have been, and that does not
+/// succeed still does, its caller gone or not: what one network can make the provider check for
+/// nothing stays bounded.
 /// </para>
 /// </remarks>
 public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
@@ -82,14 +85,28 @@ public sealed class BotDefenseBehavior<TRequest, TResponse> : IPipelineBehavior<
             return _overAllowance.RequiresPassedCheck ? RefusedOverAllowance() : await next();
         }
 
-        var verdict = await _verifier.VerifyAsync(protectedRequest.BotToken, protectedRequest.Action, cancellationToken);
-        _recorder.Record(protectedRequest.Action, settings.Mode, verdict);
+        // Deviation 471 (b): in the second allowance only a request whose token was put to the
+        // provider counts when it does not succeed. Whether it was asked never depends on the call
+        // returning: the verifier returns every failure as a verdict, so what escapes it is the
+        // caller's own cancellation, perhaps while the provider is answering, or a defect, and both
+        // count, or leaving mid-call would make the provider work for nothing (round 4, R4-1).
+        BotDefenseVerdict verdict;
+        try
+        {
+            verdict = await _verifier.VerifyAsync(protectedRequest.BotToken, protectedRequest.Action, cancellationToken);
+        }
+        catch (Exception)
+        {
+            _overAllowance.ProviderAsked();
+            throw;
+        }
+
         if (verdict.Attempts > 0)
         {
-            // Deviation 471 (b): in the second allowance only a request whose token was put to the
-            // provider counts when it does not succeed.
             _overAllowance.ProviderAsked();
         }
+
+        _recorder.Record(protectedRequest.Action, settings.Mode, verdict);
 
         if (settings.Mode == BotDefenseMode.Monitor
             || verdict.Kind is BotDefenseVerdictKind.Passed or BotDefenseVerdictKind.Unconfigured)
