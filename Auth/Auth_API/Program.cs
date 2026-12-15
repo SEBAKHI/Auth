@@ -1281,12 +1281,20 @@ builder.Services.AddAuthorization();
 // The allowance of client assertions that did not verify, per address (OI-178):
 // the token endpoint verifies assertions before its limiter, and this bounds the
 // database reads one address can cause. Sized by the token endpoint's own
-// per-address budget, read once per reservation (OI-326 B2).
-builder.Services.AddSingleton(_ => new TokenAssertionFailureBudget(
-    () => settingsVersion(),
-    () => new FixedWindowBudget(
-        builder.Configuration.GetValue("RateLimiting:TokenPermitLimit", 300),
-        builder.Configuration.GetValue("RateLimiting:TokenWindowSeconds", 60))));
+// per-address budget, read once per reservation (OI-326 B2). A key that verified from a
+// /64 excuses that /64 from its /48 for as long as the longest-lived token its assertion
+// obtains (D4 (b)), read from the live token settings as the token service reads them, so a
+// server that keeps its token valid keeps its excuse.
+builder.Services.AddSingleton(services =>
+{
+    var tokens = services.GetRequiredService<IOptionsMonitor<JwtSettings>>();
+    return new TokenAssertionFailureBudget(
+        () => settingsVersion(),
+        () => new FixedWindowBudget(
+            builder.Configuration.GetValue("RateLimiting:TokenPermitLimit", 300),
+            builder.Configuration.GetValue("RateLimiting:TokenWindowSeconds", 60)),
+        excuseLifetime: () => TokenAssertionFailureBudget.ExcuseLifetime(tokens.CurrentValue));
+});
 
 // Each verified client assertion counts on its application's budget once (OI-178);
 // a copy counts on its address.

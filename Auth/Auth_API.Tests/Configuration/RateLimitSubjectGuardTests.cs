@@ -102,6 +102,17 @@ public sealed class RateLimitSubjectGuardTests
             @"TimeSpan AuthorizationRequestLifetime\(\) => new IdentityProviderSettings\s*\{\s*AuthorizationRequestLifetimeMinutes = builder\.Configuration\.GetValue\(\s*\$""\{IdentityProviderSettings\.SectionName\}:\{nameof\(IdentityProviderSettings\.AuthorizationRequestLifetimeMinutes\)\}"",\s*new IdentityProviderSettings\(\)\.AuthorizationRequestLifetimeMinutes\)\s*\}\.AuthorizationRequestLifetime;");
     }
 
+    /// <summary>
+    /// Review round 3 (R2-10, D4 (b)): a key's excuse from its /48 is sized from the live token
+    /// settings, as the token service reads them, never from a number of its own.
+    /// </summary>
+    [Fact]
+    public void TheTokenExcuse_IsSizedFromTheLiveTokenSettings()
+    {
+        ApiProgram().Should().MatchRegex(
+            @"var tokens = services\.GetRequiredService<IOptionsMonitor<JwtSettings>>\(\);\s*return new TokenAssertionFailureBudget\([^;]*excuseLifetime: \(\) => TokenAssertionFailureBudget\.ExcuseLifetime\(tokens\.CurrentValue\)\);");
+    }
+
     [Fact]
     public void TheApisCaller_IsTheSharedSubject_OnTheResolvedNetwork()
     {
@@ -155,16 +166,22 @@ public sealed class RateLimitSubjectGuardTests
         botFallback.Should().Contain("_limiter.AttemptAcquire(RateLimitAddress.Parse(clientIp))");
     }
 
-    /// <summary>F1: the token endpoint's failure allowance is charged on the parsed network.</summary>
+    /// <summary>
+    /// F1: the token endpoint's failure allowance is charged on the parsed network, and a key's
+    /// excuse from the /48 (D4 (b)) is recorded and read on that same network.
+    /// </summary>
     [Fact]
     public void TheTokenFailureAllowance_IsChargedOnTheParsedNetwork()
     {
         var middleware = ReadSource("Auth_API", "Common", "Middleware", "TokenClientClassificationMiddleware.cs");
-        middleware.Should().Contain("_failures.TryReserve(RateLimitAddress.Parse(ClientIpResolver.Resolve(context)))");
+        middleware.Should().Contain("var network = RateLimitAddress.Parse(ClientIpResolver.Resolve(context));");
+        middleware.Should().Contain("_failures.TryReserve(network, claimedKeyId)");
+        middleware.Should().Contain("_failures.Verified(network, claimedKeyId)");
         middleware.Should().NotContain("ClientIpResolver.Resolve(context) ?? ");
 
         var budget = ReadSource("Auth_API", "Common", "RateLimiting", "TokenAssertionFailureBudget.cs");
-        budget.Should().Contain("public Reservation? TryReserve(RateLimitAddress clientAddress)");
+        budget.Should().Contain("public Reservation? TryReserve(RateLimitAddress clientAddress, string? claimedKeyId = null)");
+        budget.Should().Contain("public void Verified(RateLimitAddress clientAddress, string keyId)");
         budget.Should().Contain("RateLimitWideLayer.PermitsFor(");
     }
 

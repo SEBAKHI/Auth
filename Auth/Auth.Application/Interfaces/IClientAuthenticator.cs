@@ -65,6 +65,14 @@ public interface IClientAuthenticator
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// The key an assertion claims, read exactly as <see cref="VerifyAsync"/> reads it and before
+    /// any key is looked up or any signature checked: the <c>kid</c> of a <c>jwt-bearer</c>
+    /// assertion; null when the request carries none, or none can be read. Proves nothing by
+    /// itself (OI-326 B2, D4 (b)).
+    /// </summary>
+    string? ClaimedKeyId(ClientAssertionRequest request);
+
+    /// <summary>
     /// Records the verified assertion's jti, once per application. A second use of the same jti,
     /// by any grant, is <c>Auth.InvalidClient</c>.
     /// </summary>

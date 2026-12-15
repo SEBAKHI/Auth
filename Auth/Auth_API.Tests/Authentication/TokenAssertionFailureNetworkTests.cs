@@ -5,6 +5,7 @@ using Auth.Shared.Http;
 using Auth.Shared.RateLimiting;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
+using Auth_API.Tests.Helpers;
 using ErrorOr;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -27,7 +28,7 @@ public sealed class TokenAssertionFailureNetworkTests
     private static DefaultHttpContext TokenRequest(string address)
     {
         var bytes = Encoding.UTF8.GetBytes(Form);
-        var context = new DefaultHttpContext();
+        var context = new DefaultHttpContext { RequestServices = ClaimingAuthenticator.Services() };
         context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new ClassifiesTokenClientAttribute()), "token"));
         context.Request.Method = HttpMethods.Post;
         context.Request.ContentType = "application/x-www-form-urlencoded";

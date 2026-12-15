@@ -3,6 +3,7 @@ using Auth.Application.Features.Authentication.ClassifyTokenClient;
 using Auth.Shared.Http;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
+using Auth_API.Tests.Helpers;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -48,7 +49,7 @@ public class TokenClassificationChargeAndBoundsTests
     private static DefaultHttpContext TokenRequest(string contentType, string body, long? declaredLength = -1)
     {
         var bytes = Encoding.UTF8.GetBytes(body);
-        var context = new DefaultHttpContext();
+        var context = new DefaultHttpContext { RequestServices = ClaimingAuthenticator.Services() };
         context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new ClassifiesTokenClientAttribute()), "token"));
         context.Request.Method = HttpMethods.Post;
         context.Request.ContentType = contentType;
