@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using System.Xml.Linq;
@@ -66,6 +67,31 @@ public sealed class BrowserRequestBarrierTests
     }
 
     [Fact]
+    public async Task TheLine_WritesTheMethodAsAToken_AndThePathWithoutInvisibleCharacters()
+    {
+        var run = new Run();
+        var context = Request("GET", "/x", mode: "no-cors", site: "cross-site", dest: "image");
+        context.Request.Method = "GE<T>";
+        context.Request.Path = "/a\u202Eb\u2028c\u2029d\u200Be\u0007f";
+
+        await run.Middleware().InvokeAsync(context);
+
+        run.Logger.Entries.Should().ContainSingle().Subject.Message
+            .Should().StartWith("Browser request refused other /a?b?c?d?e?f: rule 6 (mode-not-allowed)",
+                "a method is a token, and format, separator and control characters never reach the line");
+    }
+
+    [Fact]
+    public async Task TheLine_WritesAnOriginThatIsNotAscii_AsInvalid()
+    {
+        var run = new Run();
+        await run.Middleware().InvokeAsync(Request("POST", "/api/v1/Auth/login", mode: "cors", site: "cross-site", dest: "empty",
+            origin: "https://bücher.example"));
+
+        run.Logger.Entries.Should().ContainSingle().Subject.Message.Should().Contain("origin invalid,");
+    }
+
+    [Fact]
     public async Task TheLine_CutsALongPath_AndWritesNoControlCharacter()
     {
         var run = new Run();
@@ -122,6 +148,16 @@ public sealed class BrowserRequestBarrierTests
 
         run.Cors.Asked.Should().Be(0, "static content passes whatever its origin");
         run.ReachedNext.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Cors_IsAsked_ForAWriteToStaticContent_WhichTheOtherRulesJudge()
+    {
+        var run = new Run();
+        await run.Middleware(isStatic: true).InvokeAsync(Request("PUT", "/uploads/images/a.png", mode: "cors", site: "cross-site", dest: "empty", origin: Elsewhere));
+
+        run.Cors.Asked.Should().Be(1);
+        run.Refused.Should().Be(1, "only a read of static content passes whatever its origin");
     }
 
     [Fact]
@@ -188,6 +224,15 @@ public sealed class BrowserRequestBarrierTests
     #endregion
 
     #region T-D6: one code, one status, seven sentences
+
+    [Fact]
+    public void TheRefusal_IsAStaticReadonlyField_AsEveryErrorWithoutParameters()
+    {
+        var field = typeof(BrowserRequestErrors).GetField(nameof(BrowserRequestErrors.ContextNotAllowed), BindingFlags.Public | BindingFlags.Static);
+
+        field.Should().NotBeNull("P7: an error with neither parameters nor metadata is a static readonly field");
+        field!.IsInitOnly.Should().BeTrue();
+    }
 
     [Fact]
     public void TheGatewaysRefusal_IsTheApisCatalogCode_AtTheStatusItsTypeMapsTo()

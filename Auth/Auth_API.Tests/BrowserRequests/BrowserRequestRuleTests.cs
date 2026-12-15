@@ -131,6 +131,16 @@ public sealed class BrowserRequestRuleTests
 
     #region Rule by rule
 
+    [Theory]
+    [InlineData("HEAD", "no-cors", "image", null, BrowserRequestOutcome.PassCountedApart, 1)]
+    [InlineData("POST", "no-cors", "empty", null, BrowserRequestOutcome.Refuse, 6)]
+    [InlineData("POST", "navigate", "document", Elsewhere, BrowserRequestOutcome.Refuse, 2)]
+    [InlineData("PUT", "cors", "empty", Console, BrowserRequestOutcome.Pass, 5)]
+    public void Rule1_StaticContent_PassesToAGetOrAHeadOnly_AnyOtherMethodIsJudgedByTheOtherRules(
+        string method, string mode, string dest, string? origin, BrowserRequestOutcome outcome, int rule) =>
+        Judge(Request(method, "/uploads/images/a.png", mode: mode, site: "cross-site", dest: dest, origin: origin), isStatic: true)
+            .Should().Match<BrowserRequestVerdict>(verdict => verdict.Outcome == outcome && verdict.Rule == rule);
+
     [Fact]
     public void Rule1_StaticContent_PassesApart_TheSameRequestElsewhere_IsRefused()
     {

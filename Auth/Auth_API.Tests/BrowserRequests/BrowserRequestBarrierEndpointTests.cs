@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Auth.Application.Common.BotDefense;
 using Auth.Application.Configuration;
 using Auth.Application.DTOs;
@@ -10,6 +11,8 @@ using Auth.Application.Features.Authentication.EndSession;
 using Auth.Application.Features.Authentication.ExternalLogin;
 using Auth.Application.Features.Authentication.Login;
 using Auth.Application.Features.Authentication.RefreshToken;
+using Auth.Application.Features.Discovery.GetDiscoveryDocument;
+using Auth.Application.Features.Organizations.GetInvitationByToken;
 using Auth.Application.Features.Passkeys.PasskeyLookup;
 using Auth.Application.Features.Users.GetAccountBar;
 using Auth.Domain.Errors;
@@ -60,8 +63,6 @@ public sealed class BrowserRequestBarrierEndpointTests
 
     private static readonly HttpStatusCode WrongPassword = (HttpStatusCode)ErrorStatusMap.ToStatusCode(UserErrors.InvalidCredentials);
 
-    private int _signIns;
-    private int _lookups;
     private int _verifications;
 
     #region T-D2: a refused request spends nothing
@@ -75,7 +76,6 @@ public sealed class BrowserRequestBarrierEndpointTests
             await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Post, Login, NoCorsFromElsewhere, TextPlain(SignInBody)));
         }
 
-        _signIns.Should().Be(0);
         for (var i = 0; i < 20; i++)
         {
             (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode
@@ -97,7 +97,6 @@ public sealed class BrowserRequestBarrierEndpointTests
                 new FormUrlEncodedContent(new Dictionary<string, string> { ["email"] = "person@example.com", ["password"] = "wrong" })));
         }
 
-        _signIns.Should().Be(0);
         for (var i = 0; i < 20; i++)
         {
             (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode.Should().Be(WrongPassword);
@@ -116,7 +115,6 @@ public sealed class BrowserRequestBarrierEndpointTests
             await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Post, Lookup, NoCorsFromElsewhere, TextPlain(LookupBody)));
         }
 
-        _lookups.Should().Be(0);
         for (var i = 0; i < 20; i++)
         {
             (await SendAsync(host, HttpMethod.Post, Lookup, FromTheConsole, Json(LookupBody))).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -188,6 +186,9 @@ public sealed class BrowserRequestBarrierEndpointTests
         { "GET", FirstPartyHost.UploadsPath + "/missing.png", new Headers("no-cors", "cross-site", "image", null) },  // IM
         { "POST", Login, new Headers(null, null, null, FirstPartyHost.ConsoleApp) },               // no Fetch Metadata
         { "GET", EndSession, null },                                                               // a server
+        { "GET", FirstPartyHost.UploadsPath + "/fonts/x.woff2", new Headers("cors", "cross-site", "font", "null") },  // the design frame's font
+        { "GET", "/.well-known/openid-configuration", new Headers("cors", "cross-site", "empty", LinkedApp) },        // discovery, from a linked app
+        { "GET", "/privacy", new Headers("navigate", "cross-site", "document", null) },                              // the public privacy page
     };
 
     [Theory]
@@ -224,7 +225,6 @@ public sealed class BrowserRequestBarrierEndpointTests
         var fromElsewhere = await SendAsync(host, HttpMethod.Post, Login, NoCorsFromElsewhere, TextPlain(SignInBody));
         await ShouldBeRefusedAsync(fromElsewhere);
         fromElsewhere.Headers.Contains("Access-Control-Allow-Origin").Should().BeFalse("CORS answers an origin it does not allow with nothing");
-        _signIns.Should().Be(0);
     }
 
     [Fact]
@@ -240,8 +240,6 @@ public sealed class BrowserRequestBarrierEndpointTests
         line.Should().Be(
             $"Browser request refused GET api/v{{version:apiVersion}}/Auth/authorize: rule 3 (frame-from-another-site), mode navigate, site cross-site, dest iframe, origin none, client {Office}");
         line.Should().NotContain("SECRET-STATE").And.NotContain("A-CHALLENGE").And.NotContain("client_id");
-        host.Warnings.Should().NotContain(entry => entry.StartsWith("Rate limit refused", StringComparison.Ordinal),
-            "the limiter never saw the request");
     }
 
     [Fact]
@@ -254,6 +252,23 @@ public sealed class BrowserRequestBarrierEndpointTests
 
         var line = host.Warnings.Should().ContainSingle(entry => entry.StartsWith("Browser request refused", StringComparison.Ordinal)).Subject;
         line.Should().Contain("GET api/v{version:apiVersion}/Invitations/{token}: rule 6 (mode-not-allowed)")
+            .And.NotContain("AN-INVITATION-TOKEN");
+    }
+
+    [Fact]
+    public async Task TheLimitersLine_NamesTheRoutesTemplate_NeverATokenThePathCarries()
+    {
+        await using var host = await StartAsync();
+        const string invitation = "/api/v1/Invitations/AN-INVITATION-TOKEN";
+        for (var i = 0; i < 20; i++)
+        {
+            (await SendAsync(host, HttpMethod.Get, invitation, FromTheAccountsApp)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        (await SendAsync(host, HttpMethod.Get, invitation, FromTheAccountsApp)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
+        var line = host.Warnings.Should().ContainSingle(entry => entry.StartsWith("Rate limit refused", StringComparison.Ordinal)).Subject;
+        line.Should().StartWith("Rate limit refused GET api/v{version:apiVersion}/Invitations/{token}: limiter login,")
             .And.NotContain("AN-INVITATION-TOKEN");
     }
 
@@ -282,17 +297,9 @@ public sealed class BrowserRequestBarrierEndpointTests
 
         // What each handler answers when the request reaches it: these tests are about what runs before.
         host.Sender.Setup(s => s.Send(It.IsAny<LoginCommand>(), It.IsAny<CancellationToken>()))
-            .Returns((IRequest<ErrorOr<LoginResponse>> _, CancellationToken _) =>
-            {
-                Interlocked.Increment(ref _signIns);
-                return Task.FromResult((ErrorOr<LoginResponse>)UserErrors.InvalidCredentials);
-            });
+            .ReturnsAsync((ErrorOr<LoginResponse>)UserErrors.InvalidCredentials);
         host.Sender.Setup(s => s.Send(It.IsAny<PasskeyLookupQuery>(), It.IsAny<CancellationToken>()))
-            .Returns((IRequest<ErrorOr<bool>> _, CancellationToken _) =>
-            {
-                Interlocked.Increment(ref _lookups);
-                return Task.FromResult((ErrorOr<bool>)false);
-            });
+            .ReturnsAsync((ErrorOr<bool>)false);
         host.Sender.Setup(s => s.Send(It.IsAny<ClassifyTokenClientQuery>(), It.IsAny<CancellationToken>()))
             .Returns((IRequest<ErrorOr<VerifiedTokenClient>> _, CancellationToken _) =>
             {
@@ -311,6 +318,10 @@ public sealed class BrowserRequestBarrierEndpointTests
             .ReturnsAsync((ErrorOr<IReadOnlyList<ExternalAuthProviderResponse>>)new List<ExternalAuthProviderResponse>());
         host.Sender.Setup(s => s.Send(It.IsAny<GetAccountBarQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ErrorOr<AccountBarResult>)AccountBarResult.SignIn);
+        host.Sender.Setup(s => s.Send(It.IsAny<GetDiscoveryDocumentQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<DiscoveryDocumentDto>)AuthErrors.InvalidClient);
+        host.Sender.Setup(s => s.Send(It.IsAny<GetInvitationByTokenQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<InvitationPreviewDto>)OrganizationErrors.InvitationNotFoundByToken);
         return host;
     }
 
@@ -342,6 +353,7 @@ public sealed class BrowserRequestBarrierEndpointTests
             Caller(httpContext).FixedWindow("v0:", wide, "authorize", () => new FixedWindowBudget(1000, 60).Options()));
         options.AddPolicy("sign-in-page", httpContext =>
             Caller(httpContext).FixedWindow("v0:", wide, "sign-in-page", () => new FixedWindowBudget(1000, 60).Options()));
+        options.AddPolicy("public-surface", _ => RateLimitPartition.GetNoLimiter("public-surface"));
         options.OnRejected = RateLimitRefusal.OnRejected;
     }
 

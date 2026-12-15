@@ -399,6 +399,9 @@ public sealed class FirstPartyHost : IAsyncDisposable
             feature.Controllers.Add(typeof(PasskeysController).GetTypeInfo());
             // OI-326 B1: the invitation preview is an anonymous surface of the sign-in allowance.
             feature.Controllers.Add(typeof(Auth_API.Modules.OrganizationManagement.Controllers.InvitationsController).GetTypeInfo());
+            // OI-326 B3: what a browser reaches from other sites, behind the barrier.
+            feature.Controllers.Add(typeof(Auth_API.Controllers.DiscoveryController).GetTypeInfo());
+            feature.Controllers.Add(typeof(Auth_API.Modules.NotificationManagement.Controllers.PublicPolicyController).GetTypeInfo());
         }
     }
 

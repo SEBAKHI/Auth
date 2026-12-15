@@ -52,7 +52,8 @@ public readonly record struct BrowserRequestVerdict(BrowserRequestOutcome Outcom
 /// never the body.
 /// </para>
 /// <list type="number">
-/// <item>Static content passes, and is counted apart.</item>
+/// <item>Static content passes to a GET or a HEAD, and is counted apart; any other method there is
+/// judged by the rules below.</item>
 /// <item><c>navigate</c> to a <c>document</c> passes: it loads a page in a window, so a page cannot
 /// send it in the background. A navigation other than a GET or a HEAD is a form, which carries its
 /// origin: it passes only from the same origin, an origin CORS allows or the request's own, as the
@@ -122,7 +123,7 @@ public static class BrowserRequestRule
             return Pass(0, "not-a-browser-request");
         }
 
-        if (route == BrowserRequestRoute.Static)
+        if (IsStaticRead(request, route))
         {
             return Apart(1, "static");
         }
@@ -190,6 +191,10 @@ public static class BrowserRequestRule
                 return Refuse(6, "mode-not-allowed");
         }
     }
+
+    /// <summary>A GET or a HEAD of static content: rule 1, which reads no origin.</summary>
+    internal static bool IsStaticRead(HttpRequest request, BrowserRequestRoute route) =>
+        route == BrowserRequestRoute.Static && (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method));
 
     /// <summary>A Fetch Metadata value as browsers send it (one lowercase token), or null when absent.</summary>
     private static string? Token(StringValues value) =>

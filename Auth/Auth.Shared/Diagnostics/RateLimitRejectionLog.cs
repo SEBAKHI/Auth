@@ -43,7 +43,9 @@ public static class RateLimitRejectionLog
         context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
 
     /// <summary>
-    /// Writes the refusal at warning level.
+    /// Writes the refusal at warning level. The route is named as the browser request barrier names
+    /// it (<see cref="LoggedRequest.Route"/>): its template, never a value it carries, such as an
+    /// invitation's token.
     /// </summary>
     /// <param name="logger">Where the line goes.</param>
     /// <param name="context">The refused request.</param>
@@ -73,7 +75,7 @@ public static class RateLimitRejectionLog
         logger.LogWarning(
             "Rate limit refused {Method} {Path}: limiter {Limiter}, client {ClientId}, retry after {RetryAfterSeconds}s",
             context.Request.Method,
-            context.Request.Path.Value ?? "/",
+            LoggedRequest.Route(context),
             limiter,
             clientId ?? "unknown",
             retryAfterSeconds);

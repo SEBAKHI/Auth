@@ -1,8 +1,9 @@
+using System.Text;
+using Auth.Shared.Diagnostics;
 using Auth.Shared.Http.ErrorContract;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 
@@ -58,9 +59,10 @@ public sealed class BrowserRequestBarrierMiddleware
         }
 
         // The host's own CORS policy, so an origin is allowed exactly when CORS allows it; asked
-        // only when the rule may read it: the request names an origin and is not for static content.
+        // only when the rule may read it: the request names an origin and is not a read of static
+        // content.
         var route = BrowserRequestRule.RouteOf(request, _options.IsStatic(context));
-        var policy = route == BrowserRequestRoute.Static || StringValues.IsNullOrEmpty(request.Headers.Origin)
+        var policy = BrowserRequestRule.IsStaticRead(request, route) || StringValues.IsNullOrEmpty(request.Headers.Origin)
             ? null
             : await _cors.GetPolicyAsync(context, policyName: null);
         var verdict = BrowserRequestRule.Judge(
@@ -127,15 +129,16 @@ public static class BrowserRequestBarrier
     /// <summary>
     /// The refusal's line, at the level of the limiter's: the rule, the three Fetch Metadata values,
     /// the origin's scheme and host, and the client's network. Never the query string, and never a
-    /// route value: the route is named by its template (<see cref="LoggedRoute"/>).
+    /// route value: the route is named by its template (<see cref="LoggedRequest.Route"/>), and the
+    /// method and the Fetch Metadata values only as tokens (<see cref="LoggedRequest.Token"/>).
     /// </summary>
     internal static void WriteRefusal(ILogger logger, HttpContext context, BrowserRequestVerdict verdict, string? network)
     {
         var headers = context.Request.Headers;
         logger.LogWarning(
             "Browser request refused {Method} {Route}: rule {Rule} ({Reason}), mode {Mode}, site {Site}, dest {Dest}, origin {Origin}, client {ClientId}",
-            context.Request.Method,
-            LoggedRoute(context),
+            LoggedRequest.Token(context.Request.Method),
+            LoggedRequest.Route(context),
             verdict.Rule,
             verdict.Reason,
             Logged(headers[BrowserRequestRule.ModeHeader]),
@@ -145,36 +148,15 @@ public static class BrowserRequestBarrier
             network ?? "unknown");
     }
 
+    /// <summary>A Fetch Metadata value as a browser sends it (lowercase), through the line's one token filter.</summary>
+    private static string Logged(StringValues value) =>
+        LoggedRequest.Token(StringValues.IsNullOrEmpty(value) ? null : value.ToString().ToLowerInvariant());
+
     /// <summary>
-    /// The matched endpoint's route template, so a secret a path carries (an invitation's token) never
-    /// reaches the line; with no endpoint, the path, cut short and without control characters.
+    /// The origin's scheme and host only, or <c>none</c>, <c>null</c> or <c>invalid</c>. An origin that
+    /// is not all ASCII is <c>invalid</c>: browsers send a host in its ASCII form, and its Unicode
+    /// form is never converted here.
     /// </summary>
-    private static string LoggedRoute(HttpContext context)
-    {
-        if (context.GetEndpoint() is RouteEndpoint { RoutePattern.RawText: { Length: > 0 } template })
-        {
-            return template;
-        }
-
-        const int Longest = 128;
-        var path = context.Request.Path.Value ?? "/";
-        var shown = new string(path.Take(Longest).Select(c => char.IsControl(c) ? '?' : c).ToArray());
-        return path.Length > Longest ? shown + "…" : shown;
-    }
-
-    /// <summary>A Fetch Metadata value as a browser sends it, else <c>other</c>: a client's text never reaches the log.</summary>
-    private static string Logged(StringValues value)
-    {
-        if (StringValues.IsNullOrEmpty(value))
-        {
-            return "none";
-        }
-
-        var token = value.ToString().Trim().ToLowerInvariant();
-        return token.Length is > 0 and <= 32 && token.All(c => c is >= 'a' and <= 'z' or '-') ? token : "other";
-    }
-
-    /// <summary>The origin's scheme and host only, or <c>none</c>, <c>null</c> or <c>invalid</c>.</summary>
     private static string LoggedOrigin(StringValues origin)
     {
         if (StringValues.IsNullOrEmpty(origin))
@@ -188,8 +170,8 @@ public static class BrowserRequestBarrier
             return "null";
         }
 
-        return Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
-            ? $"{uri.Scheme}://{uri.IdnHost}"
+        return Ascii.IsValid(value) && Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
+            ? $"{uri.Scheme}://{uri.Host}"
             : "invalid";
     }
 }

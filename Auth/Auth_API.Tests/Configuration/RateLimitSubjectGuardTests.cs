@@ -247,15 +247,19 @@ public sealed class RateLimitSubjectGuardTests
 
         var program = GatewayProgram();
         var global = program[program.IndexOf("var globalLimiter = ", StringComparison.Ordinal)..program.IndexOf("options.GlobalLimiter = globalLimiter;", StringComparison.Ordinal)];
-        Buckets(global).Should().Equal("global");
+        Buckets(global).Should().Equal([("global", true)],
+            "one bucket, which counts apart what the browser request barrier lets through apart (OI-326 B3)");
 
         var policies = Regex.Matches(program, @"options\.AddPolicy\(""(?<name>[^""]+)""").Select(match => match.Groups["name"].Value).ToList();
         policies.Should().HaveCountGreaterThan(0);
         foreach (var policy in policies)
         {
-            Buckets(PolicyBody(program, policy)).Should().NotBeEmpty().And.OnlyContain(scope => scope == policy,
+            Buckets(PolicyBody(program, policy)).Should().NotBeEmpty().And.OnlyContain(bucket => bucket.Scope == policy,
                 "the {0} policy's /48 buckets are its own", policy);
         }
+
+        Buckets(PolicyBody(program, "auth")).Should().Equal([("auth", true)],
+            "one bucket, which counts the framed silent sign-in apart (OI-326 B3)");
 
         Buckets(PolicyBody(program, "token")).Should().HaveCount(2, "the plain and the assertion-bearing buckets, each layered");
     }
@@ -325,15 +329,14 @@ public sealed class RateLimitSubjectGuardTests
 
     #region Helpers
 
-    /// <summary>The scopes of every bucket built in <paramref name="body"/>.</summary>
-    /// <remarks>
-    /// A bucket's prefix may carry the barrier's partition for a request it counts apart
-    /// (<c>BrowserRequestBarrier.PartitionPrefix</c>, OI-326 B3): the same network and /48, in a
-    /// partition of their own.
-    /// </remarks>
-    private static List<string> Buckets(string body) =>
-        Regex.Matches(body, @"RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*(BrowserRequestBarrier\.PartitionPrefix\()?\$""v\{SettingsVersion\(context\)\}:(assertion:)?""(, context\))?,\s*wide,\s*""(?<scope>[^""]+)"",")
-            .Select(match => match.Groups["scope"].Value)
+    /// <summary>
+    /// Every bucket built in <paramref name="body"/>: its scope, and whether its prefix carries the
+    /// barrier's partition for a request counted apart (<c>BrowserRequestBarrier.PartitionPrefix</c>,
+    /// OI-326 B3), the same network and /48 in a partition of their own.
+    /// </summary>
+    private static List<(string Scope, bool Apart)> Buckets(string body) =>
+        Regex.Matches(body, @"RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*(?<apart>BrowserRequestBarrier\.PartitionPrefix\()?\$""v\{SettingsVersion\(context\)\}:(assertion:)?""(?(apart), context\)),\s*wide,\s*""(?<scope>[^""]+)"",")
+            .Select(match => (match.Groups["scope"].Value, match.Groups["apart"].Success))
             .ToList();
 
     /// <summary>One policy's registration: from its AddPolicy to the next, or to the rejection handler.</summary>
