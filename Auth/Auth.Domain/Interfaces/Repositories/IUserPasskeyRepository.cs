@@ -18,6 +18,18 @@ namespace Auth.Domain.Interfaces.Repositories;
 /// <c>UserPasskeys</c> table (code deployed before its DACPAC), and writes nothing.
 /// </para>
 /// </remarks>
+/// <summary>
+/// What the passkey lookup's one read finds for an address (OI-326 B2): the account it belongs to,
+/// none for an unknown address, and whether that account holds a live passkey of the RP ID.
+/// </summary>
+/// <param name="AccountId">The account the address belongs to; null when none does.</param>
+/// <param name="HasLivePasskey">Whether that account holds a live passkey of the RP ID in force.</param>
+public sealed record PasskeyAddressLookup(Guid? AccountId, bool HasLivePasskey)
+{
+    /// <summary>An address no account has: nothing to name, no passkey.</summary>
+    public static PasskeyAddressLookup Unknown { get; } = new(null, false);
+}
+
 public interface IUserPasskeyRepository
 {
     /// <summary>The account's live passkeys of <paramref name="rpId"/>, oldest first.</summary>
@@ -39,21 +51,24 @@ public interface IUserPasskeyRepository
     Task<UserPasskey?> GetLiveByCredentialIdAsync(byte[] credentialId, string rpId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Whether the account with this address holds a live passkey of <paramref name="rpId"/>
-    /// (OI-280, D-S20-10): the sign-in page's one question after the address. True only for an
-    /// account with a live passkey of the RP ID in force that is not deleted, or that is waiting
-    /// for its deletion (its passkey still signs it in, to the recovery); any other deleted
-    /// account answers as an unknown address. Whatever else the account is (locked, deactivated,
-    /// unconfirmed) is the sign-in's to judge, not this answer's.
+    /// The account with this address, and whether it holds a live passkey of
+    /// <paramref name="rpId"/> (OI-280, D-S20-10): the sign-in page's one question after the
+    /// address. The account is one that is not deleted, or that is waiting for its deletion (its
+    /// passkey still signs it in, to the recovery); any other deleted account answers as an unknown
+    /// address. The passkey answer is true only for such an account with a live passkey of the RP
+    /// ID in force. Whatever else the account is (locked, deactivated, unconfirmed) is the
+    /// sign-in's to judge, not this answer's.
     /// </summary>
     /// <remarks>
     /// One statement for every address, known or not, so an unknown address costs the same
-    /// one round trip as a known one. Nothing is written.
+    /// one round trip as a known one. Nothing is written. The account is what lets a sign-in of
+    /// it give the lookup's place back in its network's allowance (OI-326 B2); the answer to the
+    /// page is the passkey answer alone.
     /// </remarks>
     /// <param name="email">The address as typed: compared as <c>Users.NormalizedEmail</c> stores it.</param>
     /// <param name="rpId">The RP ID in force.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<bool> HasLiveForEmailAsync(string email, string rpId, CancellationToken cancellationToken);
+    Task<PasskeyAddressLookup> LookUpForEmailAsync(string email, string rpId, CancellationToken cancellationToken);
 
     /// <summary>
     /// The account's WebAuthn user handle, read whatever the account's state — a soft-deleted

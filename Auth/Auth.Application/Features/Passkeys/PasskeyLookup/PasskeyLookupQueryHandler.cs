@@ -1,4 +1,5 @@
 using Auth.Application.Features.Passkeys.Common;
+using Auth.Application.Interfaces;
 using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
 using MediatR;
@@ -20,17 +21,23 @@ namespace Auth.Application.Features.Passkeys.PasskeyLookup;
 /// <item>The account's state is not read: a locked, deactivated, unconfirmed account, or one
 /// waiting for deletion, answers true when it holds a passkey. The passkey sign-in judges those
 /// as it does today.</item>
+/// <item>The same read names the account the address belongs to, which this lookup tells its
+/// network's allowance (OI-326 B2): a sign-in of that account from the same network, within the
+/// window, gives the lookup's place back. The answer is the same either way, and so is the work:
+/// one read, and for a known address one entry in memory, never the address.</item>
 /// </list>
 /// </remarks>
 public sealed class PasskeyLookupQueryHandler : IRequestHandler<PasskeyLookupQuery, ErrorOr<bool>>
 {
     private readonly PasskeyFeature _feature;
     private readonly IUserPasskeyRepository _passkeys;
+    private readonly IPasskeyLookupAllowance _allowance;
 
-    public PasskeyLookupQueryHandler(PasskeyFeature feature, IUserPasskeyRepository passkeys)
+    public PasskeyLookupQueryHandler(PasskeyFeature feature, IUserPasskeyRepository passkeys, IPasskeyLookupAllowance allowance)
     {
         _feature = feature;
         _passkeys = passkeys;
+        _allowance = allowance;
     }
 
     public async Task<ErrorOr<bool>> Handle(PasskeyLookupQuery request, CancellationToken cancellationToken)
@@ -43,6 +50,12 @@ public sealed class PasskeyLookupQueryHandler : IRequestHandler<PasskeyLookupQue
             return false;
         }
 
-        return await _passkeys.HasLiveForEmailAsync(request.Email, relyingParty.RpId, cancellationToken);
+        var found = await _passkeys.LookUpForEmailAsync(request.Email, relyingParty.RpId, cancellationToken);
+        if (found.AccountId is { } account)
+        {
+            _allowance.AccountAsked(SignInProof.Account(account));
+        }
+
+        return found.HasLivePasskey;
     }
 }

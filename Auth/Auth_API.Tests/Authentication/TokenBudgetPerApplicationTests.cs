@@ -13,6 +13,7 @@ using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
+using Auth_API.Modules.Authentication.Controllers;
 using Auth_API.Tests.Authentication.ClientCredentials;
 using Auth_API.Tests.Helpers;
 using Microsoft.AspNetCore.Builder;
@@ -43,6 +44,9 @@ namespace Auth_API.Tests.Authentication;
 public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
 {
     private const string TokenPath = "/api/v1/auth/token";
+    private const string RefreshPath = "/api/v1/auth/refresh";
+    private const string EndSessionPath = "/api/v1/auth/end-session";
+    private const string LogoutCookiePath = "/api/v1/auth/logout/cookie";
     private const string Server = "203.0.113.7";
     private const string Forger = "198.51.100.66";
     private const int PerAddress = 3;
@@ -120,10 +124,19 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
                     app.UseRouting();
                     app.UseMiddleware<TokenClientClassificationMiddleware>();
                     app.UseRateLimiter();
-                    app.UseEndpoints(endpoints => endpoints
-                        .MapPost(TokenPath, TheGrant)
-                        .WithMetadata(new ClassifiesTokenClientAttribute())
-                        .RequireRateLimiting("token"));
+                    app.UseEndpoints(endpoints =>
+                    {
+                        endpoints
+                            .MapPost(TokenPath, TheGrant)
+                            .WithMetadata(new ClassifiesTokenClientAttribute())
+                            .RequireRateLimiting("token");
+
+                        // OI-326 B2: the session endpoints on the token policy, with their real
+                        // actions' attributes, answering as soon as the limiter lets them through.
+                        endpoints.MapPost(RefreshPath, () => Results.Ok()).WithMetadata(ActionAttributes(nameof(AuthController.RefreshToken)));
+                        endpoints.MapGet(EndSessionPath, () => Results.Ok()).WithMetadata(ActionAttributes(nameof(AuthController.EndSession)));
+                        endpoints.MapPost(LogoutCookiePath, () => Results.Ok()).WithMetadata(ActionAttributes(nameof(AuthController.LogoutWithRefreshCookie)));
+                    });
                 }))
             .StartAsync();
         return (host, host.GetTestClient());
@@ -135,6 +148,48 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
         await _host.StopAsync();
         _host.Dispose();
         _signInKey.Dispose();
+    }
+
+    /// <summary>The attributes of a real <see cref="AuthController"/> action, its controller's first, as MVC lays them out.</summary>
+    private static object[] ActionAttributes(string action) =>
+    [
+        .. typeof(AuthController).GetCustomAttributes(inherit: true),
+        .. typeof(AuthController).GetMethods().Single(method => method.Name == action).GetCustomAttributes(inherit: true)
+    ];
+
+    /// <summary>
+    /// OI-326 B2 (T-C3): a session endpoint moved onto the token policy counts on its network, never
+    /// on an application. A server's sign-outs spend its network's allowance, and its verified
+    /// renewals still count on the application, whole; another network has its own allowance.
+    /// </summary>
+    [Theory]
+    [InlineData("POST", RefreshPath)]
+    [InlineData("GET", EndSessionPath)]
+    [InlineData("POST", LogoutCookiePath)]
+    public async Task ASessionEndpoint_CountsOnItsNetwork_AndLeavesTheApplicationsBudgetWhole(string method, string path)
+    {
+        for (var i = 0; i < PerAddress; i++)
+        {
+            (await SessionAsync(method, path, Server)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await SessionAsync(method, path, Server)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests,
+            "past its network's number, as every request counted on its network");
+
+        for (var i = 0; i < PerApplication; i++)
+        {
+            (await TokenAsync(Server, _signInKey.Assertion())).StatusCode.Should().Be(HttpStatusCode.OK,
+                "the application's budget is its own: no session endpoint counts on it");
+        }
+
+        (await SessionAsync(method, path, Forger)).StatusCode.Should().Be(HttpStatusCode.OK, "another network has its own allowance");
+    }
+
+    private Task<HttpResponseMessage> SessionAsync(string method, string path, string address)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), path);
+        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        return _client.SendAsync(request);
     }
 
     /// <summary>What every grant does with an assertion, after the limiter: authenticate, spending the jti.</summary>

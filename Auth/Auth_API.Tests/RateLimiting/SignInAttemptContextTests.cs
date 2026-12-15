@@ -15,6 +15,7 @@ public sealed class SignInAttemptContextTests : IDisposable
 {
     private readonly SignInFailureBudget _budget = new(() => 1, () => new FixedWindowBudget(20, 60));
     private readonly SignInSuccessWindows _successes = new(() => 1, () => new FixedWindowBudget(20, 60));
+    private readonly PasskeyLookupAllowance _lookups = new(() => 1, () => new FixedWindowBudget(20, 60));
 
     public void Dispose()
     {
@@ -27,7 +28,7 @@ public sealed class SignInAttemptContextTests : IDisposable
     /// <summary>An attempt holding a place, each from a network of its own, so no allowance fills here.</summary>
     private SignInAttemptContext Attempt()
     {
-        var context = new SignInAttemptContext(_successes);
+        var context = new SignInAttemptContext(_successes, _lookups);
         var admission = _budget.TryReserve(RateLimitAddress.Parse($"198.51.100.{++_networks}"), passedCheckExtends: false);
         admission.Reservation.Should().NotBeNull();
         context.Hold(admission);
@@ -44,7 +45,7 @@ public sealed class SignInAttemptContextTests : IDisposable
             place.Failed();
         }
 
-        var context = new SignInAttemptContext(_successes);
+        var context = new SignInAttemptContext(_successes, _lookups);
         context.Hold(_budget.TryReserve(network, passedCheckExtends: true));
         ((ISignInAllowanceBotCheck)context).RequiresPassedCheck.Should().BeTrue();
         return context;
@@ -197,7 +198,7 @@ public sealed class SignInAttemptContextTests : IDisposable
         for (var i = 0; i < 30; i++)
         {
             // A signed-in person proving themself again: no place to give back, nothing taken.
-            var signedIn = new SignInAttemptContext(_successes);
+            var signedIn = new SignInAttemptContext(_successes, _lookups);
             Mark(signedIn, account);
             signedIn.Refusal.Should().BeNull();
         }
@@ -273,7 +274,7 @@ public sealed class SignInAttemptContextTests : IDisposable
             }
         }
 
-        var context = new SignInAttemptContext(_successes);
+        var context = new SignInAttemptContext(_successes, _lookups);
         context.Hold(_budget.TryReserve(RateLimitAddress.Parse("2001:db8:5:ff::1"), passedCheckExtends: true));
         ((ISignInAllowanceBotCheck)context).RequiresPassedCheck.Should().BeTrue();
 
@@ -286,7 +287,7 @@ public sealed class SignInAttemptContextTests : IDisposable
     [Fact]
     public void ABotCheckRefusal_NamesTheLayerThatAskedForIt()
     {
-        var plain = new SignInAttemptContext(_successes);
+        var plain = new SignInAttemptContext(_successes, _lookups);
         ((ISignInAllowanceBotCheck)plain).RequiresPassedCheck.Should().BeFalse("a request the allowance did not admit asks nothing");
 
         var overNetwork = Attempt();

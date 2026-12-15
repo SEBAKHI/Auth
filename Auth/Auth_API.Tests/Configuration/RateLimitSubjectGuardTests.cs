@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Auth_API.Common.RateLimiting;
 
 namespace Auth_API.Tests.Configuration;
 
@@ -25,13 +26,21 @@ public sealed class RateLimitSubjectGuardTests
         var body = PolicyBody(ApiProgram(), policy);
 
         // OI-326 B1: "login" first lets the sign-in allowance's decision stand for an anonymous
-        // attempt (TheLoginPolicy_DefersToTheSignInAllowance_ThenCountsItsCaller); every other
-        // request it counts on its caller, as each caller policy does.
-        var signInFirst = policy == "login"
-            ? @"SignInAdmission\.Of\(httpContext\) is \{ \} signIn\s*\? signIn\.Partition\(settingsVersion\(\)\)\s*:\s*"
-            : "";
+        // attempt (TheLoginPolicy_DefersToTheSignInAllowance_ThenCountsItsCaller), and B2 does the
+        // same for the passkey lookup's allowance; every other request each counts on its caller,
+        // as each caller policy does.
+        var allowanceFirst = policy switch
+        {
+            "login" => @"SignInAdmission\.Of\(httpContext\) is \{ \} signIn\s*\? signIn\.Partition\(settingsVersion\(\)\)\s*:\s*",
+            "passkey-lookup" => @"PasskeyLookupAdmission\.Of\(httpContext\) is \{ \} lookup\s*\? lookup\.Partition\(settingsVersion\(\)\)\s*:\s*",
+            _ => "",
+        };
+        // OI-326 B2: "authorize" is sized by the login numbers over the request lifetime.
+        var numbers = policy == "authorize"
+            ? @"\(\) =>\s*AuthorizationRequestCeiling\.For\(LoginAllowance\(\), AuthorizationRequestLifetime\(\)\)\.Options\(\)\)"
+            : @"\(\) => new FixedWindowRateLimiterOptions";
         body.Should().MatchRegex(
-            $@"^options\.AddPolicy\(""{Regex.Escape(policy)}"", httpContext =>\s*{signInFirst}Caller\(httpContext\)\.FixedWindow\(\$""v\{{settingsVersion\(\)\}}:"", wide, ""{Regex.Escape(policy)}"", \(\) => new FixedWindowRateLimiterOptions",
+            $@"^options\.AddPolicy\(""{Regex.Escape(policy)}"", httpContext =>\s*{allowanceFirst}Caller\(httpContext\)\.FixedWindow\(\$""v\{{settingsVersion\(\)\}}:"", wide, ""{Regex.Escape(policy)}"", {numbers}",
             "the subject decides person or network, and the scope keeps each policy's /48 buckets its own");
     }
 
@@ -47,7 +56,7 @@ public sealed class RateLimitSubjectGuardTests
 
         PolicyBody(program, "login").Should().Contain("SignInAdmission.Of(httpContext) is { } signIn");
         program.Should().MatchRegex(
-            @"app\.UseMiddleware<SignInAllowanceMiddleware>\(\);\s*app\.UseMiddleware<ApplicationReadClassificationMiddleware>\(\);\s*app\.UseMiddleware<TokenClientClassificationMiddleware>\(\);\s*app\.UseRateLimiter\(\);",
+            @"app\.UseMiddleware<SignInAllowanceMiddleware>\(\);\s*app\.UseMiddleware<PasskeyLookupAllowanceMiddleware>\(\);\s*app\.UseMiddleware<ApplicationReadClassificationMiddleware>\(\);\s*app\.UseMiddleware<TokenClientClassificationMiddleware>\(\);\s*app\.UseRateLimiter\(\);",
             "the place is taken before the limiter reads the decision");
         program.Should().Contain("options.Filters.Add<SignInAllowanceResultFilter>(SignInAllowanceResultFilter.FilterOrder);",
             "a refusal decided inside a handler is answered as the limiter answers");
@@ -59,6 +68,27 @@ public sealed class RateLimitSubjectGuardTests
             .And.Contain("builder.Services.AddScoped<ISignInAllowance>(sp => sp.GetRequiredService<SignInAttemptContext>());")
             .And.Contain("builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService<SignInAttemptContext>());",
                 "the handlers and the bot check share the request's one context, which the middleware and the filter read");
+    }
+
+    /// <summary>
+    /// OI-326 B2: the passkey lookup's allowance takes its place before the limiter, and the
+    /// policy lets its decision stand; the lookup names the account it asked about, and a sign-in
+    /// of that account gives the place back, through the request's one context.
+    /// </summary>
+    [Fact]
+    public void ThePasskeyLookupPolicy_DefersToTheLookupAllowance_ThenCountsItsCaller()
+    {
+        var program = ApiProgram();
+
+        PolicyBody(program, "passkey-lookup").Should().Contain("PasskeyLookupAdmission.Of(httpContext) is { } lookup");
+        // Its numbers are the policy's own two settings, read once per reservation.
+        program.Should().MatchRegex(
+            @"FixedWindowBudget PasskeyLookupAllowanceNumbers\(\) => new\(\s*builder\.Configuration\.GetValue\(""RateLimiting:PasskeyLookupPermitLimit"", 20\),\s*builder\.Configuration\.GetValue\(""RateLimiting:PasskeyLookupWindowSeconds"", 60\)\);");
+        // No test runs Program.cs: without these, the lookup's handler and the sign-in context fail to resolve.
+        program.Should().Contain("builder.Services.AddSingleton(_ => new PasskeyLookupAllowance(() => settingsVersion(), PasskeyLookupAllowanceNumbers));")
+            .And.Contain("builder.Services.AddScoped<PasskeyLookupContext>();")
+            .And.Contain("builder.Services.AddScoped<IPasskeyLookupAllowance>(sp => sp.GetRequiredService<PasskeyLookupContext>());",
+                "the handler names the account to the context that holds the request's place");
     }
 
     [Fact]
@@ -257,8 +287,10 @@ public sealed class RateLimitSubjectGuardTests
 
         foreach (var policy in CallerPolicyNames)
         {
-            PolicyBody(ApiProgram(), policy).Should().Contain("QueueLimit = 0");
+            // OI-326 B2: "authorize" takes its options from a FixedWindowBudget, which queues nothing.
+            PolicyBody(ApiProgram(), policy).Should().MatchRegex(policy == "authorize" ? @"\.Options\(\)\)\);" : "QueueLimit = 0");
         }
+        new FixedWindowBudget(20, 60).Options().QueueLimit.Should().Be(0, "a budget's options refuse at once");
     }
 
     #endregion

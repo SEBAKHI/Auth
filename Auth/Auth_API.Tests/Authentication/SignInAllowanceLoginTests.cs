@@ -20,6 +20,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
     private readonly LoginLockFixture _fx = new();
     private readonly SignInFailureBudget _budget = new(() => 1, () => new FixedWindowBudget(20, 60));
     private readonly SignInSuccessWindows _accounts = new(() => 1, () => new FixedWindowBudget(20, 60));
+    private readonly PasskeyLookupAllowance _lookups = new(() => 1, () => new FixedWindowBudget(20, 60));
     private int _networks;
 
     public void Dispose()
@@ -31,7 +32,7 @@ public sealed class SignInAllowanceLoginTests : IDisposable
     /// <summary>One request's own allowance holding its place, as the middleware hands it to the handler.</summary>
     private SignInAttemptContext Request()
     {
-        var request = new SignInAttemptContext(_accounts);
+        var request = new SignInAttemptContext(_accounts, _lookups);
         request.Hold(_budget.TryReserve(RateLimitAddress.Parse($"198.51.100.{++_networks}"), passedCheckExtends: false));
         return request;
     }

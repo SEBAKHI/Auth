@@ -1281,7 +1281,7 @@ builder.Services.AddAuthorization();
 // The allowance of client assertions that did not verify, per address (OI-178):
 // the token endpoint verifies assertions before its limiter, and this bounds the
 // database reads one address can cause. Sized by the token endpoint's own
-// per-address budget, read when a window opens.
+// per-address budget, read once per reservation (OI-326 B2).
 builder.Services.AddSingleton(_ => new TokenAssertionFailureBudget(
     () => settingsVersion(),
     () => new FixedWindowBudget(
@@ -1301,11 +1301,32 @@ builder.Services.AddSingleton<TokenAssertionSightings>();
 FixedWindowBudget LoginAllowance() => new(
     builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 20),
     builder.Configuration.GetValue("RateLimiting:LoginWindowSeconds", 60));
+
+// How long a pending authorization request lives, as the authorization endpoint stores it: the
+// window of the "authorize" policy (OI-326 B2), read when a window opens.
+TimeSpan AuthorizationRequestLifetime() => new IdentityProviderSettings
+{
+    AuthorizationRequestLifetimeMinutes = builder.Configuration.GetValue(
+        $"{IdentityProviderSettings.SectionName}:{nameof(IdentityProviderSettings.AuthorizationRequestLifetimeMinutes)}",
+        new IdentityProviderSettings().AuthorizationRequestLifetimeMinutes)
+}.AuthorizationRequestLifetime;
 builder.Services.AddSingleton(_ => new SignInFailureBudget(() => settingsVersion(), LoginAllowance));
 builder.Services.AddSingleton(_ => new SignInSuccessWindows(() => settingsVersion(), LoginAllowance));
 builder.Services.AddScoped<SignInAttemptContext>();
 builder.Services.AddScoped<ISignInAllowance>(sp => sp.GetRequiredService<SignInAttemptContext>());
 builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService<SignInAttemptContext>());
+
+// The sign-in page's passkey lookups one network may have unanswered (OI-326 B2), at the
+// "passkey-lookup" policy's own numbers, read once per lookup: no new setting.
+// PasskeyLookupAllowanceMiddleware takes the place before the limiter; the lookup names the
+// account it asked about through IPasskeyLookupAllowance, and a sign-in of that account from the
+// same network gives the place back (SignInAttemptContext).
+FixedWindowBudget PasskeyLookupAllowanceNumbers() => new(
+    builder.Configuration.GetValue("RateLimiting:PasskeyLookupPermitLimit", 20),
+    builder.Configuration.GetValue("RateLimiting:PasskeyLookupWindowSeconds", 60));
+builder.Services.AddSingleton(_ => new PasskeyLookupAllowance(() => settingsVersion(), PasskeyLookupAllowanceNumbers));
+builder.Services.AddScoped<PasskeyLookupContext>();
+builder.Services.AddScoped<IPasskeyLookupAllowance>(sp => sp.GetRequiredService<PasskeyLookupContext>());
 
 // The token-exchange grant's audit keeps the first exchange of each session into each
 // application (OI-293); this process remembers which pairs it already audited.
@@ -1513,13 +1534,30 @@ builder.Services.AddRateLimiter(options =>
     //
     // The gateway has a matching "passkey-lookup" policy in front of this one, on
     // its own route. Both must move together: the lower one is what a client meets.
+    //
+    // OI-326 B2: the anonymous lookup counts only the lookups that no sign-in of the account it
+    // asked about, from the same network and in the window, answered (PasskeyLookupAllowance,
+    // at these same numbers). The allowance decided before this runs, so its lookups pass without
+    // a window, or are refused with the window's wait. The gateway still counts every lookup.
     options.AddPolicy("passkey-lookup", httpContext =>
-        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "passkey-lookup", () => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = builder.Configuration.GetValue("RateLimiting:PasskeyLookupPermitLimit", 20),
-            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:PasskeyLookupWindowSeconds", 60)),
-            QueueLimit = 0
-        }));
+        PasskeyLookupAdmission.Of(httpContext) is { } lookup
+            ? lookup.Partition(settingsVersion())
+            : Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "passkey-lookup", () => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = builder.Configuration.GetValue("RateLimiting:PasskeyLookupPermitLimit", 20),
+                Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:PasskeyLookupWindowSeconds", 60)),
+                QueueLimit = 0
+            }));
+
+    // The OAuth authorization endpoint and its resume (OI-326 B2): a storage ceiling. Each request
+    // may write a pending request that lives for the request lifetime, so the window is that
+    // lifetime, and its permits are the login policy's for each of its windows in it
+    // (AuthorizationRequestCeiling): 20 a minute for an hour is 1,200 an hour. No number of its
+    // own. Per network, with its /48 at fifty times (Q5), until R1 (PR E) counts a completed
+    // request on the person who completed it.
+    options.AddPolicy("authorize", httpContext =>
+        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "authorize", () =>
+            AuthorizationRequestCeiling.For(LoginAllowance(), AuthorizationRequestLifetime()).Options()));
 
     // The Google sign-in's code exchange (S02 PR D: POST auth/external/google/code), which
     // turns the one-time code Google sent to an app's callback page into the ID token. Its own
@@ -1890,6 +1928,7 @@ app.UseAuthentication();
 // policy takes its place in its network's failure allowance before the limiter, and holds it
 // until its response is complete. Only on those endpoints.
 app.UseMiddleware<SignInAllowanceMiddleware>();
+app.UseMiddleware<PasskeyLookupAllowanceMiddleware>();
 app.UseMiddleware<ApplicationReadClassificationMiddleware>();
 app.UseMiddleware<TokenClientClassificationMiddleware>();
 app.UseRateLimiter();

@@ -148,27 +148,29 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
     // this address hold a live passkey of the RP ID in force? One statement for every address,
     // so an unknown one costs the same round trip as a known one: a seek of the address on
     // UQ_Users_NormalizedEmail (one row at most, deleted or not), then of the account's live
-    // passkeys on IX_UserPasskeys_Live. A deleted account answers as an unknown address, unless
-    // it is waiting for its deletion: Users.IsDeleted is already set then, yet its passkey still
-    // signs it in, to the recovery (VerifyPasskeyAssertionCommandHandler), so it answers as any
-    // holder. Nothing else of the account is read: a lock, a deactivation or an unconfirmed
-    // address is the sign-in's to judge, and an answer that varied with them would say more
-    // about the account.
-    internal const string LiveForEmailSql = @"
-            SELECT CAST(CASE WHEN EXISTS (
-                SELECT 1
-                FROM [dbo].[Users] u
-                INNER JOIN [dbo].[UserPasskeys] p ON p.[UserId] = u.[Id]
-                WHERE u.[NormalizedEmail] = @NormalizedEmail
-                  AND (u.[IsDeleted] = 0
-                       OR EXISTS (
-                           SELECT 1
-                           FROM [dbo].[AccountDeletionRequests] d
-                           WHERE d.[UserId] = u.[Id]
-                             AND d.[Status] = @PendingGrace))
-                  AND p.[RpId] = @RpId
-                  AND p.[RevokedAt] IS NULL)
-            THEN 1 ELSE 0 END AS BIT)";
+    // passkeys on IX_UserPasskeys_Live. A deleted account answers as an unknown address (no row),
+    // unless it is waiting for its deletion: Users.IsDeleted is already set then, yet its passkey
+    // still signs it in, to the recovery (VerifyPasskeyAssertionCommandHandler), so it answers as
+    // any holder. Nothing else of the account is read: a lock, a deactivation or an unconfirmed
+    // address is the sign-in's to judge, and an answer that varied with them would say more about
+    // the account. The account's id rides in the same row, for the lookup's allowance (OI-326 B2).
+    internal const string LookUpForEmailSql = @"
+            SELECT u.[Id] AS [AccountId],
+                   CAST(CASE WHEN EXISTS (
+                       SELECT 1
+                       FROM [dbo].[UserPasskeys] p
+                       WHERE p.[UserId] = u.[Id]
+                         AND p.[RpId] = @RpId
+                         AND p.[RevokedAt] IS NULL)
+                   THEN 1 ELSE 0 END AS BIT) AS [HasLivePasskey]
+            FROM [dbo].[Users] u
+            WHERE u.[NormalizedEmail] = @NormalizedEmail
+              AND (u.[IsDeleted] = 0
+                   OR EXISTS (
+                       SELECT 1
+                       FROM [dbo].[AccountDeletionRequests] d
+                       WHERE d.[UserId] = u.[Id]
+                         AND d.[Status] = @PendingGrace))";
 
     // The owner's handle, and nothing else of the owner, whatever the account's state: a
     // soft-deleted account included (FA6).
@@ -282,16 +284,16 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
     }
 
     /// <inheritdoc />
-    public async Task<bool> HasLiveForEmailAsync(string email, string rpId, CancellationToken cancellationToken)
+    public async Task<PasskeyAddressLookup> LookUpForEmailAsync(string email, string rpId, CancellationToken cancellationToken)
     {
         if (!await _schema.IsPresentAsync(cancellationToken))
         {
-            return false;
+            return PasskeyAddressLookup.Unknown;
         }
 
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-        return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
-            LiveForEmailSql,
+        var row = await connection.QueryFirstOrDefaultAsync<AddressLookupRow>(new CommandDefinition(
+            LookUpForEmailSql,
             // The address as the account stores it (UserRepository: trimmed, upper-case).
             new
             {
@@ -300,6 +302,16 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
                 PendingGrace = (int)AccountDeletionStatus.PendingGrace,
             },
             cancellationToken: cancellationToken));
+
+        return row is null ? PasskeyAddressLookup.Unknown : new PasskeyAddressLookup(row.AccountId, row.HasLivePasskey);
+    }
+
+    /// <summary>The lookup's one row: the account, and whether it holds a live passkey of the RP ID.</summary>
+    private sealed class AddressLookupRow
+    {
+        public Guid AccountId { get; set; }
+
+        public bool HasLivePasskey { get; set; }
     }
 
     /// <inheritdoc />

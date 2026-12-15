@@ -436,22 +436,24 @@ public class PasskeyStoreSqlTextTests
     /// cases on a real engine are PasskeyDevRun's <c>lookup</c> scenario.
     /// </remarks>
     [Fact]
-    public async Task LiveForEmail_IsOneStatement_OverTheAddress_AndTheLiveRowsOfTheRpId()
+    public async Task LookUpForEmail_IsOneStatement_OverTheAddress_AndTheLiveRowsOfTheRpId()
     {
-        var db = new RecordingDbConnectionFactory(affectedRows: 0, scalarFor: _ => true);
+        var account = Guid.NewGuid();
+        var db = new RecordingDbConnectionFactory(affectedRows: 0, rowFor: _ => new { AccountId = account, HasLivePasskey = true });
 
-        (await Passkeys(db).HasLiveForEmailAsync("  Ada@Example.COM ", PasskeyTestDoubles.RpId, CancellationToken.None))
-            .Should().BeTrue();
+        (await Passkeys(db).LookUpForEmailAsync("  Ada@Example.COM ", PasskeyTestDoubles.RpId, CancellationToken.None))
+            .Should().Be(new PasskeyAddressLookup(account, HasLivePasskey: true), "the account the address belongs to, and its passkey answer");
 
         var command = db.Commands.Should().ContainSingle("one round trip, whatever the address").Subject;
-        command.CommandText.Should().Be(UserPasskeyRepository.LiveForEmailSql);
+        command.CommandText.Should().Be(UserPasskeyRepository.LookUpForEmailSql);
         Squash(command.CommandText).Should().Be(
-            "SELECT CAST(CASE WHEN EXISTS ( SELECT 1 FROM [dbo].[Users] u INNER JOIN [dbo].[UserPasskeys] p ON p.[UserId] = u.[Id] "
+            "SELECT u.[Id] AS [AccountId], CAST(CASE WHEN EXISTS ( SELECT 1 FROM [dbo].[UserPasskeys] p "
+            + "WHERE p.[UserId] = u.[Id] AND p.[RpId] = @RpId AND p.[RevokedAt] IS NULL) "
+            + "THEN 1 ELSE 0 END AS BIT) AS [HasLivePasskey] "
+            + "FROM [dbo].[Users] u "
             + "WHERE u.[NormalizedEmail] = @NormalizedEmail "
             + "AND (u.[IsDeleted] = 0 OR EXISTS ( SELECT 1 FROM [dbo].[AccountDeletionRequests] d "
-            + "WHERE d.[UserId] = u.[Id] AND d.[Status] = @PendingGrace)) "
-            + "AND p.[RpId] = @RpId AND p.[RevokedAt] IS NULL) "
-            + "THEN 1 ELSE 0 END AS BIT)");
+            + "WHERE d.[UserId] = u.[Id] AND d.[Status] = @PendingGrace))");
         command.Parameters["NormalizedEmail"].Should().Be("ADA@EXAMPLE.COM", "the address as Users.NormalizedEmail stores it");
         command.Parameters["RpId"].Should().Be(PasskeyTestDoubles.RpId);
         command.Parameters["PendingGrace"].Should().Be((int)AccountDeletionStatus.PendingGrace, "only the grace period: the sign-in recovers nothing else");
@@ -465,9 +467,9 @@ public class PasskeyStoreSqlTextTests
     /// deleted, and whether a deletion request is in its grace period.
     /// </summary>
     [Fact]
-    public void LiveForEmail_ReadsNothingOfTheAccount_ButItsAddress_WhetherItIsDeleted_AndItsGracePeriod()
+    public void LookUpForEmail_ReadsNothingOfTheAccount_ButItsId_ItsAddress_WhetherItIsDeleted_AndItsGracePeriod()
     {
-        var sql = UserPasskeyRepository.LiveForEmailSql;
+        var sql = UserPasskeyRepository.LookUpForEmailSql;
 
         Regex.Matches(sql, @"\bu\.\[(\w+)\]").Select(match => match.Groups[1].Value).Distinct()
             .Should().BeEquivalentTo(["Id", "NormalizedEmail", "IsDeleted"]);
@@ -479,14 +481,25 @@ public class PasskeyStoreSqlTextTests
             .Should().BeEquivalentTo(["Users", "UserPasskeys", "AccountDeletionRequests"], "no other table: no lock, session or sign-in record");
     }
 
+    /// <summary>OI-326 B2: an address no live, or waiting, account has answers no row: nothing to name, no passkey.</summary>
     [Fact]
-    public async Task LiveForEmail_WithoutThePasskeySchema_AnswersFalse_AndSendsNothing()
+    public async Task LookUpForEmail_NoRow_IsAnUnknownAddress()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 0);
+
+        (await Passkeys(db).LookUpForEmailAsync("ada@example.com", PasskeyTestDoubles.RpId, CancellationToken.None))
+            .Should().Be(PasskeyAddressLookup.Unknown);
+        db.Commands.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task LookUpForEmail_WithoutThePasskeySchema_AnswersUnknown_AndSendsNothing()
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
 
         (await new UserPasskeyRepository(db, PasskeyTestDoubles.Schema(present: false))
-                .HasLiveForEmailAsync("ada@example.com", PasskeyTestDoubles.RpId, CancellationToken.None))
-            .Should().BeFalse();
+                .LookUpForEmailAsync("ada@example.com", PasskeyTestDoubles.RpId, CancellationToken.None))
+            .Should().Be(PasskeyAddressLookup.Unknown);
         db.Commands.Should().BeEmpty("code deployed before its DACPAC answers as if the table were empty");
     }
 

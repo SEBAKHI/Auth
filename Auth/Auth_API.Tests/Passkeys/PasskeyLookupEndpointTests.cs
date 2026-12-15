@@ -8,6 +8,7 @@ using Auth.Application.Behaviors;
 using Auth.Application.Configuration;
 using Auth.Application.Features.Passkeys.Common;
 using Auth.Application.Features.Passkeys.PasskeyLookup;
+using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Shared.Http.ErrorContract;
@@ -55,6 +56,8 @@ public sealed class PasskeyLookupEndpointTests
 {
     private const string Path = "/api/v1/auth/passkeys/lookup";
     private const string Holder = "ada.holder@example.com";
+
+    private static readonly Guid HolderAccount = Guid.NewGuid();
     private const string Plain = "bea.plain@example.com";
     private const string Unknown = "cy.nobody@example.com";
 
@@ -258,11 +261,13 @@ public sealed class PasskeyLookupEndpointTests
             var lookups = new ConcurrentQueue<string>();
             var lines = new LineCollector();
             var passkeys = new Mock<IUserPasskeyRepository>();
-            passkeys.Setup(r => r.HasLiveForEmailAsync(It.IsAny<string>(), PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()))
+            passkeys.Setup(r => r.LookUpForEmailAsync(It.IsAny<string>(), PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string email, string _, CancellationToken _) =>
                 {
                     lookups.Enqueue(email);
-                    return email.Trim().ToUpperInvariant() == Holder.ToUpperInvariant();
+                    return email.Trim().ToUpperInvariant() == Holder.ToUpperInvariant()
+                        ? new PasskeyAddressLookup(HolderAccount, HasLivePasskey: true)
+                        : PasskeyAddressLookup.Unknown;
                 });
 
             var host = await new HostBuilder()
@@ -281,6 +286,8 @@ public sealed class PasskeyLookupEndpointTests
                         // The gate and the handler ask the same per-request feature (AddScoped in Program.cs).
                         services.AddScoped(_ => PasskeyTestDoubles.Feature(enabled: passkeysRun));
                         services.AddSingleton(passkeys.Object);
+                        // The lookup's allowance (OI-326 B2) is the limiter's; this host has none.
+                        services.AddScoped(_ => new Mock<IPasskeyLookupAllowance>().Object);
                         services.AddMediatR(cfg =>
                         {
                             cfg.RegisterServicesFromAssemblyContaining<PasskeyLookupQueryHandler>();

@@ -92,7 +92,10 @@ public sealed class FirstPartyHost : IAsyncDisposable
     /// <param name="signInAllowance">
     /// The bot check's settings under which the sign-in allowance (OI-326 B1) runs, wired as
     /// Program.cs wires it: its middleware before the limiter, its scoped context, its result
-    /// filter, at the login policy's default numbers (20 a minute). Null leaves it out.
+    /// filter, at the login policy's default numbers (20 a minute). The passkey lookup's allowance
+    /// (OI-326 B2) comes with it, as Program.cs wires it too: its middleware right after, its
+    /// scoped context, at the passkey-lookup policy's default numbers (20 a minute). Null leaves
+    /// both out.
     /// </param>
     public static async Task<FirstPartyHost> StartAsync(
         string[] firstPartyOrigins,
@@ -154,9 +157,12 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     {
                         services.AddSingleton(_ => new SignInFailureBudget(() => 0, () => new FixedWindowBudget(20, 60)));
                         services.AddSingleton(_ => new SignInSuccessWindows(() => 0, () => new FixedWindowBudget(20, 60)));
+                        services.AddSingleton(_ => new PasskeyLookupAllowance(() => 0, () => new FixedWindowBudget(20, 60)));
                         services.AddScoped<SignInAttemptContext>();
                         services.AddScoped<ISignInAllowance>(provider => provider.GetRequiredService<SignInAttemptContext>());
                         services.AddScoped<ISignInAllowanceBotCheck>(provider => provider.GetRequiredService<SignInAttemptContext>());
+                        services.AddScoped<PasskeyLookupContext>();
+                        services.AddScoped<IPasskeyLookupAllowance>(provider => provider.GetRequiredService<PasskeyLookupContext>());
                         services.Configure<BotDefenseSettings>(settings =>
                         {
                             settings.Mode = signInAllowance.Mode;
@@ -197,6 +203,7 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     if (signInAllowance is not null)
                     {
                         app.UseMiddleware<SignInAllowanceMiddleware>();
+                        app.UseMiddleware<PasskeyLookupAllowanceMiddleware>();
                     }
 
                     if (configureRateLimiter is not null)
@@ -261,6 +268,14 @@ public sealed class FirstPartyHost : IAsyncDisposable
     public ISignInAllowanceBotCheck SignInBotCheckOfTheRequest =>
         Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext!
             .RequestServices.GetRequiredService<ISignInAllowanceBotCheck>();
+
+    /// <summary>
+    /// The passkey lookup allowance of the request a mocked handler is answering now (OI-326 B2),
+    /// as the real lookup handler receives it.
+    /// </summary>
+    public IPasskeyLookupAllowance PasskeyLookupAllowanceOfTheRequest =>
+        Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext!
+            .RequestServices.GetRequiredService<IPasskeyLookupAllowance>();
 
     public static string RefreshCookieOf(string origin) => FirstPartyOriginResolver.CookieNameFor(origin);
 

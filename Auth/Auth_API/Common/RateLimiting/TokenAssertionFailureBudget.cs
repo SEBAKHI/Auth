@@ -37,25 +37,31 @@ namespace Auth_API.Common.RateLimiting;
 /// it is refused until the window ends, the cost of the second layer (Q5). A reservation holds a
 /// place in both layers and gives both back, whatever the verification's outcome.
 /// </para>
+/// <para>
+/// One reading of the allowance per reservation (OI-326 B2): its numbers are in every key, beside
+/// the settings version, and travel with the key to size the window, as in
+/// <see cref="SignInFailureBudget"/>. So a window is only ever compared with the reading that
+/// sized it, and a reading that changes the numbers opens fresh windows, as a saved change does,
+/// whatever brought it.
+/// </para>
 /// </remarks>
 public sealed class TokenAssertionFailureBudget : IDisposable
 {
-    private readonly PartitionedRateLimiter<string> _failures;
-    private readonly PartitionedRateLimiter<string> _wideFailures;
+    private readonly PartitionedRateLimiter<FailureWindow> _failures;
     private readonly ConcurrentDictionary<string, int> _inFlight = new();
     private readonly Func<int> _settingsVersion;
     private readonly Func<FixedWindowBudget> _perAddress;
 
     /// <param name="settingsVersion">The system settings version, stamped into every key.</param>
-    /// <param name="perAddress">The allowance per network, read when a window opens.</param>
+    /// <param name="perAddress">The allowance per network, read once per reservation.</param>
     public TokenAssertionFailureBudget(Func<int> settingsVersion, Func<FixedWindowBudget> perAddress)
     {
         _settingsVersion = settingsVersion;
         _perAddress = perAddress;
-        _failures = PartitionedRateLimiter.Create<string, string>(key =>
-            RateLimitPartition.GetFixedWindowLimiter(key, _ => perAddress().Options()));
-        _wideFailures = PartitionedRateLimiter.Create<string, string>(key =>
-            RateLimitPartition.GetFixedWindowLimiter(key, _ => Wide(perAddress()).Options()));
+
+        // Each window is sized by the reading its key names.
+        _failures = PartitionedRateLimiter.Create<FailureWindow, string>(window =>
+            RateLimitPartition.GetFixedWindowLimiter(window.Key, _ => window.Allowance.Options()));
     }
 
     /// <summary>
@@ -66,43 +72,45 @@ public sealed class TokenAssertionFailureBudget : IDisposable
     public Reservation? TryReserve(RateLimitAddress clientAddress)
     {
         var subject = RateLimitSubject.Address(clientAddress);
-        var prefix = $"v{_settingsVersion()}:";
-        var key = subject.Key(prefix);
-        if (!TryHold(_failures, key, _perAddress().PermitLimit))
+        var allowance = _perAddress();
+        var prefix = $"v{_settingsVersion()}:{allowance.PermitLimit}/{allowance.WindowSeconds}:";
+
+        var own = new FailureWindow(subject.Key(prefix), allowance);
+        if (!TryHold(own))
         {
             return null;
         }
 
-        var wideKey = subject.WideKey(prefix);
-        if (wideKey is not null && !TryHold(_wideFailures, wideKey, Wide(_perAddress()).PermitLimit))
+        FailureWindow? wide = subject.WideKey(prefix) is { } wideKey ? new FailureWindow(wideKey, Wide(allowance)) : null;
+        if (wide is { } wideWindow && !TryHold(wideWindow))
         {
-            Release(key);
+            Release(own.Key);
             return null;
         }
 
-        return new Reservation(this, key, wideKey);
+        return new Reservation(this, own, wide);
     }
 
     /// <summary>
-    /// One more verification in progress in the layer <paramref name="key"/> names; false, holding
-    /// nothing, when that layer has failed in this window and its failures and the verifications
-    /// still running fill it.
+    /// One more verification in progress in <paramref name="window"/>; false, holding nothing, when
+    /// that layer has failed in this window and its failures and the verifications still running
+    /// fill it.
     /// </summary>
-    private bool TryHold(PartitionedRateLimiter<string> failures, string key, int permitLimit)
+    private bool TryHold(FailureWindow window)
     {
-        var running = _inFlight.AddOrUpdate(key, 1, (_, count) => count + 1);
-        var available = failures.GetStatistics(key)?.CurrentAvailablePermits ?? long.MaxValue;
+        var running = _inFlight.AddOrUpdate(window.Key, 1, (_, count) => count + 1);
+        var permitLimit = window.Allowance.PermitLimit;
 
-        // The allowance is read again here; the key carries the settings version, so a saved
-        // change opens a fresh partition sized by the same reading. The layer's own window decides
-        // whether it has failed: never the other layer's.
+        // The window was sized by the reading its key names, the one compared here. The layer's
+        // own window decides whether it has failed: never the other layer's.
+        var available = _failures.GetStatistics(window)?.CurrentAvailablePermits ?? permitLimit;
         var failedThisWindow = available < permitLimit;
         if (!failedThisWindow || available - running >= 0)
         {
             return true;
         }
 
-        Release(key);
+        Release(window.Key);
         return false;
     }
 
@@ -118,25 +126,24 @@ public sealed class TokenAssertionFailureBudget : IDisposable
     private static FixedWindowBudget Wide(FixedWindowBudget perAddress) =>
         new(RateLimitWideLayer.PermitsFor(perAddress.PermitLimit), perAddress.WindowSeconds);
 
-    public void Dispose()
-    {
-        _failures.Dispose();
-        _wideFailures.Dispose();
-    }
+    public void Dispose() => _failures.Dispose();
+
+    /// <summary>One layer's window of failures: its key, which names the reading, and that reading.</summary>
+    internal readonly record struct FailureWindow(string Key, FixedWindowBudget Allowance);
 
     /// <summary>One verification's place in both layers' allowances, held until disposed.</summary>
     public sealed class Reservation : IDisposable
     {
         private readonly TokenAssertionFailureBudget _budget;
-        private readonly string _key;
-        private readonly string? _wideKey;
+        private readonly FailureWindow _own;
+        private readonly FailureWindow? _wide;
         private bool _released;
 
-        internal Reservation(TokenAssertionFailureBudget budget, string key, string? wideKey)
+        internal Reservation(TokenAssertionFailureBudget budget, FailureWindow own, FailureWindow? wide)
         {
             _budget = budget;
-            _key = key;
-            _wideKey = wideKey;
+            _own = own;
+            _wide = wide;
         }
 
         /// <summary>
@@ -146,10 +153,10 @@ public sealed class TokenAssertionFailureBudget : IDisposable
         /// </summary>
         public void Failed()
         {
-            using var failure = _budget._failures.AttemptAcquire(_key);
-            if (_wideKey is not null)
+            using var failure = _budget._failures.AttemptAcquire(_own);
+            if (_wide is { } wide)
             {
-                using var wideFailure = _budget._wideFailures.AttemptAcquire(_wideKey);
+                using var wideFailure = _budget._failures.AttemptAcquire(wide);
             }
         }
 
@@ -158,10 +165,10 @@ public sealed class TokenAssertionFailureBudget : IDisposable
             if (!_released)
             {
                 _released = true;
-                _budget.Release(_key);
-                if (_wideKey is not null)
+                _budget.Release(_own.Key);
+                if (_wide is { } wide)
                 {
-                    _budget.Release(_wideKey);
+                    _budget.Release(wide.Key);
                 }
             }
         }
