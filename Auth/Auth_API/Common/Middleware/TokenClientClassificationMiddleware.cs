@@ -1,4 +1,5 @@
 using Auth.Application.Features.Authentication.ClassifyTokenClient;
+using Auth.Application.Interfaces;
 using Auth.Shared.Http;
 using Auth.Shared.RateLimiting;
 using Auth_API.Common.RateLimiting;
@@ -96,8 +97,15 @@ public sealed class TokenClientClassificationMiddleware
             return TokenRequestClass.ByAddress;
         }
 
-        // Charged on the client's network (OI-326), never on the address as written.
-        using var reservation = _failures.TryReserve(RateLimitAddress.Parse(ClientIpResolver.Resolve(context)));
+        // Charged on the client's network (OI-326), never on the address as written. The key the
+        // assertion claims, read as the verifier reads it, excuses the request from its /48 when
+        // that key verified from this /64 within an access token's life (D4 (b)). The
+        // authenticator is resolved here alone, for a request it verifies next in this scope:
+        // no other request builds it.
+        var network = RateLimitAddress.Parse(ClientIpResolver.Resolve(context));
+        var claimedKeyId = context.RequestServices.GetRequiredService<IClientAuthenticator>().ClaimedKeyId(
+            new ClientAssertionRequest(assertionType, assertion, Field("client_id"), ClientIpResolver.Resolve(context)));
+        using var reservation = _failures.TryReserve(network, claimedKeyId);
         if (reservation is null)
         {
             return TokenRequestClass.Refused;
@@ -126,6 +134,14 @@ public sealed class TokenClientClassificationMiddleware
             }
 
             reachedApplication = true;
+
+            // A verified, first-seen assertion: its key excuses this /64 from its /48 for an
+            // access token's life (D4 (b)). Never from a claim alone.
+            if (claimedKeyId is not null)
+            {
+                _failures.Verified(network, claimedKeyId);
+            }
+
             return client.IsDelegation
                 ? TokenRequestClass.ForDelegation(client.ApplicationId, client.DelegationTargetId)
                 : TokenRequestClass.ForApplication(client.ApplicationId);

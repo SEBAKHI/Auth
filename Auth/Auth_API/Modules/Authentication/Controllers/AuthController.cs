@@ -368,12 +368,9 @@ public class AuthController : ApiController
     /// <returns>List of enabled providers with code, name, and icon URL</returns>
     [HttpGet("external-providers")]
     [AllowAnonymous]
-    // Page rendering, not authentication. Carried no limiter at all before, which
-    // was its own gap: the gateway's catch-all was the only thing counting it, and
-    // it counted it as a sign-in attempt.
-    [EnableRateLimiting("sign-in-page")]
+    // Page rendering, not authentication: a read, named in AnonymousEndpointExemptions with no
+    // policy of this process (Q4, OI-326 B2). The gateway still counts it on its own route.
     [ProducesResponseType(typeof(IReadOnlyList<ExternalAuthProviderResponse>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> GetExternalProviders(
         [FromQuery] string? sortBy = null,
         [FromQuery] SortDirection sortDirection = SortDirection.Asc,
@@ -406,14 +403,13 @@ public class AuthController : ApiController
     [AllowAnonymous]
     // Fetched by each Google or Apple click on the sign-in, sign-up and recovery
     // pages, before the person reaches the provider, so it is not a sign-in attempt.
-    // The work is a random value and one keyed hash, with no database touched.
-    [EnableRateLimiting("sign-in-page")]
+    // The work is a random value and one keyed hash, with no database touched: named in
+    // AnonymousEndpointExemptions with no policy of this process (Q4, OI-326 B2).
     // Each answer replaces the browser's nonce cookie, so another site's form must not be
     // able to call it: it would refuse a sign-in the person has under way.
     [RequireFirstPartyOrigin]
     [ProducesResponseType(typeof(ExternalNonceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> IssueExternalNonce(CancellationToken cancellationToken)
     {
         var result = await _sender.Send(new IssueExternalNonceCommand(), cancellationToken);
@@ -548,7 +544,11 @@ public class AuthController : ApiController
     /// <returns>New JWT tokens</returns>
     [HttpPost("refresh")]
     [AllowAnonymous]
+    // The refresh token's own endpoint, on the token endpoint's policy (OI-326 B2): a 256-bit
+    // token, nothing guessed, many people's renewals from one server or office.
+    [EnableRateLimiting("token")]
     [IssuesFirstPartySession]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(TokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -587,6 +587,10 @@ public class AuthController : ApiController
     /// </summary>
     [HttpGet("authorize")]
     [AllowAnonymous]
+    // Each request may write a pending request that lives for the request lifetime: the
+    // "authorize" policy bounds how many one network writes in that lifetime (OI-326 B2).
+    [EnableRateLimiting("authorize")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Authorize(
@@ -657,12 +661,15 @@ public class AuthController : ApiController
     /// all <c>Path=/</c>. An unknown, expired or malformed handle, or a client id
     /// that is not the stored one, redirects to the accounts page that says the
     /// request expired. Rate-limited by the gateway's <c>auth</c> policy, through
-    /// the same route as <see cref="Authorize"/>. <c>deny_consent=true</c> is the
+    /// the same route as <see cref="Authorize"/>, and by the API's <c>authorize</c> policy,
+    /// as every resume continues a pending request. <c>deny_consent=true</c> is the
     /// consent page's No (OI-293 P5): the request ends with <c>access_denied</c> at
     /// the consent step; any other value is ignored.
     /// </remarks>
     [HttpGet("authorize/resume")]
     [AllowAnonymous]
+    [EnableRateLimiting("authorize")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ResumeAuthorize(
@@ -905,6 +912,12 @@ public class AuthController : ApiController
     /// </remarks>
     [HttpGet("end-session")]
     [AllowAnonymous]
+    // Reads the sign-on cookie to send the browser on to the sign-out screen, where the person
+    // answers (it signs no one out itself, and ends only a session it finds idle): nothing
+    // guessed, and an office signing out at once must not meet a page's number. On the token
+    // endpoint's policy (OI-326 B2).
+    [EnableRateLimiting("token")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> EndSession(
@@ -1232,11 +1245,14 @@ public class AuthController : ApiController
     /// request. When <c>sessionId</c> is given and the cookie now belongs to another
     /// session, nothing is ended: a new sign-in happened since. Without a refresh cookie, the
     /// SSO session the browser's cookie names ends only when it belongs to the person whose
-    /// <c>sessionId</c> this is (OI-155). Rate-limited by the gateway's auth route.
+    /// <c>sessionId</c> this is (OI-155). Rate-limited by the gateway's auth route, and by the
+    /// API's <c>token</c> policy (OI-326 B2).
     /// </remarks>
     [HttpPost("logout/cookie")]
     [AllowAnonymous]
+    [EnableRateLimiting("token")]
     [RequireFirstPartyOrigin]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(LogoutWithRefreshCookieResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> LogoutWithRefreshCookie(

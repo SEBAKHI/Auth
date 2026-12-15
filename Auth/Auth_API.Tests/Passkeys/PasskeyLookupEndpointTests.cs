@@ -8,12 +8,15 @@ using Auth.Application.Behaviors;
 using Auth.Application.Configuration;
 using Auth.Application.Features.Passkeys.Common;
 using Auth.Application.Features.Passkeys.PasskeyLookup;
+using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Shared.Http.ErrorContract;
 using Auth_API.Common.Errors;
 using Auth_API.Common.FirstParty;
+using Auth_API.Common.Middleware;
 using Auth_API.Common.Passkeys;
+using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Authentication.Controllers;
 using Auth_API.Tests.Helpers;
 using Auth_Localization.Extensions;
@@ -55,7 +58,13 @@ public sealed class PasskeyLookupEndpointTests
 {
     private const string Path = "/api/v1/auth/passkeys/lookup";
     private const string Holder = "ada.holder@example.com";
+
+    private static readonly Guid HolderAccount = Guid.NewGuid();
+
+    /// <summary>An address of an account without a passkey (OI-326 B2): the lookup names that account to its allowance.</summary>
     private const string Plain = "bea.plain@example.com";
+
+    private static readonly Guid PlainAccount = Guid.NewGuid();
     private const string Unknown = "cy.nobody@example.com";
 
     private static async Task<LookupHost> StartAsync(bool passkeysRun = true) => await LookupHost.StartAsync(passkeysRun);
@@ -103,10 +112,18 @@ public sealed class PasskeyLookupEndpointTests
         host.Lookups.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// An address of an account without a passkey and an unknown address answer alike, byte for
+    /// byte, header for header and log line for log line. Since OI-326 B2 the first names its account
+    /// to the lookup's allowance, wired here as Program.cs wires it, and the second names nothing:
+    /// nothing of that difference reaches the wire or the log (review round 2, R2-4).
+    /// </summary>
     [Fact]
     public async Task LookUp_ForAnAddressWithoutAPasskey_AndAnUnknownOne_Returns200WithTheSameBytes_AndNothingElse()
     {
         await using var host = await StartAsync();
+        // The first request builds what the host builds once: its lines are the host's.
+        await host.PostAsync(Body("warm-up@example.com"), PasskeyTestDoubles.AccountsOrigin);
 
         var unknown = await host.PostAsync(Body(Unknown), PasskeyTestDoubles.AccountsOrigin);
         var without = await host.PostAsync(Body(Plain), PasskeyTestDoubles.AccountsOrigin);
@@ -121,6 +138,13 @@ public sealed class PasskeyLookupEndpointTests
 
         (await unknown.Content.ReadAsByteArrayAsync()).Should().Equal(await without.Content.ReadAsByteArrayAsync());
         HeaderNames(unknown).Should().Equal(HeaderNames(without));
+
+        var requests = ByRequest(await host.TakeLinesOfRequestsAsync(3));
+        requests.Should().HaveCount(3, "three requests were sent");
+        Shape(requests[2]).Should().Equal(
+            Shape(requests[1]),
+            "naming an account to the allowance writes no line of its own ({0})",
+            Difference(requests[2], requests[1]));
     }
 
     [Fact]
@@ -177,14 +201,6 @@ public sealed class PasskeyLookupEndpointTests
         forTrue.Should().Contain(
             line => line.Template == "Handling {RequestName}",
             "the query's own lines are inside its request's scope, so a line only some answers write is compared");
-        // Two lines are left out of the comparison, each written for either answer alike: the
-        // pipeline's warning of a request slower than 500 ms (about the machine's load), and the
-        // MediatR library's notice about its own license key, which it writes once, in whichever
-        // request happens to reach it first (the REVIEW 159 round's two failures were this line).
-        static IEnumerable<(LogLevel, string)> Shape(IEnumerable<LoggedLine> lines) =>
-            lines.Where(line => !line.Template.StartsWith("Long-running request", StringComparison.Ordinal)
-                    && line.Category != MediatRLicenseCategory)
-                .Select(line => (line.Level, line.Template));
         Shape(forTrue).Should().Equal(
             Shape(forFalse),
             "a line that only some answers write would be a record of who holds a passkey ({0})",
@@ -196,6 +212,18 @@ public sealed class PasskeyLookupEndpointTests
     /// scope the host opens for the request (its <c>RequestId</c>), from «Request starting» to
     /// «Request finished».
     /// </summary>
+    /// <summary>
+    /// A request's lines as the comparisons read them: level and template. Two lines are left out,
+    /// each written for either answer alike: the pipeline's warning of a request slower than 500 ms
+    /// (about the machine's load), and the MediatR library's notice about its own license key, which
+    /// it writes once, in whichever request happens to reach it first (the REVIEW 159 round's two
+    /// failures were this line).
+    /// </summary>
+    private static IEnumerable<(LogLevel, string)> Shape(IEnumerable<LoggedLine> lines) =>
+        lines.Where(line => !line.Template.StartsWith("Long-running request", StringComparison.Ordinal)
+                && line.Category != MediatRLicenseCategory)
+            .Select(line => (line.Level, line.Template));
+
     private static List<List<LoggedLine>> ByRequest(List<LoggedLine> lines)
     {
         var starts = lines
@@ -258,11 +286,16 @@ public sealed class PasskeyLookupEndpointTests
             var lookups = new ConcurrentQueue<string>();
             var lines = new LineCollector();
             var passkeys = new Mock<IUserPasskeyRepository>();
-            passkeys.Setup(r => r.HasLiveForEmailAsync(It.IsAny<string>(), PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()))
+            passkeys.Setup(r => r.LookUpForEmailAsync(It.IsAny<string>(), PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string email, string _, CancellationToken _) =>
                 {
                     lookups.Enqueue(email);
-                    return email.Trim().ToUpperInvariant() == Holder.ToUpperInvariant();
+                    var normalized = email.Trim().ToUpperInvariant();
+                    return normalized == Holder.ToUpperInvariant()
+                        ? new PasskeyAddressLookup(HolderAccount, HasLivePasskey: true)
+                        : normalized == Plain.ToUpperInvariant()
+                            ? new PasskeyAddressLookup(PlainAccount, HasLivePasskey: false)
+                            : PasskeyAddressLookup.Unknown;
                 });
 
             var host = await new HostBuilder()
@@ -281,6 +314,11 @@ public sealed class PasskeyLookupEndpointTests
                         // The gate and the handler ask the same per-request feature (AddScoped in Program.cs).
                         services.AddScoped(_ => PasskeyTestDoubles.Feature(enabled: passkeysRun));
                         services.AddSingleton(passkeys.Object);
+                        // The lookup's allowance (OI-326 B2), as Program.cs wires it: an address
+                        // that names an account crosses the branch an unknown address does not.
+                        services.AddSingleton(_ => new PasskeyLookupAllowance(() => 0, () => new FixedWindowBudget(20, 60)));
+                        services.AddScoped<PasskeyLookupContext>();
+                        services.AddScoped<IPasskeyLookupAllowance>(provider => provider.GetRequiredService<PasskeyLookupContext>());
                         services.AddMediatR(cfg =>
                         {
                             cfg.RegisterServicesFromAssemblyContaining<PasskeyLookupQueryHandler>();
@@ -315,6 +353,7 @@ public sealed class PasskeyLookupEndpointTests
                         app.UseRouting();
                         app.UseMiddleware<PasskeysAvailabilityMiddleware>();
                         app.UseAuthentication();
+                        app.UseMiddleware<PasskeyLookupAllowanceMiddleware>();
                         app.UseAuthorization();
                         app.UseEndpoints(endpoints => endpoints.MapControllers());
                     }))

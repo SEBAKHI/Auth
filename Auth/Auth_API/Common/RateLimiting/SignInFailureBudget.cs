@@ -81,7 +81,7 @@ public sealed class SignInFailureBudget : IDisposable
         var ownStanding = TryHold(own, passedCheckExtends);
         if (ownStanding == Standing.Full)
         {
-            return SignInAdmission.Refused(wait, byWideLayer: false);
+            return SignInAdmission.Refused(clientAddress, wait, byWideLayer: false);
         }
 
         FailureWindow? wide = subject.WideKey(prefix) is { } wideKey ? new FailureWindow(wideKey, Wide(allowance)) : null;
@@ -89,10 +89,11 @@ public sealed class SignInFailureBudget : IDisposable
         if (wideStanding == Standing.Full)
         {
             Release(own.Key);
-            return SignInAdmission.Refused(wait, byWideLayer: true);
+            return SignInAdmission.Refused(clientAddress, wait, byWideLayer: true);
         }
 
         return SignInAdmission.Admitted(
+            clientAddress,
             new Reservation(this, own, wide),
             requiresPassedCheck: ownStanding == Standing.OverAllowance || wideStanding == Standing.OverAllowance,
             overOnWideLayerAlone: ownStanding != Standing.OverAllowance && wideStanding == Standing.OverAllowance,
@@ -208,13 +209,18 @@ public sealed class SignInAdmission
 {
     private const string ItemKey = "Auth_API.SignInAdmission";
 
-    private SignInAdmission(SignInFailureBudget.Reservation? reservation, bool requiresPassedCheck, bool onWideLayer, TimeSpan retryAfter)
+    private SignInAdmission(
+        RateLimitAddress clientAddress, SignInFailureBudget.Reservation? reservation, bool requiresPassedCheck, bool onWideLayer, TimeSpan retryAfter)
     {
+        ClientAddress = clientAddress;
         Reservation = reservation;
         RequiresPassedCheck = requiresPassedCheck;
         OnWideLayer = onWideLayer;
         RetryAfter = retryAfter;
     }
+
+    /// <summary>The network the attempt came from: a success from it answers its passkey lookups (OI-326 B2).</summary>
+    public RateLimitAddress ClientAddress { get; }
 
     /// <summary>The attempt's place; null when it was refused.</summary>
     public SignInFailureBudget.Reservation? Reservation { get; }
@@ -232,11 +238,15 @@ public sealed class SignInAdmission
     public TimeSpan RetryAfter { get; }
 
     internal static SignInAdmission Admitted(
-        SignInFailureBudget.Reservation reservation, bool requiresPassedCheck, bool overOnWideLayerAlone, TimeSpan retryAfter) =>
-        new(reservation, requiresPassedCheck, overOnWideLayerAlone, retryAfter);
+        RateLimitAddress clientAddress,
+        SignInFailureBudget.Reservation reservation,
+        bool requiresPassedCheck,
+        bool overOnWideLayerAlone,
+        TimeSpan retryAfter) =>
+        new(clientAddress, reservation, requiresPassedCheck, overOnWideLayerAlone, retryAfter);
 
-    internal static SignInAdmission Refused(TimeSpan retryAfter, bool byWideLayer) =>
-        new(null, requiresPassedCheck: false, byWideLayer, retryAfter);
+    internal static SignInAdmission Refused(RateLimitAddress clientAddress, TimeSpan retryAfter, bool byWideLayer) =>
+        new(clientAddress, null, requiresPassedCheck: false, byWideLayer, retryAfter);
 
     /// <summary>The admission marked on this request; null when the request is not a sign-in attempt the allowance counts.</summary>
     public static SignInAdmission? Of(HttpContext context) =>
@@ -252,9 +262,5 @@ public sealed class SignInAdmission
     /// policy's; "|", never ":", so no address can spell them.
     /// </summary>
     public RateLimitPartition<string> Partition(int settingsVersion) =>
-        Reservation is null
-            ? RateLimitPartition.Get(
-                $"v{settingsVersion}|sign-in|refused|{(OnWideLayer ? "ip48" : "ip")}|{RetryAfter.Ticks}",
-                _ => new RefusingLimiter(RetryAfter, OnWideLayer))
-            : RateLimitPartition.GetNoLimiter($"v{settingsVersion}|sign-in|admitted");
+        AllowancePartition.For("sign-in", settingsVersion, admitted: Reservation is not null, RetryAfter, OnWideLayer);
 }

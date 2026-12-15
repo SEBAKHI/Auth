@@ -5,6 +5,7 @@ using Auth.Shared.Http;
 using Auth.Shared.RateLimiting;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
+using Auth_API.Tests.Helpers;
 using ErrorOr;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -27,7 +28,7 @@ public sealed class TokenAssertionFailureNetworkTests
     private static DefaultHttpContext TokenRequest(string address)
     {
         var bytes = Encoding.UTF8.GetBytes(Form);
-        var context = new DefaultHttpContext();
+        var context = new DefaultHttpContext { RequestServices = ClaimingAuthenticator.Services() };
         context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new ClassifiesTokenClientAttribute()), "token"));
         context.Request.Method = HttpMethods.Post;
         context.Request.ContentType = "application/x-www-form-urlencoded";
@@ -203,4 +204,52 @@ public sealed class TokenAssertionFailureNetworkTests
         (await VerifiedAsync(classification, sender.Object, "2001:db8:8:fe::1")).Should().BeTrue();
         (await VerifiedAsync(classification, sender.Object, "2001:db8:8:fd::1")).Should().BeFalse("now the /48 is spent");
     }
+
+    #region One reading of the allowance per reservation (OI-326 B2, T-C7: the review's F3 of #225, on this budget)
+
+    [Fact]
+    public void RaisingTheNumber_WithoutAVersionBump_NeverHoldsBackANetworkThatHasNotFailed()
+    {
+        var limit = 20;
+        using var budget = new TokenAssertionFailureBudget(() => 3, () => new FixedWindowBudget(limit, 3600));
+        budget.TryReserve(RateLimitAddress.Parse("203.0.113.7"))!.Dispose();
+
+        // A reloaded file, or the database settings switched off: the number changes, the version does not.
+        limit = 40;
+
+        // Nothing it sent has failed: however many verifications run at once, none is held back.
+        var running = Enumerable.Range(0, 30).Select(_ => budget.TryReserve(RateLimitAddress.Parse("203.0.113.7"))).ToList();
+        try
+        {
+            running.Should().OnlyContain(reservation => reservation != null, "the network has no failure in its window");
+        }
+        finally
+        {
+            running.ForEach(reservation => reservation?.Dispose());
+        }
+    }
+
+    [Fact]
+    public void LoweringTheNumber_WithoutAVersionBump_RefusesAtTheNewNumber()
+    {
+        var limit = 20;
+        using var budget = new TokenAssertionFailureBudget(() => 3, () => new FixedWindowBudget(limit, 3600));
+        using (var first = budget.TryReserve(RateLimitAddress.Parse("203.0.113.8"))!)
+        {
+            first.Failed();
+        }
+
+        limit = 10;
+        var admitted = 0;
+        while (admitted < 100 && budget.TryReserve(RateLimitAddress.Parse("203.0.113.8")) is { } next)
+        {
+            next.Failed();
+            next.Dispose();
+            admitted++;
+        }
+
+        admitted.Should().Be(10, "the new number sizes the window it is compared with: ten failures fill an allowance of ten");
+    }
+
+    #endregion
 }

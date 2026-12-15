@@ -8,7 +8,6 @@ using Auth.Application.Features.LoginDesigns.GetPublicLoginDesign;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace Auth_API.Modules.Administration.Controllers;
 
@@ -72,12 +71,12 @@ public class PlatformController : ApiController
     /// Anonymous, like the branding beside it: the sign-in pages call it before anyone signs in,
     /// and only when the branding names a design. The HTML travels inside JSON, never as a
     /// document of the API's origin, which must not serve markup an administrator wrote. The
-    /// page shows it in an isolated frame. Rendering is page rendering: the per-address sign-in-page allowance.
+    /// page shows it in an isolated frame. Rendering is page rendering: a read with no policy of this
+    /// process (Q4, OI-326 B2), named in AnonymousEndpointExemptions.
     /// </remarks>
     /// <response code="200">Returns the rendered design</response>
     [HttpGet("login-design")]
     [AllowAnonymous]
-    [EnableRateLimiting("sign-in-page")]
     [ProducesResponseType(typeof(PublicLoginDesignDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetLoginDesign([FromQuery] string? lang, CancellationToken cancellationToken)
@@ -131,9 +130,8 @@ public class PlatformController : ApiController
     /// <response code="200">Returns the mode and the sitekey</response>
     [HttpGet("bot-defense")]
     [AllowAnonymous]
-    [EnableRateLimiting("sign-in-page")]
+    // A read with no policy of this process (Q4, OI-326 B2), named in AnonymousEndpointExemptions.
     [ProducesResponseType(typeof(BotDefenseConfigDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> GetBotDefense(CancellationToken cancellationToken)
     {
         var result = await _sender.Send(new GetBotDefenseConfigQuery(), cancellationToken);

@@ -78,18 +78,27 @@ public sealed class ClientAuthenticator : IClientAuthenticator
         return verified;
     }
 
+    /// <inheritdoc />
+    public string? ClaimedKeyId(ClientAssertionRequest request) =>
+        CarriesJwtBearerAssertion(request) ? _verifier.ReadKeyId(request.Assertion!) : null;
+
+    /// <summary>Whether the request carries a <c>jwt-bearer</c> client assertion at all.</summary>
+    private static bool CarriesJwtBearerAssertion(ClientAssertionRequest request) =>
+        string.Equals(request.AssertionType, JwtBearerAssertionType, StringComparison.Ordinal)
+        && !string.IsNullOrEmpty(request.Assertion);
+
     private async Task<ErrorOr<AuthenticatedClient>> VerifyOnceAsync(
         ClientAssertionRequest request,
         MachineKeyPurpose requiredPurpose,
         CancellationToken cancellationToken)
     {
-        if (!string.Equals(request.AssertionType, JwtBearerAssertionType, StringComparison.Ordinal)
-            || string.IsNullOrEmpty(request.Assertion))
+        if (!CarriesJwtBearerAssertion(request))
         {
             return Refuse(request, requiredPurpose, "no jwt-bearer client assertion");
         }
 
-        var kid = _verifier.ReadKeyId(request.Assertion);
+        // The same reading a request's claim gets before verification (ClaimedKeyId).
+        var kid = ClaimedKeyId(request);
         if (kid is null)
         {
             return Refuse(request, requiredPurpose, "assertion unreadable or without kid");
@@ -113,7 +122,7 @@ public sealed class ClientAuthenticator : IClientAuthenticator
         }
 
         var verification = await _verifier.VerifyAsync(
-            request.Assertion,
+            request.Assertion!,
             credential.Key.PublicKeyJwk,
             new ClientAssertionRules(clientId, _jwtSettings.Issuer, _jwtSettings.ClockSkew));
         if (!verification.IsValid)

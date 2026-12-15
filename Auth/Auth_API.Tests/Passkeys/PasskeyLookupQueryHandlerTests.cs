@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Auth.Application.Features.Authentication.StartEmailCodeSignIn;
 using Auth.Application.Features.Passkeys.PasskeyLookup;
+using Auth.Application.Interfaces;
 using Auth.Domain.Interfaces.Repositories;
 using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
@@ -22,25 +23,67 @@ public class PasskeyLookupQueryHandlerTests
 {
     private const string Address = "ada@example.com";
 
+    private static readonly Guid Account = Guid.NewGuid();
+
     private readonly Mock<IUserPasskeyRepository> _passkeys = new(MockBehavior.Strict);
+    private readonly AskedAccounts _allowance = new();
 
     private PasskeyLookupQueryHandler Handler(bool enabled = true, string rpId = PasskeyTestDoubles.RpId) =>
-        new(PasskeyTestDoubles.Feature(enabled: enabled, rpId: rpId), _passkeys.Object);
+        new(PasskeyTestDoubles.Feature(enabled: enabled, rpId: rpId), _passkeys.Object, _allowance);
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Handle_WhilePasskeysRun_AnswersWhatTheRepositorySaysForTheAddressAndTheRpIdInForce(bool holds)
     {
-        _passkeys.Setup(r => r.HasLiveForEmailAsync(Address, PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(holds);
+        _passkeys.Setup(r => r.LookUpForEmailAsync(Address, PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PasskeyAddressLookup(Account, holds));
 
         var result = await Handler().Handle(new PasskeyLookupQuery(Address), CancellationToken.None);
 
         result.IsError.Should().BeFalse();
         result.Value.Should().Be(holds);
-        _passkeys.Verify(r => r.HasLiveForEmailAsync(Address, PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()), Times.Once,
+        _passkeys.Verify(r => r.LookUpForEmailAsync(Address, PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()), Times.Once,
             "one read for every address");
+    }
+
+    /// <summary>
+    /// OI-326 B2: the read that answers also names the account, which the lookup tells its
+    /// network's allowance as the account's sign-in proof, so that the account's sign-in from the
+    /// same network gives the lookup's place back. Never the address.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_AnAddressWithAnAccount_NamesTheAccountToTheAllowance_WhateverItsPasskeys(bool holds)
+    {
+        _passkeys.Setup(r => r.LookUpForEmailAsync(Address, PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PasskeyAddressLookup(Account, holds));
+
+        await Handler().Handle(new PasskeyLookupQuery(Address), CancellationToken.None);
+
+        _allowance.Asked.Should().Equal(SignInProof.Account(Account));
+        _allowance.Asked.Single().Key.Should().NotContainEquivalentOf(Address);
+    }
+
+    /// <summary>OI-326 B2: an address no account has names nothing, so its lookup never gets its place back.</summary>
+    [Fact]
+    public async Task Handle_AnUnknownAddress_NamesNothing_AndAnswersFalse()
+    {
+        _passkeys.Setup(r => r.LookUpForEmailAsync(Address, PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PasskeyAddressLookup.Unknown);
+
+        (await Handler().Handle(new PasskeyLookupQuery(Address), CancellationToken.None)).Value.Should().BeFalse();
+
+        _allowance.Asked.Should().BeEmpty();
+    }
+
+    /// <summary>What the handler told the lookup's allowance.</summary>
+    private sealed class AskedAccounts : IPasskeyLookupAllowance
+    {
+        public List<SignInProof> Asked { get; } = [];
+
+        public void AccountAsked(SignInProof account) => Asked.Add(account);
     }
 
     [Theory]
@@ -56,13 +99,23 @@ public class PasskeyLookupQueryHandlerTests
         result.Value.Should().BeFalse();
     }
 
+    /// <summary>
+    /// OI-326 B2, review round: a caller who has gone (the sign-in page gives up waiting after a few
+    /// seconds) still has the address read and the account named, so that account's sign-in can give
+    /// the lookup's place back. Neither read takes the caller's cancellation: the strict mock answers
+    /// only <see cref="CancellationToken.None"/>.
+    /// </summary>
     [Fact]
-    public async Task Handle_PassesTheCallersCancellation_ToTheRead()
+    public async Task Handle_ACallerWhoHasGone_StillHasTheAddressRead_AndTheAccountNamed()
     {
         using var source = new CancellationTokenSource();
-        _passkeys.Setup(r => r.HasLiveForEmailAsync(Address, PasskeyTestDoubles.RpId, source.Token)).ReturnsAsync(false);
+        await source.CancelAsync();
+        _passkeys.Setup(r => r.LookUpForEmailAsync(Address, PasskeyTestDoubles.RpId, CancellationToken.None))
+            .ReturnsAsync(new PasskeyAddressLookup(Account, HasLivePasskey: true));
 
-        (await Handler().Handle(new PasskeyLookupQuery(Address), source.Token)).Value.Should().BeFalse();
+        (await Handler().Handle(new PasskeyLookupQuery(Address), source.Token)).Value.Should().BeTrue();
+
+        _allowance.Asked.Should().Equal(SignInProof.Account(Account));
     }
 
     // ── The address, as the code sign-in's start checks it ──

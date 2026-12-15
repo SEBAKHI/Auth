@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Auth_API.Common.RateLimiting;
+using Auth_API.Modules.Authentication.Controllers;
 
 namespace Auth_API.Tests.Configuration;
 
@@ -27,20 +29,26 @@ public class SignInPageThrottleGuardTests
 {
     private const string PolicyName = "sign-in-page";
 
+    /// <summary>
+    /// OI-326 B2 (Q4): neither call writes a row or checks a secret, so at the API each names no
+    /// policy and stands in <see cref="AnonymousEndpointExemptions"/> with its reason (the coverage
+    /// guard reads the built endpoints). What these tests exist for still holds: rendering a page
+    /// never spends a sign-in attempt.
+    /// </summary>
     [Theory]
-    [InlineData("external-providers")]
-    [InlineData("external-nonce")]
-    public void ThePageLoadEndpoints_OptIntoTheirOwnPolicy(string route)
+    [InlineData("external-providers", nameof(AuthController.GetExternalProviders))]
+    [InlineData("external-nonce", nameof(AuthController.IssueExternalNonce))]
+    public void ThePageLoadEndpoints_SpendNoSignInAttempt_AndStandInTheExemptions(string route, string action)
     {
         var source = ReadSource("Auth_API", "Modules", "Authentication", "Controllers", "AuthController.cs");
 
         var attributes = AttributeBlockAfter(source, $"(\"{route}\")");
 
-        attributes.Should().Contain($"[EnableRateLimiting(\"{PolicyName}\")]",
-            "{0} is spent by rendering a page, and a bucket sized to slow down guessing "
-            + "has no business holding it", route);
         attributes.Should().NotContain("[EnableRateLimiting(\"login\")]",
             "{0} sharing the sign-in allowance is the defect these tests exist for", route);
+        attributes.Should().NotContain("[EnableRateLimiting(",
+            "{0} is a read that writes nothing and checks no secret (Q4)", route);
+        AnonymousEndpointExemptions.Reasons.Should().ContainKey(AnonymousEndpointExemptions.Action<AuthController>(action));
     }
 
     [Fact]

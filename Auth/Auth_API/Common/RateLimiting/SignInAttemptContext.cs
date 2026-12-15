@@ -23,6 +23,11 @@ namespace Auth_API.Common.RateLimiting;
 /// goes back. Within the allowance every attempt that does not succeed keeps its place.
 /// </para>
 /// <para>
+/// The same first mark answers the sign-in page's passkey lookups (OI-326 B2): when it proves an
+/// account, one lookup of that account from the same network, in a window still open, gets its
+/// place back (<see cref="PasskeyLookupAllowance"/>).
+/// </para>
+/// <para>
 /// The bot check's refusal needs an error for the handler to return, because a handler's result is
 /// an ErrorOr. It returns <see cref="UserErrors.AccountLockedUntil"/> without a time, the sign-in
 /// door's existing generic answer for "not from here, not now" (the per-address ceiling), and the
@@ -30,7 +35,7 @@ namespace Auth_API.Common.RateLimiting;
 /// never reaches the client.
 /// </para>
 /// </remarks>
-public sealed class SignInAttemptContext(SignInSuccessWindows successes) : ISignInAllowance, ISignInAllowanceBotCheck
+public sealed class SignInAttemptContext(SignInSuccessWindows successes, PasskeyLookupAllowance lookups) : ISignInAllowance, ISignInAllowanceBotCheck
 {
     /// <summary>The rate-limit policy whose allowance this is: the refusal logs name it.</summary>
     public const string PolicyName = "login";
@@ -71,11 +76,13 @@ public sealed class SignInAttemptContext(SignInSuccessWindows successes) : ISign
 
         // One success per request, taken at its first mark, and only by a request that holds a
         // place: a signed-in person proving themself again gives nothing back, so it takes nothing
-        // from any window either.
-        if (!_successTaken && _admission?.Reservation is not null)
+        // from any window either. The same mark answers one passkey lookup of the account it
+        // proved, from the same network (OI-326 B2).
+        if (!_successTaken && _admission is { Reservation: not null } admission)
         {
             _successTaken = true;
             _successWindowWasFull = !successes.TryTake(proved);
+            lookups.Answered(admission.ClientAddress, proved);
         }
     }
 

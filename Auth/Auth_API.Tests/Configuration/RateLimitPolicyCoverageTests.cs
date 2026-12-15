@@ -1,6 +1,22 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Asp.Versioning;
 using Auth.Application.SystemSettings;
+using Auth_API.Common;
+using Auth_API.Common.HealthChecks;
+using Auth_API.Common.RateLimiting;
+using Auth_API.Tests.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Auth_API.Tests.Configuration;
 
@@ -19,9 +35,197 @@ namespace Auth_API.Tests.Configuration;
 /// A policy name is a magic string on both sides. Referencing one that was never
 /// registered throws only when that endpoint is first hit, so it survives every
 /// test that does not exercise it.
+///
+/// OI-326 B2 (I2): every endpoint anyone may call names a policy, or stands in the named
+/// exemptions with its reason (<see cref="AnonymousEndpointExemptions"/>). Read from the endpoints
+/// the API really builds, the controllers' and those Program.cs maps outside them, so a policy or
+/// an exemption is seen however it was attached.
 /// </summary>
-public class RateLimitPolicyCoverageTests
+public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverageTests.BuiltApiEndpoints>
 {
+    private readonly BuiltApiEndpoints _built;
+
+    public RateLimitPolicyCoverageTests(BuiltApiEndpoints built) => _built = built;
+
+    #region OI-326 B2: every anonymous endpoint names a policy, or a reason
+
+    /// <summary>
+    /// T-C1: at the head, no endpoint anyone may call is unbounded by this process without a
+    /// reason, and every exemption names an endpoint that exists and names no policy. The count is
+    /// written here: a new anonymous endpoint is a decision, made where its policy is.
+    /// </summary>
+    [Fact]
+    public void EveryAnonymousEndpoint_NamesAPolicy_OrStandsInTheExemptions()
+    {
+        var seen = _built.Endpoints.Select(Seen).ToList();
+
+        CoverageViolations(seen, AnonymousEndpointExemptions.Reasons).Should().BeEmpty();
+        seen.Count(endpoint => endpoint.Anonymous).Should().Be(58, "the 56 controller actions anyone may call, and the two health probes");
+        AnonymousEndpointExemptions.Reasons.Values.Should().OnlyContain(reason => reason.Length > 0, "each exemption says why");
+    }
+
+    /// <summary>T-C1, the first case: an endpoint anyone may call, with neither a policy nor an exemption.</summary>
+    [Fact]
+    public void TheGuard_FailsOnAnAnonymousEndpoint_WithNeitherAPolicyNorAnExemption()
+    {
+        SeenEndpoint[] endpoints = [new("AController.Open", Anonymous: true, Policy: null)];
+
+        CoverageViolations(endpoints, new Dictionary<string, string>())
+            .Should().ContainSingle().Which.Should().Contain("AController.Open");
+    }
+
+    /// <summary>T-C1, the second case: an exemption for an endpoint that names a policy.</summary>
+    [Fact]
+    public void TheGuard_FailsOnAnExemption_ForAnEndpointThatNamesAPolicy()
+    {
+        SeenEndpoint[] endpoints = [new("AController.Limited", Anonymous: true, Policy: "login")];
+
+        CoverageViolations(endpoints, new Dictionary<string, string> { ["AController.Limited"] = "a read" })
+            .Should().ContainSingle().Which.Should().Contain("\"login\"");
+    }
+
+    /// <summary>
+    /// Review round 2 (R2-9): an exemption names one endpoint. A second route on an exempt action
+    /// would be a second endpoint the exemption covers without anyone deciding it.
+    /// </summary>
+    [Fact]
+    public void TheGuard_FailsOnAnExemption_ThatMatchesMoreThanOneEndpoint()
+    {
+        SeenEndpoint[] endpoints =
+        [
+            new("AController.Read", Anonymous: true, Policy: null),
+            new("AController.Read", Anonymous: true, Policy: null),
+        ];
+
+        CoverageViolations(endpoints, new Dictionary<string, string> { ["AController.Read"] = "a read" })
+            .Should().ContainSingle().Which.Should().Contain("2 endpoints");
+    }
+
+    /// <summary>
+    /// Review round 2 (R2-9): the guard's host maps the controllers and the probes as Program.cs
+    /// does. A convention chained on either in Program.cs (an AllowAnonymous, a DisableRateLimiting)
+    /// would change every endpoint the guard reads, so both are pinned as whole statements.
+    /// </summary>
+    [Fact]
+    public void ProgramMapsTheControllersAndTheProbes_AsWholeStatements()
+    {
+        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth_API", "Program.cs"));
+
+        Regex.Matches(program, @"(?m)^app\.MapControllers\(\);\r?$").Should().ContainSingle("nothing is chained on the controllers' mapping");
+        Regex.Matches(program, @"(?m)^app\.MapHealthProbes\(WriteHealthResponse\);\r?$").Should().ContainSingle("nothing is chained on the probes' mapping");
+    }
+
+    /// <summary>T-C1, the third case: an exemption for an endpoint that no longer exists.</summary>
+    [Fact]
+    public void TheGuard_FailsOnAnExemption_ForAnEndpointThatNoLongerExists()
+    {
+        SeenEndpoint[] endpoints = [new("AController.Limited", Anonymous: true, Policy: "login")];
+
+        CoverageViolations(endpoints, new Dictionary<string, string> { ["AController.Gone"] = "a read" })
+            .Should().ContainSingle().Which.Should().Contain("AController.Gone");
+    }
+
+    /// <summary>
+    /// What the guard finds wrong: an endpoint anyone may call that names neither a policy nor an
+    /// exemption; an exemption whose endpoint names a policy; an exemption no built endpoint has.
+    /// </summary>
+    internal static IReadOnlyList<string> CoverageViolations(
+        IReadOnlyCollection<SeenEndpoint> endpoints, IReadOnlyDictionary<string, string> exemptions)
+    {
+        var violations = endpoints
+            .Where(endpoint => endpoint.Anonymous && endpoint.Policy is null && !exemptions.ContainsKey(endpoint.Name))
+            .Select(endpoint => $"{endpoint.Name}: anyone may call it, and it names neither a policy nor an exemption")
+            .ToList();
+
+        foreach (var exempt in exemptions.Keys)
+        {
+            var named = endpoints.Where(endpoint => endpoint.Name == exempt).ToList();
+            if (named.Count == 0)
+            {
+                violations.Add($"{exempt}: exempt, but no endpoint of that name is built");
+            }
+            else if (named.Count > 1)
+            {
+                violations.Add($"{exempt}: exempt, but {named.Count} endpoints carry that name; an exemption names one endpoint");
+            }
+            else if (named.FirstOrDefault(endpoint => endpoint.Policy is not null) is { } limited)
+            {
+                violations.Add($"{exempt}: exempt, but it names the policy \"{limited.Policy}\"");
+            }
+        }
+
+        return violations;
+    }
+
+    /// <summary>An endpoint as the guard sees it: its name, whether anyone may call it, and the policy it names.</summary>
+    internal sealed record SeenEndpoint(string Name, bool Anonymous, string? Policy);
+
+    /// <summary>
+    /// A built endpoint as the guard sees it. Anyone may call it when it allows anyone, or names no
+    /// authorization at all; its policy is the one it opts into, none when it opts out.
+    /// </summary>
+    private static SeenEndpoint Seen(Endpoint endpoint) => new(
+        endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action
+            ? $"{action.ControllerTypeInfo.Name}.{action.MethodInfo.Name}"
+            : (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? endpoint.DisplayName ?? "?",
+        endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null || endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Count == 0,
+        endpoint.Metadata.GetMetadata<DisableRateLimitingAttribute>() is null
+            ? endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName
+            : null);
+
+    /// <summary>
+    /// Every endpoint Program.cs maps outside Development (pinned by RateLimitSubjectGuardTests): the
+    /// controllers' and the health probes, built once for this class, enumerated and never invoked.
+    /// The API document, mapped in Development alone, is not built here.
+    /// </summary>
+    public sealed class BuiltApiEndpoints : IAsyncLifetime
+    {
+        private IHost _host = null!;
+
+        public IReadOnlyList<Endpoint> Endpoints => _host.Services.GetRequiredService<EndpointDataSource>().Endpoints;
+
+        public async Task InitializeAsync()
+        {
+            _host = await new HostBuilder()
+                .ConfigureWebHost(web => web
+                    .UseTestServer()
+                    .ConfigureServices(services =>
+                    {
+                        services.AddRouting();
+                        services.AddControllers().ConfigureApplicationPartManager(parts =>
+                        {
+                            parts.ApplicationParts.Clear();
+                            parts.ApplicationParts.Add(new AssemblyPart(typeof(ClientIpResolver).Assembly));
+                        });
+                        services.AddApiVersioning(options =>
+                        {
+                            options.DefaultApiVersion = new ApiVersion(1, 0);
+                            options.AssumeDefaultVersionWhenUnspecified = true;
+                            options.ApiVersionReader = new UrlSegmentApiVersionReader();
+                        }).AddMvc();
+                        services.AddHealthChecks();
+                    })
+                    .Configure(app =>
+                    {
+                        app.UseRouting();
+                        app.UseEndpoints(endpoints =>
+                        {
+                            endpoints.MapHealthProbes((_, _) => Task.CompletedTask);
+                            endpoints.MapControllers();
+                        });
+                    }))
+                .StartAsync();
+        }
+
+        public async Task DisposeAsync()
+        {
+            await _host.StopAsync();
+            _host.Dispose();
+        }
+    }
+
+    #endregion
+
     /// <summary>
     /// Endpoints whose work is unbounded per request and must therefore be
     /// throttled: they hash, they hold a connection, or they hand work to

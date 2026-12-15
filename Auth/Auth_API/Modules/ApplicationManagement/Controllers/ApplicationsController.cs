@@ -27,7 +27,6 @@ using Auth.Domain.Enums;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace Auth_API.Modules.ApplicationManagement.Controllers;
 
@@ -111,11 +110,11 @@ public class ApplicationsController : ApiController
     /// Anonymous, like the branding beside it: the sign-in pages call it before anyone signs in,
     /// and only when the branding names a design. The HTML travels inside JSON, never as a
     /// document of the API's origin, which must not serve markup an administrator wrote. The
-    /// page shows it in an isolated frame. Rendering is page rendering, so it spends the per-address sign-in-page allowance, never the sign-in one.
+    /// page shows it in an isolated frame. Rendering is page rendering: a read with no policy of this
+    /// process (Q4, OI-326 B2), named in AnonymousEndpointExemptions, and never the sign-in allowance.
     /// </remarks>
     [HttpGet("{clientId}/login-design")]
     [AllowAnonymous]
-    [EnableRateLimiting("sign-in-page")]
     [ProducesResponseType(typeof(PublicLoginDesignDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPublicLoginDesign(
