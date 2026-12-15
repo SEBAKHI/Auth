@@ -1413,6 +1413,12 @@ builder.Services.AddRateLimiter(options =>
     // bucket beside it, not a loosening of it: a named policy owns its own
     // partitions, so spending one never spends the other.
     //
+    // Its six endpoints: POST auth/token, POST auth/revoke, POST
+    // auth/end-session/server (OI-183), and since OI-326 B2 POST auth/refresh, GET
+    // auth/end-session and POST auth/logout/cookie, which manage a session by a
+    // 256-bit token or the sign-on cookie and create nothing. Until PR C the
+    // gateway carries those last three on its "auth" route, not its "token" ones.
+    //
     // Why it exists: one server address carries many people's renewals. A
     // server-side web application (a Backend-for-Frontend) or a fleet of
     // machine clients behind one address sends every user's code exchange and
@@ -1427,9 +1433,9 @@ builder.Services.AddRateLimiter(options =>
     // client assertion is a signature, and no password is ever checked. Still
     // per client address, so one address cannot spend another's budget.
     //
-    // The gateway has a matching "token" policy in front of this one, on two
-    // routes of its own. Both must move together: the lower one is what a
-    // client meets.
+    // The gateway has a matching "token" policy in front of this one, on routes
+    // of its own for the first three. Both must move together: the lower one is
+    // what a client meets.
     //
     // Per application, once verified (OI-178): a server-side application or a
     // machine client whose client assertion verifies counts on its application's

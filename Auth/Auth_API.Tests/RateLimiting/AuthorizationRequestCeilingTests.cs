@@ -42,10 +42,34 @@ public sealed class AuthorizationRequestCeilingTests
     [Fact]
     public void For_ALifetimeOfNoWholeNumberOfLoginWindows_RoundsTheCeilingUp()
     {
-        // 300 s holds 300/7 windows of 7 s: 20 x 42.86 = 857.1, and never fewer than the sign-in
-        // policy itself would allow in that time.
+        // The login permits times the lifetime over the login window, rounded up: 20 x 300 / 7 is
+        // 857.1, so 858.
         AuthorizationRequestCeiling.For(new FixedWindowBudget(20, 7), TimeSpan.FromMinutes(5))
             .Should().Be(new FixedWindowBudget(858, 300));
+    }
+
+    /// <summary>
+    /// Review round 2 (R2-7): an exact quotient stays exact. In floating point, 300/9 x 30 is a hair
+    /// above 1,000 and rounds up to 1,001; the ceiling is worked out in integers.
+    /// </summary>
+    [Theory]
+    [InlineData(30, 9, 1000)]
+    [InlineData(60, 9, 2000)]
+    [InlineData(30, 18, 500)]
+    [InlineData(60, 18, 1000)]
+    [InlineData(30, 36, 250)]
+    [InlineData(60, 36, 500)]
+    public void For_AnExactQuotient_IsExact(int permits, int windowSeconds, int ceiling)
+    {
+        AuthorizationRequestCeiling.For(new FixedWindowBudget(permits, windowSeconds), TimeSpan.FromMinutes(5))
+            .Should().Be(new FixedWindowBudget(ceiling, 300));
+    }
+
+    [Fact]
+    public void For_TheLargestNumbers_StayWithinWhatALimiterTakes()
+    {
+        AuthorizationRequestCeiling.For(new FixedWindowBudget(int.MaxValue, 1), TimeSpan.FromDays(1))
+            .Should().Be(new FixedWindowBudget(int.MaxValue, 86400));
     }
 
     [Fact]

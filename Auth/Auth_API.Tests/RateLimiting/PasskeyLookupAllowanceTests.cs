@@ -30,15 +30,22 @@ public sealed class PasskeyLookupAllowanceTests
     /// <summary>One lookup as the middleware and the handler see it: its place, then the account its address belongs to, if any.</summary>
     private static PasskeyLookupAdmission Look(PasskeyLookupAllowance allowance, string address, Guid? account)
     {
-        var admission = allowance.TryTake(RateLimitAddress.Parse(address));
-        var lookup = new PasskeyLookupContext(allowance);
-        lookup.Hold(admission);
+        var (admission, lookup) = Admit(allowance, address);
         if (account is { } id)
         {
             lookup.AccountAsked(SignInProof.Account(id));
         }
 
         return admission;
+    }
+
+    /// <summary>A lookup's place, held in its request's context, before its read names an account.</summary>
+    private static (PasskeyLookupAdmission Admission, PasskeyLookupContext Lookup) Admit(PasskeyLookupAllowance allowance, string address)
+    {
+        var admission = allowance.TryTake(RateLimitAddress.Parse(address));
+        var lookup = new PasskeyLookupContext(allowance);
+        lookup.Hold(admission);
+        return (admission, lookup);
     }
 
     /// <summary>A sign-in of <paramref name="account"/> from <paramref name="address"/>, as its success mark answers the lookups.</summary>
@@ -253,6 +260,94 @@ public sealed class PasskeyLookupAllowanceTests
             .Should().BeTrue("sixty-one seconds have passed, whatever the wall clock says");
     }
 
+    /// <summary>
+    /// Review round 2 (R2-1): a lookup named after its own window ended is not recorded, so it never
+    /// stands over a later lookup of the same account. One /64, one account, a 60 s window: A takes
+    /// the window's last place at 59.9 s and its read is slow; B takes a place in the next window at
+    /// 60.5 s and is named at once; A is named at 61.9 s; the account signs in at 65 s and gives B's
+    /// place back.
+    /// </summary>
+    [Fact]
+    public void ALookupNamedAfterItsWindowEnded_IsNotRecorded_AndTheLaterOneStillGivesBack()
+    {
+        var clock = new SteppingClock();
+        var allowance = Allowance(perNetwork: 2, clock: clock);
+        Look(allowance, Office, account: null);
+
+        clock.Advance(TimeSpan.FromSeconds(59.9));
+        var (a, readOfA) = Admit(allowance, Office);
+        a.IsAdmitted.Should().BeTrue("A takes the first window's last place");
+
+        clock.Advance(TimeSpan.FromSeconds(0.6));
+        Look(allowance, Office, Person1).IsAdmitted.Should().BeTrue("B, in the next window, named at once");
+
+        clock.Advance(TimeSpan.FromSeconds(1.4));
+        readOfA.AccountAsked(SignInProof.Account(Person1));
+        WaitingLookups(allowance).Should().Be(1, "only B waits: A's window has ended, so A can give nothing back");
+
+        clock.Advance(TimeSpan.FromSeconds(3.1));
+        SignedIn(allowance, Office, Person1);
+
+        Look(allowance, Office, account: null).IsAdmitted.Should().BeTrue();
+        Look(allowance, Office, account: null).IsAdmitted.Should().BeTrue("the sign-in gave B's place back");
+        Look(allowance, Office, account: null).IsAdmitted.Should().BeFalse("and the window holds two");
+    }
+
+    /// <summary>
+    /// Review round 2 (R2-1): a sign-in that finds an ended lookup on top goes on to the lookup under
+    /// it. After a change of the numbers, a lookup in the new, shorter window can stand over one in
+    /// the old window that is still open: the sign-in gives that one back.
+    /// </summary>
+    [Fact]
+    public void ASignIn_PassesOverAnEndedLookup_ToAnOpenOneUnderIt()
+    {
+        var clock = new SteppingClock();
+        var window = 60;
+        var allowance = new PasskeyLookupAllowance(() => 0, () => new FixedWindowBudget(2, window), clock);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Look(allowance, Office, account: null);
+        Look(allowance, Office, Person1).IsAdmitted.Should().BeTrue("C fills the 60 s window, open until 65 s");
+
+        // A reloaded file: the numbers change, the version does not.
+        window = 10;
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Look(allowance, Office, Person1).IsAdmitted.Should().BeTrue("D, in a 10 s window open until 16 s, waits over C");
+
+        clock.Advance(TimeSpan.FromSeconds(14));
+        SignedIn(allowance, Office, Person1);
+
+        // The old numbers again: C's window is the open one.
+        window = 60;
+        Look(allowance, Office, account: null).IsAdmitted.Should().BeTrue("the sign-in passed over D and gave C's place back");
+        Look(allowance, Office, account: null).IsAdmitted.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Review round 2 (R2-3): what the allowance remembers is bounded. Once a window has passed, the
+    /// next lookup sweeps every ended window and every lookup waiting in one, and only its own
+    /// entries remain.
+    /// </summary>
+    [Fact]
+    public void OnceAWindowHasPassed_TheNextLookupLeavesOnlyItsOwnEntries()
+    {
+        var clock = new SteppingClock();
+        var allowance = Allowance(clock: clock);
+        foreach (var network in new[] { "203.0.113.31", "203.0.113.32", "2001:db8:5:1::1", "2001:db8:5:2::1" })
+        {
+            Look(allowance, network, Person1);
+            Look(allowance, network, Person2);
+        }
+
+        WindowCount(allowance).Should().Be(5, "four networks' windows, and the /48 two of them share");
+        WaitingLookups(allowance).Should().Be(8);
+
+        clock.Advance(TimeSpan.FromSeconds(61));
+        Look(allowance, "198.51.100.33", account: null);
+
+        WindowCount(allowance).Should().Be(1, "only the new lookup's window");
+        WaitingLookups(allowance).Should().Be(0);
+    }
+
     [Fact]
     public void ANewReadingOfTheNumbers_OpensWindowsSizedByIt()
     {
@@ -272,6 +367,23 @@ public sealed class PasskeyLookupAllowanceTests
         }
 
         Look(allowance, "203.0.113.20", Person1).IsAdmitted.Should().BeFalse("ten lookups fill an allowance of ten");
+    }
+
+    /// <summary>How many lookups wait for a sign-in, across every network and account.</summary>
+    private static int WaitingLookups(PasskeyLookupAllowance allowance)
+    {
+        var asked = (IDictionary)typeof(PasskeyLookupAllowance).GetField("_asked", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(allowance)!;
+        var count = 0;
+        foreach (var latest in asked.Values)
+        {
+            for (var lookup = latest; lookup is not null; lookup = lookup.GetType().GetProperty("Earlier")!.GetValue(lookup))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     /// <summary>How many windows the allowance keeps, its networks' and their /48s'.</summary>

@@ -54,21 +54,29 @@ public sealed class PasskeyLookupAllowanceEndpointTests
         ["person3@example.com"] = Guid.NewGuid(),
     };
 
-    [Fact]
-    public async Task LookupsThatTheirAccountsSignInFollows_AllPass_PastTwenty_WhateverTheMethod()
+    /// <summary>
+    /// Each sign-in method gives back on its own (review round 2, R2-2): 25 lookups at a limit of 20,
+    /// each followed by a sign-in by one method only, all pass.
+    /// </summary>
+    [Theory]
+    [InlineData("password")]
+    [InlineData("passkey")]
+    [InlineData("emailed code")]
+    public async Task LookupsThatTheirAccountsSignInFollows_AllPass_PastTwenty_ByEachMethodAlone(string method)
     {
         await using var host = await StartAsync();
         var people = Accounts.Keys.ToList();
 
-        for (var i = 0; i < 45; i++)
+        for (var i = 0; i < 25; i++)
         {
             var email = people[i % people.Count];
-            (await LookUpAsync(host, email)).StatusCode.Should().Be(HttpStatusCode.OK, "lookup {0} is answered by a sign-in", i + 1);
+            (await LookUpAsync(host, email)).StatusCode.Should().Be(HttpStatusCode.OK,
+                "lookup {0} of 25, at a limit of 20: each lookup before it was answered by a sign-in ({1})", i + 1, method);
 
-            var signIn = ((i / people.Count) % 3) switch
+            var signIn = method switch
             {
-                0 => await PasswordSignInAsync(host, email),
-                1 => await PasskeySignInAsync(host, email),
+                "password" => await PasswordSignInAsync(host, email),
+                "passkey" => await PasskeySignInAsync(host, email),
                 _ => await EmailCodeSignInAsync(host, email),
             };
             signIn.StatusCode.Should().Be(HttpStatusCode.OK);

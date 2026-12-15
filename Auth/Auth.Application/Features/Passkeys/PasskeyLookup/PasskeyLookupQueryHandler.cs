@@ -25,10 +25,12 @@ namespace Auth.Application.Features.Passkeys.PasskeyLookup;
 /// network's allowance (OI-326 B2): a sign-in of that account from the same network, within the
 /// window, gives the lookup's place back. The answer is the same either way, and so is the work:
 /// one read, and for a known address one entry in memory, never the address.</item>
-/// <item>Both reads run to the end even when the caller has gone, so a lookup whose page gave up
-/// waiting still names its account: the place was taken on arrival, and a give-back must not
-/// depend on the caller staying (OI-326 B2, review round). The allowance already bounds how many
-/// lookups one network can start.</item>
+/// <item>Once this handler runs, both reads run to the end even if the caller leaves, so a lookup
+/// whose page gave up waiting still names its account, and its give-back no longer depends on the
+/// caller (OI-326 B2, review rounds). Before that, a caller who leaves during model binding or
+/// validation names nothing, and a sign-in that overtakes a read still running finds nothing to
+/// give back: both fail closed, the place staying counted until its window ends. The allowance
+/// already bounds how many lookups one network can start.</item>
 /// </list>
 /// </remarks>
 public sealed class PasskeyLookupQueryHandler : IRequestHandler<PasskeyLookupQuery, ErrorOr<bool>>

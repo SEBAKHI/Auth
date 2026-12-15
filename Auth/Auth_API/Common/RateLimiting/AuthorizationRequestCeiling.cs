@@ -27,9 +27,11 @@ public static class AuthorizationRequestCeiling
     /// <param name="requestLifetime">How long a pending authorization request lives.</param>
     public static FixedWindowBudget For(FixedWindowBudget login, TimeSpan requestLifetime)
     {
-        var seconds = (int)Math.Ceiling(requestLifetime.TotalSeconds);
-        var windows = (double)seconds / Math.Max(1, login.WindowSeconds);
-        var permits = Math.Min(int.MaxValue, Math.Ceiling(login.PermitLimit * windows));
-        return new FixedWindowBudget(Math.Max(1, (int)permits), seconds);
+        // The login permits times the lifetime over the login window, rounded up, in integers: a
+        // double makes some exact quotients one too many (30 per 9 s over 300 s would be 1,001).
+        var seconds = (long)Math.Min(Math.Ceiling(requestLifetime.TotalSeconds), int.MaxValue);
+        long window = Math.Max(1, login.WindowSeconds);
+        var permits = ((long)login.PermitLimit * seconds + window - 1) / window;
+        return new FixedWindowBudget((int)Math.Clamp(permits, 1, int.MaxValue), (int)seconds);
     }
 }

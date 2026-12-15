@@ -5,6 +5,7 @@ using Auth.Application.SystemSettings;
 using Auth_API.Common;
 using Auth_API.Common.HealthChecks;
 using Auth_API.Common.RateLimiting;
+using Auth_API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -58,8 +59,8 @@ public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverag
     {
         var seen = _built.Endpoints.Select(Seen).ToList();
 
-        seen.Count(endpoint => endpoint.Anonymous).Should().Be(58, "the 56 controller actions anyone may call, and the two health probes");
         CoverageViolations(seen, AnonymousEndpointExemptions.Reasons).Should().BeEmpty();
+        seen.Count(endpoint => endpoint.Anonymous).Should().Be(58, "the 56 controller actions anyone may call, and the two health probes");
         AnonymousEndpointExemptions.Reasons.Values.Should().OnlyContain(reason => reason.Length > 0, "each exemption says why");
     }
 
@@ -81,6 +82,37 @@ public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverag
 
         CoverageViolations(endpoints, new Dictionary<string, string> { ["AController.Limited"] = "a read" })
             .Should().ContainSingle().Which.Should().Contain("\"login\"");
+    }
+
+    /// <summary>
+    /// Review round 2 (R2-9): an exemption names one endpoint. A second route on an exempt action
+    /// would be a second endpoint the exemption covers without anyone deciding it.
+    /// </summary>
+    [Fact]
+    public void TheGuard_FailsOnAnExemption_ThatMatchesMoreThanOneEndpoint()
+    {
+        SeenEndpoint[] endpoints =
+        [
+            new("AController.Read", Anonymous: true, Policy: null),
+            new("AController.Read", Anonymous: true, Policy: null),
+        ];
+
+        CoverageViolations(endpoints, new Dictionary<string, string> { ["AController.Read"] = "a read" })
+            .Should().ContainSingle().Which.Should().Contain("2 endpoints");
+    }
+
+    /// <summary>
+    /// Review round 2 (R2-9): the guard's host maps the controllers and the probes as Program.cs
+    /// does. A convention chained on either in Program.cs (an AllowAnonymous, a DisableRateLimiting)
+    /// would change every endpoint the guard reads, so both are pinned as whole statements.
+    /// </summary>
+    [Fact]
+    public void ProgramMapsTheControllersAndTheProbes_AsWholeStatements()
+    {
+        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth_API", "Program.cs"));
+
+        Regex.Matches(program, @"(?m)^app\.MapControllers\(\);\r?$").Should().ContainSingle("nothing is chained on the controllers' mapping");
+        Regex.Matches(program, @"(?m)^app\.MapHealthProbes\(WriteHealthResponse\);\r?$").Should().ContainSingle("nothing is chained on the probes' mapping");
     }
 
     /// <summary>T-C1, the third case: an exemption for an endpoint that no longer exists.</summary>
@@ -111,6 +143,10 @@ public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverag
             if (named.Count == 0)
             {
                 violations.Add($"{exempt}: exempt, but no endpoint of that name is built");
+            }
+            else if (named.Count > 1)
+            {
+                violations.Add($"{exempt}: exempt, but {named.Count} endpoints carry that name; an exemption names one endpoint");
             }
             else if (named.FirstOrDefault(endpoint => endpoint.Policy is not null) is { } limited)
             {

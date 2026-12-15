@@ -105,12 +105,20 @@ public sealed class PasskeyLookupAllowance
     internal void Asked(RateLimitAddress clientAddress, LookupPlace place, SignInProof account)
     {
         var now = _clock.GetTimestamp();
-        // The lookups before it wait on with it while their window is open; once it has ended,
-        // so have the windows of every lookup before it, and none of them can give anything back.
+
+        // A lookup named after its own window ended can give nothing back, so it is not recorded:
+        // it would stand over a later lookup of the same account that can (a slow read names its
+        // account after the window it took its place in).
+        if (place.Own.EndsAt <= now)
+        {
+            return;
+        }
+
+        // The lookups before it wait on under it, from the first whose window is still open.
         _asked.AddOrUpdate(
             (clientAddress.Network, account.Key),
             _ => new AskedLookup(place, null),
-            (_, latest) => new AskedLookup(place, latest.Place.Own.EndsAt > now ? latest : null));
+            (_, latest) => new AskedLookup(place, FirstOpen(latest, now)));
     }
 
     /// <summary>
@@ -123,23 +131,39 @@ public sealed class PasskeyLookupAllowance
         var key = (clientAddress.Network, proved.Key);
         while (_asked.TryGetValue(key, out var latest))
         {
-            if (latest.Place.Own.EndsAt <= _clock.GetTimestamp())
-            {
-                // Its window has ended, and those of the lookups before it with it: nothing to give back.
-                _asked.TryRemove(KeyValuePair.Create(key, latest));
-                return;
-            }
-
             var taken = latest.Earlier is { } earlier
                 ? _asked.TryUpdate(key, earlier, latest)
                 : _asked.TryRemove(KeyValuePair.Create(key, latest));
-            if (taken)
+            if (!taken)
+            {
+                // Another request changed the waiting lookups: read them again.
+                continue;
+            }
+
+            if (latest.Place.Own.EndsAt > _clock.GetTimestamp())
             {
                 latest.Place.Own.Return();
                 latest.Place.Wide?.Return();
                 return;
             }
+
+            // Its window has ended: it gives nothing back, and the sign-in goes on to the lookup
+            // under it, whose window may still be open (after a change of the numbers).
         }
+    }
+
+    /// <summary>
+    /// The first lookup, from <paramref name="latest"/> down, whose window is still open; null when
+    /// none is. The ended ones above it are dropped: they can give nothing back.
+    /// </summary>
+    private static AskedLookup? FirstOpen(AskedLookup? latest, long now)
+    {
+        while (latest is not null && latest.Place.Own.EndsAt <= now)
+        {
+            latest = latest.Earlier;
+        }
+
+        return latest;
     }
 
     /// <summary>The window of <paramref name="key"/> that is open now, opening one when the last has ended.</summary>

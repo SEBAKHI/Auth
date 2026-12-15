@@ -91,6 +91,17 @@ public sealed class RateLimitSubjectGuardTests
                 "the handler names the account to the context that holds the request's place");
     }
 
+    /// <summary>
+    /// Review round 2 (R2-8): the "authorize" window is the pending request's lifetime as the
+    /// identity provider's settings read it and clamp it, never a number of its own.
+    /// </summary>
+    [Fact]
+    public void TheAuthorizePolicy_ReadsTheRequestLifetime_AsTheSettingsDo()
+    {
+        ApiProgram().Should().MatchRegex(
+            @"TimeSpan AuthorizationRequestLifetime\(\) => new IdentityProviderSettings\s*\{\s*AuthorizationRequestLifetimeMinutes = builder\.Configuration\.GetValue\(\s*\$""\{IdentityProviderSettings\.SectionName\}:\{nameof\(IdentityProviderSettings\.AuthorizationRequestLifetimeMinutes\)\}"",\s*new IdentityProviderSettings\(\)\.AuthorizationRequestLifetimeMinutes\)\s*\}\.AuthorizationRequestLifetime;");
+    }
+
     [Fact]
     public void TheApisCaller_IsTheSharedSubject_OnTheResolvedNetwork()
     {
