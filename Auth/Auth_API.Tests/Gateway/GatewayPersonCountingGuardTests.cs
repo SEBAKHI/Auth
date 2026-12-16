@@ -119,6 +119,16 @@ public sealed class GatewayPersonCountingGuardTests
         limiter.Should().NotContain("RateLimitPartition.Get(", "no partition of its own escapes the limiters these guards read");
     }
 
+    /// <summary>
+    /// Review round 2 (R2-3): the gateway registers the clock its settings poller ages the API's keys by.
+    /// No test builds the gateway's services, so a missing registration would show only when it starts.
+    /// </summary>
+    [Fact]
+    public void TheGateway_RegistersTheClockItsSettingsPollerReads()
+    {
+        CodeOnly(ReadSource("API_Gateway", "Program.cs")).Should().Contain("builder.Services.TryAddSingleton(TimeProvider.System);");
+    }
+
     /// <summary>Review round 1 (R2-10): the token handler is the middleware's own, never a static field (P4).</summary>
     [Fact]
     public void TheTokenHandler_IsAnInstanceField_NeverAStaticOne()

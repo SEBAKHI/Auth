@@ -1,13 +1,17 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using API_Gateway.Configuration;
 using API_Gateway.RateLimiting;
 using Auth.Application.Configuration;
 using Auth.Domain.Entities;
 using Auth.Infrastructure.Authentication;
+using Auth_API.Controllers;
 using Auth_API.Tests.Authentication.OidcUserInfo;
 using Auth_API.Tests.Helpers;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Auth_API.Tests.Gateway;
@@ -107,22 +111,32 @@ public sealed class GatewaySettingsChannelTests : IDisposable
         (await gateway.CallerAsync("GET", "/api/v1/Auth/me", _second.ForPlatform(_user))).Person.Should().Be(_user.Id.ToString());
     }
 
+    /// <summary>
+    /// Review rounds 1 and 2 (R2-7, R3-1): three keys of distinct kids, the token's signer first, in the
+    /// middle or last. A token with no kid, or a kid no key carries, is tried against every key, so a
+    /// resolver that tries one end of the list alone, or any fixed place in it, counts it on the network.
+    /// </summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData("a-kid-neither-key-carries")]
-    public async Task WithTwoKeysOfDistinctKids_ATokenWithNoKidOrAnUnknownOne_IsTriedAgainstEvery_TheSignerListedSecond(string? kid)
+    [InlineData(null, 0)]
+    [InlineData(null, 1)]
+    [InlineData(null, 2)]
+    [InlineData("a-kid-no-key-carries", 0)]
+    [InlineData("a-kid-no-key-carries", 1)]
+    [InlineData("a-kid-no-key-carries", 2)]
+    public async Task WithThreeKeysOfDistinctKids_ATokenWithNoKidOrAnUnknownOne_IsTriedAgainstEvery_WhereverItsSignerStands(
+        string? kid, int signerAt)
     {
-        using var first = TestSigningKeys.Service(new JwtSettings
-        {
-            Issuer = UserInfoTokens.Issuer,
-            Audience = _tokens.Settings.Audience,
-            KeyId = "first-key",
-            PrivateKeyPem = TestSigningKeys.NewPrivateKeyPem(),
-        });
+        using var other = TestSigningKeys.Service(Signer("other-key"));
+        using var another = TestSigningKeys.Service(Signer("another-key"));
+        var signers = new List<ISigningKeyMaterial> { other.SigningKeys, another.SigningKeys };
+        signers.Insert(signerAt, _tokens.SigningKeys);
+        var kids = new List<string> { "other-key", "another-key" };
+        kids.Insert(signerAt, _tokens.Key.KeyId);
+
         var gateway = new GatewayChannel();
-        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new SignerKeys(first.SigningKeys, _tokens.SigningKeys)));
-        gateway.Settings.Current.PlatformTokens!.Keys.Select(key => key.KeyId).Should().Equal(["first-key", _tokens.Key.KeyId],
-            "two keys of distinct kids, the token's signer second");
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new SignerKeys([.. signers])));
+        gateway.Settings.Current.PlatformTokens!.Keys.Select(key => key.KeyId).Should().Equal(kids,
+            "three keys of distinct kids, the token's signer at place {0}", signerAt);
 
         var token = _tokens.Custom(_user.Id, descriptor =>
         {
@@ -130,12 +144,20 @@ public sealed class GatewaySettingsChannelTests : IDisposable
             descriptor.SigningCredentials = new SigningCredentials(
                 new RsaSecurityKey(((RsaSecurityKey)_tokens.Key).Rsa) { KeyId = kid }, SecurityAlgorithms.RsaSha256);
         });
-        (await UserInfoTokens.ValidateAsync(token, AccessTokenValidationFor(new SignerKeys(first.SigningKeys, _tokens.SigningKeys))))
+        (await UserInfoTokens.ValidateAsync(token, AccessTokenValidationFor(new SignerKeys([.. signers]))))
             .IsValid.Should().BeTrue("the API tries every key it accepts when none carries the token's kid");
 
         (await gateway.CallerAsync("GET", "/api/v1/Auth/me", token)).Person.Should().Be(_user.Id.ToString(),
-            "every accepted key is tried, not the first alone");
+            "every accepted key is tried, wherever the signer stands");
     }
+
+    private JwtSettings Signer(string keyId) => new()
+    {
+        Issuer = UserInfoTokens.Issuer,
+        Audience = _tokens.Settings.Audience,
+        KeyId = keyId,
+        PrivateKeyPem = TestSigningKeys.NewPrivateKeyPem(),
+    };
 
     [Fact]
     public async Task TheLog_SaysWhyTheKeysAreGone_AnOlderApi_OrAnEmptyKeySet()
@@ -203,6 +225,76 @@ public sealed class GatewaySettingsChannelTests : IDisposable
         gateway.Settings.Current.PlatformTokens.Should().BeSameAs(held, "a section with {0} = {1} is not applied", member, value ?? "null");
         gateway.Settings.Current.CorsAllowedOrigins.Should().Equal(["https://changed.example.org"],
             "the rest of the same pull is applied: the section was rejected, the pull did not fail");
+    }
+
+    /// <summary>
+    /// Review round 2 (R2-3, row 482 (b)): held keys live one poll interval and the API's five minutes past
+    /// the last pull that confirmed them. The first failed pull past that drops them, with one warning; CORS
+    /// and the limits keep their last values; a pull that brings keys restores them.
+    /// </summary>
+    [Fact]
+    public async Task HeldKeys_GoAtTheFirstFailedPullPastTheirLifetime_WithOneWarning_AndAPullBringsThemBack()
+    {
+        const string dropped = "No pull has confirmed the Auth API's platform keys";
+        var gateway = new GatewayChannel();
+        gateway.Clock.Advance(TimeSpan.Zero);
+        var answer = GatewayChannel.ApiAnswer(_tokens.Settings, _tokens.SigningKeys);
+        await gateway.PullAsync(answer);
+        var held = gateway.Settings.Current;
+        held.PlatformTokens.Should().NotBeNull();
+        var lifetime = GatewayChannel.PollInterval + GatewayRuntimeSettingsPoller.ApiKeyReuse;
+
+        gateway.Clock.Advance(lifetime - TimeSpan.FromSeconds(1));
+        await gateway.FailedPullAsync();
+        gateway.Settings.Current.Should().BeSameAs(held, "a second before the end of their lifetime, the keys stay");
+
+        gateway.Clock.Advance(TimeSpan.FromSeconds(2));
+        await gateway.FailedPullAsync();
+        gateway.Settings.Current.Should().Be(held with { PlatformTokens = null },
+            "a second past it, the first failed pull drops the keys, and CORS and the limits keep their last values");
+        await NoKeysAsync(gateway, "the keys are past their lifetime");
+
+        gateway.Clock.Advance(GatewayChannel.PollInterval);
+        await gateway.FailedPullAsync();
+        gateway.Logs.Entries.Where(entry => entry.Message.StartsWith(dropped, StringComparison.Ordinal))
+            .Should().ContainSingle("one warning per outage").Which.Level.Should().Be(LogLevel.Warning);
+
+        await gateway.PullAsync(answer);
+        gateway.Settings.Current.PlatformTokens.Should().NotBeNull("a pull that brings keys restores them");
+        (await gateway.CallerAsync("GET", "/api/v1/Auth/me", _tokens.ForPlatform(_user))).Person
+            .Should().Be(_user.Id.ToString(), "a person counts on their own buckets again");
+    }
+
+    /// <summary>
+    /// R2-3: a pull whose key section is rejected confirms nothing. Past their lifetime the held keys go as
+    /// after a failed pull, while the rest of that pull is applied.
+    /// </summary>
+    [Fact]
+    public async Task ARejectedSection_ConfirmsNothing_SoPastTheirLifetimeTheHeldKeysGo()
+    {
+        var gateway = new GatewayChannel();
+        gateway.Clock.Advance(TimeSpan.Zero);
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, _tokens.SigningKeys));
+        var rejected = WithCorsOrigin(WithMember(GatewayChannel.ApiAnswer(_tokens.Settings, _tokens.SigningKeys), "n", "not base64url!"));
+
+        gateway.Clock.Advance(GatewayChannel.PollInterval + GatewayRuntimeSettingsPoller.ApiKeyReuse);
+        await gateway.PullAsync(rejected);
+        gateway.Settings.Current.PlatformTokens.Should().NotBeNull("at the very end of their lifetime the keys still stand");
+
+        gateway.Clock.Advance(TimeSpan.FromSeconds(1));
+        await gateway.PullAsync(rejected);
+        await NoKeysAsync(gateway, "only rejected sections came for longer than the keys' lifetime");
+        gateway.Settings.Current.CorsAllowedOrigins.Should().Equal(["https://changed.example.org"], "the rest of that pull is applied");
+    }
+
+    /// <summary>R2-3: the gateway holds the API's keys no longer than the API lets any relying party reuse them.</summary>
+    [Fact]
+    public void TheHeldKeysLifetime_IsTheReuseTheApiAllowsItsKeys()
+    {
+        var maxAge = Regex.Match(DiscoveryController.JwksCacheControl, @"\bmax-age=(\d+)\b");
+        maxAge.Success.Should().BeTrue(DiscoveryController.JwksCacheControl);
+        GatewayRuntimeSettingsPoller.ApiKeyReuse.Should().Be(
+            TimeSpan.FromSeconds(int.Parse(maxAge.Groups[1].Value, CultureInfo.InvariantCulture)));
     }
 
     private async Task NoKeysAsync(GatewayChannel gateway, string because)

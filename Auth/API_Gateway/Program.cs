@@ -11,6 +11,7 @@ using Auth.Shared.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Serilog;
 using Yarp.ReverseProxy.Model;
@@ -602,8 +603,10 @@ builder.Services.AddHealthChecks()
 // This process has no database layer by design, so it pulls them from the API
 // instead: see GatewayRuntimeSettingsPoller for why pull beats shared storage
 // and push here. Until the first successful poll — and through any API outage —
-// the values below are this process's own configuration file.
+// the values below are this process's own configuration file. The poller reads
+// the clock to age the API's platform keys (OI-326 row 482).
 builder.Services.AddHttpClient();
+builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<GatewayRuntimeSettingsProvider>();
 builder.Services.AddHostedService<GatewayRuntimeSettingsPoller>();
 

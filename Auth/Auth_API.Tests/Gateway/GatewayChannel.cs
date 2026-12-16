@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -31,6 +32,8 @@ internal sealed class GatewayChannel
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
+    private const int PollSeconds = 30;
+
     private Func<HttpResponseMessage> _answer = () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
 
     public GatewayChannel()
@@ -39,14 +42,21 @@ internal sealed class GatewayChannel
         {
             ["Gateway:Token"] = GatewayToken,
             ["Services:AuthApi:BaseUrl"] = "http://auth-api.test",
+            ["Services:AuthApi:SettingsPollSeconds"] = PollSeconds.ToString(CultureInfo.InvariantCulture),
         }).Build();
         Settings = new GatewayRuntimeSettingsProvider(configuration);
 
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(factory => factory.CreateClient(It.IsAny<string>()))
             .Returns(() => new HttpClient(new Answer(() => _answer())));
-        Poller = new GatewayRuntimeSettingsPoller(Settings, clients.Object, configuration, Logs);
+        Poller = new GatewayRuntimeSettingsPoller(Settings, clients.Object, configuration, Logs, Clock);
     }
+
+    /// <summary>The interval the gateway's poller is configured with here.</summary>
+    public static TimeSpan PollInterval { get; } = TimeSpan.FromSeconds(PollSeconds);
+
+    /// <summary>The clock the poller ages the API's keys by; it reads the system time until a test moves it.</summary>
+    public AdjustableTimeProvider Clock { get; } = new();
 
     /// <summary>What the gateway's poller logged.</summary>
     public CapturingLogger<GatewayRuntimeSettingsPoller> Logs { get; } = new();
