@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Auth.Shared.Http;
 using Auth.Shared.RateLimiting;
 
 namespace Auth_API.Common.RateLimiting;
@@ -41,7 +42,7 @@ public abstract class TokenRequestClass
     private const string ItemKey = "Auth_API.TokenRequestClass";
 
     /// <summary>Counted on its client's network, as every token request was on its address before OI-178.</summary>
-    public static TokenRequestClass ByAddress { get; } = new Address();
+    public static TokenRequestClass ByAddress { get; } = new Address(apart: null);
 
     /// <summary>Refused at once, without verifying anything.</summary>
     public static TokenRequestClass Refused { get; } = new RefusedAtOnce();
@@ -62,9 +63,15 @@ public abstract class TokenRequestClass
     public static TokenRequestClass ForDelegation(Guid actorApplicationId, Guid? targetApplicationId) =>
         new Delegation(actorApplicationId, targetApplicationId);
 
-    /// <summary>The class marked on this request; <see cref="ByAddress"/> when none was.</summary>
+    /// <summary>
+    /// The class marked on this request. When none was, it counts on its address: in the partition
+    /// the browser request barrier counts it apart in, when it does (OI-326 B3: <c>GET end-session</c>
+    /// reached from another site, or in another site's frame), else as <see cref="ByAddress"/>.
+    /// </summary>
     public static TokenRequestClass Of(HttpContext context) =>
-        context.Items.TryGetValue(ItemKey, out var marked) && marked is TokenRequestClass known ? known : ByAddress;
+        context.Items.TryGetValue(ItemKey, out var marked) && marked is TokenRequestClass known ? known
+        : BrowserRequestBarrier.CountedApart(context) is { } apart ? new Address(apart)
+        : ByAddress;
 
     /// <summary>Marks this class on the request, for the rate limiter that runs next.</summary>
     public void MarkOn(HttpContext context) => context.Items[ItemKey] = this;
@@ -83,11 +90,13 @@ public abstract class TokenRequestClass
         Func<FixedWindowBudget> perAddress,
         Func<FixedWindowBudget> perApplication);
 
-    private sealed class Address : TokenRequestClass
+    /// <param name="apart">The partition the browser request barrier counts the request apart in, if any.</param>
+    private sealed class Address(string? apart) : TokenRequestClass
     {
         public override RateLimitPartition<string> Partition(
             int settingsVersion, RateLimitAddress clientAddress, RateLimitWideLayer wide, string scope, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
-            RateLimitSubject.Address(clientAddress).FixedWindow($"v{settingsVersion}:", wide, scope, () => perAddress().Options());
+            RateLimitSubject.Address(clientAddress).FixedWindow(
+                BrowserRequestBarrier.PartitionPrefix($"v{settingsVersion}:", apart), wide, scope, () => perAddress().Options());
     }
 
     private sealed class Application(Guid applicationId) : TokenRequestClass

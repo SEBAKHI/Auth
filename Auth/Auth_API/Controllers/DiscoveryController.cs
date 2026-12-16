@@ -4,6 +4,7 @@ using Auth.Application.Configuration;
 using Auth.Application.Features.Discovery.GetDiscoveryDocument;
 using Auth.Application.Features.Discovery.GetJwks;
 using Auth.Application.Features.Discovery.GetPublicKey;
+using Auth.Shared.Http;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -22,6 +23,8 @@ namespace Auth_API.Controllers;
 // Gateway-token exempt and anonymous, so it shares the process-wide public-surface
 // concurrency ceiling with /health and /ready. See the policy in Program.cs.
 [EnableRateLimiting("public-surface")]
+// Public documents any site may link to (OI-326 B3, row 475 (d)).
+[NavigableFromOtherSites]
 public class DiscoveryController : ApiController
 {
     /// <summary>

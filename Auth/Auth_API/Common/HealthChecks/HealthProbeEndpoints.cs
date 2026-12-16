@@ -1,3 +1,4 @@
+using Auth.Shared.Http;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -17,7 +18,8 @@ public static class HealthProbeEndpoints
 {
     /// <summary>
     /// Maps both probes. Each carries the public-surface concurrency ceiling (see the policy): they
-    /// are exempt from the gateway token and answer anonymous callers directly.
+    /// are exempt from the gateway token and answer anonymous callers directly. Each is marked as an
+    /// endpoint a navigation from another site may reach (OI-326 B3, row 475 (d)).
     /// </summary>
     /// <param name="endpoints">Where the probes are mapped.</param>
     /// <param name="writeResponse">Writes a probe's report: the JSON breakdown per check.</param>
@@ -27,11 +29,11 @@ public static class HealthProbeEndpoints
         {
             Predicate = check => check.Tags.Contains("live"),
             ResponseWriter = writeResponse
-        }).RequireRateLimiting("public-surface");
+        }).RequireRateLimiting("public-surface").WithMetadata(new NavigableFromOtherSitesAttribute());
         endpoints.MapHealthChecks("/ready", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("ready"),
             ResponseWriter = writeResponse
-        }).RequireRateLimiting("public-surface");
+        }).RequireRateLimiting("public-surface").WithMetadata(new NavigableFromOtherSitesAttribute());
     }
 }

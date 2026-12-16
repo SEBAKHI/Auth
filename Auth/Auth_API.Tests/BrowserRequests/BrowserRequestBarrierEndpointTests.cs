@@ -36,6 +36,9 @@ namespace Auth_API.Tests.BrowserRequests;
 /// office's browsers send requests no legitimate use sends, and they spend nothing (T-D2); the
 /// legitimate requests of the inventory pass (T-D3); the refusal is the error contract's 403 with
 /// CORS's headers (T-D6), and its line names the rule and the network, never the query (T-D7).
+/// What a page on another site may still make a browser send (a navigation to an endpoint people are
+/// sent to from there, a silent sign-in or a sign-out in a frame) counts apart, never in the network's
+/// own partition; a prefetch is refused, and a same-origin request passes (review round 3 of #227).
 /// </summary>
 public sealed class BrowserRequestBarrierEndpointTests
 {
@@ -274,15 +277,139 @@ public sealed class BrowserRequestBarrierEndpointTests
 
     #endregion
 
+    #region Round 3: what another site may still send counts apart
+
+    [Theory]
+    [InlineData("document", "?client_id=app", "cross-site-navigation")]
+    [InlineData("iframe", "?client_id=app&prompt=none", "framed-silent-sign-in")]
+    public async Task Authorize_WhatAnotherSiteSends_LeavesTheNetworksOwnAuthorizePartitionWhole(string dest, string query, string partition)
+    {
+        await using var host = await StartAsync(authorizePermits: 3);
+        var fromAnotherSite = new Headers("navigate", "cross-site", dest, null);
+        for (var i = 0; i < 3; i++)
+        {
+            (await SendAsync(host, HttpMethod.Get, Authorize + query, fromAnotherSite)).StatusCode
+                .Should().NotBe(HttpStatusCode.TooManyRequests);
+        }
+
+        (await SendAsync(host, HttpMethod.Get, Authorize + query, fromAnotherSite)).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests, "their partition is full at the policy's own number");
+        host.Warnings.Should().ContainSingle(line => line.StartsWith("Rate limit refused", StringComparison.Ordinal))
+            .Subject.Should().Contain($"limiter authorize:{partition},", "the line names the partition that ran out");
+
+        var fromTheSameSite = new Headers("navigate", "same-site", "document", null);
+        for (var i = 0; i < 3; i++)
+        {
+            var response = await SendAsync(host, HttpMethod.Get, Authorize + "?client_id=app", fromTheSameSite);
+            response.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests, "the network's own authorize partition is whole");
+            (await IsTheBarriersRefusalAsync(response)).Should().BeFalse("a navigation from the same site passes as before");
+        }
+
+        (await SendAsync(host, HttpMethod.Get, Authorize + "?client_id=app", fromTheSameSite)).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests, "and it is counted at the same number");
+    }
+
+    [Fact]
+    public async Task EndSession_NavigationsFromAnotherSite_LeaveTheNetworksRefreshPartitionWhole()
+    {
+        await using var host = await StartAsync(tokenPermits: 3);
+        var fromAnotherSite = new Headers("navigate", "cross-site", "document", null);
+        for (var i = 0; i < 3; i++)
+        {
+            (await SendAsync(host, HttpMethod.Get, EndSession + "?client_id=app", fromAnotherSite)).StatusCode
+                .Should().NotBe(HttpStatusCode.TooManyRequests);
+        }
+
+        (await SendAsync(host, HttpMethod.Get, EndSession + "?client_id=app", fromAnotherSite)).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests, "the token policy counts them apart, at its own number");
+
+        for (var i = 0; i < 3; i++)
+        {
+            (await SendAsync(host, HttpMethod.Post, Refresh, FromTheAccountsApp, Json("{}"))).StatusCode
+                .Should().NotBe(HttpStatusCode.TooManyRequests, "the network's refreshes are whole");
+        }
+
+        (await SendAsync(host, HttpMethod.Post, Refresh, FromTheAccountsApp, Json("{}"))).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task Invitation_ANavigationFromAnotherSite_IsRefused_AndTheSignInAllowanceStaysWhole()
+    {
+        await using var host = await StartAsync();
+        for (var i = 0; i < 30; i++)
+        {
+            await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Get, "/api/v1/Invitations/AN-INVITATION-TOKEN",
+                new Headers("navigate", "cross-site", "document", null)));
+        }
+
+        host.Warnings.Count(line => line.Contains("rule 2 (navigation-from-another-site)", StringComparison.Ordinal)).Should().Be(30);
+        for (var i = 0; i < 20; i++)
+        {
+            (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode
+                .Should().Be(WrongPassword, "the network's twenty failures are whole");
+        }
+
+        (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode
+            .Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task EndSession_ASignOutAnotherSiteFrames_GetsItsRedirectToTheRegisteredReturnAddress()
+    {
+        await using var host = await StartAsync();
+        const string returnAddress = LinkedApp + "/signed-out?state=s";
+        host.Sender.Setup(s => s.Send(It.IsAny<EndSessionCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<EndSessionResult>)new EndSessionResult { RedirectUrl = returnAddress });
+
+        var response = await SendAsync(host, HttpMethod.Get,
+            EndSession + "?client_id=app&state=s&post_logout_redirect_uri=" + Uri.EscapeDataString(LinkedApp + "/signed-out"),
+            new Headers("navigate", "cross-site", "iframe", null));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Found, "a linked page another site frames signs out (row 478)");
+        response.Headers.Location.Should().Be(new Uri(returnAddress));
+        host.Warnings.Should().NotContain(line => line.StartsWith("Browser request refused", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task APrefetch_IsRefused_EvenToAnEndpointPeopleAreSentTo()
+    {
+        await using var host = await StartAsync();
+        foreach (var purpose in new[] { "prefetch", "prefetch;prerender", "prefetch;anonymous-client-ip" })
+        {
+            await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Get, Authorize + "?client_id=app",
+                new Headers("navigate", "cross-site", "document", null, purpose)));
+        }
+
+        host.Warnings.Count(line => line.Contains("rule 2 (prefetch)", StringComparison.Ordinal)).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Favicon_ASameOriginNoCorsRead_Passes()
+    {
+        await using var host = await StartAsync();
+
+        var response = await SendAsync(host, HttpMethod.Get, "/favicon.ico", new Headers("no-cors", "same-origin", "image", null));
+
+        (await IsTheBarriersRefusalAsync(response)).Should().BeFalse("only a page on this origin makes the browser say same-origin (row 479)");
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound, "it went on to routing, which has no such file");
+        host.Warnings.Should().NotContain(line => line.StartsWith("Browser request refused", StringComparison.Ordinal));
+    }
+
+    #endregion
+
     #region Host and requests
 
-    /// <summary>The three Fetch Metadata values and the origin a browser sends; null for one it leaves out.</summary>
-    public sealed record Headers(string? Mode, string? Site, string? Dest, string? Origin);
+    /// <summary>
+    /// The three Fetch Metadata values, the origin and the <c>Sec-Purpose</c> a browser sends; null
+    /// for one it leaves out.
+    /// </summary>
+    public sealed record Headers(string? Mode, string? Site, string? Dest, string? Origin, string? Purpose = null);
 
     private const string SignInBody = """{"email":"person@example.com","password":"wrong"}""";
     private const string LookupBody = """{"email":"person@example.com"}""";
 
-    private async Task<FirstPartyHost> StartAsync(int tokenPermits = 100, int assertionFailures = 100)
+    private async Task<FirstPartyHost> StartAsync(int tokenPermits = 100, int assertionFailures = 100, int authorizePermits = 1000)
     {
         var host = await FirstPartyHost.StartAsync(
             [FirstPartyHost.ConsoleApp, FirstPartyHost.AccountsApp],
@@ -290,7 +417,7 @@ public sealed class BrowserRequestBarrierEndpointTests
             corsOrigins: [FirstPartyHost.ConsoleApp, FirstPartyHost.AccountsApp, FirstPartyHost.Apex, LinkedApp],
             // The account bar answers the accounts app only.
             configureIdp: settings => settings.AccountsBaseUrl = FirstPartyHost.AccountsApp,
-            configureRateLimiter: options => Policies(options, tokenPermits),
+            configureRateLimiter: options => Policies(options, tokenPermits, authorizePermits),
             signInAllowance: new BotDefenseSettings(),
             browserRequestBarrier: true,
             tokenAssertionFailures: new TokenAssertionFailureBudget(() => 0, () => new FixedWindowBudget(assertionFailures, 3600)));
@@ -326,7 +453,7 @@ public sealed class BrowserRequestBarrierEndpointTests
     }
 
     /// <summary>The policies of the endpoints these tests call, as Program.cs registers them, at small numbers.</summary>
-    private static void Policies(RateLimiterOptions options, int tokenPermits)
+    private static void Policies(RateLimiterOptions options, int tokenPermits, int authorizePermits)
     {
         var wide = new RateLimitWideLayer();
         RateLimitSubject Caller(HttpContext httpContext) =>
@@ -350,7 +477,8 @@ public sealed class BrowserRequestBarrierEndpointTests
                 perAddress: () => new FixedWindowBudget(tokenPermits, 60),
                 perApplication: () => new FixedWindowBudget(1000, 60)));
         options.AddPolicy("authorize", httpContext =>
-            Caller(httpContext).FixedWindow("v0:", wide, "authorize", () => new FixedWindowBudget(1000, 60).Options()));
+            Caller(httpContext).FixedWindow(
+                BrowserRequestBarrier.PartitionPrefix("v0:", httpContext), wide, "authorize", () => new FixedWindowBudget(authorizePermits, 60).Options()));
         options.AddPolicy("sign-in-page", httpContext =>
             Caller(httpContext).FixedWindow("v0:", wide, "sign-in-page", () => new FixedWindowBudget(1000, 60).Options()));
         options.AddPolicy("public-surface", _ => RateLimitPartition.GetNoLimiter("public-surface"));
@@ -368,6 +496,7 @@ public sealed class BrowserRequestBarrierEndpointTests
             Add(BrowserRequestRule.SiteHeader, headers.Site);
             Add(BrowserRequestRule.DestHeader, headers.Dest);
             Add("Origin", headers.Origin);
+            Add(BrowserRequestRule.PurposeHeader, headers.Purpose);
         }
 
         return host.Client.SendAsync(request);

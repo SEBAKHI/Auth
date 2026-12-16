@@ -81,6 +81,24 @@ public sealed class BrowserRequestBarrierTests
                 "a method is a token, and format, separator and control characters never reach the line");
     }
 
+    [Theory]
+    [InlineData("GET2", "no-cors", "cross-site", "image", "other", "no-cors", "cross-site", "image")]
+    [InlineData("GE T", "no-cors", "cross-site", "image", "other", "no-cors", "cross-site", "image")]
+    [InlineData("GET", "no-cors2", "cross site", "image 1", "GET", "other", "other", "other")]
+    public async Task TheLine_WritesAMethodOrAFetchMetadataValue_WithADigitOrASpace_AsOther(
+        string method, string mode, string site, string dest, string loggedMethod, string loggedMode, string loggedSite, string loggedDest)
+    {
+        var run = new Run();
+        var context = Request("GET", "/api/v1/Auth/end-session", mode: mode, site: site, dest: dest);
+        context.Request.Method = method;
+
+        await run.Middleware().InvokeAsync(context);
+
+        run.Logger.Entries.Should().ContainSingle().Subject.Message.Should().StartWith(
+            $"Browser request refused {loggedMethod} /api/v1/Auth/end-session: rule 6 (mode-not-allowed), mode {loggedMode}, site {loggedSite}, dest {loggedDest},",
+            "a token is letters and dashes only (review round 2, R2-20)");
+    }
+
     [Fact]
     public async Task TheLine_WritesAnOriginThatIsNotAscii_AsInvalid()
     {
@@ -110,20 +128,39 @@ public sealed class BrowserRequestBarrierTests
     #region Let through
 
     [Theory]
-    [InlineData("/uploads/images/logo.png", "no-cors", "cross-site", "image", true, "static")]
-    [InlineData("/api/v1/Auth/authorize?prompt=none", "navigate", "cross-site", "iframe", false, "framed-silent-sign-in")]
+    [InlineData("/uploads/images/logo.png", "no-cors", "cross-site", "image", true, false, "static")]
+    [InlineData("/api/v1/Auth/authorize?prompt=none", "navigate", "cross-site", "iframe", false, false, "framed-silent-sign-in")]
+    [InlineData("/api/v1/Auth/end-session", "navigate", "cross-site", "iframe", false, false, "framed-sign-out")]
+    [InlineData("/api/v1/Auth/end-session", "navigate", "cross-site", "document", false, true, "cross-site-navigation")]
     public async Task ARequestCountedApart_GoesOn_MarkedForItsOwnPartition(
-        string pathAndQuery, string mode, string site, string dest, bool isStatic, string partition)
+        string pathAndQuery, string mode, string site, string dest, bool isStatic, bool isNavigable, string partition)
     {
         var run = new Run();
         var context = Request("GET", pathAndQuery, mode: mode, site: site, dest: dest);
 
-        await run.Middleware(isStatic).InvokeAsync(context);
+        await run.Middleware(isStatic, isNavigable).InvokeAsync(context);
 
         run.ReachedNext.Should().BeTrue();
         BrowserRequestBarrier.CountedApart(context).Should().Be(partition);
         BrowserRequestBarrier.PartitionPrefix("v7:", context).Should().Be($"v7:{partition}:");
         run.Logger.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ANavigationFromAnotherSite_IsJudgedByWhatTheHostMarks_AskedOnceAndOnlyForIt()
+    {
+        var unmarked = new Run();
+        await unmarked.Middleware(isNavigable: false).InvokeAsync(Request("GET", "/api/v1/invitations/t", mode: "navigate", site: "cross-site", dest: "document"));
+        unmarked.Refused.Should().Be(1, "the host marks no such endpoint (row 475 (d))");
+        unmarked.NavigableAsked.Should().Be(1);
+        unmarked.Logger.Entries.Should().ContainSingle().Subject.Message.Should().Contain("rule 2 (navigation-from-another-site)");
+
+        var marked = new Run();
+        await marked.Middleware(isNavigable: true).InvokeAsync(Request("GET", "/api/v1/invitations/t", mode: "navigate", site: "same-site", dest: "document"));
+        await marked.Middleware(isNavigable: true).InvokeAsync(Request("GET", "/api/v1/invitations/t", mode: "navigate", site: "none", dest: "document"));
+        await marked.Middleware(isNavigable: true).InvokeAsync(Request("POST", "/api/v1/Auth/login", mode: "cors", site: "cross-site", dest: "empty", origin: Console));
+        marked.NavigableAsked.Should().Be(0, "only a navigation from another site asks");
+        marked.Refused.Should().Be(0);
     }
 
     [Fact]
@@ -165,7 +202,7 @@ public sealed class BrowserRequestBarrierTests
     {
         var run = new Run();
 
-        await run.Middleware().InvokeAsync(Request("GET", "/api/v1/Auth/authorize", mode: "navigate", site: "cross-site", dest: "document"));
+        await run.Middleware().InvokeAsync(Request("GET", "/api/v1/Auth/authorize", mode: "navigate", site: "same-site", dest: "document"));
         run.Cors.Asked.Should().Be(0);
 
         await run.Middleware().InvokeAsync(Request("POST", "/api/v1/Auth/login", mode: "cors", site: "same-site", dest: "empty", origin: Console));
@@ -288,7 +325,10 @@ public sealed class BrowserRequestBarrierTests
 
         public CountingCors Cors { get; } = new(policy ?? new CorsPolicyBuilder().WithOrigins(Console).Build());
 
-        public BrowserRequestBarrierMiddleware Middleware(bool isStatic = false) => new(
+        /// <summary>How often the barrier asked whether the endpoint is one people are sent to from other sites.</summary>
+        public int NavigableAsked { get; private set; }
+
+        public BrowserRequestBarrierMiddleware Middleware(bool isStatic = false, bool isNavigable = false) => new(
             _ =>
             {
                 ReachedNext = true;
@@ -297,6 +337,11 @@ public sealed class BrowserRequestBarrierTests
             new BrowserRequestBarrierOptions
             {
                 IsStatic = _ => isStatic,
+                IsNavigableFromOtherSites = _ =>
+                {
+                    NavigableAsked++;
+                    return isNavigable;
+                },
                 ClientNetwork = _ => Network,
                 Refuse = context =>
                 {

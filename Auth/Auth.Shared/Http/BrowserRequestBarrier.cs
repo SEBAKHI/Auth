@@ -15,6 +15,13 @@ public sealed class BrowserRequestBarrierOptions
     /// <summary>Whether the request is for uploaded static content (images and fonts).</summary>
     public required Func<HttpContext, bool> IsStatic { get; init; }
 
+    /// <summary>
+    /// Whether the request's endpoint is one people are sent to from other sites (row 475 (d)): the
+    /// API reads <see cref="NavigableFromOtherSitesAttribute"/> on the matched endpoint, the gateway
+    /// <see cref="CrossSiteNavigationTargets"/>. Asked only for a navigation from another site.
+    /// </summary>
+    public required Func<HttpContext, bool> IsNavigableFromOtherSites { get; init; }
+
     /// <summary>The client's network, as the host's limiter names it in its refusal lines.</summary>
     public required Func<HttpContext, string?> ClientNetwork { get; init; }
 
@@ -68,6 +75,7 @@ public sealed class BrowserRequestBarrierMiddleware
         var verdict = BrowserRequestRule.Judge(
             request,
             route,
+            () => _options.IsNavigableFromOtherSites(context),
             origin => policy is not null && (policy.AllowAnyOrigin || policy.IsOriginAllowed(origin)));
 
         switch (verdict.Outcome)
@@ -112,19 +120,29 @@ public static class BrowserRequestBarrier
     }
 
     /// <summary>
-    /// The partition a request the barrier let through apart belongs to (<c>static</c>, or
-    /// <c>framed-silent-sign-in</c>); null for any other request.
+    /// The partition a request the barrier let through apart belongs to (<c>static</c>,
+    /// <c>cross-site-navigation</c>, <c>framed-silent-sign-in</c> or <c>framed-sign-out</c>); null for
+    /// any other request.
     /// </summary>
     public static string? CountedApart(HttpContext context) =>
         context.Items.TryGetValue(CountedApartItem, out var apart) ? apart as string : null;
 
     /// <summary>
     /// <paramref name="prefix"/>, followed by the request's own partition when the barrier counts it
-    /// apart: a page every site may make a browser load (images, fonts, a silent sign-in in a frame)
-    /// fills that partition, at the same numbers, never the network's own.
+    /// apart: a page every site may make a browser load (images, fonts, a navigation from another
+    /// site, a silent sign-in or a sign-out in a frame) fills that partition, at the same numbers,
+    /// never the network's own.
     /// </summary>
     public static string PartitionPrefix(string prefix, HttpContext context) =>
-        CountedApart(context) is { } apart ? $"{prefix}{apart}:" : prefix;
+        PartitionPrefix(prefix, CountedApart(context));
+
+    /// <summary>
+    /// <paramref name="prefix"/>, followed by <paramref name="apart"/> when there is one: the same key
+    /// as <see cref="PartitionPrefix(string, HttpContext)"/>, for a class that took the partition from
+    /// the request before the limiter ran.
+    /// </summary>
+    public static string PartitionPrefix(string prefix, string? apart) =>
+        apart is null ? prefix : $"{prefix}{apart}:";
 
     /// <summary>
     /// The refusal's line, at the level of the limiter's: the rule, the three Fetch Metadata values,

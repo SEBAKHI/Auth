@@ -15,6 +15,9 @@ public enum BrowserRequestRoute
 
     /// <summary><c>GET auth/authorize</c>, which a linked app may frame to renew a sign-in silently.</summary>
     Authorize,
+
+    /// <summary><c>GET auth/end-session</c>, which a linked page that another site frames reaches to sign out.</summary>
+    EndSession,
 }
 
 /// <summary>What the barrier does with a request.</summary>
@@ -23,7 +26,7 @@ public enum BrowserRequestOutcome
     /// <summary>The request goes on as before.</summary>
     Pass,
 
-    /// <summary>The request goes on, and the gateway counts it in a partition of its own.</summary>
+    /// <summary>The request goes on, and is counted in a partition of its own.</summary>
     PassCountedApart,
 
     /// <summary>The request is answered here, before anything counts it.</summary>
@@ -39,10 +42,10 @@ public readonly record struct BrowserRequestVerdict(BrowserRequestOutcome Outcom
 /// <summary>
 /// The one rule both hosts apply to a browser's request before anything counts it (OI-326 B3, the
 /// owner's decision (d) on deviation row 474). The browser itself sets <c>Origin</c> and the Fetch
-/// Metadata headers (<c>Sec-Fetch-Mode</c>, <c>Sec-Fetch-Site</c>, <c>Sec-Fetch-Dest</c>), and a
-/// page cannot change them: so they say whether a request was made by a page of ours, by a navigation,
-/// or by another site's page through an image, a <c>no-cors</c> fetch or a hidden frame, which no
-/// legitimate use of these endpoints does.
+/// Metadata headers (<c>Sec-Fetch-Mode</c>, <c>Sec-Fetch-Site</c>, <c>Sec-Fetch-Dest</c>,
+/// <c>Sec-Purpose</c>), and a page cannot change them: so they say whether a request was made by a
+/// page of ours, by a navigation, or by another site's page through an image, a <c>no-cors</c>
+/// fetch or a hidden frame, which no legitimate use of these endpoints does.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -53,21 +56,28 @@ public readonly record struct BrowserRequestVerdict(BrowserRequestOutcome Outcom
 /// </para>
 /// <list type="number">
 /// <item>Static content passes to a GET or a HEAD, and is counted apart; any other method there is
-/// judged by the rules below.</item>
-/// <item><c>navigate</c> to a <c>document</c> passes: it loads a page in a window, so a page cannot
-/// send it in the background. A navigation other than a GET or a HEAD is a form, which carries its
-/// origin: it passes only from the same origin, an origin CORS allows or the request's own, as the
-/// spec's table refuses "a form from an origin not listed" (F7 review of B3, finding 1). Still open, for the owner (deviation
-/// row 475): a page may keep navigating a window it opened after one click, or itself before each
-/// answer arrives, and so repeat a GET.</item>
-/// <item><c>navigate</c> into an <c>iframe</c> or <c>frame</c> passes from the same origin or site.
-/// From another site, only <c>GET auth/authorize</c> with <c>prompt=none</c> passes (a linked app's
-/// silent renewal, which gets its <c>login_required</c> at once, as before), counted apart; any other
+/// judged by the rules below. Then a request the browser says is <c>same-origin</c> passes, in every
+/// mode and destination: it says so only for a request a page on this very origin made, every
+/// redirect on its way included (row 479).</item>
+/// <item><c>navigate</c> to a <c>document</c>, in order:
+/// a prefetch (<c>Sec-Purpose</c> whose first item is <c>prefetch</c>) is refused, since the browser
+/// falls back to the navigation itself (row 475, (c));
+/// a navigation other than a GET or a HEAD is a form, which carries its origin, and passes only from
+/// an origin CORS allows or the request's own, as the spec's table refuses "a form from an origin not
+/// listed" (row 475, part 1);
+/// a navigation from another site passes only to an endpoint people are sent to from other sites,
+/// counted apart, and any other is refused (row 475, (d) and (b)): a page that keeps navigating a
+/// window it opened fills only that partition;
+/// a navigation from the same site, or from the address bar, passes.</item>
+/// <item><c>navigate</c> into an <c>iframe</c> or <c>frame</c> passes from the same site. From
+/// another site, two pass, counted apart: <c>GET auth/authorize</c> with <c>prompt=none</c> (a
+/// linked app's silent renewal, which gets its <c>login_required</c> at once, as before), and
+/// <c>GET auth/end-session</c> (a linked page another site frames, signing out: row 478). Any other
 /// is refused.</item>
 /// <item><c>navigate</c> to any other destination (<c>object</c>, <c>embed</c>…) is refused.</item>
-/// <item><c>cors</c> or <c>same-origin</c> passes when the browser says same-origin, or when the
-/// <c>Origin</c> is one CORS allows (the host's own CORS policy, so <c>*</c> counts in Development
-/// only, as there); otherwise it is refused.</item>
+/// <item><c>cors</c> or <c>same-origin</c> passes when the <c>Origin</c> is one CORS allows (the
+/// host's own CORS policy, so <c>*</c> counts in Development only, as there); otherwise it is
+/// refused.</item>
 /// <item><c>no-cors</c>, <c>websocket</c> and any other mode are refused.</item>
 /// <item>No <c>Sec-Fetch-Mode</c> but an <c>Origin</c> (an older browser's POST) passes when the
 /// origin is one CORS allows, or the request's own; <c>"null"</c> and any other are refused.</item>
@@ -79,7 +89,9 @@ public readonly record struct BrowserRequestVerdict(BrowserRequestOutcome Outcom
 /// </para>
 /// <para>
 /// What stays open: browsers that send no Fetch Metadata (Safari before 16.4) in their GET requests;
-/// a device inside the network; an origin on the CORS list held by a registered party.
+/// a device inside the network; an origin on the CORS list held by a registered party; and, while a
+/// page floods the partition of navigations from other sites, the people who arrive from linked apps
+/// on other sites share it.
 /// </para>
 /// </remarks>
 public static class BrowserRequestRule
@@ -93,8 +105,14 @@ public static class BrowserRequestRule
     /// <summary>The Fetch Metadata header naming what the response will be used as.</summary>
     public const string DestHeader = "Sec-Fetch-Dest";
 
+    /// <summary>The header with which a browser says it fetches a page ahead of a navigation.</summary>
+    public const string PurposeHeader = "Sec-Purpose";
+
     private static readonly Regex AuthorizePath = new(
         "^/api/v[0-9]+/auth/authorize/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex EndSessionPath = new(
+        "^/api/v[0-9]+/auth/end-session/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>Whether a browser made the request: it carries Fetch Metadata or an <c>Origin</c>.</summary>
     public static bool IsBrowserRequest(HttpRequest request) =>
@@ -103,20 +121,42 @@ public static class BrowserRequestRule
         || !StringValues.IsNullOrEmpty(request.Headers.Origin);
 
     /// <summary>
-    /// The route class of <paramref name="request"/>: static when its host says so, the
-    /// authorization endpoint for <c>GET auth/authorize</c> (the path both hosts see), else other.
+    /// The route class of <paramref name="request"/>: static when its host says so; the authorization
+    /// endpoint for <c>GET auth/authorize</c>, and the sign-out for <c>GET auth/end-session</c> (the
+    /// paths both hosts see); else other.
     /// </summary>
-    public static BrowserRequestRoute RouteOf(HttpRequest request, bool isStatic) =>
-        isStatic ? BrowserRequestRoute.Static
-        : HttpMethods.IsGet(request.Method) && AuthorizePath.IsMatch(request.Path.Value ?? string.Empty)
-            ? BrowserRequestRoute.Authorize
+    public static BrowserRequestRoute RouteOf(HttpRequest request, bool isStatic)
+    {
+        if (isStatic)
+        {
+            return BrowserRequestRoute.Static;
+        }
+
+        if (!HttpMethods.IsGet(request.Method))
+        {
+            return BrowserRequestRoute.Other;
+        }
+
+        var path = request.Path.Value ?? string.Empty;
+        return AuthorizePath.IsMatch(path) ? BrowserRequestRoute.Authorize
+            : EndSessionPath.IsMatch(path) ? BrowserRequestRoute.EndSession
             : BrowserRequestRoute.Other;
+    }
 
     /// <summary>Decides what happens to <paramref name="request"/>.</summary>
     /// <param name="request">The request; only its headers, and <c>authorize</c>'s <c>prompt</c>, are read.</param>
     /// <param name="route">Its route class (<see cref="RouteOf"/>).</param>
+    /// <param name="isNavigableFromOtherSites">
+    /// Whether its endpoint is one people are sent to from other sites: the API's marked endpoints,
+    /// the gateway's <see cref="CrossSiteNavigationTargets"/>. Asked only for a navigation from
+    /// another site.
+    /// </param>
     /// <param name="isAllowedOrigin">Whether the host's CORS policy allows an origin.</param>
-    public static BrowserRequestVerdict Judge(HttpRequest request, BrowserRequestRoute route, Func<string, bool> isAllowedOrigin)
+    public static BrowserRequestVerdict Judge(
+        HttpRequest request,
+        BrowserRequestRoute route,
+        Func<bool> isNavigableFromOtherSites,
+        Func<string, bool> isAllowedOrigin)
     {
         if (!IsBrowserRequest(request))
         {
@@ -126,6 +166,12 @@ public static class BrowserRequestRule
         if (IsStaticRead(request, route))
         {
             return Apart(1, "static");
+        }
+
+        var site = Token(request.Headers[SiteHeader]);
+        if (site == "same-origin")
+        {
+            return Pass(1, "same-origin");
         }
 
         var origin = request.Headers.Origin.ToString();
@@ -143,35 +189,49 @@ public static class BrowserRequestRule
         switch (mode)
         {
             case "navigate":
+                if (IsPrefetch(request))
+                {
+                    return Refuse(2, "prefetch");
+                }
+
                 if (destination == "document")
                 {
-                    return HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)
-                        || Token(request.Headers[SiteHeader]) == "same-origin"
-                        || origin.Length > 0 && (isAllowedOrigin(origin) || IsOwnOrigin(request, origin))
-                        ? Pass(2, "document")
-                        : Refuse(2, "form-from-an-origin-not-allowed");
+                    if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)
+                        && !(origin.Length > 0 && (isAllowedOrigin(origin) || IsOwnOrigin(request, origin))))
+                    {
+                        return Refuse(2, "form-from-an-origin-not-allowed");
+                    }
+
+                    if (site != "cross-site")
+                    {
+                        return Pass(2, "document");
+                    }
+
+                    return isNavigableFromOtherSites()
+                        ? Apart(2, "cross-site-navigation")
+                        : Refuse(2, "navigation-from-another-site");
                 }
 
                 if (destination is "iframe" or "frame")
                 {
-                    if (Token(request.Headers[SiteHeader]) is "same-origin" or "same-site")
+                    if (site == "same-site")
                     {
                         return Pass(3, "frame-of-the-same-site");
                     }
 
-                    return route == BrowserRequestRoute.Authorize && AsksNoInteraction(request)
-                        ? Apart(3, "framed-silent-sign-in")
+                    if (route == BrowserRequestRoute.Authorize && AsksNoInteraction(request))
+                    {
+                        return Apart(3, "framed-silent-sign-in");
+                    }
+
+                    return route == BrowserRequestRoute.EndSession
+                        ? Apart(3, "framed-sign-out")
                         : Refuse(3, "frame-from-another-site");
                 }
 
                 return Refuse(4, "navigation-to-another-destination");
 
             case "cors" or "same-origin":
-                if (Token(request.Headers[SiteHeader]) == "same-origin")
-                {
-                    return Pass(5, "same-origin");
-                }
-
                 return origin.Length > 0 && isAllowedOrigin(origin)
                     ? Pass(5, "allowed-origin")
                     : Refuse(5, "origin-not-allowed");
@@ -199,6 +259,23 @@ public static class BrowserRequestRule
     /// <summary>A Fetch Metadata value as browsers send it (one lowercase token), or null when absent.</summary>
     private static string? Token(StringValues value) =>
         StringValues.IsNullOrEmpty(value) ? null : value.ToString().Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// A fetch ahead of a navigation: <c>Sec-Purpose</c> is a structured list whose first item is the
+    /// token <c>prefetch</c>, with any parameters (<c>prefetch</c>, <c>prefetch;prerender</c>,
+    /// <c>prefetch;anonymous-client-ip</c>).
+    /// </summary>
+    private static bool IsPrefetch(HttpRequest request)
+    {
+        var purpose = request.Headers[PurposeHeader].ToString();
+        if (purpose.Length == 0)
+        {
+            return false;
+        }
+
+        var first = purpose.Split(',')[0];
+        return first.Split(';')[0].Trim() == "prefetch";
+    }
 
     /// <summary>
     /// A silent renewal: one <c>prompt</c>, whose only value is <c>none</c>, read as the authorization

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Auth.Application.Features.PrivacyPolicy.Common;
 using Auth.Application.Features.PrivacyPolicy.GetPolicyDocument;
+using Auth.Shared.Http;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -24,6 +25,8 @@ namespace Auth_API.Modules.NotificationManagement.Controllers;
 [ApiController]
 [AllowAnonymous]
 [Route("privacy")]
+// The public privacy pages, which any site may link to (OI-326 B3, row 475 (d)).
+[NavigableFromOtherSites]
 public class PublicPolicyController : ControllerBase
 {
     /// <summary>

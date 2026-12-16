@@ -20,6 +20,11 @@ public static class ApiBrowserRequestBarrier
         app.UseBrowserRequestBarrier(new BrowserRequestBarrierOptions
         {
             IsStatic = context => context.Request.Path.StartsWithSegments(uploadsPath),
+            // The endpoint routing matched before the barrier (WebApplication routes first): a GET of
+            // one marked as people are sent to from other sites, as the gateway's list names them.
+            IsNavigableFromOtherSites = context =>
+                HttpMethods.IsGet(context.Request.Method)
+                && context.GetEndpoint()?.Metadata.GetMetadata<NavigableFromOtherSitesAttribute>() is not null,
             // The network, as the limiter's refusal line names it.
             ClientNetwork = context => RateLimitAddress.Parse(ClientIpResolver.Resolve(context)).Network,
             Refuse = context => ProblemMapping.Reject(context, BrowserRequestErrors.ContextNotAllowed),

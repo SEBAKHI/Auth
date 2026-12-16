@@ -1,15 +1,20 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Auth.Application.Configuration;
+using Auth.Shared.Http;
+using Auth.Shared.RateLimiting;
+using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
 using Auth_API.Tests.Infrastructure;
+using Microsoft.AspNetCore.Http;
 
 namespace Auth_API.Tests.BrowserRequests;
 
 /// <summary>
 /// OI-326 B3, read from the sources, since no test runs either host's Program.cs: where each host
-/// runs the barrier (T-D4) and what may run before it, that both run the one rule, and that the
-/// gateway counts apart what the barrier lets through apart (T-D5).
+/// runs the barrier (T-D4) and what may run before it, that both run the one rule, and that each
+/// host counts apart what the barrier lets through apart (T-D5; review round 3: every bucket at the
+/// gateway, the authorize and token policies at the API).
 /// </summary>
 public sealed class BrowserRequestBarrierGuardTests
 {
@@ -143,23 +148,74 @@ public sealed class BrowserRequestBarrierGuardTests
 
     #endregion
 
-    #region T-D5: counted apart at the gateway
+    #region T-D5: counted apart at each host
 
     [Fact]
-    public void TheGateway_CountsWhatTheBarrierLetsThroughApart_InTheGlobalBucketAndTheAuthPolicy()
+    public void TheGateway_CountsWhatTheBarrierLetsThroughApart_InEveryBucket()
     {
         var program = ReadSource("API_Gateway", "Program.cs");
-        const string apart = "BrowserRequestBarrier.PartitionPrefix($\"v{SettingsVersion(context)}:\", context)";
+        var limiter = CodeOnly(program[program.IndexOf("builder.Services.AddRateLimiter(", StringComparison.Ordinal)..program.IndexOf("options.OnRejected", StringComparison.Ordinal)]);
 
-        var global = program[program.IndexOf("var globalLimiter = ", StringComparison.Ordinal)..program.IndexOf("options.GlobalLimiter = globalLimiter;", StringComparison.Ordinal)];
-        CodeOnly(global).Should().Contain(apart, "uploaded content and the framed silent sign-in have their own partition of the global bucket");
-
-        var auth = program[program.IndexOf("options.AddPolicy(\"auth\"", StringComparison.Ordinal)..];
-        auth = auth[..auth.IndexOf("options.AddPolicy(", 1, StringComparison.Ordinal)];
-        CodeOnly(auth).Should().Contain(apart, "and the framed silent sign-in its own partition of auth");
+        var prefixes = Regex.Matches(limiter, @"\$""v\{SettingsVersion\(context\)\}:").Count;
+        prefixes.Should().BeGreaterThanOrEqualTo(10, "the global bucket and every route policy's buckets");
+        Regex.Matches(limiter, @"BrowserRequestBarrier\.PartitionPrefix\(\$""v\{SettingsVersion\(context\)\}:(assertion:)?"", context\)").Count
+            .Should().Be(prefixes, "every per-network bucket takes the barrier's partition (round 3, row 475 (b))");
 
         CodeOnly(program).Should().Contain("BrowserRequestBarrier.CountedApart(context.HttpContext) is { } apart ? \":\" + apart : \"\"",
             "a refusal in a partition apart is named so, never as the network's");
+        CodeOnly(program).Should().Contain("IsNavigableFromOtherSites = context => CrossSiteNavigationTargets.Contains(context.Request),",
+            "the edge reads the list the API's marks are held to (CrossSiteNavigationTargetsGuardTests)");
+    }
+
+    [Fact]
+    public void TheApisAuthorizePolicy_CountsWhatTheBarrierLetsThroughApart_AndItsRefusalSaysSo()
+    {
+        var program = ReadSource("Auth_API", "Program.cs");
+        var authorize = program[program.IndexOf("options.AddPolicy(\"authorize\"", StringComparison.Ordinal)..];
+        authorize = authorize[..authorize.IndexOf("options.AddPolicy(", 1, StringComparison.Ordinal)];
+
+        CodeOnly(authorize).Should().Contain("BrowserRequestBarrier.PartitionPrefix($\"v{settingsVersion()}:\", httpContext)",
+            "a navigation from another site and a framed silent sign-in count apart (rows 475 and 476)");
+        CodeOnly(ReadSource("Auth_API", "Common", "RateLimiting", "RateLimitRefusal.cs"))
+            .Should().Contain("BrowserRequestBarrier.CountedApart(context.HttpContext) is { } apart ? \":\" + apart : \"\"",
+                "a refusal in a partition apart is named so, as at the gateway");
+    }
+
+    [Theory]
+    [InlineData("navigate", "document", "cross-site-navigation")]
+    [InlineData("navigate", "iframe", "framed-sign-out")]
+    public async Task TheApisTokenPolicy_CountsAnEndSessionTheBarrierLetsThroughApart_InItsOwnPartition(string mode, string dest, string partition)
+    {
+        // Program.cs partitions the token policy by TokenRequestClass.Of(httpContext) (pinned by
+        // TokenBudgetPerApplicationGuardTests); this is what that reads for an end-session from another site.
+        var context = new DefaultHttpContext();
+        context.Request.Method = "GET";
+        context.Request.Path = "/api/v1/Auth/end-session";
+        context.Request.Headers[BrowserRequestRule.ModeHeader] = mode;
+        context.Request.Headers[BrowserRequestRule.SiteHeader] = "cross-site";
+        context.Request.Headers[BrowserRequestRule.DestHeader] = dest;
+        await new BrowserRequestBarrierMiddleware(
+                _ => Task.CompletedTask,
+                new BrowserRequestBarrierOptions
+                {
+                    IsStatic = _ => false,
+                    IsNavigableFromOtherSites = _ => true,
+                    ClientNetwork = _ => null,
+                    Refuse = _ => throw new InvalidOperationException("an end-session from another site passes"),
+                },
+                new Microsoft.AspNetCore.Cors.Infrastructure.DefaultCorsPolicyProvider(
+                    Microsoft.Extensions.Options.Options.Create(new Microsoft.AspNetCore.Cors.Infrastructure.CorsOptions())),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<BrowserRequestBarrierMiddleware>.Instance)
+            .InvokeAsync(context);
+
+        using var wide = new RateLimitWideLayer();
+        var address = RateLimitAddress.Parse("203.0.113.7");
+        string Key(TokenRequestClass requestClass) =>
+            requestClass.Partition(7, address, wide, "token", () => new FixedWindowBudget(1, 60), () => new FixedWindowBudget(2, 60)).PartitionKey;
+
+        Key(TokenRequestClass.Of(context)).Should().Be(Key(TokenRequestClass.ByAddress).Replace("v7:", $"v7:{partition}:", StringComparison.Ordinal),
+            "the network's refreshes are never spent by a page that keeps sending browsers there (rows 475 and 478)");
+        Key(TokenRequestClass.Of(new DefaultHttpContext())).Should().Be(Key(TokenRequestClass.ByAddress), "a request not counted apart counts as before");
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
 using Auth.Shared.Diagnostics;
+using Auth.Shared.Http;
 using Auth.Shared.Http.ErrorContract;
 using Auth.Shared.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
@@ -41,6 +42,9 @@ public static class RateLimitRefusal
             context.HttpContext,
             // A refusal by a /48 bucket says so: a neighbour's traffic may have spent it (OI-326).
             (RateLimitRejectionLog.PolicyOf(context.HttpContext) ?? "unnamed")
+                // A partition the barrier counts apart says so (OI-326 B3), as at the gateway: its
+                // refusal is not the network's.
+                + (BrowserRequestBarrier.CountedApart(context.HttpContext) is { } apart ? ":" + apart : "")
                 + (RateLimitWideLayer.Refused(context.Lease) ? "/48" : ""),
             retryAfterSeconds);
 

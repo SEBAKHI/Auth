@@ -39,8 +39,13 @@ public sealed class RateLimitSubjectGuardTests
         var numbers = policy == "authorize"
             ? @"\(\) =>\s*AuthorizationRequestCeiling\.For\(LoginAllowance\(\), AuthorizationRequestLifetime\(\)\)\.Options\(\)\)"
             : @"\(\) => new FixedWindowRateLimiterOptions";
+        // OI-326 B3, round 3: "authorize" counts apart what the browser request barrier lets through
+        // apart (a navigation from another site, a framed silent sign-in: rows 475 and 476).
+        var prefix = policy == "authorize"
+            ? @"BrowserRequestBarrier\.PartitionPrefix\(\$""v\{settingsVersion\(\)\}:"", httpContext\)"
+            : @"\$""v\{settingsVersion\(\)\}:""";
         body.Should().MatchRegex(
-            $@"^options\.AddPolicy\(""{Regex.Escape(policy)}"", httpContext =>\s*{allowanceFirst}Caller\(httpContext\)\.FixedWindow\(\$""v\{{settingsVersion\(\)\}}:"", wide, ""{Regex.Escape(policy)}"", {numbers}",
+            $@"^options\.AddPolicy\(""{Regex.Escape(policy)}"", httpContext =>\s*{allowanceFirst}Caller\(httpContext\)\.FixedWindow\({prefix}, wide, ""{Regex.Escape(policy)}"", {numbers}",
             "the subject decides person or network, and the scope keeps each policy's /48 buckets its own");
     }
 
@@ -152,7 +157,9 @@ public sealed class RateLimitSubjectGuardTests
     public void TheSelfClassifyingPartitions_CountTheParsedNetwork_WithItsSlash48()
     {
         var tokenClass = ReadSource("Auth_API", "Common", "RateLimiting", "TokenRequestClass.cs");
-        tokenClass.Should().Contain("RateLimitSubject.Address(clientAddress).FixedWindow($\"v{settingsVersion}:\", wide, scope,");
+        tokenClass.Should().MatchRegex(
+            @"RateLimitSubject\.Address\(clientAddress\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{settingsVersion\}:"", apart\), wide, scope,",
+            "a token request counted on its address counts in the partition the barrier counts it apart in, if any (OI-326 B3, round 3)");
 
         var applicationRead = ReadSource("Auth_API", "Common", "Middleware", "ApplicationReadClassificationMiddleware.cs");
         applicationRead.Should().Contain("RateLimitSubject.Address(RateLimitAddress.Parse(ClientIpResolver.Resolve(context)))");
@@ -252,16 +259,23 @@ public sealed class RateLimitSubjectGuardTests
 
         var policies = Regex.Matches(program, @"options\.AddPolicy\(""(?<name>[^""]+)""").Select(match => match.Groups["name"].Value).ToList();
         policies.Should().HaveCountGreaterThan(0);
+        var buckets = Buckets(global).Count;
         foreach (var policy in policies)
         {
-            Buckets(PolicyBody(program, policy)).Should().NotBeEmpty().And.OnlyContain(bucket => bucket.Scope == policy,
+            var own = Buckets(PolicyBody(program, policy));
+            own.Should().NotBeEmpty().And.OnlyContain(bucket => bucket.Scope == policy,
                 "the {0} policy's /48 buckets are its own", policy);
+            own.Should().OnlyContain(bucket => bucket.Apart,
+                "every bucket of the {0} policy counts apart what the browser request barrier lets through apart (OI-326 B3, round 3)", policy);
+            buckets += own.Count;
         }
 
         Buckets(PolicyBody(program, "auth")).Should().Equal([("auth", true)],
-            "one bucket, which counts the framed silent sign-in apart (OI-326 B3)");
+            "one bucket, which counts what the barrier lets through apart in its own partition (OI-326 B3)");
 
         Buckets(PolicyBody(program, "token")).Should().HaveCount(2, "the plain and the assertion-bearing buckets, each layered");
+        Regex.Matches(limiter, @"\.FixedWindow\(").Count.Should().Be(buckets,
+            "every bucket the limiter builds is one this guard reads, so none escapes it");
     }
 
     #endregion

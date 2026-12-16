@@ -1453,6 +1453,11 @@ builder.Services.AddRateLimiter(options =>
     // Which budget a request counts in is decided before this runs, by
     // TokenClientClassificationMiddleware; revocation and every request without a
     // verified assertion count per address, exactly as before.
+    //
+    // GET end-session from another site, as a navigation or in a frame, counts per address in the
+    // partition the browser request barrier counts it apart in (OI-326 B3, rows 475 and 478), which
+    // TokenRequestClass.Of reads: a page that keeps sending browsers there never spends the
+    // network's own refreshes.
     options.AddPolicy("token", httpContext =>
         TokenRequestClass.Of(httpContext).Partition(
             settingsVersion(),
@@ -1568,9 +1573,12 @@ builder.Services.AddRateLimiter(options =>
     // lifetime, and its permits are the login policy's for each of its windows in it
     // (AuthorizationRequestCeiling): 20 a minute for an hour is 1,200 an hour. No number of its
     // own. Per network, with its /48 at fifty times (Q5), until R1 (PR E) counts a completed
-    // request on the person who completed it.
+    // request on the person who completed it. A navigation from another site, and another site's
+    // frame asking prompt=none, count in the partition the browser request barrier counts them
+    // apart in (OI-326 B3, rows 475 and 476): a page that keeps sending browsers here fills that
+    // partition, never the network's own.
     options.AddPolicy("authorize", httpContext =>
-        Caller(httpContext).FixedWindow($"v{settingsVersion()}:", wide, "authorize", () =>
+        Caller(httpContext).FixedWindow(BrowserRequestBarrier.PartitionPrefix($"v{settingsVersion()}:", httpContext), wide, "authorize", () =>
             AuthorizationRequestCeiling.For(LoginAllowance(), AuthorizationRequestLifetime()).Options()));
 
     // The Google sign-in's code exchange (S02 PR D: POST auth/external/google/code), which

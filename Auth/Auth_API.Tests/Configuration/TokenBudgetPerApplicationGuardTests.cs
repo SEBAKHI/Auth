@@ -122,9 +122,9 @@ public class TokenBudgetPerApplicationGuardTests
         // high ceiling while every string check still passed.
         // OI-326: per client network (ClientId), with the /48 layer, under the same two pairs.
         body.Should().MatchRegex(
-            @"if \(!ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*\$""v\{SettingsVersion\(context\)\}:"",\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenWindowSeconds\),");
+            @"if \(!ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{SettingsVersion\(context\)\}:"", context\),\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenWindowSeconds\),");
         body.Should().MatchRegex(
-            @"\}\s*return RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*\$""v\{SettingsVersion\(context\)\}:assertion:"",\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenAssertionPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenAssertionWindowSeconds\),",
+            @"\}\s*return RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{SettingsVersion\(context\)\}:assertion:"", context\),\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenAssertionPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenAssertionWindowSeconds\),",
             "per address, and stamped with the settings version, like every other bucket at the edge");
     }
 
