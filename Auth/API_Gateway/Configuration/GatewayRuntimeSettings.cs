@@ -1,3 +1,6 @@
+// Explicit, not only implicit: Auth_API.Tests compiles this file too (OI-326 PR C), without the web SDK's usings.
+using Microsoft.Extensions.Configuration;
+
 namespace API_Gateway.Configuration;
 
 /// <summary>
@@ -8,12 +11,17 @@ namespace API_Gateway.Configuration;
 /// <c>-1</c> means "never fetched" — the values are this process's own file
 /// layer.
 /// </param>
+/// <param name="PlatformTokens">
+/// How the API verifies a platform access token (OI-326 PR C); null while this process holds no key,
+/// and then every bucket counts the network.
+/// </param>
 public sealed record GatewayRuntimeSettings(
     int Version,
     IReadOnlyList<string> CorsAllowedOrigins,
     bool CorsAllowCredentials,
     bool HealthChecksExposeErrorDetails,
-    GatewayRateLimits RateLimits);
+    GatewayRateLimits RateLimits,
+    GatewayPlatformTokens? PlatformTokens);
 
 /// <summary>
 /// The limiter numbers this process runs on.
@@ -86,7 +94,10 @@ public sealed class GatewayRuntimeSettingsProvider
             // Seeded from THIS process's "RateLimiting" section — the API knows
             // the same values under "GatewayRateLimiting", named apart there
             // only so they cannot be confused with the API's own limits.
-            RateLimits: ReadRateLimits(configuration));
+            RateLimits: ReadRateLimits(configuration),
+            // No file layer: the keys come from the API alone, and until they do every bucket counts
+            // the network (OI-326 PR C).
+            PlatformTokens: null);
     }
 
     /// <summary>The values every consumer reads, at the moment it reads them.</summary>

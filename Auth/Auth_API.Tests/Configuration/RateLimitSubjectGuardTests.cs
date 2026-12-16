@@ -245,17 +245,29 @@ public sealed class RateLimitSubjectGuardTests
         limiter.Should().NotContain("RemoteIpAddress}", "an address as written would be a key of its own");
     }
 
-    /// <summary>T-A6: every bucket at the edge, the global one included, counts the network and its /48.</summary>
+    /// <summary>
+    /// T-A6, and since OI-326 PR C T-G3: every bucket at the edge counts under its own scope, with the
+    /// barrier's partition. The global bucket, auth, api and admin count the caller (a verified person
+    /// on their own partition, else the network and its /48); the others count the network and its /48.
+    /// Only auth and api leave a request without a person to the global bucket (Q4), auth except
+    /// authorize until PR E.
+    /// </summary>
     [Fact]
-    public void EveryGatewayBucket_CountsTheNetwork_AndItsSlash48_UnderItsOwnScope()
+    public void EveryGatewayBucket_CountsItsSubject_UnderItsOwnScope()
     {
         var limiter = GatewayLimiterSection();
         limiter.Should().NotContain("RateLimitPartition.GetFixedWindowLimiter(");
 
         var program = GatewayProgram();
         var global = program[program.IndexOf("var globalLimiter = ", StringComparison.Ordinal)..program.IndexOf("options.GlobalLimiter = globalLimiter;", StringComparison.Ordinal)];
-        Buckets(global).Should().Equal([("global", true)],
-            "one bucket, which counts apart what the browser request barrier lets through apart (OI-326 B3)");
+        Buckets(global).Should().Equal([("global", true, true)],
+            "one bucket, which counts the caller (Q1) and counts apart what the browser request barrier lets through apart (OI-326 B3)");
+        var countCallers = new[] { "auth", "api", "admin" };
+        var leaveToGlobal = new Dictionary<string, string>
+        {
+            ["auth"] = @"if \(caller\.LeavesAuthToTheGlobalBucket\(context\.Request\)\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""auth""\);\s*\}",
+            ["api"] = @"if \(caller\.LeftToTheGlobalBucket\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""api""\);\s*\}",
+        };
 
         var policies = Regex.Matches(program, @"options\.AddPolicy\(""(?<name>[^""]+)""").Select(match => match.Groups["name"].Value).ToList();
         policies.Should().HaveCountGreaterThan(0);
@@ -267,10 +279,23 @@ public sealed class RateLimitSubjectGuardTests
                 "the {0} policy's /48 buckets are its own", policy);
             own.Should().OnlyContain(bucket => bucket.Apart,
                 "every bucket of the {0} policy counts apart what the browser request barrier lets through apart (OI-326 B3, round 3)", policy);
+            own.Should().OnlyContain(bucket => bucket.CountsCaller == countCallers.Contains(policy),
+                "the {0} policy counts {1} (OI-326 PR C)", policy, countCallers.Contains(policy) ? "the caller" : "the network");
+            var body = PolicyBody(program, policy);
+            if (leaveToGlobal.TryGetValue(policy, out var branch))
+            {
+                body.Should().Contain("var caller = GatewayCaller.Of(context);").And.MatchRegex(branch,
+                    "{0} leaves a request without a person to the global bucket (Q4)", policy);
+            }
+            else
+            {
+                body.Should().NotContain("GetNoLimiter", "only auth and api leave a request to the global bucket (Q4)");
+            }
+
             buckets += own.Count;
         }
 
-        Buckets(PolicyBody(program, "auth")).Should().Equal([("auth", true)],
+        Buckets(PolicyBody(program, "auth")).Should().Equal([("auth", true, true)],
             "one bucket, which counts what the barrier lets through apart in its own partition (OI-326 B3)");
 
         Buckets(PolicyBody(program, "token")).Should().HaveCount(2, "the plain and the assertion-bearing buckets, each layered");
@@ -344,13 +369,14 @@ public sealed class RateLimitSubjectGuardTests
     #region Helpers
 
     /// <summary>
-    /// Every bucket built in <paramref name="body"/>: its scope, and whether its prefix carries the
+    /// Every bucket built in <paramref name="body"/>: its scope; whether its prefix carries the
     /// barrier's partition for a request counted apart (<c>BrowserRequestBarrier.PartitionPrefix</c>,
-    /// OI-326 B3), the same network and /48 in a partition of their own.
+    /// OI-326 B3), the same subject in a partition of its own; and whether it counts the caller the
+    /// gateway marked (OI-326 PR C: a verified person, else the network) rather than the network alone.
     /// </summary>
-    private static List<(string Scope, bool Apart)> Buckets(string body) =>
-        Regex.Matches(body, @"RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*(?<apart>BrowserRequestBarrier\.PartitionPrefix\()?\$""v\{SettingsVersion\(context\)\}:(assertion:)?""(?(apart), context\)),\s*wide,\s*""(?<scope>[^""]+)"",")
-            .Select(match => (match.Groups["scope"].Value, match.Groups["apart"].Success))
+    private static List<(string Scope, bool Apart, bool CountsCaller)> Buckets(string body) =>
+        Regex.Matches(body, @"(?:RateLimitSubject\.Address|(?<caller>GatewayCaller\.Of\(context\)\.Subject|caller\.Subject))\(ClientId\(context\)\)\.FixedWindow\(\s*(?<apart>BrowserRequestBarrier\.PartitionPrefix\()?\$""v\{SettingsVersion\(context\)\}:(assertion:)?""(?(apart), context\)),\s*wide,\s*""(?<scope>[^""]+)"",")
+            .Select(match => (match.Groups["scope"].Value, match.Groups["apart"].Success, match.Groups["caller"].Success))
             .ToList();
 
     /// <summary>One policy's registration: from its AddPolicy to the next, or to the rejection handler.</summary>

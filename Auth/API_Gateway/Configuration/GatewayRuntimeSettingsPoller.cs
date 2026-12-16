@@ -1,5 +1,9 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+// Explicit, not only implicit: Auth_API.Tests compiles this file too (OI-326 PR C), without the web SDK's usings.
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace API_Gateway.Configuration;
 
@@ -79,7 +83,8 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
         }
     }
 
-    private async Task PollOnceAsync(CancellationToken cancellationToken)
+    /// <summary>One pull: internal so a test can run one without the loop's interval.</summary>
+    internal async Task PollOnceAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -121,12 +126,27 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
                     DescribeUnusable(payload.RateLimits));
             }
 
+            // How the API verifies a platform token (OI-326 PR C): an unusable section keeps what this
+            // process holds; an absent one (an older API) or an empty key set leaves it none, and every
+            // bucket then counts the network.
+            var platformTokens = GatewayPlatformTokens.Apply(payload.PlatformTokens, current.PlatformTokens, out var platformRejection);
+            if (platformRejection is not null)
+            {
+                _logger.LogWarning(
+                    "Fetched platform token keys were rejected and the current ones kept: {Reason}.", platformRejection);
+            }
+            else if (!ReferenceEquals(platformTokens, current.PlatformTokens))
+            {
+                LogPlatformTokens(platformTokens);
+            }
+
             var settings = new GatewayRuntimeSettings(
                 Version: payload.Version,
                 CorsAllowedOrigins: payload.CorsAllowedOrigins ?? current.CorsAllowedOrigins,
                 CorsAllowCredentials: payload.CorsAllowCredentials,
                 HealthChecksExposeErrorDetails: payload.HealthChecksExposeErrorDetails,
-                RateLimits: limitsUsable ? payload.RateLimits! : current.RateLimits);
+                RateLimits: limitsUsable ? payload.RateLimits! : current.RateLimits,
+                PlatformTokens: platformTokens);
 
             if (settings.Version != current.Version)
             {
@@ -161,6 +181,22 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
                     "Could not read system settings from the Auth API; continuing on the last known values.");
             }
         }
+    }
+
+    /// <summary>Says which keys a verified person is now counted by, or that there are none (OI-326 PR C).</summary>
+    private void LogPlatformTokens(GatewayPlatformTokens? platformTokens)
+    {
+        if (platformTokens is null)
+        {
+            _logger.LogInformation(
+                "The Auth API accepts no platform key now; every bucket counts the client's network.");
+            return;
+        }
+
+        _logger.LogInformation(
+            "Applied {KeyCount} platform token keys from the Auth API ({KeyIds}); a verified person is counted on their own buckets.",
+            platformTokens.Keys.Count,
+            string.Join(", ", platformTokens.Keys.Select(key => key.KeyId)));
     }
 
     /// <summary>
@@ -225,5 +261,6 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
         IReadOnlyList<string>? CorsAllowedOrigins,
         bool CorsAllowCredentials,
         bool HealthChecksExposeErrorDetails,
-        GatewayRateLimits? RateLimits);
+        GatewayRateLimits? RateLimits,
+        GatewayPlatformTokensPayload? PlatformTokens);
 }

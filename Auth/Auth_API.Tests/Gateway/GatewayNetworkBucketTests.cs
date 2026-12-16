@@ -13,7 +13,9 @@ namespace Auth_API.Tests.Gateway;
 
 /// <summary>
 /// T-A6 (OI-326, OI-149), as a client meets the edge: a global bucket and a route's policy built
-/// the way the gateway's Program.cs builds them, on the socket's address. An IPv6 client counts on
+/// the way the gateway's Program.cs builds them for a request that counts on its network: one with
+/// no verified person, or any request while the gateway holds no key (OI-326 PR C; a person's
+/// partitions are GatewayCallerBucketsTests'), on the socket's address. An IPv6 client counts on
 /// its /64 and its /48, an IPv4 client on its address, and a refusal by either layer is the same
 /// 429 with its wait. This project holds no reference to the gateway process; its Program.cs is
 /// pinned by <see cref="Configuration.RateLimitSubjectGuardTests"/>.

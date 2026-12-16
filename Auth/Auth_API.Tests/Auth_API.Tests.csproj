@@ -36,6 +36,17 @@
     <ProjectReference Include="..\Auth_Setup\Auth_Setup.csproj" />
   </ItemGroup>
 
+  <!-- OI-326 PR C: the gateway's caller decision, its verification profile and its settings pull, compiled
+       here from the gateway's own files (linked, not copied) and tested against tokens the API's real signer
+       mints. Linked rather than a reference to the gateway's executable project, whose appsettings.json would
+       land in this output beside the API's, the winner depending on file times. -->
+  <ItemGroup>
+    <Compile Include="..\API_Gateway\RateLimiting\GatewayCaller.cs" Link="Gateway\Linked\GatewayCaller.cs" />
+    <Compile Include="..\API_Gateway\Configuration\GatewayPlatformTokens.cs" Link="Gateway\Linked\GatewayPlatformTokens.cs" />
+    <Compile Include="..\API_Gateway\Configuration\GatewayRuntimeSettings.cs" Link="Gateway\Linked\GatewayRuntimeSettings.cs" />
+    <Compile Include="..\API_Gateway\Configuration\GatewayRuntimeSettingsPoller.cs" Link="Gateway\Linked\GatewayRuntimeSettingsPoller.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="FluentAssertions" />

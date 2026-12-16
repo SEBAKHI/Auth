@@ -174,10 +174,15 @@ public class TokenEndpointThrottleGuardTests
     }
 
     [Theory]
-    [InlineData("token-route", "/api/v{version:int}/auth/token")]
-    [InlineData("revoke-route", "/api/v{version:int}/auth/revoke")]
-    [InlineData("end-session-server-route", "/api/v{version:int}/auth/end-session/server")]
-    public void TheGateway_CarvesEachPathOutOfTheAuthCatchAll_OntoTheTokenPolicy(string routeName, string path)
+    [InlineData("token-route", "/api/v{version:int}/auth/token", null)]
+    [InlineData("revoke-route", "/api/v{version:int}/auth/revoke", null)]
+    [InlineData("end-session-server-route", "/api/v{version:int}/auth/end-session/server", null)]
+    // OI-326 PR C: the three the API counts on its token policy since B2, which the gateway carried on
+    // auth-route until now. GET end-session only: POST end-session, on the same path, stays on auth-route.
+    [InlineData("refresh-route", "/api/v{version:int}/auth/refresh", null)]
+    [InlineData("end-session-route", "/api/v{version:int}/auth/end-session", "GET")]
+    [InlineData("logout-cookie-route", "/api/v{version:int}/auth/logout/cookie", null)]
+    public void TheGateway_CarvesEachPathOutOfTheAuthCatchAll_OntoTheTokenPolicy(string routeName, string path, string? method)
     {
         var routes = GatewayRoutes();
 
@@ -187,6 +192,7 @@ public class TokenEndpointThrottleGuardTests
         route.Cluster.Should().Be("auth-cluster");
         route.Policy.Should().Be(PolicyName);
         route.Order.Should().Be(-1);
+        route.Methods.Should().Equal(method is null ? [] : [method], "{0} carries {1}", routeName, method ?? "every method");
         routes.Where(r => r.Path == path).Should().ContainSingle();
 
         var catchAll = routes.Single(r => r.Path == CatchAllPath);
@@ -197,11 +203,11 @@ public class TokenEndpointThrottleGuardTests
     }
 
     /// <summary>
-    /// Carving the token routes changes which route serves exactly their paths, and no other
-    /// (S1 of the task; S2 of OI-183). Every route the API's controllers expose under /auth/ is
-    /// resolved against the gateway's routes twice — with the carved routes and without them —
-    /// and the winners compared. GET end-session, beside the server-side sign-out, stays on
-    /// auth-route.
+    /// Carving the token routes changes which route serves exactly their endpoints, and no other
+    /// (S1 of the task; S2 of OI-183; OI-326 PR C). Every endpoint the API's controllers expose under
+    /// /auth/ is resolved, by its method and path, against the gateway's routes twice — with the
+    /// carved routes and without them — and the winners compared. POST end-session, beside the GET
+    /// that moves, stays on auth-route.
     /// </summary>
     /// <remarks>
     /// The resolution mirrors ASP.NET Core endpoint selection as YARP uses it: the lowest
@@ -209,29 +215,32 @@ public class TokenEndpointThrottleGuardTests
     /// catch-all prefix over a shorter one).
     /// </remarks>
     [Fact]
-    public void CarvingTheTokenRoutes_MovesOnlyTokenRevokeAndTheServerSideSignOut()
+    public void CarvingTheTokenRoutes_MovesOnlyTheTokenPolicysEndpoints()
     {
+        var carved = new[] { "token-route", "revoke-route", "end-session-server-route", "refresh-route", "end-session-route", "logout-cookie-route" };
         var withTokenRoutes = GatewayRoutes();
-        var before = withTokenRoutes
-            .Where(r => r.Name is not ("token-route" or "revoke-route" or "end-session-server-route"))
-            .ToList();
-        before.Count.Should().Be(withTokenRoutes.Count - 3);
+        var before = withTokenRoutes.Where(r => !carved.Contains(r.Name)).ToList();
+        before.Count.Should().Be(withTokenRoutes.Count - carved.Length);
 
-        var paths = AuthApiPathsUnderAuth();
-        paths.Should().HaveCountGreaterThan(30, "AuthController and TwoFactorController expose dozens of /auth/ routes");
-        paths.Should().Contain(["/api/v1/auth/token", "/api/v1/auth/revoke", "/api/v1/auth/login",
-            "/api/v1/auth/end-session", "/api/v1/auth/end-session/server"]);
+        var endpoints = AuthApiEndpointsUnderAuth();
+        endpoints.Should().HaveCountGreaterThan(30, "AuthController and TwoFactorController expose dozens of /auth/ routes");
+        endpoints.Should().Contain([("POST", "/api/v1/auth/token"), ("POST", "/api/v1/auth/revoke"), ("POST", "/api/v1/auth/login"),
+            ("GET", "/api/v1/auth/end-session"), ("POST", "/api/v1/auth/end-session"), ("POST", "/api/v1/auth/end-session/server")]);
 
-        var moved = paths
-            .Select(path => (Path: path, Before: Resolve(before, path)?.Name, After: Resolve(withTokenRoutes, path)?.Name))
+        var moved = endpoints
+            .Select(endpoint => (endpoint.Method, endpoint.Path,
+                Before: Resolve(before, endpoint.Method, endpoint.Path)?.Name, After: Resolve(withTokenRoutes, endpoint.Method, endpoint.Path)?.Name))
             .Where(result => result.Before != result.After)
             .ToList();
 
         moved.Should().BeEquivalentTo(
         [
-            (Path: "/api/v1/auth/token", Before: (string?)"auth-route", After: (string?)"token-route"),
-            (Path: "/api/v1/auth/revoke", Before: (string?)"auth-route", After: (string?)"revoke-route"),
-            (Path: "/api/v1/auth/end-session/server", Before: (string?)"auth-route", After: (string?)"end-session-server-route"),
+            (Method: "POST", Path: "/api/v1/auth/token", Before: (string?)"auth-route", After: (string?)"token-route"),
+            (Method: "POST", Path: "/api/v1/auth/revoke", Before: (string?)"auth-route", After: (string?)"revoke-route"),
+            (Method: "POST", Path: "/api/v1/auth/end-session/server", Before: (string?)"auth-route", After: (string?)"end-session-server-route"),
+            (Method: "POST", Path: "/api/v1/auth/refresh", Before: (string?)"auth-route", After: (string?)"refresh-route"),
+            (Method: "GET", Path: "/api/v1/auth/end-session", Before: (string?)"auth-route", After: (string?)"end-session-route"),
+            (Method: "POST", Path: "/api/v1/auth/logout/cookie", Before: (string?)"auth-route", After: (string?)"logout-cookie-route"),
         ]);
     }
 
@@ -251,10 +260,11 @@ public class TokenEndpointThrottleGuardTests
 
     #region Helpers
 
-    private sealed record GatewayRoute(string Name, string Path, string? Cluster, string? Policy, int Order);
+    private sealed record GatewayRoute(string Name, string Path, string? Cluster, string? Policy, int Order, IReadOnlyList<string> Methods);
 
-    private static GatewayRoute? Resolve(IEnumerable<GatewayRoute> routes, string path) => routes
-        .Where(route => Matches(route.Path, path))
+    private static GatewayRoute? Resolve(IEnumerable<GatewayRoute> routes, string method, string path) => routes
+        .Where(route => Matches(route.Path, path)
+            && (route.Methods.Count == 0 || route.Methods.Contains(method, StringComparer.OrdinalIgnoreCase)))
         .OrderBy(route => route.Order)
         .ThenBy(route => route.Path.Contains("{**", StringComparison.Ordinal) ? 1 : 0)
         .ThenByDescending(route => route.Path.Length)
@@ -270,13 +280,13 @@ public class TokenEndpointThrottleGuardTests
             : path.StartsWith(concrete[..catchAll], StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Every action route the API serves under /api/v1/auth/, parameters filled in.</summary>
-    private static List<string> AuthApiPathsUnderAuth()
+    /// <summary>Every action the API serves under /api/v1/auth/: its method and its path, parameters filled in.</summary>
+    private static List<(string Method, string Path)> AuthApiEndpointsUnderAuth()
     {
         var controllers = typeof(AuthController).Assembly.GetTypes()
             .Where(type => type.IsClass && !type.IsAbstract && typeof(ControllerBase).IsAssignableFrom(type));
 
-        var paths = new List<string>();
+        var endpoints = new List<(string Method, string Path)>();
         foreach (var controller in controllers)
         {
             var name = controller.Name.EndsWith("Controller", StringComparison.Ordinal)
@@ -298,14 +308,14 @@ public class TokenEndpointThrottleGuardTests
 
                         if (path.StartsWith("/api/v1/auth/", StringComparison.OrdinalIgnoreCase))
                         {
-                            paths.Add(path.ToLowerInvariant());
+                            endpoints.AddRange(verb.HttpMethods.Select(httpMethod => (httpMethod, path.ToLowerInvariant())));
                         }
                     }
                 }
             }
         }
 
-        return paths.Distinct().ToList();
+        return endpoints.Distinct().ToList();
     }
 
     private static List<GatewayRoute> GatewayRoutes()
@@ -323,7 +333,10 @@ public class TokenEndpointThrottleGuardTests
                 route.Value.GetProperty("Match").GetProperty("Path").GetString() ?? string.Empty,
                 route.Value.TryGetProperty("ClusterId", out var cluster) ? cluster.GetString() : null,
                 route.Value.TryGetProperty("RateLimiterPolicy", out var policy) ? policy.GetString() : null,
-                route.Value.TryGetProperty("Order", out var order) ? order.GetInt32() : 0))
+                route.Value.TryGetProperty("Order", out var order) ? order.GetInt32() : 0,
+                route.Value.GetProperty("Match").TryGetProperty("Methods", out var methods)
+                    ? methods.EnumerateArray().Select(m => m.GetString()!).ToList()
+                    : []))
             .ToList();
 
         routes.Should().NotBeEmpty("the gateway must define ReverseProxy routes");
