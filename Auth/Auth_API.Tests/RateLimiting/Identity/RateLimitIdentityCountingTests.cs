@@ -16,6 +16,7 @@ using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
 using Auth_API.Tests.Authentication.OidcUserInfo;
 using Auth_API.Tests.Gateway;
+using Auth_API.Tests.Helpers;
 using ErrorOr;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http;
@@ -49,6 +50,7 @@ public sealed class RateLimitIdentityCountingTests : IAsyncLifetime, IDisposable
 
     /// <summary>The gateway's partition prefix: the settings version, 7.</summary>
     private const string Prefix = "v7:";
+
 
     /// <summary>The office's network at the gateway.</summary>
     private static readonly RateLimitAddress OfficeNetwork = RateLimitAddress.Parse("2001:db8:5:1::10");
@@ -156,6 +158,66 @@ public sealed class RateLimitIdentityCountingTests : IAsyncLifetime, IDisposable
         RateLimitSubject.Person(alice.ToString()).WideKey(Prefix).Should().BeNull("a person's partition has no /48 layer");
     }
 
+    /// <summary>
+    /// Review of #231 (R2-8): on the five, a valid platform bearer names no one at the gateway, as at the API (I1).
+    /// The request counts where one without a verified identity counts, the account bar as a visitor's.
+    /// </summary>
+    [Theory]
+    [InlineData("GET", AccountBar, "api")]
+    [InlineData("GET", EndSession, "token")]
+    [InlineData("POST", Refresh, "token")]
+    [InlineData("POST", LogoutCookie, "token")]
+    [InlineData("POST", EndSession, "auth")]
+    public async Task AtTheGateway_AValidPlatformBearer_OnEachOfTheFive_CountsNoPerson(string method, string path, string bucket)
+    {
+        var holder = TestHelpers.CreateUser();
+        var bearer = _tokens.ForPlatform(holder);
+        GatewayCaller.Of(await _gateway.MarkedAsync("GET", "/api/v1/Auth/me", token: bearer)).Person
+            .Should().Be(holder.Id.ToString(), "the bearer is valid: elsewhere it names its person");
+
+        var withBearer = await _gateway.MarkedAsync(method, path, token: bearer);
+        var without = await _gateway.MarkedAsync(method, path);
+
+        GatewayCaller.Of(withBearer).Person.Should().BeNull("{0} {1} reads no bearer", method, path);
+        Bucket("global", withBearer).PartitionKey.Should().Be(Bucket("global", without).PartitionKey).And.NotContain("sub:");
+        Bucket(bucket, withBearer).PartitionKey.Should().Be(Bucket(bucket, without).PartitionKey).And.NotContain("sub:");
+    }
+
+    /// <summary>
+    /// Review of #231 (R2-9): the token bucket takes a person on the identity's endpoints only. On a token route with a
+    /// method the API has no endpoint for (it answers 405), a valid bearer names its person at the gateway, which the
+    /// global bucket counts, and the token bucket still counts the network.
+    /// </summary>
+    [Theory]
+    [InlineData("PUT", "/api/v1/Auth/token")]
+    [InlineData("GET", "/api/v1/Auth/revoke")]
+    public async Task AtTheGateway_TheTokenBucket_TakesABearersPersonNowhere(string method, string path)
+    {
+        var holder = TestHelpers.CreateUser();
+        var context = await _gateway.MarkedAsync(method, path, token: _tokens.ForPlatform(holder));
+
+        GatewayCaller.Of(context).Person.Should().Be(holder.Id.ToString(), "a bearer names its person on a method the API has no endpoint for");
+        Bucket("global", context).PartitionKey.Should().Be($"v7:sub:{holder.Id}");
+        Bucket("token", context).PartitionKey.Should().Be(RateLimitSubject.Address(OfficeNetwork).Key(Prefix), "yet the token bucket counts the network");
+    }
+
+    /// <summary>Review of #231 (R2-8): a valid bearer and another person's identity, on the five, count the identity's person.</summary>
+    [Theory]
+    [InlineData("GET", AccountBar, "api")]
+    [InlineData("GET", EndSession, "token")]
+    [InlineData("POST", Refresh, "token")]
+    [InlineData("POST", LogoutCookie, "token")]
+    [InlineData("POST", EndSession, "auth")]
+    public async Task AtTheGateway_AValidBearerAndAnotherPersonsIdentity_CountTheIdentitysPerson(string method, string path, string bucket)
+    {
+        var bob = Guid.NewGuid();
+        var context = await _gateway.MarkedAsync(method, path, token: _tokens.ForPlatform(TestHelpers.CreateUser()), identity: IdentityOf(bob));
+
+        GatewayCaller.Of(context).Person.Should().Be(bob.ToString());
+        Bucket("global", context).PartitionKey.Should().Be($"v7:sub:{bob}");
+        Bucket(bucket, context).PartitionKey.Should().Be($"v7:sub:{bob}", "{0} {1} counts the identity's person in {2}", method, path, bucket);
+    }
+
     /// <summary>At the gateway, with the API's keys and no verified identity: as PR C left them.</summary>
     [Theory]
     [InlineData("GET", EndSession, "token")]
@@ -240,8 +302,22 @@ public sealed class RateLimitIdentityCountingTests : IAsyncLifetime, IDisposable
 
         global.AttemptAcquire(await _gateway.MarkedAsync("GET", AccountBar)).IsAcquired.Should().BeFalse("the visitors' partition is full: the bar hides");
         global.AttemptAcquire(await _gateway.MarkedAsync("POST", Login)).IsAcquired.Should().BeTrue("and no one's sign-in from that network is refused");
-        global.AttemptAcquire(await _gateway.MarkedAsync("GET", AccountBar, identity: IdentityOf(Guid.NewGuid())))
-            .IsAcquired.Should().BeTrue("a signed-in person's bar counts on their own partition");
+        var signedIn = Guid.NewGuid();
+        var personsBar = await _gateway.MarkedAsync("GET", AccountBar, identity: IdentityOf(signedIn));
+        Bucket("global", personsBar).PartitionKey.Should().Be($"v7:sub:{signedIn}", "a signed-in person's bar counts on their own partition");
+        global.AttemptAcquire(personsBar).IsAcquired.Should().BeTrue("which the full visitors' partition does not touch");
+    }
+
+    /// <summary>Review of #231 (R2-7): the visitors' partition holds the network's numbers, no fewer (row 483: "at the same numbers").</summary>
+    [Fact]
+    public async Task AVisitorsPartition_HoldsTheNetworksNumbers()
+    {
+        var visitor = Bucket("global", await _gateway.MarkedAsync("GET", AccountBar), permits: 5);
+        var network = Bucket("global", await _gateway.MarkedAsync("POST", Login), permits: 5);
+
+        visitor.PartitionKey.Should().StartWith("v7:visitor-account-bar:");
+        network.PartitionKey.Should().Be(RateLimitSubject.Address(OfficeNetwork).Key(Prefix));
+        Holds(visitor).Should().Be(Holds(network)).And.Be(5);
     }
 
     [Fact]
@@ -442,25 +518,24 @@ public sealed class RateLimitIdentityCountingTests : IAsyncLifetime, IDisposable
     /// <summary>An identity of <paramref name="person"/>, as the API signs it with the key the gateway pulled.</summary>
     private string IdentityOf(Guid person) => _tokens.Service.GenerateRateLimitIdentity(person, DateTime.UtcNow.AddHours(10));
 
-    /// <summary>A bucket as Program.cs builds it, at <paramref name="permits"/> a minute; the token policy's plain bucket.</summary>
-    private RateLimitPartition<string> Bucket(string scope, HttpContext context, int permits = 100)
+    /// <summary>
+    /// A bucket as the gateway builds it (<see cref="GatewayBuckets"/>), for a client on the office's network, with
+    /// every limit at <paramref name="permits"/> a minute and settings version 7.
+    /// </summary>
+    private RateLimitPartition<string> Bucket(string scope, HttpContext context, int permits = 100) =>
+        GatewayBuckets.Of(scope, context, OfficeNetwork, _wide, permits);
+
+    /// <summary>How many requests a fresh window of <paramref name="partition"/> lets through.</summary>
+    private static int Holds(RateLimitPartition<string> partition)
     {
-        var caller = GatewayCaller.Of(context);
-        if (scope == "auth" && caller.LeavesAuthToTheGlobalBucket(context.Request))
+        using var limiter = partition.Factory(partition.PartitionKey);
+        var held = 0;
+        while (held < 1000 && limiter.AttemptAcquire().IsAcquired)
         {
-            return RateLimitPartition.GetNoLimiter("auth");
+            held++;
         }
 
-        if (scope == "api" && caller.LeftToTheGlobalBucket)
-        {
-            return RateLimitPartition.GetNoLimiter("api");
-        }
-
-        return caller.Subject(OfficeNetwork).FixedWindow(
-            BrowserRequestBarrier.PartitionPrefix(Prefix, context),
-            _wide,
-            scope,
-            () => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+        return held;
     }
 
     /// <summary>The gateway's barrier as its Program.cs wires it, over a CORS policy that allows the console.</summary>

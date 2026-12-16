@@ -14,18 +14,27 @@ namespace Auth_API.Common;
 /// The handlers that know the live session mint the identity (<see cref="RateLimitIdentityGrant"/>): a
 /// sign-in, a refresh that confirmed its session, the account bar. The session filter
 /// (<see cref="FirstParty.FirstPartySessionResultFilter"/>) and the account bar write it; it is cleared
-/// wherever the session's cookie is (<see cref="IdpSessionCookie.Delete"/>). Each host reads it with
-/// <see cref="RateLimitIdentity.CookieOf"/>.
+/// wherever the session's cookie is (<see cref="IdpSessionCookie.Delete"/>), and by the account bar when it
+/// names someone other than the session's person. Each host reads it with <see cref="RateLimitIdentity.CookieOf"/>.
 /// </remarks>
 public static class RateLimitIdentityCookie
 {
     /// <summary>Sets the cookie to the identity <paramref name="grant"/> carries.</summary>
-    public static void Apply(HttpResponse response, RateLimitIdentityGrant grant)
+    /// <param name="response">The response that carries the cookie.</param>
+    /// <param name="grant">The identity, and the session's end when the cookie outlives the browser.</param>
+    /// <param name="clock">The time the cookie's Max-Age is counted from.</param>
+    public static void Apply(HttpResponse response, RateLimitIdentityGrant grant, TimeProvider clock)
     {
-        response.Cookies.Append(RateLimitIdentity.CookieName, grant.Identity, IdpSessionCookie.BuildOptions(MaxAge(grant.CookieExpiresAt)));
+        response.Cookies.Append(
+            RateLimitIdentity.CookieName,
+            grant.Identity,
+            IdpSessionCookie.BuildOptions(MaxAge(grant.CookieExpiresAt, clock.GetUtcNow().UtcDateTime)));
     }
 
-    /// <summary>Expires the cookie; only <see cref="IdpSessionCookie.Delete"/> calls it.</summary>
+    /// <summary>
+    /// Expires the cookie: <see cref="IdpSessionCookie.Delete"/> with the session's, and the account bar when the
+    /// identity names someone other than the session's person.
+    /// </summary>
     internal static void Delete(HttpResponse response, IdentityProviderSettings settings)
     {
         response.Cookies.Delete(RateLimitIdentity.CookieName, IdpSessionCookie.BuildOptions(settings.IdpSessionLifetime));
@@ -37,14 +46,14 @@ public static class RateLimitIdentityCookie
     /// The end is a UTC time, of UTC or unspecified kind (as the database gives it): the difference of ticks
     /// does not read the kind.
     /// </summary>
-    private static TimeSpan? MaxAge(DateTime? sessionEnds)
+    private static TimeSpan? MaxAge(DateTime? sessionEnds, DateTime nowUtc)
     {
         if (sessionEnds is not { } end)
         {
             return null;
         }
 
-        var left = end - DateTime.UtcNow;
+        var left = end - nowUtc;
         return left > TimeSpan.Zero ? TimeSpan.FromSeconds(Math.Ceiling(left.TotalSeconds)) : TimeSpan.Zero;
     }
 }

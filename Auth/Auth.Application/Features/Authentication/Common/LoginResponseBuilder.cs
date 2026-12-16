@@ -444,7 +444,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             IdpSessionId = minted?.Id,
             // The rate-limit identity of the session just minted, written beside its cookie (OI-326 PR D).
             RateLimitIdentity = minted is { } mintedSession
-                ? RateLimitIdentityGrant.For(_jwtTokenService, user.Id, mintedSession.ExpiresAt, persistentInForce)
+                ? RateLimitIdentityGrant.For(_jwtTokenService, _logger, user.Id, mintedSession.ExpiresAt, persistentInForce)
                 : null,
             // Only a session actually minted can make the cookies outlive the
             // browser; a failed minting is a browser session.

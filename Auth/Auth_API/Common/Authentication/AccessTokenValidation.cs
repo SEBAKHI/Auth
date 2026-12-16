@@ -3,6 +3,7 @@ using Auth.Application.Configuration;
 using Auth.Application.Validators.Rules;
 using Auth.Domain.Constants;
 using Auth.Infrastructure.Authentication;
+using Auth.Shared.Authentication;
 using Auth.Shared.RateLimiting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -42,33 +43,28 @@ public static class AccessTokenValidation
     public static readonly IReadOnlyList<string> MachineAccessTokenTypes = ["at+jwt"];
 
     /// <summary>
-    /// The <c>typ</c> header values an application access token may carry. Today every access
-    /// token is minted with <c>JWT</c>; the two RFC 9068 values are accepted ahead of the change
-    /// that starts minting them.
+    /// The <c>typ</c> header values an access token may carry (<see cref="AccessTokenTypes.Accepted"/>), the
+    /// platform's and an application's. Today every access token is minted with <c>JWT</c>; the two RFC 9068
+    /// values are accepted ahead of the change that starts minting them.
     /// </summary>
-    public static readonly IReadOnlyList<string> AppAccessTokenTypes = ["JWT", "at+jwt", "application/at+jwt"];
+    public static readonly IReadOnlyList<string> AppAccessTokenTypes = AccessTokenTypes.Accepted;
 
     private static readonly Regex CodeShape = new(
         SharedValidationRules.CodePattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     /// <summary>
     /// The platform scheme (the default): tokens issued to the console and the accounts app, whose
-    /// audience is <c>Jwt:Audience</c>.
+    /// audience is <c>Jwt:Audience</c>, and whose type is one of <see cref="AppAccessTokenTypes"/>.
     /// </summary>
+    /// <remarks>
+    /// The type is what keeps every other token the platform signs off this scheme, whatever audience an
+    /// administrator saves for it: the rate-limit identity (OI-326 PR D) and the logout token carry their own.
+    /// </remarks>
     public static TokenValidationParameters Platform(JwtSettings settings, ISigningKeyMaterial signingKeys)
     {
-        // This scheme checks no typ, so a platform audience equal to the rate-limit identity's would let
-        // the identity cookie through as a credential (OI-326 PR D). Refused when the schemes are built,
-        // with a trailing slash too: the library matches an audience ignoring one.
-        if (string.Equals(settings.Audience?.TrimEnd('/'), RateLimitIdentity.Audience, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                $"Jwt:Audience must not be '{RateLimitIdentity.Audience}', the rate-limit identity's audience: " +
-                "a platform token with it would be indistinguishable from the identity cookie.");
-        }
-
         var parameters = Common(settings, signingKeys);
         parameters.ValidAudience = settings.Audience;
+        parameters.ValidTypes = AppAccessTokenTypes;
         return parameters;
     }
 

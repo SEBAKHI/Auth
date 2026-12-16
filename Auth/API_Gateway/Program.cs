@@ -253,130 +253,22 @@ builder.Services.AddRateLimiter(options =>
     // can name which allowance refused a request: two limiters can refuse — this
     // one and the route's own policy — and OnRejected is told neither.
     var globalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-    {
-        // A token request carrying a client assertion has its own per-address ceiling
-        // on the token policy (OI-178): a server renewing every one of its people's
-        // tokens from one address would otherwise meet this bucket first, and its
-        // people would be signed out at a thousand a minute whatever the token limits say.
-        if (ClientAssertionPresenceMiddleware.IsMarked(context))
-        {
-            return RateLimitPartition.GetNoLimiter("token-assertion");
-        }
-
-        var limits = Limits(context);
-
-        // A request every site may make a browser send, which the barrier lets through (OI-326 B3):
-        // uploaded images and fonts, a navigation from another site to an endpoint people are sent
-        // to from there, and a silent sign-in or a sign-out that another site frames. Counted in a
-        // partition of its own at the same numbers, so a page that floods one of them fills that
-        // partition, never the network's bucket.
-        //
-        // A verified person counts on their own partition, at the network's numbers and with no
-        // network cap above them (OI-326 PR C, Q1): an office behind one address no longer shares one
-        // bucket among everyone in it. On the five endpoints of the rate-limit identity, the person its
-        // verified cookie names, and a visitor's account bar in a partition of its own (OI-326 PR D).
-        // Everything else counts the network, as before.
-        return GatewayCaller.Of(context).Subject(ClientId(context)).FixedWindow(
-            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
-            wide,
-            "global",
-            () => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = limits.GlobalPermitLimit,
-                Window = TimeSpan.FromSeconds(limits.GlobalWindowSeconds),
-                QueueLimit = limits.GlobalQueueLimit,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-            });
-    });
+        GatewayPartitions.Global(context, Limits(context), SettingsVersion(context), ClientId(context), wide));
 
     options.GlobalLimiter = globalLimiter;
 
     // Per-endpoint rate limits
     //
-    // auth (OI-326 PR C): a verified person counts on their own partition. Anything else is left to
-    // the global bucket (Q4): the API bounds its sign-in, token and sign-up endpoints itself, and its
-    // failure allowance stays the guessing rate per network. Except authorize and authorize/resume,
-    // which keep this bucket on the network until PR E (deviation row 473). Without the API's keys,
-    // everything counts the network, as before.
+    // The buckets that may count a person (auth, token, api and admin, with the global one above) are
+    // built in GatewayPartitions, whose builders the tests run as they are (review of #231, R2-7).
     options.AddPolicy("auth", context =>
-    {
-        var limits = Limits(context);
-        var caller = GatewayCaller.Of(context);
+        GatewayPartitions.Auth(context, Limits(context), SettingsVersion(context), ClientId(context), wide));
 
-        if (caller.LeavesAuthToTheGlobalBucket(context.Request))
-        {
-            return RateLimitPartition.GetNoLimiter("auth");
-        }
-
-        // A request the barrier lets through apart is counted apart here and in every route policy
-        // below, as in the global bucket (OI-326 B3).
-        return caller.Subject(ClientId(context)).FixedWindow(
-            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
-            wide,
-            "auth",
-            () => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = limits.AuthPermitLimit,
-                Window = TimeSpan.FromSeconds(limits.AuthWindowSeconds),
-                QueueLimit = 0
-            });
-    });
-
-    // The token budget's six endpoints, each on a route of its own: POST /auth/token and
-    // POST /auth/revoke (token-route, revoke-route, OI-171), POST /auth/end-session/server
-    // (end-session-server-route, OI-183), and since OI-326 PR C POST /auth/refresh, GET
-    // /auth/end-session and POST /auth/logout/cookie (refresh-route, end-session-route,
-    // logout-cookie-route), which the API has counted on its token policy since B2. The
-    // outer half of the token budget; the Auth API
-    // holds the inner half under the same name. A server-side application
-    // renews all of its users' tokens from one address, and nothing at these
-    // endpoints can be guessed, so they do not share the sign-in bucket
-    // above. Still per client address. Whichever of the two limits is lower is
-    // the one a client meets, so they move together.
-    //
-    // A request that carries a client assertion counts apart, in a per-address
-    // bucket of its own (OI-178): ClientAssertionPresenceMiddleware marked it
-    // before this runs. This process cannot verify a signature, so the bucket is
-    // per address like this one, and sized for a server renewing for thousands of
-    // people; the API verifies, and counts each verified request on its
-    // application's budget. Everything else on these routes keeps the bucket below.
-    //
-    // That bucket counts the caller (OI-326 PR D, row 483): on GET /auth/end-session, POST
-    // /auth/refresh and POST /auth/logout/cookie, a verified rate-limit identity cookie counts its
-    // person, at the network's numbers, with no /48 layer, in the barrier's partition when there is one,
-    // as the API's token policy counts it. The six endpoints are all ones the API counts on the network
-    // for a bearer token, so a request to them that names no identity counts the network, as before. A
-    // bearer token names a person here only on a method or path the API has no endpoint for (it answers
-    // 404 or 405), as on every route since PR C.
+    // The token budget's six endpoints, each on a route of its own (GatewayPartitions.Token): the outer
+    // half of the token budget; the Auth API holds the inner half under the same name, so the two limits
+    // move together. A request carrying a client assertion counts in a per-address bucket of its own (OI-178).
     options.AddPolicy("token", context =>
-    {
-        var limits = Limits(context);
-
-        if (!ClientAssertionPresenceMiddleware.IsMarked(context))
-        {
-            return GatewayCaller.Of(context).Subject(ClientId(context)).FixedWindow(
-                BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
-                wide,
-                "token",
-                () => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = limits.TokenPermitLimit,
-                    Window = TimeSpan.FromSeconds(limits.TokenWindowSeconds),
-                    QueueLimit = 0
-                });
-        }
-
-        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:assertion:", context),
-            wide,
-            "token",
-            () => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = limits.TokenAssertionPermitLimit,
-                Window = TimeSpan.FromSeconds(limits.TokenAssertionWindowSeconds),
-                QueueLimit = 0
-            });
-    });
+        GatewayPartitions.Token(context, Limits(context), SettingsVersion(context), ClientId(context), wide));
 
     // POST /auth/registration/start only, via registration-start-route: the one
     // request of a sign-up that sends mail. The outer half of the registration
@@ -423,29 +315,10 @@ builder.Services.AddRateLimiter(options =>
             });
     });
 
-    // api (OI-326 PR C): a verified person counts on their own partition; anything else is left to the
-    // global bucket (Q4), as with auth. Without the API's keys, the network, as before.
+    // api (OI-326 PR C): a verified person on their own partition; anything else left to the global
+    // bucket (Q4), as with auth (GatewayPartitions.Api).
     options.AddPolicy("api", context =>
-    {
-        var limits = Limits(context);
-        var caller = GatewayCaller.Of(context);
-
-        if (caller.LeftToTheGlobalBucket)
-        {
-            return RateLimitPartition.GetNoLimiter("api");
-        }
-
-        return caller.Subject(ClientId(context)).FixedWindow(
-            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
-            wide,
-            "api",
-            () => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = limits.ApiPermitLimit,
-                Window = TimeSpan.FromSeconds(limits.ApiWindowSeconds),
-                QueueLimit = 10
-            });
-    });
+        GatewayPartitions.Api(context, Limits(context), SettingsVersion(context), ClientId(context), wide));
 
     // The application directory (OI-194), via app-route: an application's server reading its
     // users' organizations with their own access tokens, from one address for all of them.
@@ -493,23 +366,10 @@ builder.Services.AddRateLimiter(options =>
             });
     });
 
-    // admin (OI-326 PR C): a verified person counts on their own partition; anything else on the
-    // network, as before (Q4 names only auth and api).
+    // admin (OI-326 PR C): a verified person on their own partition; anything else on the network, as
+    // before (GatewayPartitions.Admin).
     options.AddPolicy("admin", context =>
-    {
-        var limits = Limits(context);
-
-        return GatewayCaller.Of(context).Subject(ClientId(context)).FixedWindow(
-            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
-            wide,
-            "admin",
-            () => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = limits.AdminPermitLimit,
-                Window = TimeSpan.FromSeconds(limits.AdminWindowSeconds),
-                QueueLimit = 0
-            });
-    });
+        GatewayPartitions.Admin(context, Limits(context), SettingsVersion(context), ClientId(context), wide));
 
     options.OnRejected = (context, _) =>
     {

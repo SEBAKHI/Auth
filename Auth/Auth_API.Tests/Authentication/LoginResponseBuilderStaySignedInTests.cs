@@ -26,6 +26,7 @@ public class LoginResponseBuilderStaySignedInTests
     private readonly Mock<IIdpSessionRepository> _idpSessions = new();
     private readonly Mock<IRefreshTokenRepository> _refreshTokens = new();
     private readonly Mock<IJwtTokenService> _jwt = new();
+    private readonly Mock<ILogger<LoginResponseBuilder>> _logger = new();
     private readonly Mock<IUserSessionRepository> _sessions = new();
     private readonly List<IdpSession> _minted = [];
     private readonly List<RefreshTokenEntity> _tokens = [];
@@ -81,7 +82,7 @@ public class LoginResponseBuilderStaySignedInTests
             new FixedTimeProvider(Now),
             browserSignIn ?? TestHelpers.BrowserSignIn(),
             TestHelpers.ClientAddress(),
-            new Mock<ILogger<LoginResponseBuilder>>().Object);
+            _logger.Object);
     }
 
     [Fact]
@@ -285,6 +286,32 @@ public class LoginResponseBuilderStaySignedInTests
         response.RateLimitIdentity.Should().Be(new RateLimitIdentityGrant("the-identity", persistent ? session.ExpiresAt : null),
             "its cookie lasts what the session's cookie lasts");
         ((ISessionIssuingResponse)response).IssuedRateLimitIdentity.Should().BeSameAs(response.RateLimitIdentity);
+    }
+
+    /// <summary>
+    /// Review of #231 (R2-6): a failure to sign the identity fails no sign-in. Its session is minted and its
+    /// tokens issued by then: they go back without an identity, and a warning says why.
+    /// </summary>
+    [Fact]
+    public async Task ASigningFailure_FailsNoSignIn_TheSessionGoesBackWithoutAnIdentity()
+    {
+        _jwt.Setup(s => s.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()))
+            .Throws(new System.Security.Cryptography.CryptographicException("the key is unavailable"));
+
+        var result = await Builder().BuildAsync(
+            _user, null, null, null, AuthenticationMethods.Password, passwordProven: true, CancellationToken.None);
+
+        result.IsError.Should().BeFalse("the identity only counts requests");
+        result.Value.IdpSessionToken.Should().NotBeNull("the sign-in's session stands");
+        result.Value.RateLimitIdentity.Should().BeNull();
+        _logger.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.Is<System.Security.Cryptography.CryptographicException>(exception => exception != null),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once());
     }
 
     [Theory]

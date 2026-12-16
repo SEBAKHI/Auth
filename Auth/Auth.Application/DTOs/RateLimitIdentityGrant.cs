@@ -1,4 +1,5 @@
 using Auth.Application.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace Auth.Application.DTOs;
 
@@ -15,9 +16,29 @@ namespace Auth.Application.DTOs;
 /// </param>
 public sealed record RateLimitIdentityGrant(string Identity, DateTime? CookieExpiresAt)
 {
-    /// <summary>The identity of <paramref name="person"/>'s live session, which ends at <paramref name="sessionEndsAt"/>.</summary>
-    public static RateLimitIdentityGrant For(IJwtTokenService tokens, Guid person, DateTime sessionEndsAt, bool sessionIsPersistent) =>
-        new(tokens.GenerateRateLimitIdentity(person, sessionEndsAt), sessionIsPersistent ? sessionEndsAt : null);
+    /// <summary>
+    /// The identity of <paramref name="person"/>'s live session, which ends at <paramref name="sessionEndsAt"/>;
+    /// null when signing it failed, logged as a warning.
+    /// </summary>
+    /// <remarks>
+    /// The identity only decides where requests count. So a failure to sign it never fails the sign-in, the
+    /// refresh or the bar read that asked for it: each has already made its changes by then (a refresh has
+    /// rotated its token, and a retry would count as reuse). The browser then counts on its network until
+    /// its next identity, as one without a cookie does.
+    /// </remarks>
+    public static RateLimitIdentityGrant? For(
+        IJwtTokenService tokens, ILogger logger, Guid person, DateTime sessionEndsAt, bool sessionIsPersistent)
+    {
+        try
+        {
+            return new(tokens.GenerateRateLimitIdentity(person, sessionEndsAt), sessionIsPersistent ? sessionEndsAt : null);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to sign the rate-limit identity of user {UserId}", person);
+            return null;
+        }
+    }
 
     /// <summary>
     /// Whether the identity a request presented, already verified, names <paramref name="person"/>. A missing

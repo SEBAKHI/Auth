@@ -181,7 +181,8 @@ public sealed class RateLimitIdentityVerificationTests : IAsyncLifetime, IDispos
 
     /// <summary>
     /// A platform access token in the identity's cookie is no identity, nor is one with the identity's
-    /// type but the platform's audience: the audience is checked as well as the type.
+    /// type but the platform's audience: the audience is checked as well as the type. And the platform
+    /// scheme, which checks the type too since the review of #231 (R2-2), takes only the access token.
     /// </summary>
     [Theory]
     [InlineData("a platform access token")]
@@ -196,33 +197,38 @@ public sealed class RateLimitIdentityVerificationTests : IAsyncLifetime, IDispos
             _ => _tokens.ForApplication(_user, scope: "openid"),
         };
         (await UserInfoTokens.ValidateAsync(token, AccessTokenValidation.Platform(_tokens.Settings, _tokens.SigningKeys))).IsValid
-            .Should().Be(what != "an application's access token", "{0} is signed with the platform's own key", what);
+            .Should().Be(what == "a platform access token", "{0} is signed with the platform's own key, and only an access token has an access token's type and the platform's audience", what);
 
         (await _api.PersonAsync(token)).Should().BeNull("{0} is no identity at the API", what);
         (await GatewayPersonAsync(token)).Should().BeNull("nor at the gateway");
     }
 
     /// <summary>
-    /// The platform scheme checks no type, so a platform audience equal to the identity's would make the
-    /// identity a credential: the schemes refuse to be built with one.
+    /// Review of #231 (R2-2): the platform scheme checks the type at both hosts, so whatever audience an
+    /// administrator saves for it, the identity is no credential. With the identity's own audience, and with a
+    /// trailing slash (which the library ignores), the platform scheme refuses the identity and still accepts
+    /// an access token; and the API still starts.
     /// </summary>
     [Theory]
     [InlineData("urn:authsystem:rate-limit-identity")]
     [InlineData("urn:authsystem:rate-limit-identity/")]
-    public void APlatformAudienceEqualToTheIdentitys_IsRefused_WhenTheSchemesAreBuilt(string audience)
+    public async Task APlatformAudienceEqualToTheIdentitys_StillRefusesTheIdentity_AndAcceptsAnAccessToken_AtBothHosts(string audience)
     {
-        // With a trailing slash too: the library matches an audience ignoring one.
-        var settings = new Auth.Application.Configuration.JwtSettings
-        {
-            Issuer = _tokens.Settings.Issuer,
-            Audience = audience,
-            KeyId = _tokens.Settings.KeyId,
-            PrivateKeyPem = _tokens.Settings.PrivateKeyPem,
-        };
+        using var tokens = new UserInfoTokens(platformAudience: audience);
+        var identity = tokens.Service.GenerateRateLimitIdentity(_user.Id, DateTime.UtcNow.AddHours(10));
+        var accessToken = tokens.ForPlatform(_user);
 
-        var build = () => new ServiceCollection().AddAuthSystemBearerSchemes(settings, _tokens.SigningKeys);
+        var build = () => new ServiceCollection().AddAuthSystemBearerSchemes(tokens.Settings, tokens.SigningKeys);
+        build.Should().NotThrow("a saved audience never keeps the API from starting");
 
-        build.Should().Throw<InvalidOperationException>().WithMessage($"*Jwt:Audience must not be '{RateLimitIdentity.Audience}'*");
+        var platform = AccessTokenValidation.Platform(tokens.Settings, tokens.SigningKeys);
+        (await UserInfoTokens.ValidateAsync(identity, platform)).IsValid.Should().BeFalse("the identity's type is no access token's");
+        (await UserInfoTokens.ValidateAsync(accessToken, platform)).IsValid.Should().BeTrue("an access token for that audience still opens the API");
+
+        var gateway = new GatewayChannel();
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(tokens.Settings, tokens.SigningKeys));
+        (await gateway.CallerAsync("GET", Me, identity)).Person.Should().BeNull("as a bearer, at the gateway, it names no one");
+        (await gateway.CallerAsync("GET", Me, accessToken)).Person.Should().Be(Person, "and the access token names its person");
     }
 
     #endregion

@@ -124,6 +124,14 @@ builder.Services.Configure<RegistrationSettings>(builder.Configuration.GetSectio
 builder.Services.Configure<OrganizationSettings>(builder.Configuration.GetSection(OrganizationSettings.SectionName));
 builder.Services.Configure<IdentityProviderSettings>(builder.Configuration.GetSection(IdentityProviderSettings.SectionName));
 builder.Services.PostConfigure<IdentityProviderSettings>(SettingsArrayNormalizer.Apply);
+// The IdP session cookie never takes the rate-limit identity cookie's name, in any case (OI-326 PR D,
+// review of #231): the two would overwrite each other and no sign-in would last. The console refuses the
+// name at save; this refuses it from a file.
+builder.Services.AddOptions<IdentityProviderSettings>()
+    .Validate(
+        settings => !IdentityProviderSettings.IsRateLimitIdentityCookieName(settings.IdpSessionCookieName),
+        $"IdentityProvider:IdpSessionCookieName must not be '{IdentityProviderSettings.RateLimitIdentityCookieName}' in any case: that is the rate-limit identity cookie's name.")
+    .ValidateOnStart();
 // S20: passkeys. Enabled is read per request, the RP ID once, at start-up (restart required),
 // after the database settings layer joined: both are in the console's Passkeys section too.
 builder.Services.Configure<PasskeySettings>(builder.Configuration.GetSection(PasskeySettings.SectionName));

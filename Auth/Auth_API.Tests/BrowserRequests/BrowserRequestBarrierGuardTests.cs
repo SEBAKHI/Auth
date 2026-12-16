@@ -157,9 +157,18 @@ public sealed class BrowserRequestBarrierGuardTests
         var limiter = CodeOnly(program[program.IndexOf("builder.Services.AddRateLimiter(", StringComparison.Ordinal)..program.IndexOf("options.OnRejected", StringComparison.Ordinal)]);
 
         var prefixes = Regex.Matches(limiter, @"\$""v\{SettingsVersion\(context\)\}:").Count;
-        prefixes.Should().BeGreaterThanOrEqualTo(10, "the global bucket and every route policy's buckets");
         Regex.Matches(limiter, @"BrowserRequestBarrier\.PartitionPrefix\(\$""v\{SettingsVersion\(context\)\}:(assertion:)?"", context\)").Count
             .Should().Be(prefixes, "every per-network bucket takes the barrier's partition (round 3, row 475 (b))");
+
+        // The buckets that may count a person, built by GatewayPartitions (review of #231, R2-7): each takes the
+        // Prefix helper, which takes the barrier's partition, or the assertion bucket's own.
+        var partitions = Gateway.GatewayLimiterSource.Partitions;
+        var shared = Regex.Matches(partitions, @"\.FixedWindow\(").Count;
+        (Regex.Matches(partitions, @"\.FixedWindow\(\s*Prefix\(settingsVersion, context\),").Count
+            + Regex.Matches(partitions, @"\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{settingsVersion\}:assertion:"", context\),").Count)
+            .Should().Be(shared, "every bucket of the shared builders takes the barrier's partition");
+        partitions.Should().Contain(Gateway.GatewayLimiterSource.PrefixHelper);
+        (prefixes + shared).Should().BeGreaterThanOrEqualTo(10, "the global bucket and every route policy's buckets");
 
         CodeOnly(program).Should().Contain("BrowserRequestBarrier.CountedApart(context.HttpContext) is { } apart ? \":\" + apart : \"\"",
             "a refusal in a partition apart is named so, never as the network's");

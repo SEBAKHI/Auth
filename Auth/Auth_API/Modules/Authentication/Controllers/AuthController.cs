@@ -575,7 +575,10 @@ public class AuthController : ApiController
             // the cookie is still read (the rollback path) but earns no grace: a
             // non-browser client can forge a listed Origin and the cookie header.
             ReplayGraceEligible: credential.Channel == RefreshCredentialChannel.Cookie
-                && _idpSettings.SpaRefreshCookieEnabled);
+                && _idpSettings.SpaRefreshCookieEnabled,
+            // This answer writes the browser's cookies, so a refresh that confirmed its session
+            // gives back its rate-limit identity (OI-326 PR D).
+            IssuesRateLimitIdentity: true);
 
         var result = await _sender.Send(command, cancellationToken);
 
@@ -785,7 +788,8 @@ public class AuthController : ApiController
                 // client_id is optional on this grant. When sent, it must name the
                 // application the token was issued to, and it is what earns that
                 // application's token the replay grace (RFC 6749 §6). A server-side
-                // application's bound token needs its client assertion (OI-171).
+                // application's bound token needs its client assertion (OI-171). No
+                // rate-limit identity is asked for: no cookie is written here (OI-326 PR D).
                 var command = new RefreshTokenCommand(
                     request.RefreshToken ?? string.Empty,
                     GetClientIpAddress(),
@@ -1081,10 +1085,10 @@ public class AuthController : ApiController
     /// view of a linked application reads it, which is page traffic, not sign-in traffic.
     /// <para>
     /// One of the two places that give back the rate-limit identity (OI-326 PR D), with the refresh
-    /// that confirms its session: with a live session, a browser whose identity is missing, does not
-    /// verify (expired among them), or names another person gets one for the session's person, which
-    /// the query mints. A person signed in before the identity existed has it from their first bar or
-    /// renewal.
+    /// that confirms its session: with a live session, a browser whose identity is missing or does not
+    /// verify (expired among them) gets one for the session's person, which the query mints. One whose
+    /// identity names another person has it expired, and nothing signed in its place (review of #231).
+    /// A person signed in before the identity existed has it from their first bar or renewal.
     /// </para>
     /// </remarks>
     [HttpGet("account-bar")]
@@ -1094,7 +1098,7 @@ public class AuthController : ApiController
     [ProducesResponseType(typeof(AccountBarDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> GetAccountBar(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetAccountBar([FromServices] TimeProvider clock, CancellationToken cancellationToken)
     {
         var query = new GetAccountBarQuery(
             IdpSessionCookie.Read(Request, _idpSettings),
@@ -1112,7 +1116,11 @@ public class AuthController : ApiController
 
                 if (response.RateLimitIdentity is { } identity)
                 {
-                    RateLimitIdentityCookie.Apply(Response, identity);
+                    RateLimitIdentityCookie.Apply(Response, identity, clock);
+                }
+                else if (response.ExpiresRateLimitIdentity)
+                {
+                    RateLimitIdentityCookie.Delete(Response, _idpSettings);
                 }
 
                 return NoStore(Ok(response.Account));

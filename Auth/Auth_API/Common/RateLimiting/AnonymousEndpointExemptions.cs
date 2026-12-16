@@ -18,7 +18,8 @@ namespace Auth_API.Common.RateLimiting;
 /// What may be exempt: a read that writes no row, sends no mail and checks no secret, which only
 /// the gateway's general bucket bounds (Q4), and an endpoint the gateway does not pass at all.
 /// Q4 names one read that does check a secret: the account bar reads the sign-on cookie, whose 256
-/// bits cannot be guessed, and writes nothing. An
+/// bits cannot be guessed, and writes no row; since OI-326 PR D it sets the rate-limit identity cookie
+/// and may sign an identity, which the gateway's partitions bound. An
 /// endpoint that writes a row, sends mail or checks a secret takes a policy, however cheap it
 /// looks: before the gateway counts a signed-in person instead of the network (PR C), the API must
 /// bound every such endpoint behind it on its own (I2).
@@ -35,10 +36,12 @@ public static class AnonymousEndpointExemptions
     /// <summary>Each exempt endpoint, by its name, with why it needs no policy of its own.</summary>
     public static IReadOnlyDictionary<string, string> Reasons { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        // The account bar: Q4 names the visitor's bar. It reads the sign-on cookie and writes
-        // nothing; the cookie holds 256 bits, so nothing about it can be guessed.
+        // The account bar: Q4 names the visitor's bar. It reads the sign-on cookie, whose 256 bits cannot
+        // be guessed, and writes no row. Since OI-326 PR D it sets the rate-limit identity cookie, and may sign
+        // an identity for a read whose identity is missing or expired, one RSA signature: the gateway's
+        // partitions bound how many, its visitor partition for a read with no verified identity.
         [Action<AuthController>(nameof(AuthController.GetAccountBar))] =
-            "reads the sign-on cookie and writes nothing; a 256-bit cookie cannot be guessed (Q4)",
+            "reads the sign-on cookie, whose 256 bits cannot be guessed, and writes no row; it sets auth_rl and may sign an identity per read, bounded by the gateway's partitions (Q4, OI-326 PR D)",
 
         // Reads anyone may make while no one is signed in: no secret, no write (Q4).
         [Action<PlatformController>(nameof(PlatformController.GetBranding))] = "the platform's public branding: a read (Q4)",

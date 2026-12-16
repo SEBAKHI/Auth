@@ -477,10 +477,11 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             RefreshExpiresIn = refreshExpiresIn,
             Scope = scope,
             UserId = user.Id,
-            // On every refresh that confirmed its session: the identity then never lapses between
-            // two renewals, since it ends no later than the access token minted with it.
-            RateLimitIdentity = confirmedIdpSession is { } live && live.UserId == user.Id
-                ? RateLimitIdentityGrant.For(_jwtTokenService, user.Id, live.ExpiresAt, live.IsPersistent)
+            // On every refresh that asked for it (the first-party endpoint) and confirmed its session: the
+            // identity then never lapses between two renewals, since it ends no later than the access token
+            // minted with it.
+            RateLimitIdentity = request.IssuesRateLimitIdentity && confirmedIdpSession is { } live && live.UserId == user.Id
+                ? RateLimitIdentityGrant.For(_jwtTokenService, _logger, user.Id, live.ExpiresAt, live.IsPersistent)
                 : null
         };
     }

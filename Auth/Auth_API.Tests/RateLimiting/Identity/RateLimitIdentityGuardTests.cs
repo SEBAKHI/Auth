@@ -107,6 +107,9 @@ public sealed class RateLimitIdentityGuardTests(RateLimitPolicyCoverageTests.Bui
     [InlineData("POST", "/api/v1/Auth/end-session/server")]
     [InlineData("GET", "/api/v1/Auth/organization-setup")]
     [InlineData("POST", "/api/v1/Auth/delegation-consent")]
+    // Review of #231 (R2-5): a listed path with a final newline is not that path.
+    [InlineData("POST", "/api/v1/Auth/refresh\n")]
+    [InlineData("GET", "/api/v1/Auth/account-bar/\n")]
     public void TheList_DoesNotReach(string method, string path)
     {
         RateLimitIdentity.IsReadOn(Request(method, path)).Should().BeFalse("{0} {1} does not read the identity", method, path);
@@ -121,7 +124,9 @@ public sealed class RateLimitIdentityGuardTests(RateLimitPolicyCoverageTests.Bui
     {
         var sources = ProductionSources();
 
-        Files(sources, "\"auth_rl\"").Should().Equal(["RateLimitIdentity.cs"], "the name is a constant, spelled once");
+        Files(sources, "\"auth_rl\"").Should().BeEquivalentTo(["RateLimitIdentity.cs", "IdentityProviderSettings.cs"],
+            "the name is a constant, spelled once, and copied once for the settings layer, which does not reference Auth.Shared and " +
+            "reads no cookie: RateLimitIdentityCookieNameRuleTests holds the two equal (review of #231, R2-4)");
         Files(sources, "Cookies.TryGetValue(CookieName").Should().Equal(["RateLimitIdentity.cs"], "one read of the cookie");
         Files(sources, "RateLimitIdentity.CookieName").Should().Equal(["RateLimitIdentityCookie.cs"], "and its writer, which names it beside");
         Files(sources, "Cookies[RateLimitIdentity").Should().BeEmpty();

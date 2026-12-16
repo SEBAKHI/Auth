@@ -160,6 +160,7 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     // The signer the session filter mints the rate-limit identity with, and the verifier
                     // BearerSchemeRegistration builds from the same key and issuer (OI-326 PR D).
                     services.AddSingleton<IJwtTokenService>(Signer);
+                    services.AddSingleton(TimeProvider.System);
                     services.AddSingleton(new RateLimitIdentityVerifier(AccessTokenValidation.IdentityCookie(SignerSettings, Signer.SigningKeys)));
                     services.AddScoped<IFirstPartyOriginResolver>(provider =>
                         FirstPartyOriginResolver.From(provider.GetRequiredService<IOptionsSnapshot<IdentityProviderSettings>>()));

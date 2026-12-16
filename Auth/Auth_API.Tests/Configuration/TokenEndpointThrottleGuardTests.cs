@@ -167,13 +167,16 @@ public class TokenEndpointThrottleGuardTests
     [Fact]
     public void TheGatewayPolicy_ReadsItsOwnPair_AndIsStampedWithTheSettingsVersion()
     {
-        var body = PolicyBody(ReadSource("API_Gateway", "Program.cs"), PolicyName);
+        // Built by GatewayPartitions.Token from the request's own settings version and network (review of #231, R2-7).
+        PolicyBody(ReadSource("API_Gateway", "Program.cs"), PolicyName).Should().MatchRegex(
+            Gateway.GatewayLimiterSource.Wiring($"options.AddPolicy(\"{PolicyName}\", context =>", "Token"));
+        var body = Gateway.GatewayLimiterSource.Builder("Token");
 
         body.Should().Contain("limits.TokenPermitLimit");
         body.Should().Contain("limits.TokenWindowSeconds");
         body.Should().NotContain("limits.Auth", "the token budget must not read the sign-in pair");
-        body.Should().Contain("SettingsVersion(context)");
-        body.Should().Contain("ClientId(context)");
+        body.Should().Contain("Prefix(settingsVersion, context)");
+        Gateway.GatewayLimiterSource.Partitions.Should().Contain(Gateway.GatewayLimiterSource.PrefixHelper, "stamped with the settings version");
     }
 
     [Theory]

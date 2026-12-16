@@ -160,7 +160,9 @@ public static class NetworkCountedEndpoints
 
                 return $"(?<{group}>[^/]+)";
             });
-            _path = new Regex("^" + pattern + "/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            // \z, not $: $ also matches before a final newline, so a path ending in one would match too
+            // (review of #231, R2-5).
+            _path = new Regex("^" + pattern + "/?\\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             _guids = [.. guids];
         }
 

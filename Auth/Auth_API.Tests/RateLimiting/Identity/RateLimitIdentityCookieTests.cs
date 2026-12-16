@@ -61,24 +61,27 @@ public sealed class RateLimitIdentityCookieTests
     public async Task EachSignInExit_WritesTheIdentity_BesideTheSignOnCookie_WithItsAttributesAndLifetime(string path, string body, bool persistent)
     {
         await using var host = await StartAsync([ConsoleApp, AccountsApp], cookieEnabled: true);
-        SignsIn(host, SignIn(persistent: persistent));
+        var signIn = SignIn(persistent: persistent);
+        SignsIn(host, signIn);
 
+        var before = DateTime.UtcNow;
         var response = await host.PostAsync(path, body, origin: AccountsApp);
+        var after = DateTime.UtcNow;
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, path);
         var signOn = Header(response, "auth_idp");
         var identity = Header(response, RateLimitIdentity.CookieName);
         signOn.Should().NotBeNull(path);
         identity.Should().NotBeNull("{0} writes the identity beside the sign-on cookie", path);
-        // Its Max-Age counts down to the session's end from when it is written, so a slow request may
-        // write it a second short of the sign-on cookie's; every other attribute is the same.
+        // Its Max-Age counts down to the session's end from when it is written, so it may be a second short of
+        // the sign-on cookie's; every other attribute is the same.
         Attributes(identity!).Where(NotMaxAge).Should().Equal(Attributes(signOn!).Where(NotMaxAge), "the identity has the sign-on cookie's attributes");
         Attributes(identity!).Should().Contain(["httponly", "secure", "samesite=lax", "path=/"])
             .And.NotContain(attribute => attribute.StartsWith("domain=", StringComparison.Ordinal), "host-only, never a parent-domain cookie");
         if (persistent)
         {
             MaxAge(signOn!).Should().Be(604800, "the sign-on cookie of a session that outlives the browser: its seven days");
-            MaxAge(identity!).Should().BeInRange(604800 - 5, 604800, "and the identity's: until the same session's end");
+            MaxAgeShouldBeUntil(identity!, signIn.RateLimitIdentity!.CookieExpiresAt, before, after, "and the identity's: until the same session's end");
         }
         else
         {
@@ -104,7 +107,9 @@ public sealed class RateLimitIdentityCookieTests
                 RateLimitIdentity = new RateLimitIdentityGrant(Signer.GenerateRateLimitIdentity(person, ends), persistent ? ends : null)
             }));
 
+        var before = DateTime.UtcNow;
         var response = await host.PostAsync("/api/v1/auth/refresh", """{"refreshToken":"a-refresh-token"}""", origin: ConsoleApp);
+        var after = DateTime.UtcNow;
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var identity = Header(response, RateLimitIdentity.CookieName);
@@ -112,7 +117,7 @@ public sealed class RateLimitIdentityCookieTests
         Header(response, "auth_idp").Should().BeNull("a refresh writes no sign-on cookie");
         (await PersonOf(host, Value(identity!))).Should().Be(person.ToString());
         Attributes(identity!).Should().Contain(["httponly", "secure", "samesite=lax", "path=/"]);
-        MaxAgeShouldBeUntil(identity!, persistent ? 5 * 3600 : null, "the cookie lasts until the session's end, as the session's cookie does");
+        MaxAgeShouldBeUntil(identity!, persistent ? ends : null, before, after, "the cookie lasts until the session's end, as the session's cookie does");
         (await response.Content.ReadAsStringAsync()).Should().NotContain(Value(identity!), "never in the body");
     }
 
@@ -247,7 +252,9 @@ public sealed class RateLimitIdentityCookieTests
         var ends = DateTime.UtcNow.AddHours(3);
         Bar(host, new RateLimitIdentityGrant(Signer.GenerateRateLimitIdentity(person, ends), persistent ? ends : null));
 
+        var before = DateTime.UtcNow;
         var response = await BarAsync(host, identity: null);
+        var after = DateTime.UtcNow;
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Headers.CacheControl!.NoStore.Should().BeTrue("the answer that carries the cookie is never stored");
@@ -255,7 +262,7 @@ public sealed class RateLimitIdentityCookieTests
         identity.Should().NotBeNull();
         Attributes(identity!).Should().Contain(["httponly", "secure", "samesite=lax", "path=/"])
             .And.NotContain(attribute => attribute.StartsWith("domain=", StringComparison.Ordinal));
-        MaxAgeShouldBeUntil(identity!, persistent ? 3 * 3600 : null, "until the session's end, as the session's cookie");
+        MaxAgeShouldBeUntil(identity!, persistent ? ends : null, before, after, "until the session's end, as the session's cookie");
         (await PersonOf(host, Value(identity!))).Should().Be(person.ToString());
         (await response.Content.ReadAsStringAsync()).Should().NotContain(Value(identity!), "never in the body");
     }
@@ -272,6 +279,30 @@ public sealed class RateLimitIdentityCookieTests
         SetCookies(response).Should().BeEmpty("the browser's identity already names the session's person");
     }
 
+    /// <summary>
+    /// Review of #231 (R2-3): when the query says the presented identity names someone else, the bar expires it, with
+    /// the attributes it was written with, writes no identity in its place, and leaves the sign-on cookie alone.
+    /// </summary>
+    [Fact]
+    public async Task TheAccountBar_ExpiresTheIdentity_WhenItsQuerySaysItNamesSomeoneElse()
+    {
+        await using var host = await StartBarAsync();
+        host.Sender.Setup(s => s.Send(It.IsAny<GetAccountBarQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<AccountBarResult>)new AccountBarResult(
+                false, new AccountBarDto { Name = "A", Email = "a@example.com" }, ExpiresRateLimitIdentity: true));
+
+        var response = await BarAsync(host, Signer.GenerateRateLimitIdentity(Guid.NewGuid(), MintedIdpSessionEnds));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "the bar is drawn for the session's person");
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        var expired = Header(response, RateLimitIdentity.CookieName);
+        expired.Should().NotBeNull("the bar expires the identity");
+        expired!.ToLowerInvariant().Should().StartWith($"{RateLimitIdentity.CookieName}=;").And.Contain("expires=thu, 01 jan 1970");
+        Attributes(expired).Should().Contain(["httponly", "secure", "samesite=lax", "path=/"])
+            .And.NotContain(attribute => attribute.StartsWith("domain=", StringComparison.Ordinal));
+        Header(response, "auth_idp").Should().BeNull("the session's own cookie stays");
+    }
+
     [Fact]
     public async Task TheAccountBar_WritesNoIdentity_WithoutALiveSession()
     {
@@ -283,6 +314,34 @@ public sealed class RateLimitIdentityCookieTests
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         SetCookies(response).Should().BeEmpty("no session, no identity");
+    }
+
+    #endregion
+
+    #region T-D1: who asks for one
+
+    /// <summary>
+    /// Review of #231 (R2-1): only the first-party refresh, whose answer writes the browser's cookies, asks for the
+    /// identity; the token endpoint's refresh grant never does, so none is signed there to be dropped.
+    /// </summary>
+    [Fact]
+    public async Task OnlyTheFirstPartyRefresh_AsksForTheIdentity_NeverTheTokenEndpointsRefreshGrant()
+    {
+        await using var host = await StartAsync([ConsoleApp], cookieEnabled: true);
+        var asked = new List<RefreshTokenCommand>();
+        host.Sender.Setup(s => s.Send(It.IsAny<RefreshTokenCommand>(), It.IsAny<CancellationToken>()))
+            .Callback((IRequest<ErrorOr<TokenResponse>> command, CancellationToken _) => asked.Add((RefreshTokenCommand)command))
+            .ReturnsAsync((ErrorOr<TokenResponse>)Tokens());
+
+        await host.PostAsync("/api/v1/auth/refresh", """{"refreshToken":"a-refresh-token"}""", origin: ConsoleApp);
+        await host.Client.PostAsync("/api/v1/auth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = "a-refresh-token",
+        }));
+
+        asked.Select(command => command.IssuesRateLimitIdentity).Should().Equal([true, false],
+            "the refresh endpoint asks; the token endpoint's refresh grant never does");
     }
 
     #endregion
@@ -415,20 +474,24 @@ public sealed class RateLimitIdentityCookieTests
     private static bool NotMaxAge(string attribute) => !attribute.StartsWith("max-age=", StringComparison.Ordinal);
 
     /// <summary>
-    /// The header's Max-Age is the <paramref name="seconds"/> to a session end set just before the request,
-    /// less the few the request took to answer; none for a browser-session cookie.
+    /// The header's Max-Age is the time to <paramref name="ends"/> from the moment the cookie was written, which lies
+    /// between <paramref name="before"/> the request was sent and <paramref name="after"/> its answer came (review of
+    /// #231, R2-12); none for a browser-session cookie.
     /// </summary>
-    private static void MaxAgeShouldBeUntil(string header, int? seconds, string because)
+    private static void MaxAgeShouldBeUntil(string header, DateTime? ends, DateTime before, DateTime after, string because)
     {
-        if (seconds is { } expected)
+        if (ends is { } end)
         {
-            MaxAge(header).Should().BeInRange(expected - 5, expected, because);
+            MaxAge(header).Should().BeInRange(SecondsUntil(end, after), SecondsUntil(end, before), because);
         }
         else
         {
             MaxAge(header).Should().BeNull("a browser-session cookie has none");
         }
     }
+
+    /// <summary>Max-Age as the cookie writer counts it at <paramref name="now"/>: the seconds left, rounded up.</summary>
+    private static int SecondsUntil(DateTime end, DateTime now) => (int)Math.Ceiling((end - now).TotalSeconds);
 
     /// <summary>The header's Max-Age in seconds, or null when it has none.</summary>
     private static int? MaxAge(string header) =>

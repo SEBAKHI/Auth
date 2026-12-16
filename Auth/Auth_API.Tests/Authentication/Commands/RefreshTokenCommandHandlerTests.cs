@@ -2330,9 +2330,14 @@ public class RefreshTokenCommandHandlerTests
     }
 
     // ------------------------------------------------------------------
-    // OI-326 PR D: a refresh that asked whether its token's IdP session lives, and found it
-    // live, gives back that session's rate-limit identity; one that does not ask gives none.
+    // OI-326 PR D: a first-party refresh that asked whether its token's IdP session lives, and
+    // found it live, gives back that session's rate-limit identity; one that does not ask gives
+    // none, and the token endpoint's refresh never asks for one (review of #231, R2-1).
     // ------------------------------------------------------------------
+
+    /// <summary>The first-party refresh endpoint's command, which asks for the identity.</summary>
+    private static RefreshTokenCommand FirstPartyCommand(string refreshToken) =>
+        CreateCommand(refreshToken) with { IssuesRateLimitIdentity = true };
 
     [Theory]
     [InlineData(false)]
@@ -2344,7 +2349,7 @@ public class RefreshTokenCommandHandlerTests
         var session = ArrangeIdpSessionLive(idpSessionId, live: true, userId: user.Id, persistent: persistent)!;
         _jwtTokenServiceMock.Setup(s => s.GenerateRateLimitIdentity(user.Id, session.ExpiresAt)).Returns("the-identity");
 
-        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+        var result = await _handler.Handle(FirstPartyCommand("t0"), CancellationToken.None);
 
         result.IsError.Should().BeFalse();
         result.Value.RateLimitIdentity.Should().Be(new RateLimitIdentityGrant("the-identity", persistent ? session.ExpiresAt : null),
@@ -2356,7 +2361,7 @@ public class RefreshTokenCommandHandlerTests
     {
         ArrangeRefresh("t0", LinkedToken(idpSessionId: null));
 
-        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+        var result = await _handler.Handle(FirstPartyCommand("t0"), CancellationToken.None);
 
         result.IsError.Should().BeFalse();
         result.Value.RateLimitIdentity.Should().BeNull("a refresh that asks about no session confirms none");
@@ -2371,11 +2376,59 @@ public class RefreshTokenCommandHandlerTests
         ArrangeApplicationToken(idpSessionId);
         ArrangeIdpSessionLive(idpSessionId, live: true);
 
-        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+        var result = await _handler.Handle(FirstPartyCommand("t0"), CancellationToken.None);
 
         result.IsError.Should().BeFalse();
         result.Value.RateLimitIdentity.Should().BeNull("off, an application's refresh does not ask about the session");
         _jwtTokenServiceMock.Verify(s => s.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+    }
+
+    /// <summary>
+    /// The token endpoint's refresh grant (review of #231, R2-1): it writes no cookie, so it never asks, and no
+    /// identity is signed to be dropped, whatever its session.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ARefreshThatDoesNotAskForTheIdentity_SignsNone_ThoughItsSessionLives()
+    {
+        var idpSessionId = Guid.NewGuid();
+        var (user, _) = ArrangeRefresh("t0", LinkedToken(idpSessionId));
+        ArrangeIdpSessionLive(idpSessionId, live: true, userId: user.Id);
+
+        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        result.Value.RateLimitIdentity.Should().BeNull();
+        _jwtTokenServiceMock.Verify(s => s.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+    }
+
+    /// <summary>
+    /// Review of #231 (R2-6): a failure to sign the identity fails no refresh. Its token is already rotated, so a
+    /// 500 would make the client's retry count as reuse: the new tokens go back without an identity, and a
+    /// warning says why.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ASigningFailure_FailsNoRefresh_TheTokensGoBackWithoutAnIdentity()
+    {
+        var idpSessionId = Guid.NewGuid();
+        var (user, _) = ArrangeRefresh("t0", LinkedToken(idpSessionId));
+        ArrangeIdpSessionLive(idpSessionId, live: true, userId: user.Id);
+        _jwtTokenServiceMock
+            .Setup(s => s.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()))
+            .Throws(new System.Security.Cryptography.CryptographicException("the key is unavailable"));
+
+        var result = await _handler.Handle(FirstPartyCommand("t0"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse("the identity only counts requests");
+        result.Value.AccessToken.Should().NotBeNullOrEmpty();
+        result.Value.RateLimitIdentity.Should().BeNull();
+        _loggerMock.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.Is<System.Security.Cryptography.CryptographicException>(exception => exception != null),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once());
     }
 
     [Fact]
@@ -2385,7 +2438,7 @@ public class RefreshTokenCommandHandlerTests
         ArrangeRefresh("t0", LinkedToken(idpSessionId));
         ArrangeIdpSessionLive(idpSessionId, live: true, userId: Guid.NewGuid());
 
-        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+        var result = await _handler.Handle(FirstPartyCommand("t0"), CancellationToken.None);
 
         result.IsError.Should().BeFalse();
         result.Value.RateLimitIdentity.Should().BeNull("an identity names the person the tokens were issued to, or no one");

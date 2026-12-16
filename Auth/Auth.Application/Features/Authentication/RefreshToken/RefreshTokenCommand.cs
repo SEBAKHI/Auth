@@ -39,6 +39,12 @@ namespace Auth.Application.Features.Authentication.RefreshToken;
 /// presented token neither rotated nor revoked.
 /// </param>
 /// <param name="ResourceRepeated">Whether the request carried <c>resource</c> more than once.</param>
+/// <param name="IssuesRateLimitIdentity">
+/// True only from the first-party refresh endpoint, whose answer writes the browser's cookies: a refresh that
+/// confirmed its IdP session live then gives back that session's rate-limit identity (OI-326 PR D). The
+/// OAuth token endpoint's refresh grant never asks: no cookie is written there, so an identity would be
+/// signed and dropped.
+/// </param>
 public record RefreshTokenCommand(
     string RefreshToken,
     string? IpAddress,
@@ -48,4 +54,5 @@ public record RefreshTokenCommand(
     string? ClientAssertionType = null,
     string? ClientAssertion = null,
     string? Resource = null,
-    bool ResourceRepeated = false) : IRequest<ErrorOr<TokenResponse>>;
+    bool ResourceRepeated = false,
+    bool IssuesRateLimitIdentity = false) : IRequest<ErrorOr<TokenResponse>>;

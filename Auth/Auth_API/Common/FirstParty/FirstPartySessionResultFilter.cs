@@ -58,7 +58,8 @@ public sealed class FirstPartySessionResultFilter(
     IIdpSessionReader idpSessionReader,
     ICredentialRevocationService credentialRevocation,
     IConfiguration configuration,
-    ILogger<FirstPartySessionResultFilter> logger) : IAsyncResultFilter
+    ILogger<FirstPartySessionResultFilter> logger,
+    TimeProvider clock) : IAsyncResultFilter
 {
     /// <summary>
     /// The refusals after which the presented refresh token can never work again.
@@ -115,7 +116,7 @@ public sealed class FirstPartySessionResultFilter(
         // their own buckets where no bearer token reaches.
         if (issued.IssuedRateLimitIdentity is { } identity)
         {
-            RateLimitIdentityCookie.Apply(httpContext.Response, identity);
+            RateLimitIdentityCookie.Apply(httpContext.Response, identity, clock);
         }
 
         await EndReplacedIdpSessionAsync(httpContext, issued, settings);

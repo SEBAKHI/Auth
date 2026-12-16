@@ -9,6 +9,7 @@ using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ReadModels.Access;
 using Auth_API.Tests.Helpers;
+using Microsoft.Extensions.Logging;
 
 namespace Auth_API.Tests.UserManagement.Queries;
 
@@ -25,6 +26,7 @@ public class GetAccountBarQueryHandlerTests
     private readonly Mock<IApplicationAccessRepository> _accessRepository = new();
     private readonly Mock<IImageUrlComposer> _images = new();
     private readonly Mock<IJwtTokenService> _tokens = new();
+    private readonly Mock<ILogger<GetAccountBarQueryHandler>> _logger = new();
 
     public GetAccountBarQueryHandlerTests()
     {
@@ -42,7 +44,8 @@ public class GetAccountBarQueryHandlerTests
             _images.Object,
             TestHelpers.CreateOptions(new IdentityProviderSettings { FirstPartySpaOrigins = firstPartyOrigins })),
         _images.Object,
-        _tokens.Object);
+        _tokens.Object,
+        _logger.Object);
 
     private static User CreateUser(UserStatus status = UserStatus.Active) => new(
         id: Guid.NewGuid(),
@@ -154,25 +157,76 @@ public class GetAccountBarQueryHandlerTests
     }
 
     // OI-326 PR D: the bar gives a live session's browser its rate-limit identity back when the
-    // one it presented names no one (missing, unverifiable or expired: the API passes null) or
-    // names someone else; the API writes it beside the bar.
+    // one it presented names no one (missing, unverifiable or expired: the API passes null); the
+    // API writes it beside the bar. One that names someone else is expired, and nothing is signed
+    // in its place (review of #231, R2-3).
 
     [Theory]
-    [InlineData(null, false)]
-    [InlineData(null, true)]
-    [InlineData("6f9619ff-8b86-d011-b42d-00c04fc964ff", false)]
-    [InlineData("not-a-person", false)]
-    public async Task ALiveSession_GivesBackItsIdentity_WhenThePresentedOneNamesNoOneOrSomeoneElse(string? presented, bool persistent)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALiveSession_GivesBackItsIdentity_WhenThePresentedOneNamesNoOne(bool persistent)
     {
         var user = CreateUser();
         var session = LiveSessionOf(user, persistent);
         _tokens.Setup(t => t.GenerateRateLimitIdentity(user.Id, session.ExpiresAt)).Returns("the-identity");
 
-        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, presented), CancellationToken.None);
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, RateLimitIdentityPerson: null), CancellationToken.None);
 
         result.Value.SignInRequired.Should().BeFalse();
         result.Value.RateLimitIdentity.Should().Be(new RateLimitIdentityGrant("the-identity", persistent ? session.ExpiresAt : null),
             "the session's person, its cookie lasting as long as the session's");
+        result.Value.ExpiresRateLimitIdentity.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Review of #231 (R2-3): an identity that verified but names someone other than the session's person is
+    /// expired, and nothing is signed in its place: re-signing it on each read would let one holder of many
+    /// accounts force a signature per read. Every legitimate change of person is a sign-in, which writes the
+    /// new identity.
+    /// </summary>
+    [Theory]
+    [InlineData("6f9619ff-8b86-d011-b42d-00c04fc964ff")]
+    [InlineData("not-a-person")]
+    public async Task ALiveSession_ExpiresAnIdentityNamingSomeoneElse_AndSignsNone(string presented)
+    {
+        var user = CreateUser();
+        LiveSessionOf(user, persistent: false);
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, presented), CancellationToken.None);
+
+        result.Value.SignInRequired.Should().BeFalse("the bar is still drawn for the session's person");
+        result.Value.Account.Should().NotBeNull();
+        result.Value.ExpiresRateLimitIdentity.Should().BeTrue();
+        result.Value.RateLimitIdentity.Should().BeNull();
+        _tokens.Verify(t => t.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+    }
+
+    /// <summary>
+    /// Review of #231 (R2-6): a failure to sign the identity fails no read. The bar is drawn without an identity,
+    /// and a warning says why.
+    /// </summary>
+    [Fact]
+    public async Task ASigningFailure_FailsNoRead_TheBarIsDrawnWithoutAnIdentity()
+    {
+        var user = CreateUser();
+        LiveSessionOf(user, persistent: false);
+        _tokens
+            .Setup(t => t.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()))
+            .Throws(new System.Security.Cryptography.CryptographicException("the key is unavailable"));
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, RateLimitIdentityPerson: null), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        result.Value.Account.Should().NotBeNull();
+        result.Value.RateLimitIdentity.Should().BeNull();
+        _logger.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.Is<System.Security.Cryptography.CryptographicException>(exception => exception != null),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once());
     }
 
     [Fact]
@@ -185,6 +239,7 @@ public class GetAccountBarQueryHandlerTests
 
         result.Value.SignInRequired.Should().BeFalse();
         result.Value.RateLimitIdentity.Should().BeNull("the browser already holds it: signing one on every page view would be waste");
+        result.Value.ExpiresRateLimitIdentity.Should().BeFalse();
         _tokens.Verify(t => t.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
     }
 

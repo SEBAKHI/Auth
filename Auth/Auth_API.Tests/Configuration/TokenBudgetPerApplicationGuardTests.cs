@@ -101,12 +101,12 @@ public class TokenBudgetPerApplicationGuardTests
     [Fact]
     public void TheGatewaysGlobalBucket_DoesNotCountAssertionBearingTokenRequests()
     {
-        var program = ReadSource("API_Gateway", "Program.cs");
-        var start = program.IndexOf("PartitionedRateLimiter.Create<HttpContext, string>(context =>", StringComparison.Ordinal);
-        start.Should().BeGreaterThan(0, "the gateway builds its global bucket");
-        var global = program[start..program.IndexOf("options.GlobalLimiter = globalLimiter;", start, StringComparison.Ordinal)];
+        // The global bucket is built by GatewayPartitions.Global, whose builder the tests run (review of #231, R2-7).
+        CodeOnly(ReadSource("API_Gateway", "Program.cs")).Should().MatchRegex(
+            Gateway.GatewayLimiterSource.Wiring("var globalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>", "Global"),
+            "the gateway builds its global bucket with the shared builder");
 
-        CodeOnly(global).Should().MatchRegex(
+        Gateway.GatewayLimiterSource.Builder("Global").Should().MatchRegex(
             @"if \(ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(",
             "a server renewing for thousands of people would otherwise meet the global bucket first");
     }
@@ -114,20 +114,24 @@ public class TokenBudgetPerApplicationGuardTests
     [Fact]
     public void TheGatewaysTokenPolicy_GivesAssertionBearingRequestsTheirOwnPerAddressCeiling()
     {
-        var program = ReadSource("API_Gateway", "Program.cs");
-        var start = program.IndexOf("options.AddPolicy(\"token\"", StringComparison.Ordinal);
-        var body = CodeOnly(program[start..program.IndexOf("options.AddPolicy(", start + 1, StringComparison.Ordinal)]);
+        // The token policy is built by GatewayPartitions.Token, whose builder the tests run (review of #231, R2-7).
+        CodeOnly(ReadSource("API_Gateway", "Program.cs")).Should().MatchRegex(
+            Gateway.GatewayLimiterSource.Wiring("options.AddPolicy(\"token\", context =>", "Token"),
+            "the gateway builds its token policy with the shared builder, from the request's own settings version and network");
+        var body = Gateway.GatewayLimiterSource.Builder("Token");
 
         // Each pair in its own branch: swapped, token traffic without an assertion would get the
         // high ceiling while every string check still passed.
-        // OI-326: per client network (ClientId), with the /48 layer, under the same two pairs. Since
-        // OI-326 PR D the plain pair counts the caller: the person a verified rate-limit identity names on
-        // the three session routes, else the network as before.
+        // OI-326: per client network, with the /48 layer, under the same two pairs. Since OI-326 PR D the
+        // plain pair counts the caller on the rate-limit identity's endpoints only (review of #231, R2-9):
+        // the person a verified identity names on the three session routes, else the network as before.
         body.Should().MatchRegex(
-            @"if \(!ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return GatewayCaller\.Of\(context\)\.Subject\(ClientId\(context\)\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{SettingsVersion\(context\)\}:"", context\),\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenWindowSeconds\),");
-        body.Should().MatchRegex(
-            @"\}\s*return RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{SettingsVersion\(context\)\}:assertion:"", context\),\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenAssertionPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenAssertionWindowSeconds\),",
+            @"if \(ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return RateLimitSubject\.Address\(client\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{settingsVersion\}:assertion:"", context\),\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenAssertionPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenAssertionWindowSeconds\),",
             "per address, and stamped with the settings version, like every other bucket at the edge");
+        body.Should().MatchRegex(
+            @"\}\s*var subject = RateLimitIdentity\.IsReadOn\(context\.Request\)\s*\?\s*GatewayCaller\.Of\(context\)\.Subject\(client\)\s*:\s*RateLimitSubject\.Address\(client\);\s*return subject\.FixedWindow\(\s*Prefix\(settingsVersion, context\),\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenWindowSeconds\),");
+        Gateway.GatewayLimiterSource.Partitions.Should().Contain(Gateway.GatewayLimiterSource.PrefixHelper,
+            "the plain bucket's prefix is the settings version, then the barrier's partition");
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using API_Gateway.Configuration;
 using API_Gateway.RateLimiting;
+using Auth_API.Common.Authentication;
 using Auth_API.Modules.Internal.Controllers;
 using Auth_API.Tests.Authentication.OidcUserInfo;
 using Auth_API.Tests.Infrastructure;
@@ -84,7 +85,8 @@ public sealed class GatewayPersonCountingGuardTests
         gateway.RequireSignedTokens.Should().Be(api.RequireSignedTokens).And.BeTrue();
         gateway.ValidateIssuerSigningKey.Should().Be(api.ValidateIssuerSigningKey);
         gateway.ValidAlgorithms.Should().Equal(api.ValidAlgorithms).And.Equal("RS256");
-        (gateway.ValidTypes ?? []).Should().BeEquivalentTo(api.ValidTypes ?? []).And.BeEmpty("the platform scheme checks no typ");
+        gateway.ValidTypes.Should().Equal(api.ValidTypes).And.Equal(AccessTokenValidation.AppAccessTokenTypes,
+            "both ends take an access token's type and no other, so no other token the platform signs counts as one (review of #231, R2-2)");
         gateway.TryAllIssuerSigningKeys.Should().Be(api.TryAllIssuerSigningKeys);
         (gateway.IssuerSigningKeyResolver is not null).Should().Be(api.IssuerSigningKeyResolver is not null).And.BeTrue();
         new object?[] { gateway.IssuerSigningKey, gateway.AudienceValidator, gateway.LifetimeValidator, gateway.SignatureValidator, gateway.IssuerValidator }
@@ -102,7 +104,8 @@ public sealed class GatewayPersonCountingGuardTests
     {
         var program = CodeOnly(ReadSource("API_Gateway", "Program.cs"));
         var start = program.IndexOf("builder.Services.AddRateLimiter(", StringComparison.Ordinal);
-        var limiter = program[start..program.IndexOf("options.OnRejected", start, StringComparison.Ordinal)];
+        // With the builders Program.cs calls for the buckets that may count a person (review of #231, R2-7).
+        var limiter = program[start..program.IndexOf("options.OnRejected", start, StringComparison.Ordinal)] + "\n" + GatewayLimiterSource.Partitions;
         string[] allowed =
         [
             @"if \(ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""token-assertion""\);\s*\}",

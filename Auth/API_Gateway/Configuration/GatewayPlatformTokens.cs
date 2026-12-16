@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Auth.Shared.Authentication;
 using Auth.Shared.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 
@@ -24,6 +25,7 @@ public sealed class GatewayPlatformTokens
         ClockSkew = clockSkew;
         Keys = keys;
         ValidationParameters = Parameters(issuer, audience, clockSkew, keys);
+        ValidationParameters.ValidTypes = AccessTokenTypes.Accepted;
         IdentityValidationParameters = Parameters(issuer, RateLimitIdentity.Audience, clockSkew, keys);
         IdentityValidationParameters.ValidTypes = [RateLimitIdentity.TokenType];
     }
@@ -42,9 +44,9 @@ public sealed class GatewayPlatformTokens
 
     /// <summary>
     /// The validation parameters of the API's platform scheme (<c>AccessTokenValidation.Platform</c>)
-    /// for these values: RS256 only, issuer, audience and lifetime validated with this skew, a signed
-    /// token with an expiry, and the keys whose kid is the token's, or every key when none is. Built once
-    /// for each set this process fetches, and only read after.
+    /// for these values: RS256 only, issuer, audience and lifetime validated with this skew, an access
+    /// token's type, a signed token with an expiry, and the keys whose kid is the token's, or every key when
+    /// none is. Built once for each set this process fetches, and only read after.
     /// </summary>
     public TokenValidationParameters ValidationParameters { get; }
 
