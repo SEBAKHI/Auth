@@ -1,5 +1,9 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+// Explicit, not only implicit: Auth_API.Tests compiles this file too (OI-326 PR C), without the web SDK's usings.
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace API_Gateway.Configuration;
 
@@ -28,17 +32,32 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
     private readonly string _tokenHeaderName;
     private readonly TimeSpan _interval;
 
+    private readonly TimeProvider _time;
+
     private bool _loggedFailure;
+    private bool _platformTokensLogged;
+    private DateTimeOffset? _platformTokensConfirmedAt;
+
+    /// <summary>
+    /// How long the API lets any relying party reuse its keys (<c>DiscoveryController.JwksCacheControl</c>,
+    /// <c>max-age=300</c>). Held platform keys go at the first pull that does not confirm them once one
+    /// poll interval and this long have passed since the last pull that did (OI-326 row 482): a key the API
+    /// withdraws stops counting a person here too, within two poll intervals and this long. A guard holds
+    /// it to the API's value.
+    /// </summary>
+    internal static readonly TimeSpan ApiKeyReuse = TimeSpan.FromMinutes(5);
 
     public GatewayRuntimeSettingsPoller(
         GatewayRuntimeSettingsProvider provider,
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration,
-        ILogger<GatewayRuntimeSettingsPoller> logger)
+        ILogger<GatewayRuntimeSettingsPoller> logger,
+        TimeProvider time)
     {
         _provider = provider;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
+        _time = time;
 
         var baseUrl = configuration["Services:AuthApi:BaseUrl"]?.TrimEnd('/')
             ?? "http://localhost:5100";
@@ -79,7 +98,8 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
         }
     }
 
-    private async Task PollOnceAsync(CancellationToken cancellationToken)
+    /// <summary>One pull: internal so a test can run one without the loop's interval.</summary>
+    internal async Task PollOnceAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -98,6 +118,7 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
 
             if (payload is null)
             {
+                ForgetKeysPastTheirLifetime();
                 return;
             }
 
@@ -121,12 +142,37 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
                     DescribeUnusable(payload.RateLimits));
             }
 
+            // How the API verifies a platform token (OI-326 PR C): an unusable section keeps what this
+            // process holds; an absent one (an older API) or an empty key set leaves it none, and every
+            // bucket then counts the network.
+            var platformTokens = GatewayPlatformTokens.Apply(payload.PlatformTokens, current.PlatformTokens, out var platformRejection);
+            if (platformRejection is not null)
+            {
+                _logger.LogWarning(
+                    "Fetched platform token keys were rejected and the current ones kept while they last: {Reason}.", platformRejection);
+
+                // A rejected section confirms nothing: the held keys age as after a failed pull.
+                platformTokens = KeysWithinTheirLifetime(platformTokens);
+            }
+            else
+            {
+                _platformTokensConfirmedAt = _time.GetUtcNow();
+                if (!_platformTokensLogged || !ReferenceEquals(platformTokens, current.PlatformTokens))
+                {
+                    // The first pull says it too: the seed holds no keys, and a gateway that starts against
+                    // an older API, or one that accepts no key, would otherwise say nothing.
+                    LogPlatformTokens(platformTokens, sectionSent: payload.PlatformTokens is not null);
+                    _platformTokensLogged = true;
+                }
+            }
+
             var settings = new GatewayRuntimeSettings(
                 Version: payload.Version,
                 CorsAllowedOrigins: payload.CorsAllowedOrigins ?? current.CorsAllowedOrigins,
                 CorsAllowCredentials: payload.CorsAllowCredentials,
                 HealthChecksExposeErrorDetails: payload.HealthChecksExposeErrorDetails,
-                RateLimits: limitsUsable ? payload.RateLimits! : current.RateLimits);
+                RateLimits: limitsUsable ? payload.RateLimits! : current.RateLimits,
+                PlatformTokens: platformTokens);
 
             if (settings.Version != current.Version)
             {
@@ -160,7 +206,74 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
                     ex,
                     "Could not read system settings from the Auth API; continuing on the last known values.");
             }
+
+            ForgetKeysPastTheirLifetime();
         }
+    }
+
+    /// <summary>
+    /// After a pull that brought no settings: the held keys go once they are past their lifetime, and
+    /// everything else this process holds stays (OI-326 row 482).
+    /// </summary>
+    private void ForgetKeysPastTheirLifetime()
+    {
+        var current = _provider.Current;
+        var kept = KeysWithinTheirLifetime(current.PlatformTokens);
+        if (!ReferenceEquals(kept, current.PlatformTokens))
+        {
+            _provider.Update(current with { PlatformTokens = kept });
+        }
+    }
+
+    /// <summary>
+    /// The held keys while no pull has confirmed them for longer than one poll interval and
+    /// <see cref="ApiKeyReuse"/>; past that, none, said once: the keys are then gone, so the next
+    /// unconfirmed pull finds nothing to drop. Every bucket counts the client's network again, as before
+    /// PR C, until a pull brings keys.
+    /// </summary>
+    private GatewayPlatformTokens? KeysWithinTheirLifetime(GatewayPlatformTokens? held)
+    {
+        if (held is null || _platformTokensConfirmedAt is not { } confirmedAt)
+        {
+            return held;
+        }
+
+        var unconfirmedFor = _time.GetUtcNow() - confirmedAt;
+        if (unconfirmedFor <= _interval + ApiKeyReuse)
+        {
+            return held;
+        }
+
+        _logger.LogWarning(
+            "No pull has confirmed the Auth API's platform keys for {UnconfirmedFor}, more than the poll interval and the five minutes the API lets its keys be reused; they are dropped, and every bucket counts the client's network until a pull brings keys again.",
+            unconfirmedFor);
+        return null;
+    }
+
+    /// <summary>
+    /// Says which keys a verified person is now counted by, or that there are none, and why (OI-326 PR C):
+    /// an API older than this gateway sends no section, an API that accepts no key sends an empty one.
+    /// </summary>
+    private void LogPlatformTokens(GatewayPlatformTokens? platformTokens, bool sectionSent)
+    {
+        if (platformTokens is null && !sectionSent)
+        {
+            _logger.LogInformation(
+                "The Auth API sends no platform keys; is it older than this gateway? Every bucket counts the client's network.");
+            return;
+        }
+
+        if (platformTokens is null)
+        {
+            _logger.LogInformation(
+                "The Auth API accepts no platform key now; every bucket counts the client's network.");
+            return;
+        }
+
+        _logger.LogInformation(
+            "Applied {KeyCount} platform token keys from the Auth API ({KeyIds}); a verified person is counted on their own buckets.",
+            platformTokens.Keys.Count,
+            string.Join(", ", platformTokens.Keys.Select(key => key.KeyId)));
     }
 
     /// <summary>
@@ -225,5 +338,6 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
         IReadOnlyList<string>? CorsAllowedOrigins,
         bool CorsAllowCredentials,
         bool HealthChecksExposeErrorDetails,
-        GatewayRateLimits? RateLimits);
+        GatewayRateLimits? RateLimits,
+        GatewayPlatformTokensPayload? PlatformTokens);
 }

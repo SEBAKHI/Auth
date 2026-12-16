@@ -15,6 +15,16 @@
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageReference Include="AspNetCore.HealthChecks.Uris" Version="9.0.0" />
+    <!-- OI-326 PR C: verifies a platform access token as the API's Bearer scheme does, to count its
+         holder on their own buckets. The solution's version (Auth.Application, Auth.Infrastructure). -->
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <!-- Transitive pin for GHSA-jhxf-6qff-p2jg, as in Auth.Application: Microsoft.IdentityModel.Tokens, through
+         Microsoft.IdentityModel.JsonWebTokens, requires only Microsoft.Bcl.Cryptography >= 10.0.2, and this graph
+         is restored and audited on its own (dependency-audit.yml), so without this pin it resolves 10.0.2 and the
+         audited restore fails (NU1903). On net10.0 the package only forwards to the shared framework: a server is
+         fixed by the .NET 10.0.16 runtime, not by this pin. Remove it when Microsoft.IdentityModel.Tokens requires
+         10.0.16 or later. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

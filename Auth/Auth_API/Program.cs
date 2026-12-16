@@ -1424,8 +1424,8 @@ builder.Services.AddRateLimiter(options =>
     // Its six endpoints: POST auth/token, POST auth/revoke, POST
     // auth/end-session/server (OI-183), and since OI-326 B2 POST auth/refresh, GET
     // auth/end-session and POST auth/logout/cookie, which manage a session by a
-    // 256-bit token or the sign-on cookie and create nothing. Until PR C the
-    // gateway carries those last three on its "auth" route, not its "token" ones.
+    // 256-bit token or the sign-on cookie and create nothing. The gateway carries all
+    // six on "token" routes of its own, the last three since OI-326 PR C.
     //
     // Why it exists: one server address carries many people's renewals. A
     // server-side web application (a Backend-for-Frontend) or a fleet of

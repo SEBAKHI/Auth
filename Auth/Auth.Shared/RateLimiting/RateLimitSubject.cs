@@ -200,12 +200,22 @@ public sealed class RateLimitSubject
         var endpoint = context.GetEndpoint();
         return endpoint is not null
             && context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult is { Succeeded: true } verified
-            && RequiresPerson(endpoint, verified.Ticket!.AuthenticationScheme)
-            && endpoint.Metadata.GetMetadata<RateLimitByNetworkAttribute>() is null
+            && CountsPerson(endpoint, verified.Ticket!.AuthenticationScheme)
             && verified.Principal!.FindFirst(SubjectClaim)?.Value is { Length: > 0 } subject
             ? Person(subject)
             : Address(address);
     }
+
+    /// <summary>
+    /// Whether <paramref name="endpoint"/> counts a request on the person <paramref name="verifiedScheme"/>
+    /// verified: it requires a person (<see cref="IAuthorizeData"/>, no <see cref="IAllowAnonymous"/>,
+    /// and every scheme it names is that one), and it is not marked <see cref="RateLimitByNetworkAttribute"/>.
+    /// The one rule <see cref="Caller"/> applies, and the one the gateway's list of endpoints counted on
+    /// the network is held to (OI-326 PR C).
+    /// </summary>
+    public static bool CountsPerson(Endpoint endpoint, string verifiedScheme) =>
+        RequiresPerson(endpoint, verifiedScheme)
+        && endpoint.Metadata.GetMetadata<RateLimitByNetworkAttribute>() is null;
 
     /// <summary>This subject's key under <paramref name="prefix"/>.</summary>
     public string Key(string prefix) => prefix + _key;

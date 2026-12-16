@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using API_Gateway.Configuration;
+using API_Gateway.RateLimiting;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Auth_Localization.Extensions;
 using Auth.Shared.Configuration;
@@ -10,6 +11,7 @@ using Auth.Shared.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Serilog;
 using Yarp.ReverseProxy.Model;
@@ -220,8 +222,8 @@ builder.Services.AddRateLimiter(options =>
     // OI-149): an IPv4 client as it is, also when the socket states it in IPv6
     // form; an IPv6 client as its /64, because one machine holds a whole /64 and
     // could send each request from another of its addresses. Every bucket below
-    // also counts the /48 of an IPv6 client (RateLimitWideLayer). No person yet:
-    // this process does not verify tokens.
+    // also counts the /48 of an IPv6 client (RateLimitWideLayer). A signed-in person counts on
+    // their own buckets instead, where the API counts them (GatewayCaller, OI-326 PR C).
     static RateLimitAddress ClientId(HttpContext context) =>
         RateLimitAddress.From(context.Connection.RemoteIpAddress);
 
@@ -268,7 +270,11 @@ builder.Services.AddRateLimiter(options =>
         // to from there, and a silent sign-in or a sign-out that another site frames. Counted in a
         // partition of its own at the same numbers, so a page that floods one of them fills that
         // partition, never the network's bucket.
-        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+        //
+        // A verified person counts on their own partition, at the network's numbers and with no
+        // network cap above them (OI-326 PR C, Q1): an office behind one address no longer shares one
+        // bucket among everyone in it. Everything else counts the network, as before.
+        return GatewayCaller.Of(context).Subject(ClientId(context)).FixedWindow(
             BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "global",
@@ -284,13 +290,25 @@ builder.Services.AddRateLimiter(options =>
     options.GlobalLimiter = globalLimiter;
 
     // Per-endpoint rate limits
+    //
+    // auth (OI-326 PR C): a verified person counts on their own partition. Anything else is left to
+    // the global bucket (Q4): the API bounds its sign-in, token and sign-up endpoints itself, and its
+    // failure allowance stays the guessing rate per network. Except authorize and authorize/resume,
+    // which keep this bucket on the network until PR E (deviation row 473). Without the API's keys,
+    // everything counts the network, as before.
     options.AddPolicy("auth", context =>
     {
         var limits = Limits(context);
+        var caller = GatewayCaller.Of(context);
+
+        if (caller.LeavesAuthToTheGlobalBucket(context.Request))
+        {
+            return RateLimitPartition.GetNoLimiter("auth");
+        }
 
         // A request the barrier lets through apart is counted apart here and in every route policy
         // below, as in the global bucket (OI-326 B3).
-        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+        return caller.Subject(ClientId(context)).FixedWindow(
             BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "auth",
@@ -302,9 +320,12 @@ builder.Services.AddRateLimiter(options =>
             });
     });
 
-    // POST /auth/token, POST /auth/revoke and POST /auth/end-session/server only,
-    // via token-route, revoke-route (OI-171) and end-session-server-route
-    // (OI-183). The outer half of the token budget; the Auth API
+    // The token budget's six endpoints, each on a route of its own: POST /auth/token and
+    // POST /auth/revoke (token-route, revoke-route, OI-171), POST /auth/end-session/server
+    // (end-session-server-route, OI-183), and since OI-326 PR C POST /auth/refresh, GET
+    // /auth/end-session and POST /auth/logout/cookie (refresh-route, end-session-route,
+    // logout-cookie-route), which the API has counted on its token policy since B2. The
+    // outer half of the token budget; the Auth API
     // holds the inner half under the same name. A server-side application
     // renews all of its users' tokens from one address, and nothing at these
     // endpoints can be guessed, so they do not share the sign-in bucket
@@ -316,8 +337,7 @@ builder.Services.AddRateLimiter(options =>
     // before this runs. This process cannot verify a signature, so the bucket is
     // per address like this one, and sized for a server renewing for thousands of
     // people; the API verifies, and counts each verified request on its
-    // application's budget. Everything else on these two routes keeps the bucket
-    // below.
+    // application's budget. Everything else on these routes keeps the bucket below.
     options.AddPolicy("token", context =>
     {
         var limits = Limits(context);
@@ -393,11 +413,19 @@ builder.Services.AddRateLimiter(options =>
             });
     });
 
+    // api (OI-326 PR C): a verified person counts on their own partition; anything else is left to the
+    // global bucket (Q4), as with auth. Without the API's keys, the network, as before.
     options.AddPolicy("api", context =>
     {
         var limits = Limits(context);
+        var caller = GatewayCaller.Of(context);
 
-        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+        if (caller.LeftToTheGlobalBucket)
+        {
+            return RateLimitPartition.GetNoLimiter("api");
+        }
+
+        return caller.Subject(ClientId(context)).FixedWindow(
             BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "api",
@@ -455,11 +483,13 @@ builder.Services.AddRateLimiter(options =>
             });
     });
 
+    // admin (OI-326 PR C): a verified person counts on their own partition; anything else on the
+    // network, as before (Q4 names only auth and api).
     options.AddPolicy("admin", context =>
     {
         var limits = Limits(context);
 
-        return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+        return GatewayCaller.Of(context).Subject(ClientId(context)).FixedWindow(
             BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "admin",
@@ -573,8 +603,10 @@ builder.Services.AddHealthChecks()
 // This process has no database layer by design, so it pulls them from the API
 // instead: see GatewayRuntimeSettingsPoller for why pull beats shared storage
 // and push here. Until the first successful poll — and through any API outage —
-// the values below are this process's own configuration file.
+// the values below are this process's own configuration file. The poller reads
+// the clock to age the API's platform keys (OI-326 row 482).
 builder.Services.AddHttpClient();
+builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<GatewayRuntimeSettingsProvider>();
 builder.Services.AddHostedService<GatewayRuntimeSettingsPoller>();
 
@@ -630,6 +662,13 @@ app.UseBrowserRequestBarrier(new BrowserRequestBarrierOptions
     ClientNetwork = context => RateLimitAddress.From(context.Connection.RemoteIpAddress).Network,
     Refuse = BrowserRequestBarrier.RecordRefusal,
 });
+
+// OI-326 PR C: what the buckets count a request on, decided before the limiter because its
+// partitioners are synchronous and verifying a token is not. A platform token verified as the API's
+// Bearer scheme verifies it, on an endpoint the API counts per person, counts its holder; anything
+// else counts the network. It reads the request and changes nothing. After the barrier, so a refused
+// request costs no verification.
+app.UseMiddleware<GatewayCallerMiddleware>();
 
 // Immediately before the limiter (OI-178): marks a token request that carries a client
 // assertion, on token-route only, so the limiter can count it apart. Reads a small form,

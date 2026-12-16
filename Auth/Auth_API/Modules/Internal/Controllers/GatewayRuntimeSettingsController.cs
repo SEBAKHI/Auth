@@ -3,9 +3,12 @@ using System.Text;
 using Asp.Versioning;
 using Auth.Application.Configuration;
 using Auth.Application.SystemSettings;
+using Auth.Infrastructure.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Auth_API.Modules.Internal.Controllers;
 
@@ -37,15 +40,21 @@ public sealed class GatewayRuntimeSettingsController : ControllerBase
     private readonly IConfiguration _configuration;
     private readonly IOptionsSnapshot<GatewaySettings> _gatewaySettings;
     private readonly ISystemSettingsReloader _reloader;
+    private readonly IOptionsMonitor<JwtBearerOptions> _bearerSchemes;
+    private readonly ISigningKeyMaterial _signingKeys;
 
     public GatewayRuntimeSettingsController(
         IConfiguration configuration,
         IOptionsSnapshot<GatewaySettings> gatewaySettings,
-        ISystemSettingsReloader reloader)
+        ISystemSettingsReloader reloader,
+        IOptionsMonitor<JwtBearerOptions> bearerSchemes,
+        ISigningKeyMaterial signingKeys)
     {
         _configuration = configuration;
         _gatewaySettings = gatewaySettings;
         _reloader = reloader;
+        _bearerSchemes = bearerSchemes;
+        _signingKeys = signingKeys;
     }
 
     /// <summary>
@@ -81,7 +90,41 @@ public sealed class GatewayRuntimeSettingsController : ControllerBase
             CorsAllowedOrigins: origins,
             CorsAllowCredentials: _configuration.GetValue("Cors:AllowCredentials", false),
             HealthChecksExposeErrorDetails: _configuration.GetValue("HealthChecks:ExposeErrorDetails", false),
-            RateLimits: ReadRateLimits()));
+            RateLimits: ReadRateLimits(),
+            PlatformTokens: ReadPlatformTokens()));
+    }
+
+    /// <summary>
+    /// How the platform scheme verifies a token, for the gateway to count a signed-in person on their
+    /// own buckets as this API counts them (OI-326 PR C).
+    /// </summary>
+    /// <remarks>
+    /// The issuer, audience and clock skew are read from the scheme as it was built, never from the live
+    /// configuration: all three are restart-required, so after a save and before a restart the live values
+    /// are not the ones this API validates with (the discovery document reads the live issuer). The keys
+    /// are those it accepts now, the public half only: the ring's keys hold the private one too.
+    /// </remarks>
+    private GatewayPlatformTokensResponse ReadPlatformTokens()
+    {
+        var scheme = _bearerSchemes.Get(JwtBearerDefaults.AuthenticationScheme).TokenValidationParameters;
+        var keys = _signingKeys.VerificationKeys(TimeProvider.System.GetUtcNow())
+            .OfType<RsaSecurityKey>()
+            .Select(key =>
+            {
+                var parameters = key.Rsa?.ExportParameters(includePrivateParameters: false)
+                    ?? new RSAParameters { Modulus = key.Parameters.Modulus, Exponent = key.Parameters.Exponent };
+                return new GatewayVerificationKeyResponse(
+                    Kid: key.KeyId,
+                    N: Base64UrlEncoder.Encode(parameters.Modulus),
+                    E: Base64UrlEncoder.Encode(parameters.Exponent));
+            })
+            .ToArray();
+
+        return new GatewayPlatformTokensResponse(
+            Issuer: scheme.ValidIssuer,
+            Audience: scheme.ValidAudience,
+            ClockSkew: scheme.ClockSkew,
+            Keys: keys);
     }
 
     /// <summary>
@@ -151,7 +194,26 @@ public sealed record GatewayRuntimeSettingsResponse(
     IReadOnlyList<string> CorsAllowedOrigins,
     bool CorsAllowCredentials,
     bool HealthChecksExposeErrorDetails,
-    GatewayRateLimitsResponse RateLimits);
+    GatewayRateLimitsResponse RateLimits,
+    // Appended, as every field below is: an older gateway ignores it.
+    GatewayPlatformTokensResponse PlatformTokens);
+
+/// <summary>
+/// How the API's platform scheme verifies an access token (OI-326 PR C): the gateway verifies the same
+/// way, and counts the token's holder on their own buckets. Public values only.
+/// </summary>
+/// <param name="Issuer">The issuer the scheme was built with at start.</param>
+/// <param name="Audience">The audience the scheme was built with at start: the platform's, which no application's, delegated, machine or logout token carries.</param>
+/// <param name="ClockSkew">The clock skew the scheme was built with at start.</param>
+/// <param name="Keys">The keys a token may be signed with now. An empty list means none, and the gateway counts on the network.</param>
+public sealed record GatewayPlatformTokensResponse(
+    string? Issuer,
+    string? Audience,
+    TimeSpan ClockSkew,
+    IReadOnlyList<GatewayVerificationKeyResponse> Keys);
+
+/// <summary>One public RSA key: its id and its modulus and exponent (base64url), as the JWKS lists them. Never a private parameter.</summary>
+public sealed record GatewayVerificationKeyResponse(string Kid, string N, string E);
 
 /// <summary>
 /// The gateway's rate-limiter numbers. They live in the console because the

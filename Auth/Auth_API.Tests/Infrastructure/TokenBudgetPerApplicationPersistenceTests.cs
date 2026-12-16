@@ -1,14 +1,18 @@
 using System.Threading.RateLimiting;
 using Auth.Application.Configuration;
 using Auth.Application.SystemSettings;
+using Auth.Infrastructure.Authentication;
 using Auth.Infrastructure.Persistence;
 using Auth.Shared.RateLimiting;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Internal.Controllers;
 using Auth_API.Tests.Helpers;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Auth_API.Tests.Infrastructure;
 
@@ -47,7 +51,10 @@ public class TokenBudgetPerApplicationPersistenceTests
             var controller = new GatewayRuntimeSettingsController(
                 new ConfigurationBuilder().AddInMemoryCollection(values).Build(),
                 TestHelpers.CreateOptions(new GatewaySettings { ExpectedToken = "gateway-token" }),
-                Mock.Of<ISystemSettingsReloader>(reloader => reloader.Version == 7))
+                Mock.Of<ISystemSettingsReloader>(reloader => reloader.Version == 7),
+                // The platform section (OI-326 PR C) is beside the point here: a scheme and no keys.
+                Mock.Of<IOptionsMonitor<JwtBearerOptions>>(schemes => schemes.Get(It.IsAny<string>()) == new JwtBearerOptions()),
+                Mock.Of<ISigningKeyMaterial>(keys => keys.VerificationKeys(It.IsAny<DateTimeOffset>()) == Array.Empty<SecurityKey>()))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
