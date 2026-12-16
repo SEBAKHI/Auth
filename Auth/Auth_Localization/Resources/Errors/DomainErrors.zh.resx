@@ -1853,4 +1853,7 @@
   <data name="BotDefense.TestingKeyInProduction" xml:space="preserve">
     <value>Cloudflare 的测试密钥会通过所有验证，不能在生产环境（Production）中使用。请使用您自己的 Turnstile 小组件的密钥。</value>
   </data>
+  <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
+    <value>您的浏览器以本服务不接受的方式发送了此请求，例如从其他网站的页面发送。请直接打开您要使用的应用，然后重试。</value>
+  </data>
 </root>

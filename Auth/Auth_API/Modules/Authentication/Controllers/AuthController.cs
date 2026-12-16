@@ -49,6 +49,7 @@ using Auth.Application.Features.Organizations.OrganizationSetup;
 using Auth.Application.DTOs;
 using Auth.Domain.Constants;
 using Auth.Domain.Enums;
+using Auth.Shared.Http;
 using Auth.Shared.Http.ErrorContract;
 using MediatR;
 using Auth_API.Common;
@@ -587,6 +588,8 @@ public class AuthController : ApiController
     /// </summary>
     [HttpGet("authorize")]
     [AllowAnonymous]
+    // Linked applications on other sites send people here to sign in (OI-326 B3, row 475 (d)).
+    [NavigableFromOtherSites]
     // Each request may write a pending request that lives for the request lifetime: the
     // "authorize" policy bounds how many one network writes in that lifetime (OI-326 B2).
     [EnableRateLimiting("authorize")]
@@ -668,6 +671,8 @@ public class AuthController : ApiController
     /// </remarks>
     [HttpGet("authorize/resume")]
     [AllowAnonymous]
+    // The sign-in pages send people back here to finish what a linked application asked for.
+    [NavigableFromOtherSites]
     [EnableRateLimiting("authorize")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status302Found)]
@@ -912,6 +917,8 @@ public class AuthController : ApiController
     /// </remarks>
     [HttpGet("end-session")]
     [AllowAnonymous]
+    // Linked applications on other sites send people here to sign out (OI-326 B3, row 475 (d)).
+    [NavigableFromOtherSites]
     // Reads the sign-on cookie to send the browser on to the sign-out screen, where the person
     // answers (it signs no one out itself, and ends only a session it finds idle): nothing
     // guessed, and an office signing out at once must not meet a page's number. On the token

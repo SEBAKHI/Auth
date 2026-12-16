@@ -8,6 +8,7 @@ using Auth.Application.Configuration;
 using Auth.Application.DTOs;
 using Auth.Application.Interfaces;
 using Auth.Shared.Http.ErrorContract;
+using Auth_API.Common;
 using Auth_API.Common.Errors;
 using Auth_API.Common.FirstParty;
 using Auth_API.Common.Middleware;
@@ -17,6 +18,7 @@ using Auth_Localization.Extensions;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -42,6 +44,9 @@ public sealed class FirstPartyHost : IAsyncDisposable
     public const string AccountsApp = "https://accounts.example.com";
     public const string Apex = "https://example.com";
     public const string Sibling = "https://evil.example.com";
+
+    /// <summary>Where the API serves uploaded images and fonts, as its settings ship.</summary>
+    public const string UploadsPath = "/uploads/images";
 
     private readonly IHost _host;
 
@@ -97,13 +102,25 @@ public sealed class FirstPartyHost : IAsyncDisposable
     /// scoped context, at the passkey-lookup policy's default numbers (20 a minute). Null leaves
     /// both out.
     /// </param>
+    /// <param name="browserRequestBarrier">
+    /// Puts the browser request barrier (OI-326 B3) where Program.cs puts it: CORS, by the API's own
+    /// policy provider over <paramref name="corsOrigins"/>, then the barrier through the API's wiring,
+    /// before authentication and before anything counts. Off leaves both out, as before.
+    /// </param>
+    /// <param name="tokenAssertionFailures">
+    /// The token classification's allowance of assertions that do not verify (OI-178, OI-326): its
+    /// middleware goes in where Program.cs puts it, immediately before the limiter, with an
+    /// authenticator that reads no claimed key. Null leaves it out.
+    /// </param>
     public static async Task<FirstPartyHost> StartAsync(
         string[] firstPartyOrigins,
         bool? cookieEnabled,
         string[]? corsOrigins = null,
         Action<IdentityProviderSettings>? configureIdp = null,
         Action<RateLimiterOptions>? configureRateLimiter = null,
-        BotDefenseSettings? signInAllowance = null)
+        BotDefenseSettings? signInAllowance = null,
+        bool browserRequestBarrier = false,
+        TokenAssertionFailureBudget? tokenAssertionFailures = null)
     {
         var sender = new Mock<ISender>();
         var idpSessions = new Mock<IIdpSessionReader>();
@@ -153,6 +170,19 @@ public sealed class FirstPartyHost : IAsyncDisposable
                         services.AddRateLimiter(configureRateLimiter);
                     }
 
+                    if (browserRequestBarrier)
+                    {
+                        services.AddCors();
+                        services.AddSingleton<ICorsPolicyProvider, DynamicCorsPolicyProvider>();
+                    }
+
+                    if (tokenAssertionFailures is not null)
+                    {
+                        services.AddSingleton(tokenAssertionFailures);
+                        services.AddSingleton(new TokenAssertionSightings(TimeProvider.System));
+                        services.AddSingleton(Mock.Of<IClientAuthenticator>());
+                    }
+
                     if (signInAllowance is not null)
                     {
                         services.AddSingleton(_ => new SignInFailureBudget(() => 0, () => new FixedWindowBudget(20, 60)));
@@ -199,11 +229,22 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     app.UseAuthLocalization();
                     app.UseErrorContract();
                     app.UseRouting();
+                    if (browserRequestBarrier)
+                    {
+                        app.UseCors();
+                        app.UseApiBrowserRequestBarrier(UploadsPath);
+                    }
+
                     app.UseAuthentication();
                     if (signInAllowance is not null)
                     {
                         app.UseMiddleware<SignInAllowanceMiddleware>();
                         app.UseMiddleware<PasskeyLookupAllowanceMiddleware>();
+                    }
+
+                    if (tokenAssertionFailures is not null)
+                    {
+                        app.UseMiddleware<TokenClientClassificationMiddleware>();
                     }
 
                     if (configureRateLimiter is not null)
@@ -358,6 +399,9 @@ public sealed class FirstPartyHost : IAsyncDisposable
             feature.Controllers.Add(typeof(PasskeysController).GetTypeInfo());
             // OI-326 B1: the invitation preview is an anonymous surface of the sign-in allowance.
             feature.Controllers.Add(typeof(Auth_API.Modules.OrganizationManagement.Controllers.InvitationsController).GetTypeInfo());
+            // OI-326 B3: what a browser reaches from other sites, behind the barrier.
+            feature.Controllers.Add(typeof(Auth_API.Controllers.DiscoveryController).GetTypeInfo());
+            feature.Controllers.Add(typeof(Auth_API.Modules.NotificationManagement.Controllers.PublicPolicyController).GetTypeInfo());
         }
     }
 

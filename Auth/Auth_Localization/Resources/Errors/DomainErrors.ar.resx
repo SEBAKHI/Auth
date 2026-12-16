@@ -1855,4 +1855,7 @@
   <data name="BotDefense.TestingKeyInProduction" xml:space="preserve">
     <value>مفاتيح الاختبار من Cloudflare تجتاز كل تحقق، فلا تُستعمل في بيئة الإنتاج (Production). استعمل مفاتيح الـ widget الخاص بك في Turnstile.</value>
   </data>
+  <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
+    <value>أرسل متصفّحك هذا الطلب بطريقة لا تقبلها هذه الخدمة، كأن يُرسَل من صفحة على موقع آخر. افتح التطبيق الذي تريد استخدامه مباشرةً ثم حاول مجددًا.</value>
+  </data>
 </root>

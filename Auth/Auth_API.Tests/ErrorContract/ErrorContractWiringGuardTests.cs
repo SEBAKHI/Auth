@@ -23,6 +23,8 @@ public class ErrorContractWiringGuardTests
     [InlineData("API_Gateway", "app.UseAuthLocalization();", "app.UseErrorContract();")]
     [InlineData("API_Gateway", "app.UseErrorContract();", "app.UseRateLimiter();")]
     [InlineData("API_Gateway", "app.UseErrorContract();", "app.MapReverseProxy();")]
+    [InlineData("Auth_API", "app.UseErrorContract();", "app.UseApiBrowserRequestBarrier(")]
+    [InlineData("API_Gateway", "app.UseErrorContract();", "app.UseBrowserRequestBarrier(")]
     public void Pipeline_OrdersTheErrorContract(string host, string first, string second)
     {
         // Localization first, so detail is in the request's language; then the contract, ahead

@@ -697,6 +697,11 @@
       "pointer": null
     },
     {
+      "code": "BrowserRequest.ContextNotAllowed",
+      "status": 403,
+      "source": "catalog"
+    },
+    {
       "code": "Code.InvalidFormat",
       "status": 400,
       "source": "catalog",

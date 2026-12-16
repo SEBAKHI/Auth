@@ -263,8 +263,13 @@ builder.Services.AddRateLimiter(options =>
 
         var limits = Limits(context);
 
+        // A request every site may make a browser send, which the barrier lets through (OI-326 B3):
+        // uploaded images and fonts, a navigation from another site to an endpoint people are sent
+        // to from there, and a silent sign-in or a sign-out that another site frames. Counted in a
+        // partition of its own at the same numbers, so a page that floods one of them fills that
+        // partition, never the network's bucket.
         return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            $"v{SettingsVersion(context)}:",
+            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "global",
             () => new FixedWindowRateLimiterOptions
@@ -283,8 +288,10 @@ builder.Services.AddRateLimiter(options =>
     {
         var limits = Limits(context);
 
+        // A request the barrier lets through apart is counted apart here and in every route policy
+        // below, as in the global bucket (OI-326 B3).
         return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            $"v{SettingsVersion(context)}:",
+            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "auth",
             () => new FixedWindowRateLimiterOptions
@@ -318,7 +325,7 @@ builder.Services.AddRateLimiter(options =>
         if (!ClientAssertionPresenceMiddleware.IsMarked(context))
         {
             return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-                $"v{SettingsVersion(context)}:",
+                BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
                 wide,
                 "token",
                 () => new FixedWindowRateLimiterOptions
@@ -330,7 +337,7 @@ builder.Services.AddRateLimiter(options =>
         }
 
         return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            $"v{SettingsVersion(context)}:assertion:",
+            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:assertion:", context),
             wide,
             "token",
             () => new FixedWindowRateLimiterOptions
@@ -352,7 +359,7 @@ builder.Services.AddRateLimiter(options =>
         var limits = Limits(context);
 
         return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            $"v{SettingsVersion(context)}:",
+            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "register",
             () => new FixedWindowRateLimiterOptions
@@ -375,7 +382,7 @@ builder.Services.AddRateLimiter(options =>
         var limits = Limits(context);
 
         return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            $"v{SettingsVersion(context)}:",
+            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "registration-followup",
             () => new FixedWindowRateLimiterOptions
@@ -391,7 +398,7 @@ builder.Services.AddRateLimiter(options =>
         var limits = Limits(context);
 
         return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            $"v{SettingsVersion(context)}:",
+            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "api",
             () => new FixedWindowRateLimiterOptions
@@ -414,7 +421,7 @@ builder.Services.AddRateLimiter(options =>
         var limits = Limits(context);
 
         return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            $"v{SettingsVersion(context)}:",
+            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "app-read",
             () => new FixedWindowRateLimiterOptions
@@ -437,7 +444,7 @@ builder.Services.AddRateLimiter(options =>
         var limits = Limits(context);
 
         return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            $"v{SettingsVersion(context)}:",
+            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "passkey-lookup",
             () => new FixedWindowRateLimiterOptions
@@ -453,7 +460,7 @@ builder.Services.AddRateLimiter(options =>
         var limits = Limits(context);
 
         return RateLimitSubject.Address(ClientId(context)).FixedWindow(
-            $"v{SettingsVersion(context)}:",
+            BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
             "admin",
             () => new FixedWindowRateLimiterOptions
@@ -494,6 +501,8 @@ builder.Services.AddRateLimiter(options =>
                     ?? context.HttpContext.GetEndpoint()?.Metadata
                         .GetMetadata<RouteModel>()?.Config.RateLimiterPolicy
                     ?? "global")
+                // A partition the barrier counts apart says so (OI-326 B3): its refusal is not the network's.
+                + (BrowserRequestBarrier.CountedApart(context.HttpContext) is { } apart ? ":" + apart : "")
                 // A refusal by a /48 bucket says so: a neighbour's traffic may have spent it (OI-326).
                 + (RateLimitWideLayer.Refused(context.Lease) ? "/48" : ""),
             // The network, as the API logs it: one string finds a client in both hosts' lines.
@@ -605,6 +614,22 @@ app.UseMiddleware<SecurityHeadersMiddleware>();
 
 app.UseHttpsRedirection();
 app.UseCors();
+
+// OI-326 B3: the API's barrier, by the same rule, at the edge. After CORS, so the refusal carries
+// its headers and no preflight reaches it; before the limiter, so a refused request is counted in
+// no bucket. Uploaded images and fonts, a navigation from another site, and a silent sign-in or a
+// sign-out another site frames pass and are counted apart, in every bucket above.
+app.UseBrowserRequestBarrier(new BrowserRequestBarrierOptions
+{
+    // The uploads route's path (appsettings.json: /uploads/{**catch-all}), whatever the route is named.
+    IsStatic = context => context.Request.Path.StartsWithSegments("/uploads"),
+    // The endpoints people are sent to from other sites, as paths: the API marks the same set
+    // (NavigableFromOtherSitesAttribute), and a guard keeps the two equal.
+    IsNavigableFromOtherSites = context => CrossSiteNavigationTargets.Contains(context.Request),
+    // The client as the limiter's ClientId reads it: the socket's address, never a forwarded header.
+    ClientNetwork = context => RateLimitAddress.From(context.Connection.RemoteIpAddress).Network,
+    Refuse = BrowserRequestBarrier.RecordRefusal,
+});
 
 // Immediately before the limiter (OI-178): marks a token request that carries a client
 // assertion, on token-route only, so the limiter can count it apart. Reads a small form,

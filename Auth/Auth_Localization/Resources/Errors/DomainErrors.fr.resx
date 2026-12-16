@@ -1853,4 +1853,7 @@
   <data name="BotDefense.TestingKeyInProduction" xml:space="preserve">
     <value>Les clés de test de Cloudflare valident toutes les vérifications et ne peuvent pas être utilisées en production. Utilisez les clés de votre propre widget Turnstile.</value>
   </data>
+  <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
+    <value>Votre navigateur a envoyé cette requête d'une manière que ce service n'accepte pas, par exemple depuis une page d'un autre site. Ouvrez directement l'application que vous souhaitez utiliser et réessayez.</value>
+  </data>
 </root>

@@ -1853,4 +1853,7 @@
   <data name="BotDefense.TestingKeyInProduction" xml:space="preserve">
     <value>Cloudflare کی ٹیسٹنگ کیز ہر جانچ پاس کر دیتی ہیں، اس لیے Production میں استعمال نہیں ہو سکتیں۔ اپنے Turnstile ویجیٹ کی کیز استعمال کریں۔</value>
   </data>
+  <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
+    <value>آپ کے براؤزر نے یہ درخواست ایسے طریقے سے بھیجی جسے یہ سروس قبول نہیں کرتی، مثلاً کسی دوسری سائٹ کے صفحے سے۔ جس ایپ کو آپ استعمال کرنا چاہتے ہیں اسے براہِ راست کھولیں اور دوبارہ کوشش کریں۔</value>
+  </data>
 </root>
