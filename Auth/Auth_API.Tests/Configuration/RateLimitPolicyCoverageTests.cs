@@ -180,9 +180,24 @@ public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverag
     /// </summary>
     public sealed class BuiltApiEndpoints : IAsyncLifetime
     {
+        private const string Selected = "routing.selected";
         private IHost _host = null!;
 
         public IReadOnlyList<Endpoint> Endpoints => _host.Services.GetRequiredService<EndpointDataSource>().Endpoints;
+
+        /// <summary>
+        /// The endpoint the API's routing selects for a request, or null; none runs (OI-326 PR C:
+        /// NetworkCountedEndpointsGuardTests asks it which endpoint a path reaches).
+        /// </summary>
+        public async Task<Endpoint?> SelectAsync(string method, string path)
+        {
+            var context = await _host.GetTestServer().SendAsync(request =>
+            {
+                request.Request.Method = method;
+                request.Request.Path = path;
+            });
+            return context.Items.TryGetValue(Selected, out var endpoint) ? endpoint as Endpoint : null;
+        }
 
         public async Task InitializeAsync()
         {
@@ -208,6 +223,11 @@ public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverag
                     .Configure(app =>
                     {
                         app.UseRouting();
+                        app.Use((HttpContext context, RequestDelegate _) =>
+                        {
+                            context.Items[Selected] = context.GetEndpoint();
+                            return Task.CompletedTask;
+                        });
                         app.UseEndpoints(endpoints =>
                         {
                             endpoints.MapHealthProbes((_, _) => Task.CompletedTask);

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using API_Gateway.Configuration;
 using Auth.Shared.RateLimiting;
 using Microsoft.AspNetCore.Http;
@@ -20,9 +19,6 @@ namespace API_Gateway.RateLimiting;
 public readonly record struct GatewayCaller(bool HoldsKeys, string? Person)
 {
     private static readonly object ItemKey = new();
-
-    private static readonly Regex AuthorizePath = new(
-        "^/api/v[^/]+/auth/authorize(/resume)?/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The caller <see cref="GatewayCallerMiddleware"/> marked on <paramref name="context"/>; when it marked
@@ -46,11 +42,12 @@ public readonly record struct GatewayCaller(bool HoldsKeys, string? Person)
 
     /// <summary>
     /// Whether the auth bucket leaves this request to the global bucket alone: as
-    /// <see cref="LeftToTheGlobalBucket"/>, except <c>authorize</c> and <c>authorize/resume</c>, which stay
-    /// on the network until PR E (deviation row 473).
+    /// <see cref="LeftToTheGlobalBucket"/>, except <c>authorize</c> and <c>authorize/resume</c>
+    /// (<see cref="NetworkCountedEndpoints.AuthorizationRequests"/>), which stay on the network until PR E
+    /// (deviation row 473).
     /// </summary>
     public bool LeavesAuthToTheGlobalBucket(HttpRequest request) =>
-        LeftToTheGlobalBucket && !AuthorizePath.IsMatch(request.Path.Value ?? string.Empty);
+        LeftToTheGlobalBucket && !NetworkCountedEndpoints.IsAuthorizationRequest(request);
 
     internal void MarkOn(HttpContext context) => context.Items[ItemKey] = this;
 }
@@ -70,8 +67,7 @@ public readonly record struct GatewayCaller(bool HoldsKeys, string? Person)
 /// </remarks>
 public sealed class GatewayCallerMiddleware
 {
-    private static readonly JsonWebTokenHandler Tokens = new() { MapInboundClaims = false };
-
+    private readonly JsonWebTokenHandler _tokens = NewTokenHandler();
     private readonly RequestDelegate _next;
     private readonly GatewayRuntimeSettingsProvider _settings;
 
@@ -100,7 +96,7 @@ public sealed class GatewayCallerMiddleware
 
         try
         {
-            var result = await Tokens.ValidateTokenAsync(token, platform.ValidationParameters);
+            var result = await _tokens.ValidateTokenAsync(token, platform.ValidationParameters);
             return result.IsValid && result.SecurityToken is JsonWebToken { Subject: { Length: > 0 } subject } ? subject : null;
         }
         catch (Exception)
@@ -110,6 +106,13 @@ public sealed class GatewayCallerMiddleware
             return null;
         }
     }
+
+    /// <summary>
+    /// The handler the API's JwtBearer schemes validate with: a JSON web token handler whose claims keep
+    /// their JWT names. One per middleware, never a shared static (P4); a guard holds its settings to the
+    /// API's built platform scheme.
+    /// </summary>
+    internal static JsonWebTokenHandler NewTokenHandler() => new() { MapInboundClaims = false };
 
     /// <summary>The token of an <c>Authorization: Bearer</c> header, as the API's JwtBearer handler reads it.</summary>
     private static string? BearerToken(HttpRequest request)

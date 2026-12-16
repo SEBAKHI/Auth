@@ -3,6 +3,7 @@ using Auth.Shared.RateLimiting;
 using Auth_API.Tests.Configuration;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 
 namespace Auth_API.Tests.Gateway;
@@ -16,10 +17,13 @@ namespace Auth_API.Tests.Gateway;
 /// the API's would count a person on the network. And no endpoint that counts the person is matched by
 /// the list at all: a template there must not reach another endpoint's path.
 /// </summary>
-public sealed class NetworkCountedEndpointsGuardTests(RateLimitPolicyCoverageTests.BuiltApiEndpoints api)
+public sealed class NetworkCountedEndpointsGuardTests(
+    RateLimitPolicyCoverageTests.BuiltApiEndpoints api, Xunit.Abstractions.ITestOutputHelper output)
     : IClassFixture<RateLimitPolicyCoverageTests.BuiltApiEndpoints>
 {
     private const string AGuid = "6f9619ff-8b86-d011-b42d-00c04fc964ff";
+
+    private static readonly string[] Methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
     [Fact]
     public void TheList_IsTheEndpointsTheApiCountsOnTheNetwork_InBothDirections()
@@ -47,6 +51,125 @@ public sealed class NetworkCountedEndpointsGuardTests(RateLimitPolicyCoverageTes
             .ToList();
 
         matched.Should().BeEmpty("a listed template must reach no endpoint that counts the person");
+    }
+
+    /// <summary>
+    /// Review round 1 (R2-5): the list agrees with the API's own routing on every path its templates spell.
+    /// Where a literal of one template outranks a parameter of another, routing picks the literal's
+    /// endpoint, and the list must count the path as that endpoint counts it. The paths: each template
+    /// with its parameters at plain values, then each parameter in turn as every literal a template of
+    /// the same length has at that position; and the one path any two templates spell together, where
+    /// routing decides by their structure alone, since no template has an optional or catch-all part
+    /// (R2-6 keeps it so for the list). A path routing gives no endpoint counts on a token's holder.
+    /// </summary>
+    [Fact]
+    public async Task TheList_AgreesWithTheApisOwnRouting_OnEveryPathItsTemplatesSpell()
+    {
+        var templates = api.Endpoints.OfType<RouteEndpoint>().Select(Template)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(template => template.Split('/'))
+            .ToList();
+        templates.Should().NotContain(template => template.Any(segment => Regex.IsMatch(segment, @"\{[*][^}]*\}|\{[^}]*[?=][^}]*\}")),
+            "no template has an optional, catch-all or default-valued part, or the paths below would not cover it");
+
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var template in templates)
+        {
+            paths.Add(Spell(template, position: -1, value: null));
+            for (var position = 0; position < template.Length; position++)
+            {
+                if (!IsParameter(template[position]))
+                {
+                    continue;
+                }
+
+                var values = new[] { "x", AGuid }
+                    .Concat(templates.Where(other => other.Length == template.Length && IsLiteral(other[position])).Select(other => other[position]));
+                foreach (var value in values.Where(value => Satisfies(template[position], value)))
+                {
+                    paths.Add(Spell(template, position, value));
+                }
+            }
+        }
+
+        var pairs = 0;
+        foreach (var first in templates)
+        {
+            foreach (var second in templates)
+            {
+                if (CommonPath(first, second) is { } common)
+                {
+                    pairs++;
+                    paths.Add(common);
+                }
+            }
+        }
+
+        var routed = 0;
+        var reached = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var disagreements = new List<string>();
+        foreach (var path in paths)
+        {
+            foreach (var method in Methods)
+            {
+                if (await api.SelectAsync(method, path) is not RouteEndpoint selected)
+                {
+                    continue;
+                }
+
+                routed++;
+                reached.Add(Template(selected));
+                var person = RateLimitSubject.CountsPerson(selected, JwtBearerDefaults.AuthenticationScheme);
+                if (NetworkCountedEndpoints.Contains(method, path) == person)
+                {
+                    disagreements.Add($"{method} {path}: routed to {selected.RoutePattern.RawText} ({(person ? "person" : "network")})");
+                }
+            }
+        }
+
+        output.WriteLine($"{paths.Count} paths ({pairs} pairs of templates spell a common one), {paths.Count * Methods.Length} requests, {routed} routed to an endpoint");
+        templates.Select(template => string.Join('/', template)).Where(template => !reached.Contains(template))
+            .Should().BeEmpty("the paths must reach every endpoint of the API, or the guard reads less than it claims");
+        disagreements.Should().BeEmpty("the gateway counts as the API counts on every routed path (I1)");
+    }
+
+    /// <summary>
+    /// R2-6: an entry uses only what the matcher reads as routing reads it: whole-segment parameters of any
+    /// value, or a GUID. An optional, catch-all or default-valued parameter, or another constraint, would be
+    /// read otherwise by the API.
+    /// </summary>
+    [Fact]
+    public void EveryEntry_UsesOnlyWhatTheMatcherReadsAsRoutingDoes()
+    {
+        foreach (var entry in NetworkCountedEndpoints.Entries)
+        {
+            foreach (System.Text.RegularExpressions.Match parameter in Regex.Matches(entry.Template, @"\{([^}]*)\}"))
+            {
+                var body = parameter.Groups[1].Value;
+                var constraint = body.Contains(':') ? body[(body.IndexOf(':') + 1)..] : null;
+                body.Should().MatchRegex(@"^[A-Za-z][A-Za-z0-9]*(:guid)?$",
+                    "{0}: no catch-all, optional or default value, and no constraint but guid ({1})", entry.Template, constraint ?? "none");
+            }
+        }
+    }
+
+    /// <summary>
+    /// R2-12: the auth bucket's exception (authorize and its resume, on the network until PR E) is the
+    /// API's endpoints on its authorize policy, and no other entry.
+    /// </summary>
+    [Fact]
+    public void TheAuthorizationRequests_AreTheApisAuthorizePolicyEndpoints_AndNoOtherEntry()
+    {
+        var authorize = api.Endpoints.OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == "authorize"
+                && endpoint.Metadata.GetMetadata<DisableRateLimitingAttribute>() is null)
+            .SelectMany(endpoint => (endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"])
+                .Select(method => Key(method, endpoint.RoutePattern.RawText!)))
+            .ToHashSet();
+        var derived = NetworkCountedEndpoints.AuthorizationRequests.Select(entry => Key(entry.Method ?? "*", entry.Template)).ToHashSet();
+
+        authorize.Should().HaveCount(2, "authorize and authorize/resume");
+        derived.Should().BeEquivalentTo(authorize);
     }
 
     [Fact]
@@ -99,6 +222,102 @@ public sealed class NetworkCountedEndpointsGuardTests(RateLimitPolicyCoverageTes
         path = Regex.Replace(path, @"\{[^}:]+:([^}]+)\}", "{:$1}");
         path = Regex.Replace(path, @"\{[^}:]+\}", "{}");
         return $"{method.ToUpperInvariant()} {path.ToLowerInvariant()}";
+    }
+
+    private static string Template(RouteEndpoint endpoint) => "/" + endpoint.RoutePattern.RawText!.Trim('/');
+
+    private static bool IsLiteral(string segment) => !segment.Contains('{');
+
+    private static bool IsParameter(string segment) => segment.StartsWith('{') && segment.EndsWith('}') && !IsVersion(segment);
+
+    private static bool IsVersion(string segment) => Regex.IsMatch(segment, @"^v\{[^}]*\}$");
+
+    /// <summary>The constraint of a whole-segment parameter, or null.</summary>
+    private static string? Constraint(string parameter) =>
+        parameter.IndexOf(':') is var colon and > 0 ? parameter[(colon + 1)..^1] : null;
+
+    /// <summary>Whether <paramref name="value"/> passes the parameter's constraint as the API's routing reads it.</summary>
+    private static bool Satisfies(string parameter, string value) => Constraint(parameter) switch
+    {
+        null => true,
+        "guid" => Guid.TryParse(value, out _),
+        "int" => int.TryParse(value, out _),
+        var regex when regex.StartsWith("regex(", StringComparison.Ordinal) =>
+            Regex.IsMatch(value, regex["regex(".Length..^1], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+        var other => throw new InvalidOperationException($"A route constraint this guard does not read: {other}"),
+    };
+
+    /// <summary>A value the parameter takes: x, unless its constraint asks for a GUID, a number or one of its words.</summary>
+    private static string PlainValue(string parameter) =>
+        new[] { "x", AGuid, "123", "heading", "body" }.First(value => Satisfies(parameter, value));
+
+    /// <summary>
+    /// The template spelled as a path: the version 1, each parameter as its plain value, and the one at
+    /// <paramref name="position"/> as <paramref name="value"/>.
+    /// </summary>
+    private static string Spell(string[] template, int position, string? value) => string.Join('/', template.Select((segment, index) =>
+        index == position ? value!
+        : IsVersion(segment) ? Regex.Replace(segment, @"\{[^}]+\}", "1")
+        : IsParameter(segment) ? PlainValue(segment)
+        : segment));
+
+    /// <summary>
+    /// The path both templates spell, segment by segment: the literal where either has one (equal where
+    /// both do, and passing the other's constraint), a value both parameters take where both have one; or
+    /// null when no path matches both.
+    /// </summary>
+    private static string? CommonPath(string[] first, string[] second)
+    {
+        if (first.Length != second.Length || ReferenceEquals(first, second))
+        {
+            return null;
+        }
+
+        var path = new string[first.Length];
+        for (var index = 0; index < first.Length; index++)
+        {
+            var (a, b) = (first[index], second[index]);
+            if (IsLiteral(a) && IsLiteral(b))
+            {
+                if (!string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+
+                path[index] = a;
+            }
+            else if (IsVersion(a) || IsVersion(b))
+            {
+                if (!(IsVersion(a) && IsVersion(b)))
+                {
+                    return null;
+                }
+
+                path[index] = Regex.Replace(a, @"\{[^}]+\}", "1");
+            }
+            else if (IsParameter(a) && IsParameter(b))
+            {
+                var both = new[] { "x", AGuid, "123", "heading", "body" }.FirstOrDefault(value => Satisfies(a, value) && Satisfies(b, value));
+                if (both is null)
+                {
+                    return null;
+                }
+
+                path[index] = both;
+            }
+            else
+            {
+                var (parameter, literal) = IsParameter(a) ? (a, b) : (b, a);
+                if (!IsParameter(parameter) || !IsLiteral(literal) || !Satisfies(parameter, literal))
+                {
+                    return null;
+                }
+
+                path[index] = literal;
+            }
+        }
+
+        return string.Join('/', path);
     }
 
     /// <summary>A path the template matches: the version 1, a GUID where the template asks for one, else <paramref name="value"/>.</summary>

@@ -88,7 +88,7 @@ public sealed class GatewaySettingsChannelTests : IDisposable
         // A pull from an API that accepts no key, after one that sent some.
         await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, _tokens.SigningKeys));
         (await gateway.CallerAsync("GET", "/api/v1/Auth/me", _tokens.ForPlatform(_user))).Person.Should().Be(_user.Id.ToString());
-        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new KeySet()));
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new SignerKeys()));
         await NoKeysAsync(gateway, "an empty key set leaves none");
     }
 
@@ -96,15 +96,81 @@ public sealed class GatewaySettingsChannelTests : IDisposable
     public async Task APullThatDropsAKey_StopsCountingItsTokens_OnTheirHolder()
     {
         var gateway = new GatewayChannel();
-        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new KeySet(_tokens, _second)));
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new SignerKeys(_tokens.SigningKeys, _second.SigningKeys)));
         (await gateway.CallerAsync("GET", "/api/v1/Auth/me", _tokens.ForPlatform(_user))).Person.Should().Be(_user.Id.ToString());
         (await gateway.CallerAsync("GET", "/api/v1/Auth/me", _second.ForPlatform(_user))).Person.Should().Be(_user.Id.ToString());
 
-        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new KeySet(_second)));
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new SignerKeys(_second.SigningKeys)));
 
         (await gateway.CallerAsync("GET", "/api/v1/Auth/me", _tokens.ForPlatform(_user))).Should().Be(new GatewayCaller(HoldsKeys: true, Person: null),
             "the API no longer accepts that key");
         (await gateway.CallerAsync("GET", "/api/v1/Auth/me", _second.ForPlatform(_user))).Person.Should().Be(_user.Id.ToString());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("a-kid-neither-key-carries")]
+    public async Task WithTwoKeysOfDistinctKids_ATokenWithNoKidOrAnUnknownOne_IsTriedAgainstEvery_TheSignerListedSecond(string? kid)
+    {
+        using var first = TestSigningKeys.Service(new JwtSettings
+        {
+            Issuer = UserInfoTokens.Issuer,
+            Audience = _tokens.Settings.Audience,
+            KeyId = "first-key",
+            PrivateKeyPem = TestSigningKeys.NewPrivateKeyPem(),
+        });
+        var gateway = new GatewayChannel();
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new SignerKeys(first.SigningKeys, _tokens.SigningKeys)));
+        gateway.Settings.Current.PlatformTokens!.Keys.Select(key => key.KeyId).Should().Equal(["first-key", _tokens.Key.KeyId],
+            "two keys of distinct kids, the token's signer second");
+
+        var token = _tokens.Custom(_user.Id, descriptor =>
+        {
+            descriptor.Audience = _tokens.Settings.Audience;
+            descriptor.SigningCredentials = new SigningCredentials(
+                new RsaSecurityKey(((RsaSecurityKey)_tokens.Key).Rsa) { KeyId = kid }, SecurityAlgorithms.RsaSha256);
+        });
+        (await UserInfoTokens.ValidateAsync(token, AccessTokenValidationFor(new SignerKeys(first.SigningKeys, _tokens.SigningKeys))))
+            .IsValid.Should().BeTrue("the API tries every key it accepts when none carries the token's kid");
+
+        (await gateway.CallerAsync("GET", "/api/v1/Auth/me", token)).Person.Should().Be(_user.Id.ToString(),
+            "every accepted key is tried, not the first alone");
+    }
+
+    [Fact]
+    public async Task TheLog_SaysWhyTheKeysAreGone_AnOlderApi_OrAnEmptyKeySet()
+    {
+        const string olderApi = "The Auth API sends no platform keys; is it older than this gateway?";
+        const string noKey = "The Auth API accepts no platform key now";
+        var gateway = new GatewayChannel();
+
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, _tokens.SigningKeys));
+        await gateway.PullAsync(WithoutPlatformSection(GatewayChannel.ApiAnswer(_tokens.Settings, _tokens.SigningKeys)));
+        gateway.Logs.Entries.Should().ContainSingle(entry => entry.Message.StartsWith(olderApi, StringComparison.Ordinal));
+        gateway.Logs.Entries.Should().NotContain(entry => entry.Message.StartsWith(noKey, StringComparison.Ordinal));
+
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, _tokens.SigningKeys));
+        await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, new SignerKeys()));
+        gateway.Logs.Entries.Should().ContainSingle(entry => entry.Message.StartsWith(noKey, StringComparison.Ordinal));
+        gateway.Logs.Entries.Should().ContainSingle(entry => entry.Message.StartsWith(olderApi, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true, "The Auth API sends no platform keys; is it older than this gateway?")]
+    [InlineData(false, "The Auth API accepts no platform key now")]
+    public async Task TheFirstPull_SaysWhyThereAreNoKeys_OnceAcrossPulls(bool olderApi, string line)
+    {
+        var gateway = new GatewayChannel();
+        var answer = olderApi
+            ? WithoutPlatformSection(GatewayChannel.ApiAnswer(_tokens.Settings, _tokens.SigningKeys))
+            : GatewayChannel.ApiAnswer(_tokens.Settings, new SignerKeys());
+
+        await gateway.PullAsync(answer);
+        await gateway.PullAsync(answer);
+
+        gateway.Settings.Current.PlatformTokens.Should().BeNull();
+        gateway.Logs.Entries.Should().ContainSingle(entry => entry.Message.StartsWith(line, StringComparison.Ordinal),
+            "the seed holds no keys, so the first pull says why there are none, and the second changes nothing");
     }
 
     [Fact]
@@ -132,7 +198,7 @@ public sealed class GatewaySettingsChannelTests : IDisposable
         await gateway.PullAsync(GatewayChannel.ApiAnswer(_tokens.Settings, _tokens.SigningKeys));
         var held = gateway.Settings.Current.PlatformTokens;
 
-        await gateway.PullAsync(WithCorsOrigin(WithMember(GatewayChannel.ApiAnswer(_tokens.Settings, new KeySet(_second)), member, value)));
+        await gateway.PullAsync(WithCorsOrigin(WithMember(GatewayChannel.ApiAnswer(_tokens.Settings, new SignerKeys(_second.SigningKeys)), member, value)));
 
         gateway.Settings.Current.PlatformTokens.Should().BeSameAs(held, "a section with {0} = {1} is not applied", member, value ?? "null");
         gateway.Settings.Current.CorsAllowedOrigins.Should().Equal(["https://changed.example.org"],
@@ -150,6 +216,9 @@ public sealed class GatewaySettingsChannelTests : IDisposable
     }
 
     #endregion
+
+    private TokenValidationParameters AccessTokenValidationFor(ISigningKeyMaterial keys) =>
+        Auth_API.Common.Authentication.AccessTokenValidation.Platform(_tokens.Settings, keys);
 
     private static IEnumerable<string> Members(JsonElement element) => element.ValueKind switch
     {
@@ -179,17 +248,5 @@ public sealed class GatewaySettingsChannelTests : IDisposable
         var target = member is "n" or "kid" ? section["keys"]![0]!.AsObject() : section;
         target[member] = value;
         return node.ToJsonString();
-    }
-
-    /// <summary>The keys of the given signers, as the API's key set would hold them: their own, with their private half.</summary>
-    private sealed class KeySet(params UserInfoTokens[] signers) : ISigningKeyMaterial
-    {
-        public SigningCredentials Current => signers[0].SigningKeys.Current;
-
-        public IReadOnlyList<SecurityKey> VerificationKeys(DateTimeOffset now) =>
-            signers.SelectMany(signer => signer.SigningKeys.VerificationKeys(now)).ToArray();
-
-        public IReadOnlyList<RsaSecurityKey> PublishedKeys(DateTimeOffset now) =>
-            signers.SelectMany(signer => signer.SigningKeys.PublishedKeys(now)).ToArray();
     }
 }

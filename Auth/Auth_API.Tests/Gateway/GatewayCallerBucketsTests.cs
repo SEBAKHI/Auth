@@ -49,6 +49,7 @@ public sealed class GatewayCallerBucketsTests
     [InlineData("/api/v1/Auth/authorize", false)]
     [InlineData("/api/v2/AUTH/AUTHORIZE/", false)]
     [InlineData("/api/v1/Auth/authorize/resume", false)]
+    [InlineData("/api/v1/Auth/authorize/resume/more", true)]
     public void WithTheApisKeys_ARequestWithoutAPerson_IsLeftToTheGlobalBucket_ButAuthorizeStaysOnTheNetwork(string path, bool leftToGlobal)
     {
         var caller = new GatewayCaller(HoldsKeys: true, Person: null);
@@ -169,5 +170,5 @@ public sealed class GatewayCallerBucketsTests
         return context;
     }
 
-    private static HttpRequest Request(string path) => new DefaultHttpContext { Request = { Path = path } }.Request;
+    private static HttpRequest Request(string path) => new DefaultHttpContext { Request = { Method = "GET", Path = path } }.Request;
 }

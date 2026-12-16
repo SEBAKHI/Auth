@@ -4,10 +4,11 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using API_Gateway.Configuration;
-using Auth_API.Common.Authentication;
+using API_Gateway.RateLimiting;
 using Auth_API.Modules.Internal.Controllers;
 using Auth_API.Tests.Authentication.OidcUserInfo;
 using Auth_API.Tests.Infrastructure;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Auth_API.Tests.Gateway;
@@ -47,7 +48,16 @@ public sealed class GatewayPersonCountingGuardTests
         using var tokens = new UserInfoTokens();
         var section = JsonNode.Parse(GatewayChannel.ApiAnswer(tokens.Settings, tokens.SigningKeys))!["platformTokens"];
         var gateway = GatewayPlatformTokens.Apply(section.Deserialize<GatewayPlatformTokensPayload>(Web), null, out var rejection)!.ValidationParameters;
-        var api = AccessTokenValidation.Platform(tokens.Settings, tokens.SigningKeys);
+
+        // The API's platform scheme as its registration builds it (review round 1, R2-9): its options,
+        // its handler with them.
+        var scheme = GatewayChannel.ApiPlatformScheme(tokens.Settings, tokens.SigningKeys);
+        var api = scheme.TokenValidationParameters;
+        var handler = GatewayCallerMiddleware.NewTokenHandler();
+        scheme.UseSecurityTokenValidators.Should().BeFalse("the API validates with its token handlers");
+        var apiHandler = scheme.TokenHandlers.Should().ContainSingle().Which.Should().BeOfType<JsonWebTokenHandler>().Subject;
+        handler.MapInboundClaims.Should().Be(scheme.MapInboundClaims).And.Be(apiHandler.MapInboundClaims).And.BeFalse("claims keep their JWT names, sub among them");
+        handler.MaximumTokenSizeInBytes.Should().Be(apiHandler.MaximumTokenSizeInBytes);
 
         rejection.Should().BeNull();
 
@@ -81,6 +91,43 @@ public sealed class GatewayPersonCountingGuardTests
             .Should().AllSatisfy(member => member.Should().BeNull("no validator of its own: the library's, as at the API"));
         new object?[] { api.AudienceValidator, api.LifetimeValidator, api.SignatureValidator, api.IssuerValidator }
             .Should().AllSatisfy(member => member.Should().BeNull());
+    }
+
+    /// <summary>
+    /// Review round 1 (R2-4): a bucket that counts nothing is one of three branches and no other: the
+    /// global bucket's for a token request carrying an assertion (OI-178), and auth's and api's Q4.
+    /// </summary>
+    [Fact]
+    public void EveryBranchThatCountsNothing_IsOneOfTheThreeAllowed()
+    {
+        var program = CodeOnly(ReadSource("API_Gateway", "Program.cs"));
+        var start = program.IndexOf("builder.Services.AddRateLimiter(", StringComparison.Ordinal);
+        var limiter = program[start..program.IndexOf("options.OnRejected", start, StringComparison.Ordinal)];
+        string[] allowed =
+        [
+            @"if \(ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""token-assertion""\);\s*\}",
+            @"if \(caller\.LeavesAuthToTheGlobalBucket\(context\.Request\)\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""auth""\);\s*\}",
+            @"if \(caller\.LeftToTheGlobalBucket\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""api""\);\s*\}",
+        ];
+
+        Regex.Matches(limiter, @"GetNoLimiter\(").Count.Should().Be(allowed.Length, "a bucket that counts nothing is one of the allowed branches");
+        foreach (var branch in allowed)
+        {
+            Regex.Matches(limiter, branch).Count.Should().Be(1, "the branch {0} is there once", branch);
+        }
+
+        limiter.Should().NotContain("RateLimitPartition.Get(", "no partition of its own escapes the limiters these guards read");
+    }
+
+    /// <summary>Review round 1 (R2-10): the token handler is the middleware's own, never a static field (P4).</summary>
+    [Fact]
+    public void TheTokenHandler_IsAnInstanceField_NeverAStaticOne()
+    {
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic;
+        typeof(GatewayCallerMiddleware).GetFields(all | BindingFlags.Static)
+            .Should().NotContain(field => typeof(JsonWebTokenHandler).IsAssignableFrom(field.FieldType), "no static mutable state");
+        typeof(GatewayCallerMiddleware).GetFields(all | BindingFlags.Instance)
+            .Should().ContainSingle(field => field.FieldType == typeof(JsonWebTokenHandler) && field.IsInitOnly);
     }
 
     [Fact]

@@ -33,6 +33,7 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
     private readonly TimeSpan _interval;
 
     private bool _loggedFailure;
+    private bool _platformTokensLogged;
 
     public GatewayRuntimeSettingsPoller(
         GatewayRuntimeSettingsProvider provider,
@@ -135,9 +136,12 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
                 _logger.LogWarning(
                     "Fetched platform token keys were rejected and the current ones kept: {Reason}.", platformRejection);
             }
-            else if (!ReferenceEquals(platformTokens, current.PlatformTokens))
+            else if (!_platformTokensLogged || !ReferenceEquals(platformTokens, current.PlatformTokens))
             {
-                LogPlatformTokens(platformTokens);
+                // The first pull says it too: the seed holds no keys, and a gateway that starts against
+                // an older API, or one that accepts no key, would otherwise say nothing.
+                LogPlatformTokens(platformTokens, sectionSent: payload.PlatformTokens is not null);
+                _platformTokensLogged = true;
             }
 
             var settings = new GatewayRuntimeSettings(
@@ -183,9 +187,19 @@ public sealed class GatewayRuntimeSettingsPoller : BackgroundService
         }
     }
 
-    /// <summary>Says which keys a verified person is now counted by, or that there are none (OI-326 PR C).</summary>
-    private void LogPlatformTokens(GatewayPlatformTokens? platformTokens)
+    /// <summary>
+    /// Says which keys a verified person is now counted by, or that there are none, and why (OI-326 PR C):
+    /// an API older than this gateway sends no section, an API that accepts no key sends an empty one.
+    /// </summary>
+    private void LogPlatformTokens(GatewayPlatformTokens? platformTokens, bool sectionSent)
     {
+        if (platformTokens is null && !sectionSent)
+        {
+            _logger.LogInformation(
+                "The Auth API sends no platform keys; is it older than this gateway? Every bucket counts the client's network.");
+            return;
+        }
+
         if (platformTokens is null)
         {
             _logger.LogInformation(

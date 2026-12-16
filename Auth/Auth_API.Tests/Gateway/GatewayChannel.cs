@@ -14,8 +14,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Auth_API.Tests.Gateway;
 
@@ -45,8 +45,11 @@ internal sealed class GatewayChannel
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(factory => factory.CreateClient(It.IsAny<string>()))
             .Returns(() => new HttpClient(new Answer(() => _answer())));
-        Poller = new GatewayRuntimeSettingsPoller(Settings, clients.Object, configuration, NullLogger<GatewayRuntimeSettingsPoller>.Instance);
+        Poller = new GatewayRuntimeSettingsPoller(Settings, clients.Object, configuration, Logs);
     }
+
+    /// <summary>What the gateway's poller logged.</summary>
+    public CapturingLogger<GatewayRuntimeSettingsPoller> Logs { get; } = new();
 
     /// <summary>What the gateway holds.</summary>
     public GatewayRuntimeSettingsProvider Settings { get; }
@@ -61,11 +64,7 @@ internal sealed class GatewayChannel
     public static GatewayRuntimeSettingsResponse ApiResponse(JwtSettings startup, ISigningKeyMaterial keys, IConfiguration? live = null)
     {
         var configuration = live ?? new ConfigurationBuilder().Build();
-        var services = new ServiceCollection();
-        services.AddSingleton(configuration);
-        services.AddLogging();
-        services.AddAuthSystemBearerSchemes(startup, keys);
-        using var provider = services.BuildServiceProvider();
+        using var provider = ApiServices(startup, keys, configuration);
 
         var controller = new GatewayRuntimeSettingsController(
             configuration,
@@ -79,6 +78,13 @@ internal sealed class GatewayChannel
         controller.HttpContext.Request.Headers["X-Gateway-Token"] = GatewayToken;
 
         return (GatewayRuntimeSettingsResponse)((OkObjectResult)controller.Get()).Value!;
+    }
+
+    /// <summary>The API's platform scheme as its registration builds it from <paramref name="startup"/>: its options, handler included.</summary>
+    public static JwtBearerOptions ApiPlatformScheme(JwtSettings startup, ISigningKeyMaterial keys)
+    {
+        using var provider = ApiServices(startup, keys, new ConfigurationBuilder().Build());
+        return provider.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get(JwtBearerDefaults.AuthenticationScheme);
     }
 
     /// <summary>The API's answer as it goes over the wire.</summary>
@@ -127,6 +133,16 @@ internal sealed class GatewayChannel
         return GatewayCaller.Of(context);
     }
 
+    /// <summary>The services the API registers its bearer schemes on (<see cref="BearerSchemeRegistration"/>).</summary>
+    private static ServiceProvider ApiServices(JwtSettings startup, ISigningKeyMaterial keys, IConfiguration configuration)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(configuration);
+        services.AddLogging();
+        services.AddAuthSystemBearerSchemes(startup, keys);
+        return services.BuildServiceProvider();
+    }
+
     private sealed class Answer(Func<HttpResponseMessage> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -135,4 +151,19 @@ internal sealed class GatewayChannel
             return Task.FromResult(respond());
         }
     }
+}
+
+/// <summary>
+/// The keys of several signers, in order, as the API's key set would hold them: each signer's own, with
+/// its private half, as a ring holds a key.
+/// </summary>
+internal sealed class SignerKeys(params ISigningKeyMaterial[] signers) : ISigningKeyMaterial
+{
+    public SigningCredentials Current => signers[0].Current;
+
+    public IReadOnlyList<SecurityKey> VerificationKeys(DateTimeOffset now) =>
+        signers.SelectMany(signer => signer.VerificationKeys(now)).ToArray();
+
+    public IReadOnlyList<RsaSecurityKey> PublishedKeys(DateTimeOffset now) =>
+        signers.SelectMany(signer => signer.PublishedKeys(now)).ToArray();
 }
