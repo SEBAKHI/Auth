@@ -160,6 +160,9 @@ public sealed class RateLimitSubjectGuardTests
         tokenClass.Should().MatchRegex(
             @"RateLimitSubject\.Address\(clientAddress\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{settingsVersion\}:"", apart\), wide, scope,",
             "a token request counted on its address counts in the partition the barrier counts it apart in, if any (OI-326 B3, round 3)");
+        tokenClass.Should().MatchRegex(
+            @"RateLimitSubject\.Person\(person\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{settingsVersion\}:"", apart\), wide, scope, \(\) => perAddress\(\)\.Options\(\)\)",
+            "a token request counted on the person its rate-limit identity names counts in the barrier's partition too, at the address's numbers (OI-326 PR D)");
 
         var applicationRead = ReadSource("Auth_API", "Common", "Middleware", "ApplicationReadClassificationMiddleware.cs");
         applicationRead.Should().Contain("RateLimitSubject.Address(RateLimitAddress.Parse(ClientIpResolver.Resolve(context)))");
@@ -248,9 +251,9 @@ public sealed class RateLimitSubjectGuardTests
     /// <summary>
     /// T-A6, and since OI-326 PR C T-G3: every bucket at the edge counts under its own scope, with the
     /// barrier's partition. The global bucket, auth, api and admin count the caller (a verified person
-    /// on their own partition, else the network and its /48); the others count the network and its /48.
-    /// Only auth and api leave a request without a person to the global bucket (Q4), auth except
-    /// authorize until PR E.
+    /// on their own partition, else the network and its /48), and since PR D so does the token policy's
+    /// plain bucket; the others count the network and its /48. Only auth and api leave a request without
+    /// a person to the global bucket (Q4), auth except authorize until PR E.
     /// </summary>
     [Fact]
     public void EveryGatewayBucket_CountsItsSubject_UnderItsOwnScope()
@@ -279,8 +282,19 @@ public sealed class RateLimitSubjectGuardTests
                 "the {0} policy's /48 buckets are its own", policy);
             own.Should().OnlyContain(bucket => bucket.Apart,
                 "every bucket of the {0} policy counts apart what the browser request barrier lets through apart (OI-326 B3, round 3)", policy);
-            own.Should().OnlyContain(bucket => bucket.CountsCaller == countCallers.Contains(policy),
-                "the {0} policy counts {1} (OI-326 PR C)", policy, countCallers.Contains(policy) ? "the caller" : "the network");
+            if (policy == "token")
+            {
+                // OI-326 PR D: its plain bucket counts the caller, the person a verified rate-limit
+                // identity names on GET end-session, the refresh and the cookie sign-out (no bearer names
+                // anyone there); its assertion-bearing bucket counts the network.
+                own.Select(bucket => bucket.CountsCaller).Should().Equal([true, false],
+                    "the token policy's plain bucket counts the caller and its assertion bucket the network (OI-326 PR D)");
+            }
+            else
+            {
+                own.Should().OnlyContain(bucket => bucket.CountsCaller == countCallers.Contains(policy),
+                    "the {0} policy counts {1} (OI-326 PR C)", policy, countCallers.Contains(policy) ? "the caller" : "the network");
+            }
             var body = PolicyBody(program, policy);
             if (leaveToGlobal.TryGetValue(policy, out var branch))
             {

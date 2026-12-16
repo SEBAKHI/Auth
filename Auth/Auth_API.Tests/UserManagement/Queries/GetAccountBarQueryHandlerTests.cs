@@ -1,5 +1,6 @@
 using Auth.Application.Common;
 using Auth.Application.Configuration;
+using Auth.Application.DTOs;
 using Auth.Application.Features.Users.GetAccountBar;
 using Auth.Application.Features.Users.GetMyApplications;
 using Auth.Application.Interfaces;
@@ -23,6 +24,7 @@ public class GetAccountBarQueryHandlerTests
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<IApplicationAccessRepository> _accessRepository = new();
     private readonly Mock<IImageUrlComposer> _images = new();
+    private readonly Mock<IJwtTokenService> _tokens = new();
 
     public GetAccountBarQueryHandlerTests()
     {
@@ -39,7 +41,8 @@ public class GetAccountBarQueryHandlerTests
             new ApplicationLaunchTarget(TestHelpers.CreateOptions(new JwtSettings { Issuer = "https://id.example.com" })),
             _images.Object,
             TestHelpers.CreateOptions(new IdentityProviderSettings { FirstPartySpaOrigins = firstPartyOrigins })),
-        _images.Object);
+        _images.Object,
+        _tokens.Object);
 
     private static User CreateUser(UserStatus status = UserStatus.Active) => new(
         id: Guid.NewGuid(),
@@ -148,5 +151,72 @@ public class GetAccountBarQueryHandlerTests
         account.PreferredLanguage.Should().Be("ar");
         account.Applications.Select(a => a.Name).Should().Equal("Crm");
         account.Applications[0].LaunchUrl.Should().Be("https://crm.example.com/");
+    }
+
+    // OI-326 PR D: the bar gives a live session's browser its rate-limit identity back when the
+    // one it presented names no one (missing, unverifiable or expired: the API passes null) or
+    // names someone else; the API writes it beside the bar.
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData("6f9619ff-8b86-d011-b42d-00c04fc964ff", false)]
+    [InlineData("not-a-person", false)]
+    public async Task ALiveSession_GivesBackItsIdentity_WhenThePresentedOneNamesNoOneOrSomeoneElse(string? presented, bool persistent)
+    {
+        var user = CreateUser();
+        var session = LiveSessionOf(user, persistent);
+        _tokens.Setup(t => t.GenerateRateLimitIdentity(user.Id, session.ExpiresAt)).Returns("the-identity");
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, presented), CancellationToken.None);
+
+        result.Value.SignInRequired.Should().BeFalse();
+        result.Value.RateLimitIdentity.Should().Be(new RateLimitIdentityGrant("the-identity", persistent ? session.ExpiresAt : null),
+            "the session's person, its cookie lasting as long as the session's");
+    }
+
+    [Fact]
+    public async Task ALiveSession_GivesNoIdentity_WhenThePresentedOneNamesItsPerson()
+    {
+        var user = CreateUser();
+        LiveSessionOf(user, persistent: false);
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, user.Id.ToString()), CancellationToken.None);
+
+        result.Value.SignInRequired.Should().BeFalse();
+        result.Value.RateLimitIdentity.Should().BeNull("the browser already holds it: signing one on every page view would be waste");
+        _tokens.Verify(t => t.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoIdentity_WithoutALiveSession_OrForAnAccountThatMayNoLongerSignIn(bool locked)
+    {
+        if (locked)
+        {
+            var user = CreateUser(UserStatus.Inactive);
+            LiveSessionOf(user, persistent: false);
+        }
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, RateLimitIdentityPerson: null), CancellationToken.None);
+
+        result.Value.SignInRequired.Should().BeTrue();
+        result.Value.RateLimitIdentity.Should().BeNull();
+        _tokens.Verify(t => t.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+    }
+
+    /// <summary>A live session of <paramref name="user"/>, who may sign in and has no tiles.</summary>
+    private IdpSession LiveSessionOf(User user, bool persistent)
+    {
+        var session = IdpSession.Create(Guid.NewGuid(), user.Id, "hash", persistent, TimeSpan.FromHours(10), DateTime.UtcNow, null, null);
+        _sessions
+            .Setup(r => r.FindLiveAsync(Cookie, IdpSessionReadMode.Inspect, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+        _users.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _accessRepository
+            .Setup(r => r.GetApplicationsForUserAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        return session;
     }
 }

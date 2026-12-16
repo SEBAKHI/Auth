@@ -273,7 +273,9 @@ builder.Services.AddRateLimiter(options =>
         //
         // A verified person counts on their own partition, at the network's numbers and with no
         // network cap above them (OI-326 PR C, Q1): an office behind one address no longer shares one
-        // bucket among everyone in it. Everything else counts the network, as before.
+        // bucket among everyone in it. On the five endpoints of the rate-limit identity, the person its
+        // verified cookie names, and a visitor's account bar in a partition of its own (OI-326 PR D).
+        // Everything else counts the network, as before.
         return GatewayCaller.Of(context).Subject(ClientId(context)).FixedWindow(
             BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
             wide,
@@ -338,13 +340,21 @@ builder.Services.AddRateLimiter(options =>
     // per address like this one, and sized for a server renewing for thousands of
     // people; the API verifies, and counts each verified request on its
     // application's budget. Everything else on these routes keeps the bucket below.
+    //
+    // That bucket counts the caller (OI-326 PR D, row 483): on GET /auth/end-session, POST
+    // /auth/refresh and POST /auth/logout/cookie, a verified rate-limit identity cookie counts its
+    // person, at the network's numbers, with no /48 layer, in the barrier's partition when there is one,
+    // as the API's token policy counts it. The six endpoints are all ones the API counts on the network
+    // for a bearer token, so a request to them that names no identity counts the network, as before. A
+    // bearer token names a person here only on a method or path the API has no endpoint for (it answers
+    // 404 or 405), as on every route since PR C.
     options.AddPolicy("token", context =>
     {
         var limits = Limits(context);
 
         if (!ClientAssertionPresenceMiddleware.IsMarked(context))
         {
-            return RateLimitSubject.Address(ClientId(context)).FixedWindow(
+            return GatewayCaller.Of(context).Subject(ClientId(context)).FixedWindow(
                 BrowserRequestBarrier.PartitionPrefix($"v{SettingsVersion(context)}:", context),
                 wide,
                 "token",
@@ -665,9 +675,10 @@ app.UseBrowserRequestBarrier(new BrowserRequestBarrierOptions
 
 // OI-326 PR C: what the buckets count a request on, decided before the limiter because its
 // partitioners are synchronous and verifying a token is not. A platform token verified as the API's
-// Bearer scheme verifies it, on an endpoint the API counts per person, counts its holder; anything
-// else counts the network. It reads the request and changes nothing. After the barrier, so a refused
-// request costs no verification.
+// Bearer scheme verifies it, on an endpoint the API counts per person, counts its holder; on the five
+// endpoints of the rate-limit identity, a verified identity cookie counts its holder, and a visitor's
+// account bar counts apart (OI-326 PR D); anything else counts the network. It reads the request and
+// changes nothing. After the barrier, so a refused request costs no verification.
 app.UseMiddleware<GatewayCallerMiddleware>();
 
 // Immediately before the limiter (OI-178): marks a token request that carries a client

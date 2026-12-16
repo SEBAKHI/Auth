@@ -2,6 +2,7 @@ using Auth.Application.Configuration;
 using Auth.Application.Interfaces;
 using Auth.Infrastructure.Authentication;
 using Auth_API.Common.Errors;
+using Auth_API.Common.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -11,7 +12,8 @@ namespace Auth_API.Common.Authentication;
 /// <summary>
 /// Registers the API's three bearer schemes from <see cref="AccessTokenValidation"/>, the
 /// revocation endpoint's <see cref="IIssuedAccessTokenValidator"/> from the platform and userinfo
-/// profiles, and the readiness probe from the platform profile.
+/// profiles, the readiness probe from the platform profile, and the rate-limit identity's verifier
+/// (OI-326 PR D).
 /// </summary>
 /// <remarks>
 /// The platform scheme is the default, so it is the only one <c>UseAuthentication</c> runs and
@@ -45,6 +47,10 @@ public static class BearerSchemeRegistration
         // The readiness probe (X03): a token signed with the current key must pass the platform
         // scheme's own parameters, from the same arguments.
         services.AddSingleton<ISigningKeyProbe>(new SigningKeyProbe(settings, signingKeys));
+
+        // The rate-limit identity cookie (OI-326 PR D): the platform profile's issuer, keys, algorithm
+        // and lifetime rules, from the same arguments, under its own audience and type.
+        services.AddSingleton(new RateLimitIdentityVerifier(AccessTokenValidation.IdentityCookie(settings, signingKeys)));
 
         return services
             .AddAuthentication(options =>

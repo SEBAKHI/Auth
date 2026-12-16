@@ -3,6 +3,7 @@ using Auth.Application.Configuration;
 using Auth.Application.Validators.Rules;
 using Auth.Domain.Constants;
 using Auth.Infrastructure.Authentication;
+using Auth.Shared.RateLimiting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -56,6 +57,16 @@ public static class AccessTokenValidation
     /// </summary>
     public static TokenValidationParameters Platform(JwtSettings settings, ISigningKeyMaterial signingKeys)
     {
+        // This scheme checks no typ, so a platform audience equal to the rate-limit identity's would let
+        // the identity cookie through as a credential (OI-326 PR D). Refused when the schemes are built,
+        // with a trailing slash too: the library matches an audience ignoring one.
+        if (string.Equals(settings.Audience?.TrimEnd('/'), RateLimitIdentity.Audience, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Jwt:Audience must not be '{RateLimitIdentity.Audience}', the rate-limit identity's audience: " +
+                "a platform token with it would be indistinguishable from the identity cookie.");
+        }
+
         var parameters = Common(settings, signingKeys);
         parameters.ValidAudience = settings.Audience;
         return parameters;
@@ -86,6 +97,21 @@ public static class AccessTokenValidation
         var parameters = Common(settings, signingKeys);
         parameters.AudienceValidator = (audiences, token, _) => IsMachineAudience(audiences, token);
         parameters.ValidTypes = MachineAccessTokenTypes;
+        return parameters;
+    }
+
+    /// <summary>
+    /// The rate-limit identity cookie (OI-326 PR D): the same issuer, keys, algorithm and lifetime rules
+    /// as <see cref="Platform"/>, but the audience must be exactly <see cref="RateLimitIdentity.Audience"/>
+    /// and the type <see cref="RateLimitIdentity.TokenType"/>, which no scheme accepts. Not a scheme: the
+    /// identity names the person a request counts on, and authenticates nothing. The gateway builds the same
+    /// from what it pulls, and a guard holds the two equal.
+    /// </summary>
+    public static TokenValidationParameters IdentityCookie(JwtSettings settings, ISigningKeyMaterial signingKeys)
+    {
+        var parameters = Common(settings, signingKeys);
+        parameters.ValidAudience = RateLimitIdentity.Audience;
+        parameters.ValidTypes = [RateLimitIdentity.TokenType];
         return parameters;
     }
 

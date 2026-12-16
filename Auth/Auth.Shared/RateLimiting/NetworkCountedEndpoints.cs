@@ -137,7 +137,7 @@ public static class NetworkCountedEndpoints
     public static bool IsAuthorizationRequest(HttpRequest request) =>
         AuthorizationMatchers.Any(matcher => matcher.Matches(request.Method, request.Path.Value ?? string.Empty));
 
-    private sealed class Matcher
+    internal sealed class Matcher
     {
         private static readonly Regex Parameter = new(@"\\\{(?<name>[^}:]+)(?::(?<constraint>[^}]+))?}", RegexOptions.CultureInvariant);
 

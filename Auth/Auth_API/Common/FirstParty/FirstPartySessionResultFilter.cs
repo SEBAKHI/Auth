@@ -24,7 +24,8 @@ public sealed class IssuesFirstPartySessionAttribute() : TypeFilterAttribute(typ
 /// Delivers a session's credentials. The handlers only return tokens; how they
 /// reach the browser is decided here, at the HTTP boundary, per request:
 /// <list type="number">
-/// <item>The SSO session token always goes into the <c>auth_idp</c> cookie.</item>
+/// <item>The SSO session token always goes into the <c>auth_idp</c> cookie, and beside it the
+/// rate-limit identity the handler minted, a sign-in's or a refresh's (OI-326 PR D).</item>
 /// <item>Cookie delivery on and the Origin a listed first-party app: the refresh
 /// token goes into that app's HttpOnly cookie, and the body carries
 /// <see cref="FirstPartyRefreshCookie.Sentinel"/> in its place.</item>
@@ -108,6 +109,15 @@ public sealed class FirstPartySessionResultFilter(
         var settings = idpSettings.Value;
         IdpSessionCookie.Apply(
             httpContext.Response, issued.IssuedIdpSessionToken, issued.IssuedSessionIsPersistent == true, settings);
+
+        // Beside it, the rate-limit identity of the live session the handler minted it for (OI-326 PR D):
+        // a sign-in's new session, or the session a refresh confirmed. The two hosts count its person on
+        // their own buckets where no bearer token reaches.
+        if (issued.IssuedRateLimitIdentity is { } identity)
+        {
+            RateLimitIdentityCookie.Apply(httpContext.Response, identity);
+        }
+
         await EndReplacedIdpSessionAsync(httpContext, issued, settings);
 
         // A sign-in waiting on its second factor issues nothing yet.

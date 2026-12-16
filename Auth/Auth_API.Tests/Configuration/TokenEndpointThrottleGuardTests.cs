@@ -50,6 +50,8 @@ public class TokenEndpointThrottleGuardTests
     [InlineData("public async Task<IActionResult> RefreshToken(")]
     [InlineData("public async Task<IActionResult> EndSession(")]
     [InlineData("public async Task<IActionResult> LogoutWithRefreshCookie(")]
+    // OI-326 PR D: the sign-out confirmation, which spent a sign-in failure on every sign-out.
+    [InlineData("public async Task<IActionResult> ConfirmEndSession(")]
     public void TheTokenRevokeAndSessionActions_OptIntoTheTokenPolicy_NotTheSignInOne(string signature)
     {
         var attributes = AttributeBlockAbove(
@@ -64,14 +66,15 @@ public class TokenEndpointThrottleGuardTests
     }
 
     [Fact]
-    public void TheTokenPolicy_IsTheOnlyPolicyTheseSixActionsSpend()
+    public void TheTokenPolicy_IsTheOnlyPolicyTheseSevenActionsSpend()
     {
         // Exactly these actions: another endpoint on this budget would be spending an allowance
         // sized for renewals, and an endpoint that checks a password must never be. The third,
         // the server-side sign-out (OI-183), is revocation's sibling: one call per sign-out from
-        // the same server, checking a signature and a 256-bit token, never a password. The last
+        // the same server, checking a signature and a 256-bit token, never a password. The next
         // three (OI-326 B2) manage a session by a 256-bit token or the sign-on cookie and create
-        // nothing: the refresh token's own endpoint, and the two browser sign-outs.
+        // nothing: the refresh token's own endpoint, and the two browser sign-outs. The seventh
+        // (OI-326 PR D) is the sign-out confirmation, which ends a session by the sign-on cookie.
         // The whole project, not only Modules: a controller or an endpoint mapped anywhere
         // under Auth_API could name the policy. Build output is skipped.
         var apiRoot = Path.Combine(SolutionDirectory(), "Auth_API");
@@ -88,9 +91,9 @@ public class TokenEndpointThrottleGuardTests
                 .Select(_ => Path.GetFileName(source.Key)))
             .ToList();
 
-        spenders.Should().Equal(Enumerable.Repeat("AuthController.cs", 6),
+        spenders.Should().Equal(Enumerable.Repeat("AuthController.cs", 7),
             "the token budget belongs to POST auth/token, POST auth/end-session/server, POST auth/revoke, "
-            + "POST auth/refresh, GET auth/end-session and POST auth/logout/cookie, and nothing else");
+            + "POST auth/refresh, GET and POST auth/end-session and POST auth/logout/cookie, and nothing else");
         sources.Where(source => source.Value.Contains($"RequireRateLimiting(\"{PolicyName}\")", StringComparison.Ordinal))
             .Select(source => Path.GetFileName(source.Key))
             .Should().BeEmpty("an endpoint mapped in code could spend the token budget without an attribute");

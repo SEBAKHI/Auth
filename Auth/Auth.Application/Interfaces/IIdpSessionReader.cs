@@ -63,4 +63,14 @@ public interface IIdpSessionReader
     /// <param name="idpSessionId">The session's id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<bool> IsLiveAsync(Guid idpSessionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The session with this id while it still signs its browser in, by the rule of
+    /// <see cref="IsLiveAsync"/> (a session found idle is ended); null otherwise. For a caller that
+    /// needs the live session itself: a refresh gives back the rate-limit identity of the session it
+    /// confirmed, until that session's end (OI-326 PR D).
+    /// </summary>
+    /// <param name="idpSessionId">The session's id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task<IdpSession?> FindLiveByIdAsync(Guid idpSessionId, CancellationToken cancellationToken);
 }

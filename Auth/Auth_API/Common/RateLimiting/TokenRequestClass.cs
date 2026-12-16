@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using Auth.Shared.Http;
 using Auth.Shared.RateLimiting;
+using Auth_API.Common.Middleware;
 
 namespace Auth_API.Common.RateLimiting;
 
@@ -64,12 +65,15 @@ public abstract class TokenRequestClass
         new Delegation(actorApplicationId, targetApplicationId);
 
     /// <summary>
-    /// The class marked on this request. When none was, it counts on its address: in the partition
-    /// the browser request barrier counts it apart in, when it does (OI-326 B3: <c>GET end-session</c>
-    /// reached from another site, or in another site's frame), else as <see cref="ByAddress"/>.
+    /// The class marked on this request. When none was, a request whose rate-limit identity cookie
+    /// verified counts on that person (OI-326 PR D: <c>GET</c> and <c>POST end-session</c>, the refresh
+    /// and the cookie sign-out); any other on its address. Either in the partition the browser request
+    /// barrier counts it apart in, when it does (OI-326 B3: <c>GET end-session</c> reached from another
+    /// site, or in another site's frame), else as <see cref="ByAddress"/> for an address.
     /// </summary>
     public static TokenRequestClass Of(HttpContext context) =>
         context.Items.TryGetValue(ItemKey, out var marked) && marked is TokenRequestClass known ? known
+        : RateLimitIdentityHolder.Of(context) is { } person ? new Person(person, BrowserRequestBarrier.CountedApart(context))
         : BrowserRequestBarrier.CountedApart(context) is { } apart ? new Address(apart)
         : ByAddress;
 
@@ -96,6 +100,22 @@ public abstract class TokenRequestClass
         public override RateLimitPartition<string> Partition(
             int settingsVersion, RateLimitAddress clientAddress, RateLimitWideLayer wide, string scope, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
             RateLimitSubject.Address(clientAddress).FixedWindow(
+                BrowserRequestBarrier.PartitionPrefix($"v{settingsVersion}:", apart), wide, scope, () => perAddress().Options());
+    }
+
+    /// <summary>
+    /// Counted on the person a verified rate-limit identity names (OI-326 PR D), at the address's
+    /// numbers and with no /48 layer (Q1), in the partition the barrier counts the request apart in, if
+    /// any: a page on another site that keeps sending this person's browser to sign out fills their own
+    /// partition apart, never their renewals.
+    /// </summary>
+    /// <param name="person">The identity's <c>sub</c>.</param>
+    /// <param name="apart">The partition the browser request barrier counts the request apart in, if any.</param>
+    private sealed class Person(string person, string? apart) : TokenRequestClass
+    {
+        public override RateLimitPartition<string> Partition(
+            int settingsVersion, RateLimitAddress clientAddress, RateLimitWideLayer wide, string scope, Func<FixedWindowBudget> perAddress, Func<FixedWindowBudget> perApplication) =>
+            RateLimitSubject.Person(person).FixedWindow(
                 BrowserRequestBarrier.PartitionPrefix($"v{settingsVersion}:", apart), wide, scope, () => perAddress().Options());
     }
 

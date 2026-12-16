@@ -153,6 +153,12 @@ public sealed class RateLimitAddress
 /// account of their own to each guess at someone else's password, and every account they opened
 /// would be a fresh bucket.
 /// </para>
+/// <para>
+/// The one exception is the owner's (OI-326 PR D, deviation row 483): on the five
+/// <see cref="RateLimitIdentity.Endpoints"/>, where nothing can be guessed, the person a verified
+/// rate-limit identity cookie names counts on themselves, never the holder of a bearer token. Its
+/// cost is Q1's: the owner of many accounts sends more from one address there.
+/// </para>
 /// </remarks>
 public sealed class RateLimitSubject
 {

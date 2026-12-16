@@ -28,17 +28,20 @@ public class GetAccountBarQueryHandler : IRequestHandler<GetAccountBarQuery, Err
     private readonly IUserRepository _userRepository;
     private readonly MyApplicationsList _applications;
     private readonly IImageUrlComposer _imageUrlComposer;
+    private readonly IJwtTokenService _tokens;
 
     public GetAccountBarQueryHandler(
         IIdpSessionReader idpSessionReader,
         IUserRepository userRepository,
         MyApplicationsList applications,
-        IImageUrlComposer imageUrlComposer)
+        IImageUrlComposer imageUrlComposer,
+        IJwtTokenService tokens)
     {
         _idpSessionReader = idpSessionReader;
         _userRepository = userRepository;
         _applications = applications;
         _imageUrlComposer = imageUrlComposer;
+        _tokens = tokens;
     }
 
     public async Task<ErrorOr<AccountBarResult>> Handle(GetAccountBarQuery request, CancellationToken cancellationToken)
@@ -68,6 +71,11 @@ public class GetAccountBarQueryHandler : IRequestHandler<GetAccountBarQuery, Err
             PreferredLanguage = user.PreferredLanguage,
             Theme = user.Theme,
             Applications = applications
-        });
+        },
+        // The one read that gives a browser back the rate-limit identity of its live session (OI-326 PR D),
+        // when the identity it presented names no one or someone else. Signing changes nothing stored.
+        RateLimitIdentityGrant.Names(request.RateLimitIdentityPerson, session.UserId)
+            ? null
+            : RateLimitIdentityGrant.For(_tokens, session.UserId, session.ExpiresAt, session.IsPersistent));
     }
 }

@@ -2314,10 +2314,82 @@ public class RefreshTokenCommandHandlerTests
             sessionId: withSession ? sessionId ?? Guid.NewGuid() : null,
             idpSessionId: idpSessionId);
 
-    private void ArrangeIdpSessionLive(Guid idpSessionId, bool live) =>
+    /// <summary>
+    /// The reader's answer for the token's IdP session: the live session (a browser session of
+    /// <paramref name="userId"/>, or of someone, ending in ten hours), or none.
+    /// </summary>
+    private IdpSession? ArrangeIdpSessionLive(Guid idpSessionId, bool live, Guid? userId = null, bool persistent = false)
+    {
+        var session = live
+            ? IdpSession.Create(idpSessionId, userId ?? Guid.NewGuid(), "hash", persistent, TimeSpan.FromHours(10), DateTime.UtcNow, null, null)
+            : null;
         _idpSessionReaderMock
-            .Setup(r => r.IsLiveAsync(idpSessionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(live);
+            .Setup(r => r.FindLiveByIdAsync(idpSessionId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+        return session;
+    }
+
+    // ------------------------------------------------------------------
+    // OI-326 PR D: a refresh that asked whether its token's IdP session lives, and found it
+    // live, gives back that session's rate-limit identity; one that does not ask gives none.
+    // ------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_ALinkedTokenWhoseSessionLives_GivesBackThatSessionsRateLimitIdentity(bool persistent)
+    {
+        var idpSessionId = Guid.NewGuid();
+        var (user, _) = ArrangeRefresh("t0", LinkedToken(idpSessionId));
+        var session = ArrangeIdpSessionLive(idpSessionId, live: true, userId: user.Id, persistent: persistent)!;
+        _jwtTokenServiceMock.Setup(s => s.GenerateRateLimitIdentity(user.Id, session.ExpiresAt)).Returns("the-identity");
+
+        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        result.Value.RateLimitIdentity.Should().Be(new RateLimitIdentityGrant("the-identity", persistent ? session.ExpiresAt : null),
+            "the identity of the session the refresh confirmed, its cookie lasting as long as that session's");
+    }
+
+    [Fact]
+    public async Task Handle_AnUnlinkedToken_GivesNoRateLimitIdentity()
+    {
+        ArrangeRefresh("t0", LinkedToken(idpSessionId: null));
+
+        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        result.Value.RateLimitIdentity.Should().BeNull("a refresh that asks about no session confirms none");
+        _jwtTokenServiceMock.Verify(s => s.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task Handle_SwitchOff_AnApplicationsToken_GivesNoRateLimitIdentity()
+    {
+        _idpSettings.ApplicationSessionsEndWithSsoSession = false;
+        var idpSessionId = Guid.NewGuid();
+        ArrangeApplicationToken(idpSessionId);
+        ArrangeIdpSessionLive(idpSessionId, live: true);
+
+        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        result.Value.RateLimitIdentity.Should().BeNull("off, an application's refresh does not ask about the session");
+        _jwtTokenServiceMock.Verify(s => s.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task Handle_ALiveSessionOfAnotherPerson_GivesNoRateLimitIdentity()
+    {
+        var idpSessionId = Guid.NewGuid();
+        ArrangeRefresh("t0", LinkedToken(idpSessionId));
+        ArrangeIdpSessionLive(idpSessionId, live: true, userId: Guid.NewGuid());
+
+        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        result.Value.RateLimitIdentity.Should().BeNull("an identity names the person the tokens were issued to, or no one");
+    }
 
     [Fact]
     public async Task Handle_LinkedToken_TheRotationCarriesTheLink_AndTheUseIsRecorded()
@@ -2386,7 +2458,7 @@ public class RefreshTokenCommandHandlerTests
         _idpSessionReaderMock.Verify(
             r => r.RecordUseAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never());
         _idpSessionReaderMock.Verify(
-            r => r.IsLiveAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never(),
+            r => r.FindLiveByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never(),
             "a token from before the link has no IdP session to end it with");
     }
 
@@ -2431,7 +2503,7 @@ public class RefreshTokenCommandHandlerTests
         result.IsError.Should().BeFalse();
         result.Value.RefreshToken.Should().Be("new-refresh-token");
         _idpSessionReaderMock.Verify(
-            r => r.IsLiveAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never(),
+            r => r.FindLiveByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never(),
             "off, an application's chain is not ended with its IdP session");
     }
 
@@ -2465,7 +2537,7 @@ public class RefreshTokenCommandHandlerTests
         var idpSessionId = Guid.NewGuid();
         ArrangeApplicationToken(idpSessionId);
         _idpSessionReaderMock
-            .Setup(r => r.IsLiveAsync(idpSessionId, It.IsAny<CancellationToken>()))
+            .Setup(r => r.FindLiveByIdAsync(idpSessionId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database down"));
 
         var act = () => _handler.Handle(CreateCommand("t0"), CancellationToken.None);

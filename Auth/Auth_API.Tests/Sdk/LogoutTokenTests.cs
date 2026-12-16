@@ -133,6 +133,32 @@ public sealed class LogoutTokenTests : IAsyncLifetime, IDisposable
         (await GetAsync(logoutToken)).Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    /// <summary>
+    /// OI-326 PR D, T-D4: the rate-limit identity is never a bearer token at an application either. As the
+    /// API mints it, its audience is one no application has; aimed at the application's own audience under
+    /// the same key, its type still tells it from an access token.
+    /// </summary>
+    [Fact]
+    public async Task TheSdk_RefusesARateLimitIdentityAsABearerToken_WhereTheApplicationsOwnTokenIsAccepted()
+    {
+        var person = Guid.NewGuid();
+        (await GetAsync(ApplicationAccessToken(Guid.NewGuid()))).Should().Be(HttpStatusCode.OK, "the control");
+
+        (await GetAsync(_issuer.GenerateRateLimitIdentity(person, DateTime.UtcNow.AddHours(1)))).Should().Be(HttpStatusCode.Unauthorized,
+            "the identity as the API mints it");
+        var aimedAtTheApplication = new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(new SecurityTokenDescriptor
+        {
+            TokenType = Auth.Shared.RateLimiting.RateLimitIdentity.TokenType,
+            Issuer = Issuer,
+            Audience = Audience,
+            Expires = DateTime.UtcNow.AddMinutes(15),
+            Claims = new Dictionary<string, object> { ["sub"] = person.ToString() },
+            SigningCredentials = _issuer.SigningKeys.Current,
+        });
+        (await GetAsync(aimedAtTheApplication)).Should().Be(HttpStatusCode.Unauthorized, "its type is no access token's");
+        AuthSystemConstants.AccessTokenTypes.Should().NotContain(Auth.Shared.RateLimiting.RateLimitIdentity.TokenType);
+    }
+
     [Fact]
     public void TheSdksTokenTypes_AreTheServersAccessTokenTypes()
     {

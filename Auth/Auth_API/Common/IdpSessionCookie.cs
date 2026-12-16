@@ -54,14 +54,18 @@ public static class IdpSessionCookie
     }
 
     /// <summary>
-    /// Expires the IdP session cookie (logout).
+    /// Expires the IdP session cookie (logout), and the rate-limit identity that names its person
+    /// (<see cref="RateLimitIdentityCookie"/>, OI-326 PR D): the two go together wherever the session's
+    /// cookie goes.
     /// </summary>
     public static void Delete(HttpResponse response, IdentityProviderSettings settings)
     {
         response.Cookies.Delete(settings.IdpSessionCookieName, BuildOptions(settings.IdpSessionLifetime));
+        RateLimitIdentityCookie.Delete(response, settings);
     }
 
-    private static CookieOptions BuildOptions(TimeSpan? maxAge)
+    /// <summary>The session cookie's attributes, which the rate-limit identity cookie shares.</summary>
+    internal static CookieOptions BuildOptions(TimeSpan? maxAge)
     {
         // Host-only (no Domain) + Lax: sent on top-level navigations to the
         // authorize endpoint and on same-site XHR from the accounts app, but

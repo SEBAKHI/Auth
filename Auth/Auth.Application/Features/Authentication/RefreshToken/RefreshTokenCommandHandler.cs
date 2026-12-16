@@ -255,12 +255,19 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
         // (a)), and one whose sign-in failed to mint its IdP session (best effort,
         // rare), which therefore stays untied for its refresh lifetime. A read that
         // throws fails this refresh and ends nothing; the next one decides.
+        // The session this refresh asked about and found live is kept: its rate-limit
+        // identity goes back with the new tokens (OI-326 PR D). A refresh that does not
+        // ask gives none.
+        IdpSession? confirmedIdpSession = null;
         if ((storedToken.ApplicationId is null || _idpSettings.ApplicationSessionsEndWithSsoSession) &&
-            storedToken.IdpSessionId is { } idpSessionId &&
-            !await _idpSessionReader.IsLiveAsync(idpSessionId, cancellationToken))
+            storedToken.IdpSessionId is { } idpSessionId)
         {
-            await EndChainOfEndedIdpSessionAsync(storedToken, idpSessionId, request.IpAddress);
-            return AuthErrors.RefreshTokenRevoked;
+            confirmedIdpSession = await _idpSessionReader.FindLiveByIdAsync(idpSessionId, cancellationToken);
+            if (confirmedIdpSession is null)
+            {
+                await EndChainOfEndedIdpSessionAsync(storedToken, idpSessionId, request.IpAddress);
+                return AuthErrors.RefreshTokenRevoked;
+            }
         }
 
         // A token issued to a specific app (OAuth flow) carries that app on the
@@ -469,7 +476,12 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             ExpiresIn = (int)_jwtSettings.AccessTokenLifetime.TotalSeconds,
             RefreshExpiresIn = refreshExpiresIn,
             Scope = scope,
-            UserId = user.Id
+            UserId = user.Id,
+            // On every refresh that confirmed its session: the identity then never lapses between
+            // two renewals, since it ends no later than the access token minted with it.
+            RateLimitIdentity = confirmedIdpSession is { } live && live.UserId == user.Id
+                ? RateLimitIdentityGrant.For(_jwtTokenService, user.Id, live.ExpiresAt, live.IsPersistent)
+                : null
         };
     }
 

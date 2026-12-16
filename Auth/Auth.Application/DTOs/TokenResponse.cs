@@ -13,6 +13,8 @@ public record TokenResponse : ISessionIssuingResponse
 
     Guid? ISessionIssuingResponse.IssuedIdpSessionId => null;
 
+    RateLimitIdentityGrant? ISessionIssuingResponse.IssuedRateLimitIdentity => RateLimitIdentity;
+
     bool? ISessionIssuingResponse.IssuedSessionIsPersistent => null;
 
     Guid? ISessionIssuingResponse.IssuedToUserId => UserId;
@@ -59,4 +61,12 @@ public record TokenResponse : ISessionIssuingResponse
     /// </summary>
     [JsonIgnore]
     public Guid? UserId { get; init; }
+
+    /// <summary>
+    /// Gets the rate-limit identity a refresh gives back (OI-326 PR D), set only when the refresh asked
+    /// whether the sign-on session its token was born with still lives, and it did. NEVER serialized,
+    /// like <see cref="UserId"/>.
+    /// </summary>
+    [JsonIgnore]
+    public RateLimitIdentityGrant? RateLimitIdentity { get; init; }
 }

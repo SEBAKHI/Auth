@@ -265,4 +265,45 @@ public class LoginResponseBuilderStaySignedInTests
             "a session that was never minted is not named: the platform app's sign-in refreshes as an unlinked one");
         result.Value.IdpSessionId.Should().BeNull();
     }
+
+    // OI-326 PR D: every sign-in exit comes through here, so here a sign-in gives the rate-limit
+    // identity of the session it minted, which the HTTP layer writes beside the session's cookie.
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheSignIn_GivesTheRateLimitIdentityOfTheSessionItMinted(bool persistent)
+    {
+        _jwt.Setup(s => s.GenerateRateLimitIdentity(_user.Id, It.IsAny<DateTime>())).Returns("the-identity");
+
+        var response = (await Builder().BuildAsync(
+            _user, null, null, null, AuthenticationMethods.Password, passwordProven: true,
+            CancellationToken.None, persistent: persistent)).Value;
+
+        var session = _minted.Should().ContainSingle().Subject;
+        _jwt.Verify(s => s.GenerateRateLimitIdentity(_user.Id, session.ExpiresAt), Times.Once(), "the identity ends no later than the session");
+        response.RateLimitIdentity.Should().Be(new RateLimitIdentityGrant("the-identity", persistent ? session.ExpiresAt : null),
+            "its cookie lasts what the session's cookie lasts");
+        ((ISessionIssuingResponse)response).IssuedRateLimitIdentity.Should().BeSameAs(response.RateLimitIdentity);
+    }
+
+    [Theory]
+    [InlineData("its session could not be minted")]
+    [InlineData("the code exchange, which mints no session")]
+    public async Task ASignInThatMintedNoSession_GivesNoRateLimitIdentity(string why)
+    {
+        if (why == "its session could not be minted")
+        {
+            _idpSessions.Setup(r => r.CreateAsync(It.IsAny<IdpSession>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("database down"));
+        }
+
+        var response = (await Builder().BuildAsync(
+            _user, null, null, null, AuthenticationMethods.Password, passwordProven: true,
+            CancellationToken.None, establishIdpSession: why != "the code exchange, which mints no session")).Value;
+
+        response.IdpSessionToken.Should().BeNull(why);
+        response.RateLimitIdentity.Should().BeNull("no session, no identity: {0}", why);
+        _jwt.Verify(s => s.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+    }
 }

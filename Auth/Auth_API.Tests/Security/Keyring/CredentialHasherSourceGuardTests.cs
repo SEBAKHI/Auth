@@ -41,7 +41,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Common/ExternalNonceGuard.cs:111 Verify ExternalNonce",
         App + "Authentication/Common/IdpSessionReader.cs:58 Candidates IdpSession",
         App + "Authentication/Common/LoginResponseBuilder.cs:230 Hash RefreshToken",
-        App + "Authentication/Common/LoginResponseBuilder.cs:471 Hash IdpSession",
+        App + "Authentication/Common/LoginResponseBuilder.cs:475 Hash IdpSession",
         App + "Authentication/Common/TwoFactorChallengeService.cs:79 Hash TwoFactorChallenge",
         App + "Authentication/EnableTwoFactor/EnableTwoFactorCommandHandler.cs:283 Candidates IdpSession",
         App + "Authentication/ExternalLogin/IssueExternalNonceCommandHandler.cs:34 Hash ExternalNonce",
@@ -53,7 +53,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Logout/LogoutCommandHandler.cs:78 Candidates RefreshToken",
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",
-        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:381 Hash RefreshToken",
+        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:388 Hash RefreshToken",
         App + "Authentication/ResetPassword/ResetPasswordCommandHandler.cs:79 Candidates PasswordReset",
         App + "Authentication/RevokeToken/RevokeTokenCommandHandler.cs:180 Candidates RefreshToken",
         // S24: the anonymous send of an emailed second-factor code, which finds its sign-in

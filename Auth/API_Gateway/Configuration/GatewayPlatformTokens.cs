@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Auth.Shared.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 
 namespace API_Gateway.Configuration;
@@ -22,20 +23,9 @@ public sealed class GatewayPlatformTokens
         Audience = audience;
         ClockSkew = clockSkew;
         Keys = keys;
-        ValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = issuer,
-            ValidateAudience = true,
-            ValidAudience = audience,
-            ValidateLifetime = true,
-            ClockSkew = clockSkew,
-            RequireExpirationTime = true,
-            RequireSignedTokens = true,
-            ValidateIssuerSigningKey = true,
-            ValidAlgorithms = ["RS256"],
-            IssuerSigningKeyResolver = (_, _, kid, _) => ResolveKeys(keys, kid),
-        };
+        ValidationParameters = Parameters(issuer, audience, clockSkew, keys);
+        IdentityValidationParameters = Parameters(issuer, RateLimitIdentity.Audience, clockSkew, keys);
+        IdentityValidationParameters.ValidTypes = [RateLimitIdentity.TokenType];
     }
 
     /// <summary>The issuer the API's platform scheme was built with.</summary>
@@ -57,6 +47,14 @@ public sealed class GatewayPlatformTokens
     /// for each set this process fetches, and only read after.
     /// </summary>
     public TokenValidationParameters ValidationParameters { get; }
+
+    /// <summary>
+    /// The rate-limit identity cookie's parameters (OI-326 PR D), as the API builds them
+    /// (<c>AccessTokenValidation.IdentityCookie</c>): <see cref="ValidationParameters"/> with these same
+    /// keys, under the identity's own audience and type. So a key this process drops, by a pull or by
+    /// its lifetime (deviation row 482), verifies no identity either.
+    /// </summary>
+    public TokenValidationParameters IdentityValidationParameters { get; }
 
     /// <summary>
     /// What a pull makes of the fetched section, given what this process holds.
@@ -118,6 +116,26 @@ public sealed class GatewayPlatformTokens
             string.Equals(pair.First.KeyId, pair.Second.KeyId, StringComparison.Ordinal)
             && pair.First.Parameters.Modulus.AsSpan().SequenceEqual(pair.Second.Parameters.Modulus)
             && pair.First.Parameters.Exponent.AsSpan().SequenceEqual(pair.Second.Parameters.Exponent));
+
+    /// <summary>
+    /// The parameters of the API's platform scheme for these values: RS256 only, issuer, audience and
+    /// lifetime validated with this skew, a signed token with an expiry, and the keys of the token's kid.
+    /// </summary>
+    private static TokenValidationParameters Parameters(
+        string issuer, string audience, TimeSpan clockSkew, IReadOnlyList<RsaSecurityKey> keys) => new()
+    {
+        ValidateIssuer = true,
+        ValidIssuer = issuer,
+        ValidateAudience = true,
+        ValidAudience = audience,
+        ValidateLifetime = true,
+        ClockSkew = clockSkew,
+        RequireExpirationTime = true,
+        RequireSignedTokens = true,
+        ValidateIssuerSigningKey = true,
+        ValidAlgorithms = ["RS256"],
+        IssuerSigningKeyResolver = (_, _, kid, _) => ResolveKeys(keys, kid),
+    };
 
     /// <summary>The keys of the token's kid, or, when none is, every key: the API's own rule.</summary>
     private static IEnumerable<SecurityKey> ResolveKeys(IReadOnlyList<RsaSecurityKey> keys, string? kid)

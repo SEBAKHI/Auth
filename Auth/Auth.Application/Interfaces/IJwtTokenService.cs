@@ -119,6 +119,22 @@ public interface IJwtTokenService
     string GenerateLogoutToken(string audience, Guid subject, Guid sessionId);
 
     /// <summary>
+    /// Mints a rate-limit identity (OI-326 PR D): the person a live sign-on session names, for the two
+    /// hosts to count that person on their own buckets where no bearer token reaches. Header
+    /// <c>typ: rl+jwt</c>, RS256 under the current signing key, and only the claims <c>iss</c> (the
+    /// issuer the schemes were built with), <c>aud</c> (an audience no scheme accepts), <c>sub</c> (the
+    /// user id, as in the access token) and <c>exp</c>: the earlier of the session's end and the end of
+    /// an access token minted now, so it outlives a session ended on the server no longer than the
+    /// session's access tokens do. It authenticates nothing.
+    /// </summary>
+    /// <param name="subject">The user id.</param>
+    /// <param name="sessionEndsAtUtc">
+    /// The session's absolute end, in UTC. A time of unspecified kind is read as UTC, as every time the
+    /// database holds is.
+    /// </param>
+    string GenerateRateLimitIdentity(Guid subject, DateTime sessionEndsAtUtc);
+
+    /// <summary>
     /// Generates a cryptographically secure random opaque value. Despite the name, it mints
     /// every opaque bearer value this server issues: refresh tokens, authorization codes, the
     /// IdP session token, two-factor challenge tokens and external-login nonces.

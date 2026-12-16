@@ -120,9 +120,11 @@ public class TokenBudgetPerApplicationGuardTests
 
         // Each pair in its own branch: swapped, token traffic without an assertion would get the
         // high ceiling while every string check still passed.
-        // OI-326: per client network (ClientId), with the /48 layer, under the same two pairs.
+        // OI-326: per client network (ClientId), with the /48 layer, under the same two pairs. Since
+        // OI-326 PR D the plain pair counts the caller: the person a verified rate-limit identity names on
+        // the three session routes, else the network as before.
         body.Should().MatchRegex(
-            @"if \(!ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{SettingsVersion\(context\)\}:"", context\),\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenWindowSeconds\),");
+            @"if \(!ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return GatewayCaller\.Of\(context\)\.Subject\(ClientId\(context\)\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{SettingsVersion\(context\)\}:"", context\),\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenWindowSeconds\),");
         body.Should().MatchRegex(
             @"\}\s*return RateLimitSubject\.Address\(ClientId\(context\)\)\.FixedWindow\(\s*BrowserRequestBarrier\.PartitionPrefix\(\$""v\{SettingsVersion\(context\)\}:assertion:"", context\),\s*wide,\s*""token"",\s*\(\) => new FixedWindowRateLimiterOptions\s*\{\s*PermitLimit = limits\.TokenAssertionPermitLimit,\s*Window = TimeSpan\.FromSeconds\(limits\.TokenAssertionWindowSeconds\),",
             "per address, and stamped with the settings version, like every other bucket at the edge");

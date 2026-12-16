@@ -65,6 +65,8 @@ public class StaySignedInModeCookieTests
             .Returns("access-token");
         jwt.Setup(s => s.GenerateRefreshToken()).Returns(() => "generated-" + ++generated);
         jwt.Setup(s => s.GetTokenId(It.IsAny<string>())).Returns("jti");
+        // The builder gives the session's rate-limit identity with it (OI-326 PR D), which the filter writes.
+        jwt.Setup(s => s.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>())).Returns("rate-limit-identity");
 
         return new LoginResponseBuilder(
             claims.Object, TestHelpers.CreatePlatformMfaPolicy(), jwt.Object, keys, refreshTokens.Object,

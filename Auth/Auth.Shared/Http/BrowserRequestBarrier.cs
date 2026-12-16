@@ -103,7 +103,22 @@ public static class BrowserRequestBarrier
     /// </summary>
     public const string RefusalCode = "BrowserRequest.ContextNotAllowed";
 
+    /// <summary>
+    /// The partition of the account bar read with no verified identity, at the gateway while it holds the
+    /// API's keys (OI-326 PR D, the owner's decision of 2026-12-16, row 483): every page of a linked
+    /// application reads the bar, so a visitor's reads count apart at the same numbers, and a full partition
+    /// hides the bar from visitors and never refuses anyone's sign-in.
+    /// </summary>
+    public const string VisitorAccountBar = "visitor-account-bar";
+
     internal static readonly object CountedApartItem = new();
+
+    /// <summary>
+    /// Counts a visitor's account bar apart, in <see cref="VisitorAccountBar"/>: a request the barrier itself
+    /// counts apart keeps its partition.
+    /// </summary>
+    public static void CountVisitorAccountBarApart(HttpContext context) =>
+        context.Items.TryAdd(CountedApartItem, VisitorAccountBar);
 
     /// <summary>Puts the barrier into the pipeline, where the host's comment says why.</summary>
     public static IApplicationBuilder UseBrowserRequestBarrier(this IApplicationBuilder app, BrowserRequestBarrierOptions options) =>
@@ -121,8 +136,8 @@ public static class BrowserRequestBarrier
 
     /// <summary>
     /// The partition a request the barrier let through apart belongs to (<c>static</c>,
-    /// <c>cross-site-navigation</c>, <c>framed-silent-sign-in</c> or <c>framed-sign-out</c>); null for
-    /// any other request.
+    /// <c>cross-site-navigation</c>, <c>framed-silent-sign-in</c> or <c>framed-sign-out</c>), or the
+    /// gateway's <see cref="VisitorAccountBar"/>; null for any other request.
     /// </summary>
     public static string? CountedApart(HttpContext context) =>
         context.Items.TryGetValue(CountedApartItem, out var apart) ? apart as string : null;
