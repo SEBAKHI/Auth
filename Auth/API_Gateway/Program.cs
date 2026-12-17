@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using API_Gateway.Configuration;
+using API_Gateway.Forwarding;
 using API_Gateway.RateLimiting;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Auth_Localization.Extensions;
@@ -71,8 +72,13 @@ builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionPath))
     .ConfigureKeyProtection(storageMode, dpCertificateSettings);
 
-// In PlainText mode the gateway token comes from this app's own appsettings (Gateway:Token).
-// In Certificate/Dpapi mode it is read from the shared encrypted secrets file.
+// The gateway token and the forwarding key are never plaintext in Production (OI-334): checked before
+// the secrets file is layered below, since the file supplies the same keys decrypted.
+GatewaySecretGuard.EnsureNoneInPlaintext(builder.Configuration, builder.Environment.IsProduction());
+
+// In PlainText mode the gateway token and the forwarding key come from this app's own appsettings
+// (Gateway:Token, Gateway:ForwardingKey). In Certificate/Dpapi mode they are read from the shared
+// encrypted secrets file.
 if (storageMode != SecretStorageMode.PlainText)
 {
     var tempServices = new ServiceCollection();
@@ -85,19 +91,25 @@ if (storageMode != SecretStorageMode.PlainText)
     var dataProtectionProvider = tempProvider.GetRequiredService<IDataProtectionProvider>();
 
     // Add encrypted secrets to configuration (overrides appsettings.json values).
-    // Use the same secrets-file path the Auth API uses (empty = default location).
-    // The gateway keeps only its own token: the file also carries the API's signing
-    // key and HMAC keyring, which this process never uses and must not hold.
+    // Name the same secrets file the Auth API uses. Empty or blank is the default location
+    // (OI-334), which is per process identity: %LOCALAPPDATA% of THIS application pool, not
+    // the API's, so two hosts meet on one file only through an explicit path to the API's.
+    // The gateway keeps only its own token and forwarding key: the file also carries the API's
+    // signing key and HMAC keyring, which this process never uses and must not hold.
     builder.Configuration.AddDpapiSecrets(
         dataProtectionProvider,
         builder.Configuration["SecretManagement:SecretFilePath"],
-        DpapiSecretFilters.GatewayTokenOnly);
+        DpapiSecretFilters.Gateway);
 }
 
 // Gateway Configuration
 var gatewayToken = builder.Configuration["Gateway:Token"];
 
-// In production, gateway token must be configured (via DPAPI secrets file).
+// The proof of the client address this process forwards (OI-332); null without a key, and then
+// no proof is sent.
+var forwardedForProof = ForwardedForProof.FromKey(builder.Configuration[ForwardedForProof.KeyConfigurationKey]);
+
+// In production, the gateway token and the forwarding key must be configured (via the secrets file).
 // Driven by the shared RequiredSecretsRegistry so this process and the Auth API
 // declare their secrets in one place: the token the gateway stamps and the one
 // the API expects are the same secret, and drift between them rejects every
@@ -109,8 +121,9 @@ if (missingGatewaySecrets.Count > 0 && !builder.Environment.IsDevelopment())
 {
     throw new InvalidOperationException(
         $"Refusing to start: missing required secret(s) [{string.Join(", ", missingGatewaySecrets.Select(s => s.ConfigurationKey))}]. " +
-        "Ensure the encrypted secrets file contains the GatewayToken. File location: " +
-        SecretConfigurationExtensions.GetDefaultSecretFilePath());
+        "Ensure this process reads the Auth API's encrypted secrets file, which holds them (the Auth API writes a " +
+        "missing forwarding key at its next start: start it first). File read: " +
+        SecretConfigurationExtensions.ResolveSecretFilePath(builder.Configuration["SecretManagement:SecretFilePath"]));
 }
 
 // YARP Reverse Proxy
@@ -125,8 +138,8 @@ builder.Services.AddReverseProxy()
         // default and nothing in this project's ReverseProxy configuration turns
         // that off, so a client that sends its own X-Gateway-Token has it
         // forwarded — and a bare Add would append to it, producing the two-value
-        // header "theirs, ours". The API compares the header as a single string
-        // (StringValues.ToString()), so that never matches and every such
+        // header "theirs, ours". The API accepts the header only as one value equal
+        // to its token, so that never matches and every such
         // request is rejected with 403. Stripping it unconditionally also means
         // a gateway running without a token cannot be used to smuggle one
         // through to the API. Same shape as the correlation-id transform below.
@@ -143,18 +156,26 @@ builder.Services.AddReverseProxy()
         // Forward client IP.
         //
         // Set, stated EXPLICITLY rather than left to the library default. The Auth
-        // API takes the FIRST entry of X-Forwarded-For as the client address and
-        // partitions its login and password-reset limiters on it (ClientIpResolver),
-        // so whether that entry is trustworthy is decided right here: Set replaces
-        // whatever the caller sent with the address THIS process observed, while
-        // Append would preserve the caller's value in front of it and hand every
-        // client the power to pick its own rate-limit bucket and to write any
-        // address it likes into the audit log. That is far too load-bearing to rest
-        // on a default parameter in a dependency, which a package upgrade could
-        // change without a single line of this repository moving.
+        // API counts every limit per network, and records every address, on the one
+        // X-Forwarded-For value this process proves (the stamp below), so what that
+        // value says is decided right here: Set replaces whatever the caller sent
+        // with the address THIS process observed, while Append would preserve the
+        // caller's value in front of it and put a caller's choice under the proof.
+        // That is far too load-bearing to rest on a default parameter in a
+        // dependency, which a package upgrade could change without a single line of
+        // this repository moving.
         builderContext.AddXForwardedFor(action: ForwardedTransformActions.Set);
         builderContext.AddXForwardedHost(action: ForwardedTransformActions.Set);
         builderContext.AddXForwardedProto(action: ForwardedTransformActions.Set);
+
+        // The proof of that address (OI-332): after the Set above, so it signs the value
+        // as sent, and on every request. Any copy a client sent is removed first, always,
+        // as the gateway token is; without a key none is sent. See ForwardedForProofStamp.
+        builderContext.AddRequestTransform(context =>
+        {
+            ForwardedForProofStamp.Apply(context.ProxyRequest.Headers, forwardedForProof);
+            return ValueTask.CompletedTask;
+        });
 
         // Add correlation ID
         builderContext.AddRequestTransform(context =>
@@ -197,8 +218,8 @@ builder.Services.AddRateLimiter(options =>
     // opposite of what Auth_API does a few files away.
     //
     // The asymmetry is the point. The API sits BEHIND this process, so its TCP
-    // peer is always the gateway and it must read the forwarded header instead
-    // (see ClientIpResolver). This process is the EDGE in the hosting this
+    // peer is always the gateway and it must read the forwarded header instead,
+    // which it believes only with this process's proof (OI-332). This process is the EDGE in the hosting this
     // repository documents: IIS + ANCM in-process hosting (web.config
     // hostingModel="inprocess", which hands Kestrel the real client address with
     // no localhost hop), with no reverse proxy or CDN in front. Check yours: the

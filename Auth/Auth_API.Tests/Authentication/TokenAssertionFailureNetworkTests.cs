@@ -6,6 +6,7 @@ using Auth.Shared.RateLimiting;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Helpers;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -34,7 +35,7 @@ public sealed class TokenAssertionFailureNetworkTests
         context.Request.ContentType = "application/x-www-form-urlencoded";
         context.Request.ContentLength = bytes.Length;
         context.Request.Body = new MemoryStream(bytes);
-        context.Request.Headers["X-Forwarded-For"] = address;
+        context.Request.ForwardedFor(address);
         return context;
     }
 

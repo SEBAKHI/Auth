@@ -2859,6 +2859,9 @@ export const fr: TranslationResources = {
         "Chemins servis sans l'en-tête de la passerelle — sondes de santé et documents de découverte publics. Les entrées doivent commencer par '/' ; un '/' final couvre tout le préfixe.",
       tokenHeaderName: "Nom de l'en-tête",
       tokenHeaderNameHint: "Fixé côté passerelle ; affiché ici pour référence.",
+      forwardedForTrust: "Adresse client transmise",
+      forwardedForTrustHint:
+        "GatewayProof ne croit une adresse client transmise (X-Forwarded-For) que lorsque la passerelle la prouve avec sa clé de transmission ; toute autre requête est comptée et enregistrée sur l'adresse de sa propre connexion. Legacy croit aussi l'adresse qu'une requête déclare, que n'importe quel appelant peut falsifier, et ne sert que de retour arrière jusqu'à ce qu'une version ultérieure le supprime. Défini dans le fichier de configuration de l'API ; un changement exige un redémarrage. Recommandé : GatewayProof.",
       expectedToken: "Jeton de la passerelle",
     },
     cors: {

@@ -191,6 +191,28 @@ public class SystemSettingsDefaultParityTests
     }
 
     /// <summary>
+    /// OI-332 T10: which forwarded client address the API believes is shown in the console, never saved
+    /// there nor loaded from the database, read once at startup, and GatewayProof unless a settings file
+    /// says Legacy. Deliberate break: make it editable, or default to Legacy; red.
+    /// </summary>
+    [Fact]
+    public void ForwardedForTrust_IsReadOnly_RestartBound_AndGatewayProofByDefault()
+    {
+        var field = SystemSettingsRegistry.Sections.Single(s => s.Key == "Gateway")
+            .Fields.Single(f => f.Path == nameof(GatewaySettings.ForwardedForTrust));
+
+        field.Kind.Should().Be(SettingKind.Enum);
+        field.AllowedValues.Should().Equal(Enum.GetNames<ForwardedForTrust>()).And.Equal("GatewayProof", "Legacy");
+        field.DefaultValue.Should().Be(nameof(ForwardedForTrust.GatewayProof));
+        field.ReadOnly.Should().BeTrue("the console never saves it");
+        field.RestartRequired.Should().BeTrue("the API reads it once, at startup");
+        new GatewaySettings().ForwardedForTrust.Should().Be(ForwardedForTrust.GatewayProof);
+        Auth.Infrastructure.Configuration.DbSettingsConfigurationProvider.BuildOverrideData(
+                [("Gateway", """{ "ForwardedForTrust": "Legacy" }""")], new Dictionary<string, int>())
+            .Should().BeEmpty("a stored row never turns Legacy on");
+    }
+
+    /// <summary>
     /// The one place email stays off: local development, which has no mail server.
     /// Every other environment inherits the shipped ON (owner decision D-78-1).
     /// </summary>

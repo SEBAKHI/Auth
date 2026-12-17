@@ -6,6 +6,7 @@ using Auth_API.Common.Authentication;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.OidcUserInfo;
+using Auth_API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -44,6 +45,7 @@ public sealed class MachineCredentialCheckBudgetTests : IAsyncLifetime
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
+                    services.AddTestClientAddressResolver();
                     services.AddRouting();
                     services.AddLogging();
                     services.AddAuthSystemBearerSchemes(_tokens.Settings, _tokens.SigningKeys);
@@ -118,7 +120,7 @@ public sealed class MachineCredentialCheckBudgetTests : IAsyncLifetime
     private async Task<HttpStatusCode> CallAsync(string path, string? token, string address = Server)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path);
-        request.Headers.Add("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         if (token is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

@@ -16,6 +16,7 @@ using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Authentication.Controllers;
 using Auth_API.Tests.Authentication.ClientCredentials;
 using Auth_API.Tests.Helpers;
+using Auth_API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -85,6 +86,7 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
+                    services.AddTestClientAddressResolver();
                     services.AddRouting();
                     services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<ClassifyTokenClientQueryHandler>());
                     services.AddSingleton(_keys.Object);
@@ -107,7 +109,7 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
                         options.AddPolicy("token", httpContext =>
                             TokenRequestClass.Of(httpContext).Partition(
                                 _settingsVersion,
-                                RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+                                RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address),
                                 wide,
                                 "token",
                                 perAddress: () => new FixedWindowBudget(PerAddress, 3600),
@@ -188,7 +190,7 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
     private Task<HttpResponseMessage> SessionAsync(string method, string path, string address)
     {
         var request = new HttpRequestMessage(new HttpMethod(method), path);
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         return _client.SendAsync(request);
     }
 
@@ -220,7 +222,7 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
 
         var authenticated = await authenticator.AuthenticateAsync(
             new ClientAssertionRequest(form["client_assertion_type"], form["client_assertion"],
-                string.IsNullOrEmpty(form["client_id"]) ? null : form["client_id"].ToString(), ClientIpResolver.Resolve(context)),
+                string.IsNullOrEmpty(form["client_id"]) ? null : form["client_id"].ToString(), context.ResolveClientAddress().Address),
             MachineKeyPurpose.SignIn, CancellationToken.None);
         return authenticated.IsError ? Results.BadRequest() : Results.Ok();
     }
@@ -240,7 +242,7 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
         }
 
         var request = new HttpRequestMessage(HttpMethod.Post, TokenPath) { Content = new FormUrlEncodedContent(fields) };
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         return client.SendAsync(request);
     }
 
@@ -506,7 +508,7 @@ public sealed class TokenBudgetPerApplicationTests : IAsyncLifetime
         for (var i = 0; i < PerAddress; i++)
         {
             var request = new HttpRequestMessage(HttpMethod.Post, TokenPath) { Content = new FormUrlEncodedContent(fields) };
-            request.Headers.TryAddWithoutValidation("X-Forwarded-For", Forger);
+            request.ForwardedFor(Forger);
             (await _client.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 

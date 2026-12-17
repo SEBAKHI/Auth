@@ -127,12 +127,11 @@ public class ThrottlingIdentityGuardTests
         var program = GatewayProgram();
 
         program.Should().Contain($"{transform}(action: ForwardedTransformActions.Set)",
-            "the Auth API takes the FIRST entry of X-Forwarded-For as the client address and " +
-            "partitions its login and password-reset limiters on it, so whether that entry is " +
-            "trustworthy is decided by this transform. Append would preserve the caller's own " +
-            "value in front of the observed one and hand every client the power to pick its " +
-            "rate-limit bucket and to write any address it likes into the audit log. That is far " +
-            "too load-bearing to rest on a default parameter in a dependency");
+            "the Auth API counts every limit per network, and records every address, on the one " +
+            "X-Forwarded-For value the gateway proves (OI-332), so what that value says is decided by " +
+            "this transform. Append would preserve the caller's own value in front of the observed " +
+            "one and put a caller's choice under the proof. That is far too load-bearing to rest on " +
+            "a default parameter in a dependency");
     }
 
     [Fact]

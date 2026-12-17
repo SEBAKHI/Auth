@@ -97,7 +97,7 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
                     services.AddControllers().ConfigureApplicationPartManager(parts =>
                     {
                         parts.ApplicationParts.Clear();
-                        parts.ApplicationParts.Add(new AssemblyPart(typeof(ClientIpResolver).Assembly));
+                        parts.ApplicationParts.Add(new AssemblyPart(typeof(ClientAddressResolver).Assembly));
                     });
                     services.AddApiVersioning(options =>
                     {

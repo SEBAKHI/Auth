@@ -11,7 +11,8 @@ namespace Auth_API.Tests.SecretManagement;
 
 /// <summary>
 /// S11 (KR5 item 10): the API Gateway decrypts the whole secrets file but keeps only
-/// its own token, so the signing key and the HMAC keyring never sit in its memory.
+/// its own token and its forwarding key (OI-332), so the signing key and the HMAC keyring
+/// never sit in its configuration. Deliberate break: add a key to the filter; red.
 /// </summary>
 public class GatewaySecretProviderFilterTests : IDisposable
 {
@@ -35,24 +36,27 @@ public class GatewaySecretProviderFilterTests : IDisposable
     }
 
     [Fact]
-    public async Task TheGatewayFilter_TakesTheGatewayToken_AndNothingElse()
+    public async Task TheGatewayFilter_TakesTheGatewayTokenAndTheForwardingKey_AndNothingElse()
     {
         var path = await WriteAFullSecretsFileAsync();
 
         var all = new ConfigurationBuilder().AddDpapiSecrets(_protection, path).Build();
-        var gateway = new ConfigurationBuilder().AddDpapiSecrets(_protection, path, DpapiSecretFilters.GatewayTokenOnly).Build();
+        var gateway = new ConfigurationBuilder().AddDpapiSecrets(_protection, path, DpapiSecretFilters.Gateway).Build();
 
-        Populated(all).Should().Contain(["Jwt:PrivateKeyPem", "Jwt:RefreshTokenHmacKeyPlain", "Keyring:Hmac:Keys:1:Material", "Keyring:Rsa:CurrentKid", "Gateway:Token"],
+        Populated(all).Should().Contain(["Jwt:PrivateKeyPem", "Jwt:RefreshTokenHmacKeyPlain", "Keyring:Hmac:Keys:1:Material", "Keyring:Rsa:CurrentKid", "Gateway:Token", "Gateway:ForwardingKey"],
             "the unfiltered provider maps the whole file, so the filter below is what keeps the rest out");
-        Populated(gateway).Should().Equal("Gateway:Token");
+        Populated(gateway).Should().BeEquivalentTo(["Gateway:Token", "Gateway:ForwardingKey"]);
         gateway["Gateway:Token"].Should().Be(all["Gateway:Token"]);
+        gateway["Gateway:ForwardingKey"].Should().Be(all["Gateway:ForwardingKey"]).And.NotBeNullOrWhiteSpace(
+            "the gateway proves the client address with the key the API verifies it with (OI-332)");
     }
 
     [Fact]
     public void TheFilter_KeepsEverySecretTheGatewayRequires()
     {
         RequiredSecretsRegistry.Gateway.Select(secret => secret.ConfigurationKey)
-            .Should().OnlyContain(key => DpapiSecretFilters.GatewayTokenOnly.Contains(key));
+            .Should().HaveCount(2).And.OnlyContain(key => DpapiSecretFilters.Gateway.Contains(key));
+        DpapiSecretFilters.Gateway.Should().BeEquivalentTo(["Gateway:Token", "Gateway:ForwardingKey"]);
     }
 
     [Fact]
@@ -62,8 +66,8 @@ public class GatewaySecretProviderFilterTests : IDisposable
         var calls = Regex.Matches(program, @"AddDpapiSecrets\((?<args>[^;]*)\);");
 
         calls.Should().NotBeEmpty();
-        calls.Should().OnlyContain(call => call.Groups["args"].Value.Contains("DpapiSecretFilters.GatewayTokenOnly"),
-            "every load of the secrets file in the gateway keeps only its token");
+        calls.Should().OnlyContain(call => call.Groups["args"].Value.TrimEnd().EndsWith("DpapiSecretFilters.Gateway", StringComparison.Ordinal),
+            "every load of the secrets file in the gateway keeps only its token and its forwarding key");
     }
 
     private async Task<string> WriteAFullSecretsFileAsync()

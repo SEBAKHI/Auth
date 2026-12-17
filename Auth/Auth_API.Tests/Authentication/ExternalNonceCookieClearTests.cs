@@ -6,6 +6,7 @@ using Auth.Domain.Errors;
 using Auth_API.Common;
 using Auth_API.Modules.Authentication.Contracts;
 using Auth_API.Modules.Authentication.Controllers;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -30,7 +31,7 @@ public class ExternalNonceCookieClearTests
     private const string IssuedHash = "hash:issued-nonce";
 
     private readonly Mock<ISender> _sender = new();
-    private readonly DefaultHttpContext _http = new();
+    private readonly DefaultHttpContext _http = new() { RequestServices = GatewayForwarding.ResolverOnly() };
 
     private AuthController Controller()
     {

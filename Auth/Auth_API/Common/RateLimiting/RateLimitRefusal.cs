@@ -65,7 +65,7 @@ public static class RateLimitRefusal
             context,
             limiter,
             // The network, as the gateway logs it: one string finds a client in both hosts' lines.
-            RateLimitAddress.Parse(ClientIpResolver.Resolve(context)).Network,
+            RateLimitAddress.Parse(context.ResolveClientAddress().Address).Network,
             retryAfterSeconds);
 
         // No body of its own (ADR 0001): the status-code pages write the problem, with

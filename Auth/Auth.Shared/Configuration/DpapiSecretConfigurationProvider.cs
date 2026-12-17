@@ -41,11 +41,11 @@ public class DpapiSecretConfigurationSource : IConfigurationSource
 public static class DpapiSecretFilters
 {
     /// <summary>
-    /// The API Gateway's: the gateway token, and nothing else. In particular not the
-    /// HMAC keyring (S11) or the signing key, which the gateway never uses.
+    /// The API Gateway's: the gateway token and the forwarding key (OI-332), and nothing else. In
+    /// particular not the HMAC keyring (S11) or the signing key, which the gateway never uses.
     /// </summary>
-    public static readonly IReadOnlySet<string> GatewayTokenOnly =
-        new[] { "Gateway:Token" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+    public static readonly IReadOnlySet<string> Gateway =
+        new[] { "Gateway:Token", "Gateway:ForwardingKey" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -83,7 +83,7 @@ public class DpapiSecretConfigurationProvider : ConfigurationProvider
     /// <param name="dataProtectionProvider">Decrypts it.</param>
     /// <param name="onlyKeys">
     /// When set, the only configuration keys this provider exposes (for example
-    /// <see cref="DpapiSecretFilters.GatewayTokenOnly"/>); null exposes every mapped secret.
+    /// <see cref="DpapiSecretFilters.Gateway"/>); null exposes every mapped secret.
     /// </param>
     public DpapiSecretConfigurationProvider(
         string secretFilePath,
@@ -210,6 +210,13 @@ public class DpapiSecretConfigurationProvider : ConfigurationProvider
         {
             Data["Gateway:ExpectedToken"] = secrets.GatewayToken;  // Auth API expects this
             Data["Gateway:Token"] = secrets.GatewayToken;          // API Gateway sends this
+        }
+
+        // The forwarding key (OI-332): one key, under one name, for the gateway that proves the
+        // address it forwards and the API that verifies the proof.
+        if (!string.IsNullOrEmpty(secrets.GatewayForwardingKey))
+        {
+            Data["Gateway:ForwardingKey"] = secrets.GatewayForwardingKey;
         }
 
         // Connection strings (when SQL authentication is used)

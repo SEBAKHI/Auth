@@ -1,5 +1,6 @@
 using System.Net;
 using Auth.Application.Features.Authentication.Authorize;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
 using static Auth_API.Tests.Authentication.FirstParty.FirstPartyHost;
@@ -22,8 +23,8 @@ public class SignInOriginEndpointTests
     {
         var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.TryAddWithoutValidation("User-Agent", ChromeOnWindows);
-        // What the gateway sets (Set, never Append), and what ClientIpResolver reads.
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", BrowserAddress);
+        // What the gateway sets (Set, never Append) and proves, and what the API reads.
+        request.ForwardedFor(BrowserAddress);
         return request;
     }
 

@@ -19,6 +19,7 @@ using Auth_API.Common.Passkeys;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Authentication.Controllers;
 using Auth_API.Tests.Helpers;
+using Auth_API.Tests.Infrastructure;
 using Auth_Localization.Extensions;
 using FluentValidation;
 using MediatR;
@@ -303,6 +304,7 @@ public sealed class PasskeyLookupEndpointTests
                     .UseTestServer()
                     .ConfigureServices(services =>
                     {
+                        services.AddTestClientAddressResolver();
                         services.AddRouting();
                         services.AddAuthLocalization();
                         services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(lines));

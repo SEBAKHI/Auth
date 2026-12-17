@@ -223,6 +223,12 @@ StartupStep.Run(
     () => ProductionSecretGuard.EnsureNoPlaintextSecrets(
         builder.Configuration, builder.Environment.IsProduction()));
 
+// The framework's own forwarded-headers switch would make X-Forwarded-For from any caller the
+// connection's address, under every limit and every recorded address (OI-332). See ForwardedHeadersGuard.
+StartupStep.Run(
+    "forwarded-headers switch check",
+    () => ForwardedHeadersGuard.EnsureFrameworkForwardingIsOff(builder.Configuration));
+
 // The key ring the secrets file is encrypted under, registered for the host and built once more
 // for the startup steps that read or write the secrets file before the host exists. Loading the
 // certificate can fail, so this is a step of its own.
@@ -399,8 +405,9 @@ else
         // or leaving the API Gateway holding a token this process no longer
         // accepts: a total outage that repeats on every restart, logged at
         // Information. This path therefore provisions the late-added permanent
-        // identifier key and nothing else, logs at Warning, and checks the
-        // deletion registry BEFORE it writes (KeyRegenerationGuard, X03).
+        // identifier key, logs at Warning, and checks the deletion registry
+        // BEFORE it writes (KeyRegenerationGuard, X03); and the gateway's
+        // forwarding key below (OI-332); and nothing else.
         if (secretManagementSettings.AutoGenerateKeys
             && string.IsNullOrWhiteSpace(builder.Configuration["AccountDeletion:IdentifierHmacKeyPlain"]))
         {
@@ -451,6 +458,30 @@ else
                 });
         }
     }
+
+    // The gateway's forwarding key (OI-332), written into an existing file that has none: the one secret
+    // topped up whatever AutoGenerateKeys says, since nothing stored derives from it. Beside the top-up
+    // above, not inside its AutoGenerateKeys condition. See ForwardingKeyTopUp. The line names the key,
+    // never its value.
+    StartupStep.Run(
+        "forwarding-key top-up",
+        () =>
+        {
+            switch (ForwardingKeyTopUp.Run(builder.Configuration, dpapiProvider, secretManagementSettings))
+            {
+                case ForwardingKeyTopUp.Outcome.Written:
+                    Log.Warning(
+                        "Provisioned the missing API Gateway forwarding key ({Key}) into the existing secrets file at " +
+                        "{Path}. Restart the API Gateway after this process: until it reads the same key it proves no " +
+                        "client address, and every request it forwards is counted on its own address.",
+                        ForwardedForProof.KeyConfigurationKey, secretManagementSettings.SecretFilePath);
+                    break;
+                case ForwardingKeyTopUp.Outcome.WrittenByAnotherProcess:
+                    Log.Information(
+                        "Another API process provisioned the API Gateway forwarding key first; this process loaded it from the secrets file.");
+                    break;
+            }
+        });
 }
 
 // Every secret the process cannot serve a request without must exist NOW, not
@@ -1154,6 +1185,31 @@ builder.Services.AddScoped<IIdpSessionIdleLimitChange, IdpSessionIdleLimitChange
 builder.Services.AddScoped<IPasskeyRpIdChange, PasskeyRpIdChange>();
 // Whether a sign-in came from a browser page: only then is it tied to its IAM session.
 builder.Services.AddScoped<IBrowserSignInContext, RequestOriginBrowserSignInContext>();
+// OI-332: the one source of a request's client address. The forwarding key and Gateway:ForwardedForTrust
+// are read once, here: the key from the secrets file loaded above, the trust from files alone (the
+// database never loads it), so a change to either needs a restart. Under Legacy every start says, in a
+// Warning, that the address of a request without a gateway proof is what the request states.
+var forwardedForTrust = ForwardedForTrust.GatewayProof;
+StartupStep.Run(
+    "forwarded-for trust",
+    () =>
+    {
+        forwardedForTrust = builder.Configuration.GetValue(
+            $"{GatewaySettings.SectionName}:{nameof(GatewaySettings.ForwardedForTrust)}", ForwardedForTrust.GatewayProof);
+        if (forwardedForTrust == ForwardedForTrust.Legacy)
+        {
+            Log.Warning(
+                "Gateway:ForwardedForTrust is Legacy: a request without a valid API Gateway proof is counted and recorded " +
+                "on the first address its forwarded-for header states, which any caller can forge. Set it back to " +
+                "GatewayProof; SUNSET(S15) removes Legacy.");
+        }
+    });
+var forwardedForProof = ForwardedForProof.FromKey(builder.Configuration[ForwardedForProof.KeyConfigurationKey]);
+builder.Services.AddSingleton<IClientAddressResolver>(sp => new ClientAddressResolver(
+    forwardedForProof,
+    forwardedForTrust,
+    sp.GetRequiredService<ILogger<ClientAddressResolver>>(),
+    sp.GetRequiredService<TimeProvider>()));
 // S25 (AD2): the request's client address and where it was learned, for the sign-in comparison.
 builder.Services.AddScoped<IRequestClientAddress, RequestClientAddress>();
 builder.Services.AddScoped<IAccountLockout, AccountLockout>();
@@ -1371,11 +1427,12 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-    // Every address a policy counts on is read by ClientIpResolver (X-Forwarded-For),
-    // never RemoteIpAddress: behind the gateway every request shares one internal
-    // peer address (hairpin), which would collapse any per-client bucket into a
-    // single global one. A global bucket on an auth path is collective punishment
-    // and a self-inflicted DoS — never do it here.
+    // Every address a policy counts on is the request's client address
+    // (IClientAddressResolver, OI-332): the X-Forwarded-For value the gateway proved,
+    // else the connection's own address. Behind the gateway every request shares one
+    // internal peer address (hairpin), so a gateway that proves no address collapses
+    // every per-client bucket into a single global one. A global bucket on an auth
+    // path is collective punishment and a self-inflicted DoS — never do it here.
 
     // What a request counts on is its RateLimitSubject (OI-326, OI-149): the signed-in
     // person on an endpoint that requires one; otherwise the client's network, an IPv4
@@ -1405,7 +1462,7 @@ builder.Services.AddRateLimiter(options =>
     // endpoint requires one, the network otherwise (RateLimitSubject.Caller). A signed-in action
     // that mails another person's address carries [RateLimitByNetwork] and counts on the network.
     RateLimitSubject Caller(HttpContext httpContext) =>
-        RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)));
+        RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address));
 
     // Interactive auth endpoints (login, external-login, verify-email,
     // forgot-password, 2FA, invitation accept) and the signed-in actions that prove a
@@ -1479,7 +1536,7 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("token", httpContext =>
         TokenRequestClass.Of(httpContext).Partition(
             settingsVersion(),
-            RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+            RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address),
             wide,
             "token",
             perAddress: () => new FixedWindowBudget(
@@ -1865,10 +1922,12 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-// Forward headers from reverse proxy (OWASP A07: proper IP detection)
+// The scheme the gateway saw, and nothing else (OI-332): the connection's address stays the socket's
+// peer, and the client address is read only by IClientAddressResolver, which takes X-Forwarded-For
+// with the gateway's proof alone. ForwardedHeadersGuard refuses the framework's own switch at startup.
 app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+    ForwardedHeaders = ForwardedHeaders.XForwardedProto
 });
 
 // Security headers middleware (OWASP A02: Security Misconfiguration)

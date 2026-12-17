@@ -97,6 +97,14 @@ public static class RequiredSecretsRegistry
             "authenticates the API Gateway; without it every proxied request is rejected"),
 
         new RequiredSecret(
+            "Gateway:ForwardingKey",
+            nameof(SecretConfiguration.GatewayForwardingKey),
+            SecretPermanence.Rotatable,
+            "verifies the API Gateway's proof of the client address it forwards (OI-332); without it every " +
+            "request is counted and recorded on its connection's address. Nothing stored derives from it, so " +
+            "the API writes it into an existing secrets file at its first start that finds it missing"),
+
+        new RequiredSecret(
             "AccountDeletion:IdentifierHmacKeyPlain",
             nameof(SecretConfiguration.AccountDeletionIdentifierHmacKey),
             SecretPermanence.Permanent,
@@ -108,13 +116,18 @@ public static class RequiredSecretsRegistry
     /// Secrets the API Gateway process cannot run without.
     ///
     /// <para>
-    /// Only the shared gateway token: the gateway stamps it on every proxied
+    /// The shared gateway token: the gateway stamps it on every proxied
     /// request and the API compares it against its own copy, so the two halves
     /// come from the same <c>GatewayToken</c> secret and drift between them
     /// rejects 100% of traffic. The gateway has always failed fast on a missing
     /// token outside Development; listing it here puts both processes on the
     /// same declaration, so a secret added for one is visibly missing from the
     /// other instead of being discovered in production.
+    /// </para>
+    /// <para>
+    /// And the forwarding key (OI-332), from the same file under the same name in
+    /// both processes: without it the gateway proves no client address, and the
+    /// API counts every proxied request on the gateway's own address.
     /// </para>
     /// </summary>
     public static readonly IReadOnlyList<RequiredSecret> Gateway =
@@ -123,7 +136,14 @@ public static class RequiredSecretsRegistry
             "Gateway:Token",
             nameof(SecretConfiguration.GatewayToken),
             SecretPermanence.Rotatable,
-            "stamped on every proxied request; the Auth API rejects anything without it")
+            "stamped on every proxied request; the Auth API rejects anything without it"),
+
+        new RequiredSecret(
+            "Gateway:ForwardingKey",
+            nameof(SecretConfiguration.GatewayForwardingKey),
+            SecretPermanence.Rotatable,
+            "proves the client address of every proxied request (OI-332); without it the Auth API counts and " +
+            "records every request on the gateway's own address")
     ];
 
     /// <summary>

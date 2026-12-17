@@ -46,6 +46,8 @@
     <Compile Include="..\API_Gateway\Configuration\GatewayPlatformTokens.cs" Link="Gateway\Linked\GatewayPlatformTokens.cs" />
     <Compile Include="..\API_Gateway\Configuration\GatewayRuntimeSettings.cs" Link="Gateway\Linked\GatewayRuntimeSettings.cs" />
     <Compile Include="..\API_Gateway\Configuration\GatewayRuntimeSettingsPoller.cs" Link="Gateway\Linked\GatewayRuntimeSettingsPoller.cs" />
+    <!-- OI-332: the proof the gateway stamps on what it forwards, tested against the API's resolver. -->
+    <Compile Include="..\API_Gateway\Forwarding\ForwardedForProofStamp.cs" Link="Gateway\Linked\ForwardedForProofStamp.cs" />
   </ItemGroup>
 
   <ItemGroup>

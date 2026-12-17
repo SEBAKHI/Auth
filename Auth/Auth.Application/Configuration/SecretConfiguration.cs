@@ -92,6 +92,14 @@ public class SecretConfiguration
     public string? GatewayToken { get; set; }
 
     /// <summary>
+    /// The API Gateway's forwarding key (OI-332): it proves the client address the gateway forwards.
+    /// Held by the Auth API and the gateway alone, never by an application, unlike the gateway token.
+    /// Generated with the other keys of a new file, and written into an existing file by the API's first
+    /// start that finds it missing. Mapped to configuration as <c>Gateway:ForwardingKey</c>.
+    /// </summary>
+    public string? GatewayForwardingKey { get; set; }
+
+    /// <summary>
     /// Argon2id password pepper(s) (base64), keyed by key id. The pepper is a server-side secret
     /// mixed into every password hash via <c>Argon2id.KnownSecret</c>. Multiple ids are retained so
     /// that hashes produced with an older pepper still verify until they are transparently rehashed

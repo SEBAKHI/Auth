@@ -122,7 +122,7 @@ public sealed class RateLimitSubjectGuardTests
     public void TheApisCaller_IsTheSharedSubject_OnTheResolvedNetwork()
     {
         ApiProgram().Should().MatchRegex(
-            @"RateLimitSubject Caller\(HttpContext httpContext\) =>\s*RateLimitSubject\.Caller\(httpContext, RateLimitAddress\.Parse\(ClientIpResolver\.Resolve\(httpContext\)\)\);",
+            @"RateLimitSubject Caller\(HttpContext httpContext\) =>\s*RateLimitSubject\.Caller\(httpContext, RateLimitAddress\.Parse\(httpContext\.ResolveClientAddress\(\)\.Address\)\);",
             "the address is the resolver's, parsed; the person only where the endpoint requires one");
     }
 
@@ -135,13 +135,13 @@ public sealed class RateLimitSubjectGuardTests
         // The two process-wide concurrency ceilings (image-upload, public-surface) key on no address.
         limiter.Should().NotContain("RateLimitPartition.GetFixedWindowLimiter(");
         limiter.Should().NotContain("?? \"unknown\"");
-        Regex.Matches(limiter, @"ClientIpResolver\.Resolve\(httpContext\)").Count
-            .Should().Be(Regex.Matches(limiter, @"RateLimitAddress\.Parse\(ClientIpResolver\.Resolve\(httpContext\)\)").Count)
+        Regex.Matches(limiter, @"httpContext\.ResolveClientAddress\(\)\.Address").Count
+            .Should().Be(Regex.Matches(limiter, @"RateLimitAddress\.Parse\(httpContext\.ResolveClientAddress\(\)\.Address\)").Count)
             .And.BeGreaterThan(0, "every address read for a key is parsed first");
     }
 
     [Theory]
-    [InlineData("token", @"TokenRequestClass\.Of\(httpContext\)\.Partition\(\s*settingsVersion\(\),\s*RateLimitAddress\.Parse\(ClientIpResolver\.Resolve\(httpContext\)\),\s*wide,\s*""token"",")]
+    [InlineData("token", @"TokenRequestClass\.Of\(httpContext\)\.Partition\(\s*settingsVersion\(\),\s*RateLimitAddress\.Parse\(httpContext\.ResolveClientAddress\(\)\.Address\),\s*wide,\s*""token"",")]
     [InlineData("app-read", @"ApplicationReadClassificationMiddleware\.Partition\(\s*httpContext,\s*settingsVersion\(\),\s*wide,\s*""app-read"",")]
     [InlineData("apikey-validate", @"ApplicationReadClassificationMiddleware\.Partition\(\s*httpContext,\s*settingsVersion\(\),\s*wide,\s*""apikey-validate"",")]
     public void TheSelfClassifyingPolicies_KeepTheirLogic_OnTheNetwork_UnderTheirOwnScope(string policy, string call)
@@ -165,8 +165,8 @@ public sealed class RateLimitSubjectGuardTests
             "a token request counted on the person its rate-limit identity names counts in the barrier's partition too, at the address's numbers (OI-326 PR D)");
 
         var applicationRead = ReadSource("Auth_API", "Common", "Middleware", "ApplicationReadClassificationMiddleware.cs");
-        applicationRead.Should().Contain("RateLimitSubject.Address(RateLimitAddress.Parse(ClientIpResolver.Resolve(context)))");
-        applicationRead.Should().NotContain("ClientIpResolver.Resolve(context) ?? ");
+        applicationRead.Should().Contain("RateLimitSubject.Address(RateLimitAddress.Parse(context.ResolveClientAddress().Address))");
+        applicationRead.Should().NotContain("ResolveClientAddress().Address ?? ");
         applicationRead.Should().NotContain("RateLimitPartition.GetFixedWindowLimiter(", "both partitions are the network's, with its /48");
         Regex.Matches(applicationRead, @"address\.FixedWindow\(\s*\$""v\{settingsVersion\}[^""]*"", wide, scope,").Count
             .Should().Be(2, "the application's partition at an address and the address's own, each with its /48");
@@ -184,10 +184,11 @@ public sealed class RateLimitSubjectGuardTests
     public void TheTokenFailureAllowance_IsChargedOnTheParsedNetwork()
     {
         var middleware = ReadSource("Auth_API", "Common", "Middleware", "TokenClientClassificationMiddleware.cs");
-        middleware.Should().Contain("var network = RateLimitAddress.Parse(ClientIpResolver.Resolve(context));");
+        middleware.Should().Contain("var address = context.ResolveClientAddress().Address;");
+        middleware.Should().Contain("var network = RateLimitAddress.Parse(address);");
         middleware.Should().Contain("_failures.TryReserve(network, claimedKeyId)");
         middleware.Should().Contain("_failures.Verified(network, claimedKeyId)");
-        middleware.Should().NotContain("ClientIpResolver.Resolve(context) ?? ");
+        middleware.Should().NotContain("ResolveClientAddress().Address ?? ");
 
         var budget = ReadSource("Auth_API", "Common", "RateLimiting", "TokenAssertionFailureBudget.cs");
         budget.Should().Contain("public Reservation? TryReserve(RateLimitAddress clientAddress, string? claimedKeyId = null)");
@@ -364,7 +365,7 @@ public sealed class RateLimitSubjectGuardTests
         // The API refuses through one writer, which its OnRejected names (OI-326 B1).
         ApiProgram().Should().Contain("options.OnRejected = RateLimitRefusal.OnRejected;");
         var api = ReadSource("Auth_API", "Common", "RateLimiting", "RateLimitRefusal.cs");
-        api.Should().Contain("RateLimitAddress.Parse(ClientIpResolver.Resolve(context)).Network");
+        api.Should().Contain("RateLimitAddress.Parse(context.ResolveClientAddress().Address).Network");
         api.Should().Contain("RateLimitWideLayer.Refused(context.Lease)");
 
         var gateway = GatewayProgram();

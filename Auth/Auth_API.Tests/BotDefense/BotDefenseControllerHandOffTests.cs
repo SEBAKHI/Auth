@@ -7,6 +7,7 @@ using Auth.Application.Features.Authentication.StartEmailCodeSignIn;
 using Auth.Application.Features.Authentication.StartRegistration;
 using Auth_API.Modules.Authentication.Contracts;
 using Auth_API.Modules.Authentication.Controllers;
+using Auth_API.Tests.Infrastructure;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -39,7 +40,7 @@ public class BotDefenseControllerHandOffTests
         _sender.Setup(s => s.Send(It.IsAny<IRequest<It.IsAnyType>>(), It.IsAny<CancellationToken>())).Throws<Sent>();
         var settings = new Mock<IOptionsSnapshot<IdentityProviderSettings>>();
         settings.Setup(s => s.Value).Returns(new IdentityProviderSettings());
-        var http = new DefaultHttpContext();
+        var http = new DefaultHttpContext { RequestServices = GatewayForwarding.ResolverOnly() };
         http.Connection.RemoteIpAddress = IPAddress.Parse(Address);
         return new AuthController(_sender.Object, settings.Object, NullLogger<AuthController>.Instance)
         {

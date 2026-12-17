@@ -19,6 +19,7 @@ public static class KeyMaterialGenerator
     private const int RsaKeySizeBits = 2048;
     private const int HmacKeySizeBytes = 32;     // 256-bit HMAC-SHA256 key
     private const int GatewayTokenSizeBytes = 32; // 256-bit gateway token
+    private const int ForwardingKeySizeBytes = 32; // 256-bit gateway forwarding key (OI-332)
     private const int PepperSizeBytes = 32;       // 256-bit Argon2id pepper (KnownSecret)
 
     /// <summary>
@@ -45,6 +46,16 @@ public static class KeyMaterialGenerator
     public static string GenerateGatewayToken()
     {
         return Convert.ToBase64String(RandomNumberGenerator.GetBytes(GatewayTokenSizeBytes));
+    }
+
+    /// <summary>
+    /// Generates a new 256-bit API Gateway forwarding key (OI-332) encoded as base64: the key of
+    /// the proof of the client address the gateway forwards. Unlike the gateway token, no application
+    /// ever holds it.
+    /// </summary>
+    public static string GenerateForwardingKey()
+    {
+        return Convert.ToBase64String(RandomNumberGenerator.GetBytes(ForwardingKeySizeBytes));
     }
 
     /// <summary>

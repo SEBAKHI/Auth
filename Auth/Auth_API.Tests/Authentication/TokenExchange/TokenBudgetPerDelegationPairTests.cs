@@ -14,6 +14,7 @@ using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.ClientCredentials;
 using Auth_API.Tests.Helpers;
+using Auth_API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -84,6 +85,7 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
+                    services.AddTestClientAddressResolver();
                     services.AddRouting();
                     services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<ClassifyTokenClientQueryHandler>());
                     services.AddSingleton(_keys.Object);
@@ -104,7 +106,7 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
                         options.AddPolicy("token", httpContext =>
                             TokenRequestClass.Of(httpContext).Partition(
                                 1,
-                                RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+                                RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address),
                                 wide,
                                 "token",
                                 perAddress: () => new FixedWindowBudget(PerAddress, 3600),
@@ -151,7 +153,7 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
         var form = await context.Request.ReadFormAsync();
         var purpose = form["grant_type"] == TokenExchangeGrant.GrantType ? MachineKeyPurpose.Delegation : MachineKeyPurpose.SignIn;
         var authenticated = await authenticator.AuthenticateAsync(
-            new ClientAssertionRequest(form["client_assertion_type"], form["client_assertion"], null, ClientIpResolver.Resolve(context)),
+            new ClientAssertionRequest(form["client_assertion_type"], form["client_assertion"], null, context.ResolveClientAddress().Address),
             purpose, CancellationToken.None);
         return authenticated.IsError ? Results.BadRequest() : Results.Ok();
     }
@@ -170,7 +172,7 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
                 ["audience"] = audience,
             })
         };
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", Server);
+        request.ForwardedFor(Server);
         return _client.SendAsync(request);
     }
 
@@ -187,7 +189,7 @@ public sealed class TokenBudgetPerDelegationPairTests : IAsyncLifetime
                 ["client_assertion"] = _signInKey.Assertion(),
             })
         };
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", Server);
+        request.ForwardedFor(Server);
         return _client.SendAsync(request);
     }
 

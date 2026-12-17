@@ -50,7 +50,7 @@ public sealed class SignInAllowanceMiddleware
         }
 
         var admission = _budget.TryReserve(
-            RateLimitAddress.Parse(ClientIpResolver.Resolve(context)),
+            RateLimitAddress.Parse(context.ResolveClientAddress().Address),
             passedCheckExtends: endpoint.Metadata.GetMetadata<PassedBotCheckExtendsAllowanceAttribute>() is not null
                 && BotCheckRuns(_botDefense.CurrentValue));
         admission.MarkOn(context);

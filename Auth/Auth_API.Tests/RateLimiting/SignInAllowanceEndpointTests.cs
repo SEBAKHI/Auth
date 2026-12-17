@@ -29,6 +29,7 @@ using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
 using Auth_API.Tests.BotDefense;
 using Auth_API.Tests.Helpers;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -117,6 +118,114 @@ public sealed class SignInAllowanceEndpointTests
         (await SignInAsync(host, "person1@example.com", "wrong")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         (await SignInAsync(host, "person1@example.com", "wrong", address: "198.51.100.9")).StatusCode
             .Should().Be(Failed, "another network has its own allowance");
+    }
+
+    #endregion
+
+    #region OI-332 T9: the address a request proves
+
+    private static readonly IPAddress Connection = IPAddress.Parse("192.0.2.10");
+
+    private const string GatewayToken = "a-gateway-token";
+
+    /// <summary>Callers that reach the API without the gateway: what, whether the check runs, whether the path is exempt.</summary>
+    public static TheoryData<string, bool, bool> DirectCallers => new()
+    {
+        { "a server that holds the gateway token", true, false },
+        { "a caller on an exempt path", true, true },
+        { "any client where no gateway stands in front (Layout A)", false, false },
+    };
+
+    /// <summary>
+    /// The regression OI-332 closes: a caller that writes its own X-Forwarded-For, without the gateway's
+    /// proof, chose its network on every request and walked past the failure allowance. It is now counted,
+    /// and its attempts recorded, on the address of its connection, whatever the gateway check says.
+    /// Deliberate break: believe X-Forwarded-For without a proof (B1); red.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(DirectCallers))]
+    public async Task Login_ACallerThatStatesItsOwnAddress_IsCountedAndRecordedOnItsConnection(
+        string who, bool validationEnabled, bool exempt)
+    {
+        var recorded = new ConcurrentQueue<string?>();
+        await using var host = await StartAsync(
+            CheckOff,
+            (h, command) =>
+            {
+                recorded.Enqueue(command.IpAddress);
+                return Task.FromResult(HandleLogin(h, command));
+            },
+            socket: Connection,
+            gateway: new GatewaySettings
+            {
+                ValidationEnabled = validationEnabled,
+                ExpectedToken = GatewayToken,
+                ExemptPaths = exempt ? [Login] : ["/health"]
+            });
+        var token = validationEnabled && !exempt ? GatewayToken : null;
+
+        for (var i = 1; i <= 20; i++)
+        {
+            (await StatedAddressSignInAsync(host, $"203.0.113.{i}", proven: false, token)).StatusCode.Should().Be(Failed, who);
+        }
+
+        await ShouldBeTheLimitersRefusalAsync(await StatedAddressSignInAsync(host, "203.0.113.99", proven: false, token));
+        recorded.Should().HaveCount(20).And.OnlyContain(address => address == "192.0.2.10",
+            "each attempt is recorded with the address of its connection, never the one it states");
+        Warnings(host).Should().ContainSingle(line => line.Contains("limiter login,") && line.Contains("client 192.0.2.10"));
+    }
+
+    [Fact]
+    public async Task Login_AnAddressTheGatewayProves_IsCountedAndRecordedOnIt()
+    {
+        var recorded = new ConcurrentQueue<string?>();
+        await using var host = await StartAsync(
+            CheckOff,
+            (h, command) =>
+            {
+                recorded.Enqueue(command.IpAddress);
+                return Task.FromResult(HandleLogin(h, command));
+            },
+            socket: Connection,
+            gateway: new GatewaySettings { ValidationEnabled = true, ExpectedToken = GatewayToken, ExemptPaths = ["/health"] });
+
+        for (var i = 0; i < 20; i++)
+        {
+            (await StatedAddressSignInAsync(host, "203.0.113.7", proven: true, GatewayToken)).StatusCode.Should().Be(Failed);
+        }
+
+        await ShouldBeTheLimitersRefusalAsync(await StatedAddressSignInAsync(host, "203.0.113.7", proven: true, GatewayToken));
+        (await StatedAddressSignInAsync(host, "198.51.100.9", proven: true, GatewayToken)).StatusCode
+            .Should().Be(Failed, "every client behind the gateway has its own allowance");
+        recorded.Should().Equal(Enumerable.Repeat("203.0.113.7", 20).Append("198.51.100.9"));
+    }
+
+    /// <summary>A sign-in that states <paramref name="address"/>, with the gateway's proof or without.</summary>
+    private static Task<HttpResponseMessage> StatedAddressSignInAsync(FirstPartyHost host, string address, bool proven, string? token)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, Login)
+        {
+            Content = new StringContent(
+                System.Text.Json.JsonSerializer.Serialize(new { email = "person1@example.com", password = "wrong" }),
+                Encoding.UTF8,
+                "application/json")
+        };
+        request.Headers.TryAddWithoutValidation("Origin", FirstPartyHost.ConsoleApp);
+        if (proven)
+        {
+            request.ForwardedFor(address);
+        }
+        else
+        {
+            request.Headers.TryAddWithoutValidation(ClientAddressResolver.ForwardedForHeader, address);
+        }
+
+        if (token is not null)
+        {
+            request.Headers.TryAddWithoutValidation("X-Gateway-Token", token);
+        }
+
+        return host.Client.SendAsync(request);
     }
 
     #endregion
@@ -918,7 +1027,7 @@ public sealed class SignInAllowanceEndpointTests
         options.AddPolicy("login", httpContext =>
             SignInAdmission.Of(httpContext) is { } signIn
                 ? signIn.Partition(0)
-                : RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)))
+                : RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address))
                     .FixedWindow("v0:", wide, "login", () => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = 20,
@@ -936,11 +1045,14 @@ public sealed class SignInAllowanceEndpointTests
     /// </param>
     private async Task<FirstPartyHost> StartAsync(
         BotDefenseSettings settings,
-        Func<FirstPartyHost, LoginCommand, Task<ErrorOr<LoginResponse>>>? login = null)
+        Func<FirstPartyHost, LoginCommand, Task<ErrorOr<LoginResponse>>>? login = null,
+        IPAddress? socket = null,
+        GatewaySettings? gateway = null)
     {
         _botDefense = settings;
         var host = await FirstPartyHost.StartAsync(
-            [FirstPartyHost.ConsoleApp], cookieEnabled: false, configureRateLimiter: Policies, signInAllowance: settings);
+            [FirstPartyHost.ConsoleApp], cookieEnabled: false, configureRateLimiter: Policies, signInAllowance: settings,
+            socket: socket, gateway: gateway);
 
         host.Sender.Setup(s => s.Send(It.IsAny<LoginCommand>(), It.IsAny<CancellationToken>()))
             .Returns(async (IRequest<ErrorOr<LoginResponse>> request, CancellationToken cancellationToken) =>
@@ -1068,7 +1180,7 @@ public sealed class SignInAllowanceEndpointTests
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
         request.Headers.TryAddWithoutValidation("Origin", FirstPartyHost.ConsoleApp);
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         if (asUser is { } user)
         {
             request.Headers.TryAddWithoutValidation("X-Test-User", user.ToString());
@@ -1086,7 +1198,7 @@ public sealed class SignInAllowanceEndpointTests
     {
         var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.TryAddWithoutValidation("Origin", FirstPartyHost.ConsoleApp);
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         return host.Client.SendAsync(request);
     }
 

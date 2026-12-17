@@ -15,7 +15,10 @@
  *   - a vendor-issued secret has a value: ExternalAuth:Google:ClientSecret (S02 PR D)
  *     or BotDefense:TurnstileSecret (S13), in either spelling, nested or flat. The
  *     text step catches `"ClientSecret": "…"` on one line, but not the flat
- *     `"ExternalAuth:Google:ClientSecret": "…"`, which .NET reads the same way.
+ *     `"ExternalAuth:Google:ClientSecret": "…"`, which .NET reads the same way;
+ *   - a gateway secret has a value: Gateway:Token, Gateway:ExpectedToken or
+ *     Gateway:ForwardingKey (OI-334, OI-332). The text step cannot name the gateway's
+ *     own key, `"Token"`, without refusing every unrelated "Token" in any JSON file.
  * Configuration keys are case-insensitive, so property names are compared that way;
  * colon-flattened names ("Keyring:Hmac:…") are read like nested ones, and a leading
  * byte-order mark is accepted, as .NET reads both.
@@ -37,6 +40,8 @@ const KEYRING_SECTIONS = ["keyring:hmac", "keyring:rsa"];
 const KEYRING_PREFIXES = KEYRING_SECTIONS.map((section) => `${section}:`);
 /** Secrets a vendor issues (RequiredSecretsRegistry.VendorIssued, and Google's client secret). */
 const VENDOR_SECRETS = ["externalauth:google:clientsecret", "botdefense:turnstilesecret"];
+/** The gateway token under both its names, and the forwarding key (GatewaySecretGuard.PlaintextRefusedKeys). */
+const GATEWAY_SECRETS = ["gateway:token", "gateway:expectedtoken", "gateway:forwardingkey"];
 
 /**
  * The document as configuration sees it: every leaf with its full key, path
@@ -80,6 +85,8 @@ export function findings(document) {
       found.push(`${key} has a value; a private key is never referenced from a tracked settings file`);
     } else if (VENDOR_SECRETS.includes(lower)) {
       found.push(`${key} has a value; a vendor's secret belongs in the encrypted secrets file`);
+    } else if (GATEWAY_SECRETS.includes(lower)) {
+      found.push(`${key} has a value; the gateway's secrets belong in the encrypted secrets file`);
     }
   }
   return found;
@@ -138,6 +145,10 @@ function selfTest() {
     ["a Turnstile secret", { BotDefense: { TurnstileSecret: "0x4AAAAAAAexample" } }],
     ["a flat Turnstile secret in another case", { "botdefense:turnstilesecret": "0x4AAAAAAAexample" }],
     ["a flat Google client secret", { "ExternalAuth:Google:ClientSecret": "a-filled-secret" }],
+    ["a gateway token at the gateway", { Gateway: { Token: "a-filled-token" } }],
+    ["a gateway token at the API", { Gateway: { ExpectedToken: "a-filled-token" } }],
+    ["a forwarding key", { Gateway: { ForwardingKey: "a-filled-key" } }],
+    ["a flat gateway token in another case", { "gateway:token": "a-filled-token" }],
   ];
   const good = [
     ["the shipped Jwt section", { Jwt: { PrivateKeyPath: "", PrivateKeyPem: "" } }],
@@ -145,6 +156,8 @@ function selfTest() {
     ["the keyring setting", { Keyring: { IssueUnderPurposeKeys: false, Hmac: { Keys: { 1: { Material: "" } } } } }],
     ["the shipped bot check", { BotDefense: { Mode: "Off", SiteKey: "", TurnstileSecret: "" } }],
     ["a public sitekey", { BotDefense: { SiteKey: "0x4AAAAAAAexample" } }],
+    ["the shipped gateway section", { Gateway: { ValidationEnabled: true, Token: "", ForwardingKey: " " } }],
+    ["a token somewhere else", { ExternalAuth: { Apple: { Token: "not-a-gateway-secret" } } }],
   ];
 
   const problems = [];

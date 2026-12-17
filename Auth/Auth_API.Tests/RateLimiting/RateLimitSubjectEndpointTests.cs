@@ -7,6 +7,7 @@ using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Modules.Authentication.Controllers;
 using Auth_API.Modules.UserManagement.Controllers;
+using Auth_API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -50,6 +51,7 @@ public sealed class RateLimitSubjectEndpointTests : IAsyncLifetime
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
+                    services.AddTestClientAddressResolver();
                     // The limiter is what is under test, and it runs before authorization: the
                     // endpoints answer as soon as they are let through.
                     services.AddRouting(options => options.SuppressCheckForUnhandledSecurityMetadata = true);
@@ -61,7 +63,7 @@ public sealed class RateLimitSubjectEndpointTests : IAsyncLifetime
                     {
                         // As Program.cs registers its address-or-person policies, with one permit.
                         options.AddPolicy("login", httpContext =>
-                            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)))
+                            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address))
                                 .FixedWindow("v0:", _wide, "login", () => new FixedWindowRateLimiterOptions
                                 {
                                     PermitLimit = 1,
@@ -126,7 +128,7 @@ public sealed class RateLimitSubjectEndpointTests : IAsyncLifetime
     private async Task<HttpStatusCode> PostAsync(string path, string address, string? token = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path);
-        request.Headers.Add("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         if (token is not null)
         {
             request.Headers.Add("Authorization", $"Bearer {token}");

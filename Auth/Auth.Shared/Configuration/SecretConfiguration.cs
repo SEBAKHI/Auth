@@ -84,6 +84,14 @@ public class SecretConfiguration
     public string? GatewayToken { get; set; }
 
     /// <summary>
+    /// The API Gateway's forwarding key (OI-332): it proves the client address the gateway forwards
+    /// (<c>Auth.Shared.Http.ForwardedForProof</c>). Held by the Auth API and the gateway alone, never
+    /// by an application, unlike the gateway token. Mirrors the model in Auth.Application. Mapped to
+    /// configuration as <c>Gateway:ForwardingKey</c>.
+    /// </summary>
+    public string? GatewayForwardingKey { get; set; }
+
+    /// <summary>
     /// Argon2id password pepper(s) (base64), keyed by key id. Mirrors the model in
     /// Auth.Application; both deserialize the same secret file. Mapped to configuration as
     /// <c>Password:Pepper:Keys:{id}</c>.

@@ -512,6 +512,32 @@ public class DpapiSecretService : IDpapiSecretService
     }
 
     /// <summary>
+    /// Writes <paramref name="minted"/> as the API Gateway's forwarding key (OI-332) while the file holds
+    /// none, under the same locks as every write (OI-217). Another API process may have written one since
+    /// this one loaded the file: that key stays and nothing is written, so two processes starting together
+    /// end on one key. An existing key is never replaced here.
+    /// </summary>
+    /// <returns>True when this call wrote <paramref name="minted"/>; false when the file kept its own key.</returns>
+    public async Task<bool> ProvisionForwardingKeyAsync(string minted, CancellationToken cancellationToken)
+    {
+        var written = await UpdateCoreAsync<bool>(
+            secrets =>
+            {
+                if (!string.IsNullOrWhiteSpace(secrets.GatewayForwardingKey))
+                {
+                    return (false, false);
+                }
+
+                secrets.GatewayForwardingKey = minted;
+                return (true, true);
+            },
+            overwriteBackup: false,
+            cancellationToken);
+
+        return written.Value;
+    }
+
+    /// <summary>
     /// Writes <paramref name="minted"/> as the first password pepper while the file names none
     /// (OI-217). Another API process may have written one since this one loaded the file: that
     /// pepper stays and nothing is written, or every password the other process hashed with it
@@ -680,6 +706,21 @@ public class DpapiSecretService : IDpapiSecretService
         else
         {
             result.SkippedKeys.Add("GatewayToken (already exists)");
+        }
+
+        // Generate the gateway's forwarding key if missing (OI-332). Nothing stored derives from it,
+        // so it is generated like any other key of a new file, and an existing file without one is
+        // given one by the API's next start (ProvisionForwardingKeyAsync).
+        if (string.IsNullOrEmpty(secrets.GatewayForwardingKey))
+        {
+            secrets.GatewayForwardingKey = Auth.Shared.Configuration.KeyMaterialGenerator.GenerateForwardingKey();
+            result.GeneratedKeys.Add(nameof(secrets.GatewayForwardingKey));
+            modified = true;
+            _logger.LogInformation("Auto-generated the API Gateway forwarding key");
+        }
+        else
+        {
+            result.SkippedKeys.Add("GatewayForwardingKey (already exists)");
         }
 
         // Generate the account-deletion identifier HMAC key if missing.

@@ -1,0 +1,233 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using Auth.Application.Configuration;
+using Auth.Application.Interfaces;
+using Auth.Domain.Enums;
+using Auth.Shared.Http;
+using Auth_API.Common;
+using Auth_API.Tests.Helpers;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+namespace Auth_API.Tests.Common;
+
+/// <summary>
+/// T1 of OI-332 PR 1: the one client-address resolver. A forwarded address counts only with the gateway's
+/// proof under the forwarding key; everything else is the connection's own address. Deliberate breaks:
+/// believe X-Forwarded-For without a proof (B1), or prove another text than the header value (B3); red.
+/// </summary>
+public sealed class ClientAddressResolverTests
+{
+    private const string Key = "oi-332-unit-test-key";
+    private const string Socket = "198.51.100.9";
+    private const string Client = "203.0.113.7";
+
+    private readonly CapturingLogger<ClientAddressResolver> _log = new();
+    private readonly AdjustableTimeProvider _clock = new();
+
+    private ClientAddressResolver Resolver(ForwardedForTrust trust = ForwardedForTrust.GatewayProof, string? key = Key) =>
+        new(ForwardedForProof.FromKey(key), trust, _log, _clock);
+
+    /// <summary>The proof as the wire format defines it, computed here without the production helper.</summary>
+    private static string KnownAnswerProof(string forwardedFor, string key = Key) =>
+        Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes("oi-332:xff:" + forwardedFor)))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static DefaultHttpContext Request(string[]? forwardedFor = null, string[]? proofs = null, string? socket = Socket)
+    {
+        var context = new DefaultHttpContext();
+        if (socket is not null)
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse(socket);
+        }
+
+        if (forwardedFor is not null)
+        {
+            context.Request.Headers[ClientAddressResolver.ForwardedForHeader] = forwardedFor;
+        }
+
+        if (proofs is not null)
+        {
+            context.Request.Headers[ForwardedForProof.HeaderName] = proofs;
+        }
+
+        return context;
+    }
+
+    private static DefaultHttpContext Proven(string forwardedFor, string? socket = Socket) =>
+        Request([forwardedFor], [KnownAnswerProof(forwardedFor)], socket);
+
+    private IReadOnlyList<CapturedLogEntry> Warnings => _log.Entries.Where(entry => entry.Level == LogLevel.Warning).ToList();
+
+    [Fact]
+    public void Sign_WritesTheWireFormat_TheGatewayAndTheApiShare()
+    {
+        ForwardedForProof.FromKey(Key)!.Sign(Client).Should().Be(KnownAnswerProof(Client),
+            "the gateway and the API are deployed apart: the proof is HMAC-SHA256 over \"oi-332:xff:\" and the value, base64url");
+    }
+
+    [Fact]
+    public void Resolve_AValidProof_GivesTheForwardedAddress_FromTheGateway()
+    {
+        Resolver().Resolve(Proven(Client)).Should().Be(new ClientAddress(Client, ClientAddressProvenance.Gateway));
+        Warnings.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("203.0.113.7:51234", "203.0.113.7")]
+    [InlineData("::ffff:203.0.113.7", "203.0.113.7")]
+    [InlineData("[2001:db8::7]:443", "2001:db8::7")]
+    [InlineData("2001:db8::7%eth0", "2001:db8::7")]
+    [InlineData("  203.0.113.7  ", "203.0.113.7")]
+    public void Resolve_AProvenAddress_IsCanonical(string forwardedFor, string canonical)
+    {
+        Resolver().Resolve(Proven(forwardedFor)).Should().Be(new ClientAddress(canonical, ClientAddressProvenance.Gateway));
+    }
+
+    public static TheoryData<string, string[]?, string[]?> UnprovenRequests => new()
+    {
+        { "no proof", [Client], null },
+        { "a proof of another value", [Client], [KnownAnswerProof("198.51.100.77")] },
+        { "a proof under another key", [Client], [KnownAnswerProof(Client, "another-key")] },
+        { "the proof twice", [Client], [KnownAnswerProof(Client), KnownAnswerProof(Client)] },
+        { "the header twice", [Client, "198.51.100.77"], [KnownAnswerProof(Client)] },
+        { "a proof that is not base64url", [Client], ["not a proof"] },
+        { "an empty proof", [Client], [""] },
+        { "a proof and no header", null, [KnownAnswerProof(Client)] },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnprovenRequests))]
+    public void Resolve_WithoutAValidProof_IsTheSocket_AndTheHeaderIsIgnored(string kind, string[]? forwardedFor, string[]? proofs)
+    {
+        Resolver().Resolve(Request(forwardedFor, proofs)).Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket), kind);
+    }
+
+    [Fact]
+    public void Resolve_TheSocket_IsCanonicalToo()
+    {
+        Resolver().Resolve(Request(socket: "::ffff:198.51.100.9")).Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket));
+        Resolver().Resolve(Request(socket: null)).Should().Be(new ClientAddress(null, ClientAddressProvenance.Socket),
+            "no address is no address, never the empty string");
+    }
+
+    [Theory]
+    [InlineData("203.0.113.7, 198.51.100.24")]
+    [InlineData(", 203.0.113.7")]
+    [InlineData("not-an-address")]
+    public void Resolve_AProvenValueThatIsNotOneAddress_IsTheSocket(string forwardedFor)
+    {
+        Resolver().Resolve(Proven(forwardedFor)).Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket));
+    }
+
+    [Fact]
+    public void Resolve_SixtyFiveCharacters_IsTheSocket()
+    {
+        // An address made long by its zone: read without the length rule, it would be fe80::1.
+        var tooLong = "fe80::1%" + new string('a', 57);
+        tooLong.Length.Should().Be(65);
+
+        Resolver().Resolve(Proven(tooLong)).Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket));
+    }
+
+    [Fact]
+    public void UnreadableProvenValues_WriteOneWarningPerInterval_WithTheirCount()
+    {
+        var resolver = Resolver();
+        foreach (var forwardedFor in new[] { "a, b", ", x", new string('7', 65) })
+        {
+            resolver.Resolve(Proven(forwardedFor));
+        }
+
+        Warnings.Should().ContainSingle("three requests inside one interval are one line")
+            .Which.Message.Should().StartWith("1 request(s)").And.Contain("not one client address");
+
+        _clock.Advance(ClientAddressResolver.WarningInterval);
+        resolver.Resolve(Proven("a, b"));
+
+        Warnings.Should().HaveCount(2);
+        Warnings[1].Message.Should().StartWith("3 request(s)", "the two held back and this one");
+    }
+
+    [Fact]
+    public void AProofThatDoesNotVerify_WritesItsOwnWarning_NamingBothCauses_AndNotTheAddressOne()
+    {
+        var resolver = Resolver();
+        resolver.Resolve(Request([Client], [KnownAnswerProof(Client, "another-key")]));
+        resolver.Resolve(Request(["a, b"], ["forged"]));
+
+        Warnings.Should().ContainSingle()
+            .Which.Message.Should().Contain("does not verify")
+            .And.Contain("different forwarding keys")
+            .And.Contain("reaches this API directly")
+            .And.NotContain("not one client address");
+    }
+
+    [Fact]
+    public void NoProofAtAll_WritesNoWarning()
+    {
+        Resolver().Resolve(Request([Client]));
+
+        Warnings.Should().BeEmpty("a request that never claimed the gateway is an ordinary direct request");
+    }
+
+    [Fact]
+    public void Legacy_TakesTheFirstEntryAStatement_Unverified()
+    {
+        var resolver = Resolver(ForwardedForTrust.Legacy);
+
+        resolver.Resolve(Request(["203.0.113.7:51234, 198.51.100.24"]))
+            .Should().Be(new ClientAddress(Client, ClientAddressProvenance.Unverified));
+        resolver.Resolve(Request(["not-an-address, 203.0.113.7"]))
+            .Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket), "an entry that is not an address is no statement");
+        resolver.Resolve(Proven(Client))
+            .Should().Be(new ClientAddress(Client, ClientAddressProvenance.Gateway), "a proven address stays the gateway's");
+    }
+
+    [Fact]
+    public void WithoutAKey_EveryRequestIsTheSocket()
+    {
+        var resolver = Resolver(key: null);
+
+        resolver.Resolve(Proven(Client)).Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket));
+        Resolver(key: "   ").Resolve(Proven(Client)).Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket),
+            "a blank key is no key");
+    }
+
+    [Fact]
+    public void Resolve_ComputesOncePerRequest()
+    {
+        var resolver = Resolver();
+        var context = Proven(Client);
+
+        var first = resolver.Resolve(context);
+        context.Request.Headers[ClientAddressResolver.ForwardedForHeader] = "198.51.100.77";
+
+        resolver.Resolve(context).Should().Be(first, "every reader of one request sees the one address");
+    }
+
+    [Fact]
+    public void NoLogLine_EverCarriesTheKey_AProof_OrAHeaderValue()
+    {
+        var resolver = Resolver();
+        var proofs = new List<string>();
+        var values = new[] { Client, "198.51.100.1, 198.51.100.2", "203.0.113.99" };
+        foreach (var value in values)
+        {
+            var proof = KnownAnswerProof(value);
+            proofs.Add(proof);
+            resolver.Resolve(Request([value], [proof]));
+            resolver.Resolve(Request([value], [KnownAnswerProof(value, "another-key")]));
+            _clock.Advance(ClientAddressResolver.WarningInterval);
+        }
+
+        _log.Entries.Should().NotBeEmpty("the check below must read lines");
+        var written = string.Join("\n", _log.Entries.SelectMany(entry => entry.Values.Prepend(entry.Message)));
+        written.Should().NotContain(Key);
+        foreach (var secret in proofs.Append(KnownAnswerProof(Client, "another-key")).Concat(values))
+        {
+            written.Should().NotContain(secret);
+        }
+    }
+}
