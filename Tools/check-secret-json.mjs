@@ -23,6 +23,12 @@
  * colon-flattened names ("Keyring:Hmac:…") are read like nested ones, and a leading
  * byte-order mark is accepted, as .NET reads both.
  *
+ * It reads every tracked launchSettings.json too: a launch profile's environment
+ * variables are configuration, `Gateway__ForwardingKey` read as Gateway:ForwardingKey,
+ * and neither step saw them (review of #232). So each variable's name has its
+ * ASPNETCORE_ or DOTNET_ prefix taken off and `__` turned into `:`, as .NET does, and
+ * goes through the same checks.
+ *
  * Usage:
  *   node Tools/check-secret-json.mjs              # the repository's tracked files
  *   node Tools/check-secret-json.mjs --self-test  # proves the check fails on a bad fixture
@@ -92,8 +98,24 @@ export function findings(document) {
   return found;
 }
 
-function trackedSettingsFiles() {
-  const output = execFileSync("git", ["ls-files", "-z", "--", "*appsettings*.json"], {
+/** An environment variable's name as the configuration key .NET reads it from. */
+export function environmentVariableKey(name) {
+  return name.replace(/^(ASPNETCORE|DOTNET)_/i, "").replaceAll("__", ":");
+}
+
+/** The findings for one parsed launchSettings.json: every profile's environment variables, as configuration. */
+export function launchSettingsFindings(document) {
+  return Object.entries(document?.profiles ?? {}).flatMap(([profile, settings]) =>
+    Object.entries(settings?.environmentVariables ?? {}).flatMap(([name, value]) =>
+      findings({ [environmentVariableKey(name)]: value }).map(
+        (finding) => `profile ${profile}, environment variable ${name}: ${finding}`,
+      ),
+    ),
+  );
+}
+
+function trackedFiles(pattern) {
+  const output = execFileSync("git", ["ls-files", "-z", "--", pattern], {
     cwd: repositoryRoot,
     encoding: "utf8",
   });
@@ -101,15 +123,19 @@ function trackedSettingsFiles() {
 }
 
 function checkRepository() {
-  const files = trackedSettingsFiles();
+  const files = trackedFiles("*appsettings*.json");
   if (files.length === 0) {
     // A check that finds nothing to read would pass forever without checking anything.
     console.error("check-secret-json: no tracked appsettings*.json files found; refusing to report clean");
     return 1;
   }
+  const launchFiles = trackedFiles("*launchSettings.json");
 
   let failures = 0;
-  for (const file of files) {
+  for (const [file, check] of [
+    ...files.map((file) => [file, findings]),
+    ...launchFiles.map((file) => [file, launchSettingsFindings]),
+  ]) {
     let document;
     try {
       document = parseSettings(readFileSync(join(repositoryRoot, file), "utf8"));
@@ -118,13 +144,16 @@ function checkRepository() {
       failures++;
       continue;
     }
-    for (const finding of findings(document)) {
+    for (const finding of check(document)) {
       console.error(`::error file=${file}::${finding}`);
       failures++;
     }
   }
 
-  console.log(`check-secret-json: ${files.length} tracked settings file(s) read, ${failures} finding(s)`);
+  console.log(
+    `check-secret-json: ${files.length} tracked settings file(s) and ${launchFiles.length} launch settings file(s) read, ` +
+      `${failures} finding(s)`,
+  );
   return failures === 0 ? 0 : 1;
 }
 
@@ -159,21 +188,42 @@ function selfTest() {
     ["the shipped gateway section", { Gateway: { ValidationEnabled: true, Token: "", ForwardingKey: " " } }],
     ["a token somewhere else", { ExternalAuth: { Apple: { Token: "not-a-gateway-secret" } } }],
   ];
+  /** Launch profiles: their environment variables are read as configuration. */
+  const profile = (environmentVariables) => ({ profiles: { https: { commandName: "Project", environmentVariables } } });
+  const badLaunch = [
+    ["a gateway token in a launch profile", profile({ ASPNETCORE_ENVIRONMENT: "Development", Gateway__Token: "a-filled-token" })],
+    ["a forwarding key in a launch profile", profile({ Gateway__ForwardingKey: "a-filled-key" })],
+    ["a prefixed expected token in another case", profile({ aspnetcore_gateway__expectedtoken: "a-filled-token" })],
+    ["a staged HMAC key in a launch profile", profile({ Keyring__Hmac__Keys__2__Material: "a-filled-key" })],
+  ];
+  const goodLaunch = [
+    ["the shipped launch profile", profile({ ASPNETCORE_ENVIRONMENT: "Development" })],
+    ["empty gateway variables", profile({ Gateway__Token: "", Gateway__ForwardingKey: " " })],
+    ["a launch settings file without profiles", { $schema: "https://json.schemastore.org/launchsettings.json" }],
+  ];
 
   const problems = [];
-  for (const [name, document] of bad) {
-    if (findings(document).length === 0) problems.push(`self-test: "${name}" was not refused`);
-  }
-  for (const [name, document] of good) {
-    const found = findings(document);
-    if (found.length > 0) problems.push(`self-test: "${name}" was refused: ${found.join("; ")}`);
+  for (const [kind, check, refused, accepted] of [
+    ["settings", findings, bad, good],
+    ["launch settings", launchSettingsFindings, badLaunch, goodLaunch],
+  ]) {
+    for (const [name, document] of refused) {
+      if (check(document).length === 0) problems.push(`self-test (${kind}): "${name}" was not refused`);
+    }
+    for (const [name, document] of accepted) {
+      const found = check(document);
+      if (found.length > 0) problems.push(`self-test (${kind}): "${name}" was refused: ${found.join("; ")}`);
+    }
   }
 
   if (problems.length > 0) {
     for (const problem of problems) console.error(`::error::${problem}`);
     return 1;
   }
-  console.log(`check-secret-json self-test: ${bad.length} bad fixture(s) refused, ${good.length} good fixture(s) accepted`);
+  console.log(
+    `check-secret-json self-test: ${bad.length + badLaunch.length} bad fixture(s) refused, ` +
+      `${good.length + goodLaunch.length} good fixture(s) accepted`,
+  );
   return 0;
 }
 

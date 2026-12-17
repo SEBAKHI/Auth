@@ -21,6 +21,7 @@ using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Primitives;
 using Auth.Domain.ValueObjects;
+using Auth.Shared.Http;
 using Auth.Shared.Http.ErrorContract;
 using Auth.Shared.RateLimiting;
 using Auth_API.Common;
@@ -217,7 +218,7 @@ public sealed class SignInAllowanceEndpointTests
         }
         else
         {
-            request.Headers.TryAddWithoutValidation(ClientAddressResolver.ForwardedForHeader, address);
+            request.Headers.TryAddWithoutValidation(ForwardedForProof.CoveredHeaderName, address);
         }
 
         if (token is not null)

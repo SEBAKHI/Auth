@@ -182,8 +182,10 @@ jobs:
 
       # The step above matches one "Name": "value" line, which a keyring is not:
       # Keyring:Hmac:Keys:2:Material spans several lines under numeric names. This
-      # reads every tracked appsettings*.json as JSON instead (S11). The self-test
-      # runs first, so a check that stopped detecting anything fails here too.
+      # reads every tracked appsettings*.json as JSON instead (S11), and the environment
+      # variables of every tracked launchSettings.json as the configuration keys they are
+      # (Gateway__Token is Gateway:Token). The self-test runs first, so a check that
+      # stopped detecting anything fails here too.
       - name: Refuse keyring material and private-key paths in settings
         run: |
           node Tools/check-secret-json.mjs --self-test

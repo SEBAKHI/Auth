@@ -26,7 +26,7 @@ public interface IClientAddressResolver
 /// forwarding key. The address is that value, canonical (<see cref="ClientAddressText"/>); a value that is
 /// not one address leaves the request on its connection's address, with a warning.</item>
 /// <item>A proof that is present and does not verify: the connection's address, with a warning of its own
-/// that names its two causes. The gateway removes every copy a client sends, so only the gateway writes
+/// that names its three causes. The gateway removes every copy a client sends, so only the gateway writes
 /// the header.</item>
 /// <item><see cref="ClientAddressProvenance.Unverified"/>: under <see cref="ForwardedForTrust.Legacy"/>
 /// alone, a request without a valid proof is counted on the first entry its <c>X-Forwarded-For</c> states,
@@ -36,14 +36,14 @@ public interface IClientAddressResolver
 /// a client where no gateway stands in front, not a server that holds the gateway token.</item>
 /// </list>
 /// The API's <c>UseForwardedHeaders</c> takes <c>X-Forwarded-Proto</c> alone, so the connection's address
-/// is the socket's peer. Each warning is written at most once per <see cref="WarningInterval"/>, with the
-/// count since the last line. Neither ever writes a header value, the key or a proof.
+/// is the socket's peer. Each warning is written at most once per <see cref="WarningInterval"/>: its first
+/// occurrence at once, and the occurrences after it summed into the line written with the first occurrence
+/// once the interval has passed. A burst followed by silence therefore writes its first request alone: a line
+/// says the condition happens, and how often since the last line, never a tally of the last five minutes.
+/// Neither warning ever writes a header value, the key or a proof.
 /// </remarks>
 public sealed class ClientAddressResolver : IClientAddressResolver
 {
-    /// <summary>The header the gateway sets to the client it observed.</summary>
-    public const string ForwardedForHeader = "X-Forwarded-For";
-
     /// <summary>The shortest time between two lines of the same warning; the requests between are counted.</summary>
     public static readonly TimeSpan WarningInterval = TimeSpan.FromMinutes(5);
 
@@ -64,17 +64,21 @@ public sealed class ClientAddressResolver : IClientAddressResolver
     {
         _proof = proof;
         _trust = trust;
+        // A valid proof means the value arrived as the gateway signed it, so the gateway itself sent a value
+        // that is not one address: something changed in what its forwarding transform writes.
         _unreadableAddresses = new IntervalCounter(timeProvider, count => logger.LogWarning(
             "{Count} request(s) since the last report carried a valid gateway proof of an X-Forwarded-For value " +
             "that is not one client address; each was counted and recorded on the address of its connection. The " +
-            "gateway writes one address: look for something between it and this API that rewrites the header.",
+            "gateway signs the value it sends, so it sent that value: its forwarding transform must set the one " +
+            "address it observed, where appending would keep a caller's entries in front of it.",
             count));
         _failedProofs = new IntervalCounter(timeProvider, count => logger.LogWarning(
             "{Count} request(s) since the last report carried an X-Gateway-Forwarded-For-Proof that does not verify; " +
-            "each was counted and recorded on the address of its connection. Either the gateway and this API hold " +
-            "different forwarding keys (the key changed between the two restarts, or the gateway reads another " +
-            "secrets file: restart both on the same file), or a caller that reaches this API directly sends the " +
-            "header, since the gateway removes every copy a client sends.",
+            "each was counted and recorded on the address of its connection. One of three causes: the gateway and " +
+            "this API hold different forwarding keys (the key changed between the two restarts, or the gateway " +
+            "reads another secrets file: restart both on the same file); something between the gateway and this " +
+            "API appends to X-Forwarded-For, to the gateway's line or as a line of its own; or a caller " +
+            "that reaches this API directly sends the header, since the gateway removes every copy a client sends.",
             count));
     }
 
@@ -97,7 +101,7 @@ public sealed class ClientAddressResolver : IClientAddressResolver
         var proofs = headers[ForwardedForProof.HeaderName];
         if (proofs.Count > 0)
         {
-            var forwardedFor = headers[ForwardedForHeader];
+            var forwardedFor = headers[ForwardedForProof.CoveredHeaderName];
             if (_proof is not null
                 && proofs.Count == 1
                 && forwardedFor.Count == 1
@@ -122,7 +126,7 @@ public sealed class ClientAddressResolver : IClientAddressResolver
     /// <summary>Legacy only: the first entry the request states, unverified, else its connection's address.</summary>
     private static ClientAddress FirstStatedAddress(HttpContext context)
     {
-        var first = context.Request.Headers[ForwardedForHeader].FirstOrDefault()?.Split(',')[0];
+        var first = context.Request.Headers[ForwardedForProof.CoveredHeaderName].FirstOrDefault()?.Split(',')[0];
         return ClientAddressText.TryCanonicalize(first, out var stated)
             ? new ClientAddress(stated, ClientAddressProvenance.Unverified)
             : SocketAddress(context);
@@ -137,8 +141,9 @@ public sealed class ClientAddressResolver : IClientAddressResolver
     private sealed record ResolvedClientAddress(ClientAddress Address);
 
     /// <summary>
-    /// Counts occurrences and reports them at most once per <see cref="WarningInterval"/>: the first at once,
-    /// the rest with the next occurrence after the interval, as one count.
+    /// Counts occurrences and reports them at most once per <see cref="WarningInterval"/>: the first at once;
+    /// those after it are held, and reported as one count with the first occurrence after the interval. Held
+    /// occurrences are never reported by the clock alone, so a burst followed by silence reports one.
     /// </summary>
     private sealed class IntervalCounter(TimeProvider clock, Action<long> report)
     {

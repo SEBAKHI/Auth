@@ -14,8 +14,11 @@ namespace Auth_API.Tests.Infrastructure;
 /// </summary>
 internal static class GatewayForwarding
 {
-    /// <summary>The forwarding key every test server holds: a test value, never a deployment's.</summary>
-    public const string TestKey = "oi-332-test-forwarding-key";
+    /// <summary>
+    /// The forwarding key every test server holds: a test value, never a deployment's. The base64 of the 32 bytes
+    /// 0 to 31, the shape the generators write, so both hosts would start with it.
+    /// </summary>
+    public const string TestKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 
     /// <summary>The proof under <see cref="TestKey"/>.</summary>
     public static readonly ForwardedForProof Proof = ForwardedForProof.FromKey(TestKey)!;
@@ -35,7 +38,7 @@ internal static class GatewayForwarding
     /// <summary>Forwards the request for <paramref name="address"/>, as the gateway does: the header and its proof.</summary>
     public static HttpRequestMessage ForwardedFor(this HttpRequestMessage request, string address)
     {
-        request.Headers.TryAddWithoutValidation(ClientAddressResolver.ForwardedForHeader, address);
+        request.Headers.TryAddWithoutValidation(ForwardedForProof.CoveredHeaderName, address);
         request.Headers.TryAddWithoutValidation(ForwardedForProof.HeaderName, Proof.Sign(address));
         return request;
     }
@@ -43,7 +46,7 @@ internal static class GatewayForwarding
     /// <inheritdoc cref="ForwardedFor(HttpRequestMessage, string)"/>
     public static HttpRequest ForwardedFor(this HttpRequest request, string address)
     {
-        request.Headers[ClientAddressResolver.ForwardedForHeader] = address;
+        request.Headers[ForwardedForProof.CoveredHeaderName] = address;
         request.Headers[ForwardedForProof.HeaderName] = Proof.Sign(address);
         return request;
     }

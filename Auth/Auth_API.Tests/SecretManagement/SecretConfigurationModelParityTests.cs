@@ -7,9 +7,10 @@ namespace Auth_API.Tests.SecretManagement;
 /// <summary>
 /// S11 TS7 (KR1, P4-R1): two classes deserialize the one secrets file — the API's
 /// service reads and writes it with the Application model, the configuration
-/// provider reads it with the Shared one. Neither keeps unknown members, so a field
-/// that exists in one model only is erased by the first save through the other.
-/// They must be the same shape, nested types included.
+/// provider reads it with the Shared one. Both now keep the members they do not know
+/// (review of #232), so a save no longer erases a field the other model has; but the
+/// provider maps only what its model declares, so a field missing there never reaches
+/// configuration. They must be the same shape, nested types included.
 /// </summary>
 public class SecretConfigurationModelParityTests
 {

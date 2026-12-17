@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -8,13 +9,18 @@ using Auth.Shared.Http;
 using Auth_API.Common;
 using Auth_API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Yarp.ReverseProxy.Configuration;
+using Yarp.ReverseProxy.Transforms.Builder;
 
 namespace Auth_API.Tests.Gateway;
 
 /// <summary>
 /// T2 of OI-332 PR 1: the gateway stamps the proof of the address it forwards. It signs the one
-/// X-Forwarded-For value it sends, removes every proof a client sent, and sends none without a key. Deliberate
-/// breaks: keep a client's proof (B2), or sign another text than the one sent (B3); red.
+/// X-Forwarded-For value it sends, removes every proof a client sent, and sends none without a key; and the
+/// gateway's own transforms, run through YARP, send the address it observed with that proof. Deliberate
+/// breaks: keep a client's proof (B2), sign another text than the one sent (B3), or stamp before the Set
+/// (R2-6); red.
 /// </summary>
 public sealed class ForwardedForProofStampTests
 {
@@ -32,7 +38,7 @@ public sealed class ForwardedForProofStampTests
         var request = new HttpRequestMessage(HttpMethod.Post, "https://api.example.com/api/v1/auth/login");
         foreach (var value in forwardedFor)
         {
-            request.Headers.TryAddWithoutValidation(ForwardedForProofStamp.ForwardedForHeader, value);
+            request.Headers.TryAddWithoutValidation(ForwardedForProof.CoveredHeaderName, value);
         }
 
         return request;
@@ -105,39 +111,106 @@ public sealed class ForwardedForProofStampTests
         Proofs(two).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// T2 in behaviour (review of #232, R2-6): the gateway's own request transforms, built by YARP's transform
+    /// builder as the gateway builds them, on a request that carries a caller's address, a caller's proof and a
+    /// caller's gateway token. One X-Forwarded-For leaves, the address the gateway observed, with the
+    /// known-answer proof of it. A YARP version that ran a forwarder after the gateway's transforms, or a stamp
+    /// moved before the Set, would sign a value the API never receives, and every request would land on the
+    /// gateway's own address.
+    /// </summary>
     [Fact]
-    public void TheGateway_StampsAfterItSetsTheAddress_OnEveryRequest()
+    public async Task TheGatewaysTransforms_ThroughYarp_SendTheObservedAddress_AndItsProof()
     {
+        const string gatewayToken = "a-gateway-token-of-the-tests";
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddReverseProxy().AddTransforms(builderContext =>
+            GatewayRequestTransforms.Add(builderContext, gatewayToken, GatewayForwarding.Proof));
+        await using var provider = services.BuildServiceProvider();
+        var transformer = provider.GetRequiredService<ITransformBuilder>().Build(
+            new RouteConfig { RouteId = "auth-route", ClusterId = "auth-cluster", Match = new RouteMatch { Path = "/{**catch-all}" } },
+            cluster: null);
+
+        var arriving = new DefaultHttpContext();
+        arriving.Connection.RemoteIpAddress = IPAddress.Parse(Client);
+        arriving.Request.Method = HttpMethods.Post;
+        arriving.Request.Scheme = "https";
+        arriving.Request.Host = new HostString("gateway.example.com");
+        arriving.Request.Path = "/api/v1/auth/login";
+        // What a caller sends to choose its address: the header, a proof of it, and a token of its own.
+        arriving.Request.Headers[ForwardedForProof.CoveredHeaderName] = "198.51.100.77";
+        arriving.Request.Headers[ForwardedForProof.HeaderName] = KnownAnswerProof("198.51.100.77");
+        arriving.Request.Headers["X-Gateway-Token"] = "a-token-a-caller-sent";
+        var outgoing = new HttpRequestMessage(HttpMethod.Post, "https://api.example.com/api/v1/auth/login");
+
+        await transformer.TransformRequestAsync(arriving, outgoing, "https://api.example.com", CancellationToken.None);
+
+        outgoing.Headers.GetValues(ForwardedForProof.CoveredHeaderName).Should().Equal([Client], "the address the gateway observed, alone");
+        Proofs(outgoing).Should().Equal([KnownAnswerProof(Client)], "the proof of the value the API receives");
+        outgoing.Headers.GetValues("X-Gateway-Token").Should().Equal([gatewayToken], "the caller's token is removed, not appended to");
+    }
+
+    [Fact]
+    public void TheGateway_GivesEveryRouteTheseTransforms_AndNoOther()
+    {
+        // What the test above runs is what the gateway runs: Program.cs adds the one method, and no transform of its own.
         var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
 
-        var set = program.IndexOf("builderContext.AddXForwardedFor(action: ForwardedTransformActions.Set);", StringComparison.Ordinal);
-        var stamp = program.IndexOf("ForwardedForProofStamp.Apply(context.ProxyRequest.Headers, forwardedForProof);", StringComparison.Ordinal);
+        Regex.Matches(program, @"\.AddTransforms\(").Count.Should().Be(1);
+        program.Should().Contain(
+            ".AddTransforms(builderContext => GatewayRequestTransforms.Add(builderContext, gatewayToken, forwardedForProof));");
+        program.Should().NotContain("AddRequestTransform").And.NotContain("AddXForwarded").And.NotContain("ForwardedForProofStamp");
+    }
 
-        set.Should().BePositive();
-        stamp.Should().BeGreaterThan(set, "the proof signs the value the Set wrote, not the one a client sent");
-        Regex.Matches(program, @"ForwardedForProofStamp\.Apply\(").Count.Should().Be(1);
+    [Fact]
+    public void TheTests_RunTheYarpVersionTheGatewayShips()
+    {
+        // The test project references YARP for the behaviour test above alone (R2-6): the version the gateway pins,
+        // so the order it checks is the order the deployed gateway runs. A later upgrade moves both, or this fails.
+        var root = ApiSourceScan.SolutionDirectory();
+        static string YarpVersion(string project)
+        {
+            var references = Regex.Matches(File.ReadAllText(project),
+                @"<PackageReference\s+Include=""Yarp\.ReverseProxy""\s+Version=""(?<version>[^""]+)""");
+            references.Should().ContainSingle($"{Path.GetFileName(project)} references YARP once");
+            return references[0].Groups["version"].Value;
+        }
+
+        YarpVersion(Path.Combine(root, "Auth_API.Tests", "Auth_API.Tests.csproj"))
+            .Should().Be(YarpVersion(Path.Combine(root, "API_Gateway", "API_Gateway.csproj")));
     }
 
     /// <summary>
-    /// The gateway half of "no host logs the key or a proof": the stamp has no logger, and the gateway logs
-    /// neither the key nor the proof helper. The API half is in <c>ClientAddressResolverTests</c>.
+    /// The gateway half of "no host logs the key or a proof", a source guard over every C# file of the gateway
+    /// (review of #232, R2-10): the stamp has no logger, and no log call anywhere in the gateway names the key,
+    /// its configuration key or the proof helper, or writes a proof. The API half, which reads the lines the
+    /// resolver writes, is in <c>ClientAddressResolverTests</c>.
     /// </summary>
     [Fact]
     public void TheGateway_NeverLogsTheKeyOrAProof()
     {
         var root = ApiSourceScan.SolutionDirectory();
-        var stamp = File.ReadAllText(Path.Combine(root, "API_Gateway", "Forwarding", "ForwardedForProofStamp.cs"));
-        var program = File.ReadAllText(Path.Combine(root, "API_Gateway", "Program.cs"));
+        var files = Directory.EnumerateFiles(Path.Combine(root, "API_Gateway"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => ApiSourceScan.IsProductionPath(Path.GetRelativePath(root, file), []))
+            .ToList();
+        var stamp = File.ReadAllText(files.Single(file => Path.GetFileName(file) == "ForwardedForProofStamp.cs"));
 
         stamp.Should().NotContain("ILogger").And.NotContain("Log.");
-        var calls = Regex.Matches(program, @"\b(?:Log|_?logger)\.\w+\([^;]*\);", RegexOptions.IgnoreCase);
-        calls.Should().NotBeEmpty("the scan must read the gateway's log lines, or it proves nothing");
-        foreach (System.Text.RegularExpressions.Match call in calls)
+        // A call on anything named ...Log or ...Logger: Log.Warning, _logger.LogWarning, RateLimitRejectionLog.Write.
+        var calls = files
+            .SelectMany(file => Regex.Matches(File.ReadAllText(file), @"\b\w*(?:Log|Logger)\.\w+\([^;]*\);", RegexOptions.IgnoreCase)
+                .Select(call => (File: Path.GetFileName(file), Call: call.Value)))
+            .ToList();
+        calls.Select(call => call.File).Distinct().Should().HaveCountGreaterThan(1,
+            "the scan must read the log lines of every gateway file, not one, or it proves nothing");
+        foreach (var (name, call) in calls)
         {
-            call.Value.Should().NotContainEquivalentOf("ForwardingKey", "the key, by name or by its configuration key")
+            call.Should().NotContainEquivalentOf("ForwardingKey", $"{name}: the key, by name or by its configuration key")
                 .And.NotContainEquivalentOf("KeyConfigurationKey")
                 .And.NotContainEquivalentOf("forwardedForProof")
-                .And.NotContain(".Sign(", "a proof value");
+                .And.NotContain(".Sign(", "a proof value")
+                .And.NotContain("ForwardedForProof.HeaderName", "the proof header, whose value is a proof");
         }
     }
 }

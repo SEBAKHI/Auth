@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Auth.Application.Configuration;
 using Auth.Domain.Enums;
@@ -16,8 +18,10 @@ namespace Auth_API.Tests.SecretManagement;
 /// <summary>
 /// T5 of OI-332 PR 1: the API Gateway's forwarding key. Both processes require it; a new secrets file is
 /// generated with it; an existing file without it gets it at the API's next start, even with
-/// <c>AutoGenerateKeys</c> off, once, and an existing key is never replaced. Deliberate breaks: regenerate an
-/// existing key (B8), or skip the top-up while <c>AutoGenerateKeys</c> is off (B11); red.
+/// <c>AutoGenerateKeys</c> off, once, and an existing key is never replaced. A key that is not the base64 of
+/// at least 32 bytes stops either host at its start, and a save keeps the members of the file it does not know
+/// (review of #232). Deliberate breaks: regenerate an existing key (B8), skip the top-up while
+/// <c>AutoGenerateKeys</c> is off (B11), accept a short key, or drop unknown members; red.
 /// </summary>
 public sealed class ForwardingKeyTests : IDisposable
 {
@@ -195,6 +199,75 @@ public sealed class ForwardingKeyTests : IDisposable
         controller.Should().NotContain("import/forwarding-key", "the key never passes through an administrator's browser");
         Enum.GetNames<SecretOperation>().Should().NotContain(name => name.StartsWith("Import", StringComparison.Ordinal)
             && name.Contains("Forwarding", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("a-key-set-by-hand")]
+    // 31 bytes.
+    [InlineData("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHg==")]
+    // 32 bytes, with a space the decoders would skip while the MAC key keeps it.
+    [InlineData("AAECAwQFBgcICQoLDA0O DxAREhMUFRYXGBkaGxwdHh8=")]
+    [InlineData("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\n")]
+    public void AKeyThatIsNotTheBase64OfThirtyTwoBytes_RefusesTheStart(string key)
+    {
+        // Both hosts read the key through FromKey at their start (below), so either refuses on it.
+        var start = () => ForwardedForProof.FromKey(key);
+
+        start.Should().Throw<InvalidOperationException>().WithMessage(
+            "Refusing to start: Gateway:ForwardingKey is set, but it is not the base64 text of at least 32 random bytes*");
+    }
+
+    [Theory]
+    // What the generators write: standard base64, padded.
+    [InlineData("+vn49/b19PPy8fDv7u3s6+rp6Ofm5eTj4uHg397d3Ns=")]
+    // The same 32 bytes in the URL-safe alphabet, unpadded.
+    [InlineData("-vn49_b19PPy8fDv7u3s6-rp6Ofm5eTj4uHg397d3Ns")]
+    public void ThirtyTwoBytes_InEitherAlphabet_StartTheHost(string key)
+    {
+        ForwardedForProof.FromKey(key).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void EveryGeneratedKey_StartsTheHosts()
+    {
+        for (var i = 0; i < 64; i++)
+        {
+            ForwardedForProof.FromKey(KeyMaterialGenerator.GenerateForwardingKey()).Should().NotBeNull();
+        }
+    }
+
+    [Fact]
+    public void TheGateway_ReadsTheKeyThroughTheCheck_BeforeItBuildsItsHost()
+    {
+        // The API reads it in its "forwarding-key check" step (StartupStepCoverageTests holds that).
+        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
+
+        var read = program.IndexOf(
+            "var forwardedForProof = ForwardedForProof.FromKey(builder.Configuration[ForwardedForProof.KeyConfigurationKey]);",
+            StringComparison.Ordinal);
+        read.Should().BePositive();
+        read.Should().BeLessThan(program.IndexOf("var app = builder.Build();", StringComparison.Ordinal));
+        Regex.Matches(program, @"ForwardedForProof\.FromKey\(").Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AMemberThisBuildDoesNotKnow_SurvivesASave()
+    {
+        // A later build may add a secret, as this one adds the forwarding key. After a rollback to this build,
+        // a save here must keep it, or the later build would generate a new one at its next start.
+        await Service().GenerateMissingKeysAsync(CancellationToken.None);
+        var protector = _protection.CreateProtector("AuthSystem.SecretManagement.v1");
+        var file = JsonNode.Parse(Encoding.UTF8.GetString(protector.Unprotect(File.ReadAllBytes(FilePath))))!.AsObject();
+        file["aSecretALaterBuildAdds"] = "kept as it was";
+        File.WriteAllBytes(FilePath, protector.Protect(Encoding.UTF8.GetBytes(file.ToJsonString())));
+
+        var secrets = await Service().LoadSecretsAsync(CancellationToken.None);
+        secrets.GatewayToken = KeyMaterialGenerator.GenerateGatewayToken();
+        await Service().SaveSecretsAsync(secrets, CancellationToken.None);
+
+        var saved = JsonNode.Parse(Encoding.UTF8.GetString(protector.Unprotect(File.ReadAllBytes(FilePath))))!;
+        saved["aSecretALaterBuildAdds"]!.GetValue<string>().Should().Be("kept as it was");
+        saved["gatewayToken"]!.GetValue<string>().Should().Be(secrets.GatewayToken, "the save itself happened");
     }
 
     /// <summary>

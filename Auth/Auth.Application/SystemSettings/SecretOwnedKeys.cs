@@ -22,6 +22,8 @@ public static class SecretOwnedKeys
         "Email:Password",
         "Gateway:ExpectedToken",
         "Gateway:Token",
+        // OI-332: a settings row would sit after the secrets file and replace the key the gateway holds.
+        "Gateway:ForwardingKey",
         "Password:Pepper:Keys",
         "Password:Pepper:CurrentKeyId",
         "ExternalAuth:Apple:PrivateKeyPem",

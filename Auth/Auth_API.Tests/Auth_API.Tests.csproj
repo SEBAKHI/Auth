@@ -23,6 +23,10 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <!-- OI-332 (review of #232, R2-6): the gateway's own YARP, for one test that runs the gateway's request
+         transforms through YARP's transform builder. A test-only reference to the version API_Gateway pins: no
+         new package or version in the solution, and ForwardedForProofStampTests holds the two versions equal. -->
+    <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -48,6 +52,8 @@
     <Compile Include="..\API_Gateway\Configuration\GatewayRuntimeSettingsPoller.cs" Link="Gateway\Linked\GatewayRuntimeSettingsPoller.cs" />
     <!-- OI-332: the proof the gateway stamps on what it forwards, tested against the API's resolver. -->
     <Compile Include="..\API_Gateway\Forwarding\ForwardedForProofStamp.cs" Link="Gateway\Linked\ForwardedForProofStamp.cs" />
+    <!-- And the request transforms that stamp it, run through YARP's own builder (review of #232, R2-6). -->
+    <Compile Include="..\API_Gateway\Forwarding\GatewayRequestTransforms.cs" Link="Gateway\Linked\GatewayRequestTransforms.cs" />
   </ItemGroup>
 
   <ItemGroup>

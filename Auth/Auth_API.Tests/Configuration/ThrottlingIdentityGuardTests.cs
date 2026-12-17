@@ -30,8 +30,6 @@ public class ThrottlingIdentityGuardTests
 
     private static string ApiProgram() => ReadSource("Auth_API", "Program.cs");
 
-    private static string GatewayProgram() => ReadSource("API_Gateway", "Program.cs");
-
     [Fact]
     public void RateLimiter_RunsAfterAuthentication_SoCallerPartitionedPoliciesSeeAPrincipal()
     {
@@ -124,9 +122,10 @@ public class ThrottlingIdentityGuardTests
     [InlineData("AddXForwardedProto")]
     public void Gateway_ForwardedHeaderTransforms_StateTheActionExplicitly(string transform)
     {
-        var program = GatewayProgram();
+        // Every route's transforms live in one method since the review of #232 (R2-6), which Program.cs calls.
+        var transforms = ReadSource("API_Gateway", "Forwarding", "GatewayRequestTransforms.cs");
 
-        program.Should().Contain($"{transform}(action: ForwardedTransformActions.Set)",
+        transforms.Should().Contain($"{transform}(action: ForwardedTransformActions.Set)",
             "the Auth API counts every limit per network, and records every address, on the one " +
             "X-Forwarded-For value the gateway proves (OI-332), so what that value says is decided by " +
             "this transform. Append would preserve the caller's own value in front of the observed " +

@@ -17,21 +17,18 @@ namespace Auth.Shared.Http;
 /// one; a test holds the two equal meanwhile.
 /// </para>
 /// <para>
-/// <see cref="TryCanonicalize"/> adds what a stored or counted address needs: a text longer than
-/// <see cref="MaxInputLength"/> characters, or holding a comma (a list, never one address), is refused
-/// before it is read; an IPv4 address written in IPv6 form (<c>::ffff:203.0.113.7</c>) is the IPv4 address
-/// it carries; and the result is what <see cref="IPAddress.ToString()"/> writes, at most
-/// <see cref="MaxCanonicalLength"/> characters, the width of every column that stores an address. A text
-/// that is not an address is no address: never the empty string.
+/// <see cref="TryCanonicalize"/> adds what a stored or counted address needs: the text is trimmed, and then
+/// one longer than <see cref="MaxInputLength"/> characters, or holding a comma (a list, never one address), is
+/// refused before it is read; an IPv4 address written in IPv6 form (<c>::ffff:203.0.113.7</c>) is the IPv4
+/// address it carries; and the result is what <see cref="IPAddress.ToString()"/> writes. The zone is cut
+/// before the text is read, so that is an address without a scope, which fits the 45 characters of every
+/// column that stores an address. A text that is not an address is no address: never the empty string.
 /// </para>
 /// </remarks>
 public static class ClientAddressText
 {
-    /// <summary>The longest text read as an address; a longer one is refused unread.</summary>
+    /// <summary>The longest text, once trimmed, read as an address; a longer one is refused unread.</summary>
     public const int MaxInputLength = 64;
-
-    /// <summary>The longest canonical text: the width of every column that stores an address.</summary>
-    public const int MaxCanonicalLength = 45;
 
     /// <summary>
     /// Reads <paramref name="text"/> as one address, its port and zone dropped. Not every accepted text is
@@ -91,12 +88,13 @@ public static class ClientAddressText
     public static bool TryCanonicalize(string? text, [NotNullWhen(true)] out string? canonical)
     {
         canonical = null;
-        if (text is null || text.Length > MaxInputLength || text.Contains(','))
+        var value = text?.Trim();
+        if (value is null || value.Length > MaxInputLength || value.Contains(','))
         {
             return false;
         }
 
-        if (!TryParse(text, out var address))
+        if (!TryParse(value, out var address))
         {
             return false;
         }
@@ -106,13 +104,7 @@ public static class ClientAddressText
             address = address.MapToIPv4();
         }
 
-        var written = address.ToString();
-        if (written.Length > MaxCanonicalLength)
-        {
-            return false;
-        }
-
-        canonical = written;
+        canonical = address.ToString();
         return true;
     }
 

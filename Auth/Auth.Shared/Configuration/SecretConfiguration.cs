@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Auth.Shared.Configuration;
 
 /// <summary>
@@ -173,6 +176,15 @@ public class SecretConfiguration
     /// Custom key-value pairs for future extensibility.
     /// </summary>
     public Dictionary<string, string> Custom { get; set; } = new();
+
+    /// <summary>
+    /// The members of the file this build does not know, read and written back as they are (review of #232):
+    /// without them a save by an older build, after a rollback, would drop a secret a later build added, and the
+    /// later build would generate a new one at its next start. Builds before OI-332 lack this and drop the
+    /// forwarding key so.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? UnknownMembers { get; set; }
 
     /// <summary>
     /// Checks if all required cryptographic keys are configured.

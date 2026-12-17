@@ -12,49 +12,79 @@ namespace Auth_API.Tests.Authentication.SignInRisk;
 /// <remarks>
 /// <para>
 /// Scanned: the production code of Auth_API, Auth.Application, Auth.Infrastructure and Auth.Shared, comments
-/// removed. Allowed: the resolver (one socket read, the header it names), and the two lines of
-/// <c>GatewayTokenValidationMiddleware</c> that log a refused request, which never reach a sign-in. The API's
-/// <c>UseForwardedHeaders</c> takes <c>XForwardedProto</c> alone and names no header here.
+/// removed. A read is any mention: the socket by member or by pattern, the server variable that carries it, a
+/// forwarded header by its name or by an identifier that names it, and the framework middleware that would
+/// rewrite the connection's address from a header (review of #232). Allowed: the resolver (one socket read, the
+/// two headers of the proof, and the two warnings that name them), the proof's own definition of those two
+/// names, shared by both hosts, the two lines of <c>GatewayTokenValidationMiddleware</c> that log a refused
+/// request, which never reach a sign-in, and the API's one <c>UseForwardedHeaders</c>, which takes
+/// <c>XForwardedProto</c> alone (<c>ApiForwardedHeadersGuardTests</c>). Counted per file, by its path.
 /// </para>
 /// <para>
-/// Deliberate break: read <c>HttpContext.Connection.RemoteIpAddress</c> in <c>AuthController</c> → red.
+/// Deliberate breaks: read <c>HttpContext.Connection.RemoteIpAddress</c> in <c>AuthController</c>, or read
+/// <c>Request.Headers[ForwardedForProof.CoveredHeaderName]</c> there → red.
 /// </para>
 /// </remarks>
 public class SocketAddressReadGuardTests
 {
     private static readonly string[] Projects = ["Auth_API", "Auth.Application", "Auth.Infrastructure", "Auth.Shared"];
 
-    /// <summary>What counts as reading a client address, case-insensitive for the header names.</summary>
+    /// <summary>What counts as reading a client address; header names compare ignoring case.</summary>
     private static readonly (string Name, Regex Pattern)[] Reads =
     [
-        ("RemoteIpAddress", new Regex(@"\.RemoteIpAddress\b")),
+        // The socket: .RemoteIpAddress, and a pattern such as { RemoteIpAddress: var address }.
+        ("RemoteIpAddress", new Regex(@"\bRemoteIpAddress\b")),
+        // The server variable IIS hands over with the same address.
+        ("REMOTE_ADDR", new Regex("REMOTE_ADDR", RegexOptions.IgnoreCase)),
+        // A forwarded header by its name.
         ("X-Forwarded-For", new Regex("X-Forwarded-For", RegexOptions.IgnoreCase)),
         ("X-Real-IP", new Regex("X-Real-IP", RegexOptions.IgnoreCase)),
         ("CF-Connecting-IP", new Regex("CF-Connecting-IP", RegexOptions.IgnoreCase)),
         ("True-Client-IP", new Regex("True-Client-IP", RegexOptions.IgnoreCase)),
         ("\"Forwarded\"", new Regex("\"Forwarded\"", RegexOptions.IgnoreCase)),
+        ("X-Gateway-Forwarded-For-Proof", new Regex("X-Gateway-Forwarded-For-Proof", RegexOptions.IgnoreCase)),
+        // ...or by an identifier that names it: the framework's (ForwardedHeadersDefaults.XForwardedForHeaderName,
+        // ForwardedHeaders.XForwardedFor, HeaderNames.XForwardedFor), and the proof's two.
+        ("XForwardedFor", new Regex("XForwardedFor")),
+        ("ForwardedHeaders.All", new Regex(@"\bForwardedHeaders\.All\b")),
+        ("CoveredHeaderName", new Regex(@"\bCoveredHeaderName\b")),
+        ("ForwardedForProof.HeaderName", new Regex(@"\bForwardedForProof\.HeaderName\b")),
+        // The framework middleware that sets the connection's address from a forwarded header.
+        ("UseForwardedHeaders", new Regex(@"\bUseForwardedHeaders\b")),
+        ("ForwardedHeadersOptions", new Regex(@"\bForwardedHeadersOptions\b")),
     ];
 
     private static readonly Dictionary<string, int> AllowedReads = new()
     {
-        // The resolver: its socket fallback, and the header it alone reads (its name, and one warning that names it).
-        ["ClientAddressResolver.cs RemoteIpAddress"] = 1,
-        ["ClientAddressResolver.cs X-Forwarded-For"] = 2,
+        // The resolver: its socket fallback, the two headers of the proof, and the two warnings that name them.
+        ["Auth_API/Common/ClientAddressResolver.cs RemoteIpAddress"] = 1,
+        ["Auth_API/Common/ClientAddressResolver.cs CoveredHeaderName"] = 2,
+        ["Auth_API/Common/ClientAddressResolver.cs ForwardedForProof.HeaderName"] = 1,
+        ["Auth_API/Common/ClientAddressResolver.cs X-Forwarded-For"] = 2,
+        ["Auth_API/Common/ClientAddressResolver.cs X-Gateway-Forwarded-For-Proof"] = 1,
+        // The proof's wire contract: the two header names, defined once for both hosts.
+        ["Auth.Shared/Http/ForwardedForProof.cs X-Forwarded-For"] = 1,
+        ["Auth.Shared/Http/ForwardedForProof.cs X-Gateway-Forwarded-For-Proof"] = 1,
+        ["Auth.Shared/Http/ForwardedForProof.cs CoveredHeaderName"] = 1,
         // A refused request's diagnostic lines.
-        ["GatewayTokenValidationMiddleware.cs RemoteIpAddress"] = 2,
+        ["Auth_API/Common/Middleware/GatewayTokenValidationMiddleware.cs RemoteIpAddress"] = 2,
+        // The API's one forwarded-headers middleware: the scheme alone.
+        ["Auth_API/Program.cs UseForwardedHeaders"] = 1,
+        ["Auth_API/Program.cs ForwardedHeadersOptions"] = 1,
     };
 
     [Fact]
     public void OnlyTheResolverAndTheRefusalLines_ReadTheClientAddress()
     {
+        var root = ApiSourceScan.SolutionDirectory();
         var reads = new Dictionary<string, int>();
         var scanned = Projects.ToDictionary(project => project, _ => 0);
 
         foreach (var (file, source) in ApiSourceScan.ProductionSources())
         {
-            var project = Projects.SingleOrDefault(name =>
-                file.Contains($"{Path.DirectorySeparatorChar}{name}{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
-            if (project is null)
+            var path = Path.GetRelativePath(root, file).Replace('\\', '/');
+            var project = path.Split('/')[0];
+            if (!scanned.ContainsKey(project))
             {
                 continue;
             }
@@ -66,7 +96,7 @@ public class SocketAddressReadGuardTests
                 var count = pattern.Matches(code).Count;
                 if (count > 0)
                 {
-                    reads[$"{Path.GetFileName(file)} {name}"] = count;
+                    reads[$"{path} {name}"] = count;
                 }
             }
         }
@@ -74,6 +104,20 @@ public class SocketAddressReadGuardTests
         scanned.Should().OnlyContain(pair => pair.Value > 0, "each project must really be read, or the guard proves nothing");
         reads.Should().BeEquivalentTo(AllowedReads,
             "a client address comes from IClientAddressResolver alone; a stored row has no provenance column (D-210-2)");
+    }
+
+    [Fact]
+    public void TheScan_LeavesOutTestProjects_ByTheirDirectory_NotByAWordInAPath()
+    {
+        // The source guards read what ApiSourceScan yields: a production file skipped there is skipped by all.
+        var testProjects = ApiSourceScan.TestProjectDirectories();
+
+        testProjects.Should().Equal("Auth_API.Tests");
+        ApiSourceScan.IsProductionPath("Auth_API/Common/Tests/AnotherReader.cs", testProjects).Should().BeTrue();
+        ApiSourceScan.IsProductionPath("Auth.Shared/Http/ForwardedForTests.cs", testProjects).Should().BeTrue();
+        ApiSourceScan.IsProductionPath("Auth_API.Tests/Common/ClientAddressResolverTests.cs", testProjects).Should().BeFalse();
+        ApiSourceScan.IsProductionPath("Auth_API/obj/Release/net10.0/Generated.cs", testProjects).Should().BeFalse();
+        ApiSourceScan.IsProductionPath("Auth_API/bin/Release/net10.0/Copied.cs", testProjects).Should().BeFalse();
     }
 
     [Fact]
@@ -95,6 +139,19 @@ public class SocketAddressReadGuardTests
 
         Reads[0].Pattern.Matches(code).Count.Should().Be(1);
         code.Should().Contain("\"https://h/x\"").And.Contain("X-Real-IP");
+    }
+
+    [Fact]
+    public void TheReads_CatchANameWrittenAsAnIdentifierOrAPattern()
+    {
+        // The forms a literal-only guard let through (review of #232).
+        static int Count(string name, string code) => Reads.Single(read => read.Name == name).Pattern.Matches(code).Count;
+
+        Count("RemoteIpAddress", "if (context.Connection is { RemoteIpAddress: var address }) { }").Should().Be(1);
+        Count("XForwardedFor", "var name = ForwardedHeadersDefaults.XForwardedForHeaderName;").Should().Be(1);
+        Count("REMOTE_ADDR", "var address = context.GetServerVariable(\"REMOTE_ADDR\");").Should().Be(1);
+        Count("CoveredHeaderName", "var value = Request.Headers[ForwardedForProof.CoveredHeaderName];").Should().Be(1);
+        Count("UseForwardedHeaders", "app.UseForwardedHeaders();").Should().Be(1);
     }
 
     /// <summary>The source without its comments; string literals, raw ones included, are kept whole.</summary>

@@ -16,16 +16,13 @@ namespace API_Gateway.Forwarding;
 /// </remarks>
 public static class ForwardedForProofStamp
 {
-    /// <summary>The header the gateway sets to the client it observed.</summary>
-    public const string ForwardedForHeader = "X-Forwarded-For";
-
     /// <summary>Removes any proof a client sent, then signs the one <c>X-Forwarded-For</c> value when there is a key.</summary>
     public static void Apply(HttpRequestHeaders outgoing, ForwardedForProof? proof)
     {
         outgoing.Remove(ForwardedForProof.HeaderName);
 
         if (proof is null
-            || !outgoing.TryGetValues(ForwardedForHeader, out var values)
+            || !outgoing.TryGetValues(ForwardedForProof.CoveredHeaderName, out var values)
             || values.ToArray() is not [var forwardedFor])
         {
             return;

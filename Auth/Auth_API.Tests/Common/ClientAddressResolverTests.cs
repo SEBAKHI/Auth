@@ -19,7 +19,8 @@ namespace Auth_API.Tests.Common;
 /// </summary>
 public sealed class ClientAddressResolverTests
 {
-    private const string Key = "oi-332-unit-test-key";
+    // The base64 of the 32 bytes 32 to 63: a key both hosts would start with.
+    private const string Key = "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=";
     private const string Socket = "198.51.100.9";
     private const string Client = "203.0.113.7";
 
@@ -44,7 +45,7 @@ public sealed class ClientAddressResolverTests
 
         if (forwardedFor is not null)
         {
-            context.Request.Headers[ClientAddressResolver.ForwardedForHeader] = forwardedFor;
+            context.Request.Headers[ForwardedForProof.CoveredHeaderName] = forwardedFor;
         }
 
         if (proofs is not null)
@@ -115,10 +116,23 @@ public sealed class ClientAddressResolverTests
     [Theory]
     [InlineData("203.0.113.7, 198.51.100.24")]
     [InlineData(", 203.0.113.7")]
+    [InlineData(", x")]
+    // A list whose first entry reads as one address once its zone is cut: only the comma rule refuses it.
+    [InlineData("2001:db8::1%eth0, 203.0.113.7")]
     [InlineData("not-an-address")]
     public void Resolve_AProvenValueThatIsNotOneAddress_IsTheSocket(string forwardedFor)
     {
         Resolver().Resolve(Proven(forwardedFor)).Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket));
+    }
+
+    [Fact]
+    public void Resolve_TheLengthRule_CountsTheTrimmedText()
+    {
+        // IP3 rule 4: trim, then at most 64 characters. The spaces around an address are not part of it.
+        var padded = new string(' ', 60) + Client + new string(' ', 10);
+        padded.Length.Should().BeGreaterThan(ClientAddressText.MaxInputLength);
+
+        Resolver().Resolve(Proven(padded)).Should().Be(new ClientAddress(Client, ClientAddressProvenance.Gateway));
     }
 
     [Fact]
@@ -151,7 +165,7 @@ public sealed class ClientAddressResolverTests
     }
 
     [Fact]
-    public void AProofThatDoesNotVerify_WritesItsOwnWarning_NamingBothCauses_AndNotTheAddressOne()
+    public void AProofThatDoesNotVerify_WritesItsOwnWarning_NamingItsThreeCauses_AndNotTheAddressOne()
     {
         var resolver = Resolver();
         resolver.Resolve(Request([Client], [KnownAnswerProof(Client, "another-key")]));
@@ -160,8 +174,23 @@ public sealed class ClientAddressResolverTests
         Warnings.Should().ContainSingle()
             .Which.Message.Should().Contain("does not verify")
             .And.Contain("different forwarding keys")
+            .And.Contain("appends to X-Forwarded-For")
             .And.Contain("reaches this API directly")
             .And.NotContain("not one client address");
+    }
+
+    [Fact]
+    public void AProvenValueThatIsNotOneAddress_BlamesWhatTheGatewaySends_NotARewrite()
+    {
+        // A valid proof means the value arrived as the gateway signed it: a rewrite on the way would have
+        // failed the proof, and lands in the other warning.
+        Resolver().Resolve(Proven("203.0.113.7, 198.51.100.24"));
+
+        Warnings.Should().ContainSingle()
+            .Which.Message.Should().Contain("not one client address")
+            .And.Contain("gateway signs the value it sends")
+            .And.Contain("must set the one address it observed")
+            .And.NotContainEquivalentOf("rewrite");
     }
 
     [Fact]
@@ -183,6 +212,9 @@ public sealed class ClientAddressResolverTests
             .Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket), "an entry that is not an address is no statement");
         resolver.Resolve(Proven(Client))
             .Should().Be(new ClientAddress(Client, ClientAddressProvenance.Gateway), "a proven address stays the gateway's");
+        resolver.Resolve(Proven("2001:db8::1%eth0, 203.0.113.7"))
+            .Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket),
+                "a proven list is no address under Legacy either: it never falls back to its first entry");
     }
 
     [Fact]
@@ -202,7 +234,7 @@ public sealed class ClientAddressResolverTests
         var context = Proven(Client);
 
         var first = resolver.Resolve(context);
-        context.Request.Headers[ClientAddressResolver.ForwardedForHeader] = "198.51.100.77";
+        context.Request.Headers[ForwardedForProof.CoveredHeaderName] = "198.51.100.77";
 
         resolver.Resolve(context).Should().Be(first, "every reader of one request sees the one address");
     }
@@ -251,12 +283,14 @@ public sealed class ClientAddressResolverTests
             Auth_API.Tests.Infrastructure.ApiSourceScan.SolutionDirectory(), "Auth_API", "Program.cs"));
 
         program.Should().MatchRegex(
-            @"forwardedForTrust = builder\.Configuration\.GetValue\(\s*\$""\{GatewaySettings\.SectionName\}:\{nameof\(GatewaySettings\.ForwardedForTrust\)\}"", ForwardedForTrust\.GatewayProof\);");
+            @"StartupStep\.Run\(\s*""forwarded-for trust"",\s*\(\) => forwardedForTrust = ForwardedForTrustSetting\.Read\(builder\.Configuration, Log\.Logger\)\);");
         program.Should().MatchRegex(
-            @"var forwardedForProof = ForwardedForProof\.FromKey\(builder\.Configuration\[ForwardedForProof\.KeyConfigurationKey\]\);\s*" +
+            @"StartupStep\.Run\(\s*""forwarding-key check"",\s*" +
+            @"\(\) => forwardedForProof = ForwardedForProof\.FromKey\(builder\.Configuration\[ForwardedForProof\.KeyConfigurationKey\]\)\);\s*" +
             @"builder\.Services\.AddSingleton<IClientAddressResolver>\(sp => new ClientAddressResolver\(\s*forwardedForProof,\s*forwardedForTrust,");
         System.Text.RegularExpressions.Regex.Matches(program, @"new ClientAddressResolver\(").Count.Should().Be(1);
-        program.IndexOf("var forwardedForProof = ", StringComparison.Ordinal)
+        System.Text.RegularExpressions.Regex.Matches(program, @"ForwardedForProof\.FromKey\(").Count.Should().Be(1);
+        program.IndexOf("\"forwarding-key check\"", StringComparison.Ordinal)
             .Should().BeGreaterThan(program.IndexOf("\"forwarding-key top-up\"", StringComparison.Ordinal),
                 "the key is read after the top-up wrote it");
     }

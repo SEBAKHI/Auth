@@ -1188,23 +1188,17 @@ builder.Services.AddScoped<IBrowserSignInContext, RequestOriginBrowserSignInCont
 // OI-332: the one source of a request's client address. The forwarding key and Gateway:ForwardedForTrust
 // are read once, here: the key from the secrets file loaded above, the trust from files alone (the
 // database never loads it), so a change to either needs a restart. Under Legacy every start says, in a
-// Warning, that the address of a request without a gateway proof is what the request states.
+// Warning, that the address of a request without a gateway proof is what the request states. A trust that
+// is neither of its names (ForwardedForTrustSetting), or a key too short to keep a proof unguessable
+// (ForwardedForProof.FromKey), stops the start with one Fatal line.
 var forwardedForTrust = ForwardedForTrust.GatewayProof;
 StartupStep.Run(
     "forwarded-for trust",
-    () =>
-    {
-        forwardedForTrust = builder.Configuration.GetValue(
-            $"{GatewaySettings.SectionName}:{nameof(GatewaySettings.ForwardedForTrust)}", ForwardedForTrust.GatewayProof);
-        if (forwardedForTrust == ForwardedForTrust.Legacy)
-        {
-            Log.Warning(
-                "Gateway:ForwardedForTrust is Legacy: a request without a valid API Gateway proof is counted and recorded " +
-                "on the first address its forwarded-for header states, which any caller can forge. Set it back to " +
-                "GatewayProof; SUNSET(S15) removes Legacy.");
-        }
-    });
-var forwardedForProof = ForwardedForProof.FromKey(builder.Configuration[ForwardedForProof.KeyConfigurationKey]);
+    () => forwardedForTrust = ForwardedForTrustSetting.Read(builder.Configuration, Log.Logger));
+ForwardedForProof? forwardedForProof = null;
+StartupStep.Run(
+    "forwarding-key check",
+    () => forwardedForProof = ForwardedForProof.FromKey(builder.Configuration[ForwardedForProof.KeyConfigurationKey]));
 builder.Services.AddSingleton<IClientAddressResolver>(sp => new ClientAddressResolver(
     forwardedForProof,
     forwardedForTrust,
