@@ -4,7 +4,6 @@ using Auth.Application.Interfaces;
 using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Logging;
 
 namespace Auth.Application.Features.Users.GetAccountBar;
 
@@ -29,23 +28,20 @@ public class GetAccountBarQueryHandler : IRequestHandler<GetAccountBarQuery, Err
     private readonly IUserRepository _userRepository;
     private readonly MyApplicationsList _applications;
     private readonly IImageUrlComposer _imageUrlComposer;
-    private readonly IJwtTokenService _tokens;
-    private readonly ILogger<GetAccountBarQueryHandler> _logger;
+    private readonly IRateLimitIdentityRecord _identities;
 
     public GetAccountBarQueryHandler(
         IIdpSessionReader idpSessionReader,
         IUserRepository userRepository,
         MyApplicationsList applications,
         IImageUrlComposer imageUrlComposer,
-        IJwtTokenService tokens,
-        ILogger<GetAccountBarQueryHandler> logger)
+        IRateLimitIdentityRecord identities)
     {
         _idpSessionReader = idpSessionReader;
         _userRepository = userRepository;
         _applications = applications;
         _imageUrlComposer = imageUrlComposer;
-        _tokens = tokens;
-        _logger = logger;
+        _identities = identities;
     }
 
     public async Task<ErrorOr<AccountBarResult>> Handle(GetAccountBarQuery request, CancellationToken cancellationToken)
@@ -67,12 +63,13 @@ public class GetAccountBarQueryHandler : IRequestHandler<GetAccountBarQuery, Err
 
         var applications = await _applications.ForUserAsync(user.Id, cancellationToken);
 
-        // The rate-limit identity (OI-326 PR D). With none, or one that did not verify (expired among them),
-        // the live session's goes back: the one read that gives a browser its identity without a sign-in or a
-        // renewal. One that names the session's person needs nothing. One that names someone else is expired
-        // and nothing is signed in its place (review of #231): re-signing it would let a holder of many
-        // accounts force a signature per read. Signing changes nothing stored.
+        // The rate-limit identity (OI-326 PR D). One that names someone other than the session's person is
+        // expired, and nothing is signed in its place (review of #231, R2-3). Any other read asks the person's
+        // record: with none, or one that did not verify (expired among them), it gives the identity back (row
+        // 485 (a)); with the person's own one, it renews it ahead once less than half a lifetime is left (row 484
+        // (a)). The record signs at most once per person per eighth of a lifetime. Signing changes nothing stored.
         var presented = request.RateLimitIdentityPerson;
+        var namesSomeoneElse = presented is not null && !RateLimitIdentityGrant.Names(presented, session.UserId);
 
         return new AccountBarResult(false, new AccountBarDto
         {
@@ -83,9 +80,9 @@ public class GetAccountBarQueryHandler : IRequestHandler<GetAccountBarQuery, Err
             Theme = user.Theme,
             Applications = applications
         },
-        RateLimitIdentity: presented is null
-            ? RateLimitIdentityGrant.For(_tokens, _logger, session.UserId, session.ExpiresAt, session.IsPersistent)
-            : null,
-        ExpiresRateLimitIdentity: presented is not null && !RateLimitIdentityGrant.Names(presented, session.UserId));
+        RateLimitIdentity: namesSomeoneElse
+            ? null
+            : _identities.ForAccountBar(session, presented is null ? null : request.RateLimitIdentityEndsAt),
+        ExpiresRateLimitIdentity: namesSomeoneElse);
     }
 }

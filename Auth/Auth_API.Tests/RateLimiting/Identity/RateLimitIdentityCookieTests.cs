@@ -218,7 +218,10 @@ public sealed class RateLimitIdentityCookieTests
         { "a valid one", "the person it names" },
     };
 
-    /// <summary>The bar asks its query with the person the request's verified identity names, and no one else.</summary>
+    /// <summary>
+    /// The bar asks its query with the person the request's verified identity names, and no one else, and with
+    /// when that identity ends, which the record renews it ahead by (row 484 (a)).
+    /// </summary>
     [Theory]
     [MemberData(nameof(PresentedIdentities))]
     public async Task TheAccountBar_AsksWithThePersonItsVerifiedIdentityNames(string presented, string? expected)
@@ -230,16 +233,18 @@ public sealed class RateLimitIdentityCookieTests
             .Callback((IRequest<ErrorOr<AccountBarResult>> query, CancellationToken _) => asked = (GetAccountBarQuery)query)
             .ReturnsAsync((ErrorOr<AccountBarResult>)AccountBarResult.SignIn);
 
+        var valid = Signer.GenerateRateLimitIdentity(person, MintedIdpSessionEnds);
         await BarAsync(host, presented switch
         {
             "none" => null,
             "one that does not verify" => "not-an-identity",
-            _ => Signer.GenerateRateLimitIdentity(person, MintedIdpSessionEnds),
+            _ => valid,
         });
 
         asked.Should().NotBeNull();
         asked!.IdpSessionToken.Should().Be("a-session");
         asked.RateLimitIdentityPerson.Should().Be(expected is null ? null : person.ToString(), "{0} presented", presented);
+        asked.RateLimitIdentityEndsAt.Should().Be(expected is null ? null : new JsonWebToken(valid).ValidTo, "and when it ends");
     }
 
     [Theory]

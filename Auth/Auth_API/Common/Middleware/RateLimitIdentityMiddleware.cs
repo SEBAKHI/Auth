@@ -29,9 +29,9 @@ public sealed class RateLimitIdentityMiddleware
     public async Task InvokeAsync(HttpContext context)
     {
         if (context.GetEndpoint()?.Metadata.GetMetadata<ReadsRateLimitIdentityAttribute>() is not null
-            && await _verifier.PersonAsync(RateLimitIdentity.CookieOf(context.Request)) is { } person)
+            && await _verifier.VerifyAsync(RateLimitIdentity.CookieOf(context.Request)) is { } identity)
         {
-            RateLimitIdentityHolder.MarkOn(context, person);
+            RateLimitIdentityHolder.MarkOn(context, identity);
         }
 
         await _next(context);
@@ -39,17 +39,21 @@ public sealed class RateLimitIdentityMiddleware
 }
 
 /// <summary>
-/// The person <see cref="RateLimitIdentityMiddleware"/> found on a request: the <c>sub</c> of its verified
-/// rate-limit identity cookie (OI-326 PR D). Read by the token policy (<see cref="TokenRequestClass.Of"/>)
-/// and by the account bar, which gives the cookie back when the browser lost it.
+/// What <see cref="RateLimitIdentityMiddleware"/> found on a request: the person its verified rate-limit identity
+/// cookie names, and when that identity ends (OI-326 PR D). Read by the token policy
+/// (<see cref="TokenRequestClass.Of"/>) for the person, and by the account bar for both: it gives the cookie back
+/// when the browser lost it, and renews it ahead before it ends (row 484 (a)).
 /// </summary>
 public static class RateLimitIdentityHolder
 {
     private static readonly object ItemKey = new();
 
     /// <summary>The verified person on <paramref name="context"/>; null when the request names none.</summary>
-    public static string? Of(HttpContext context) =>
-        context.Items.TryGetValue(ItemKey, out var person) ? person as string : null;
+    public static string? Of(HttpContext context) => IdentityOf(context)?.Person;
 
-    internal static void MarkOn(HttpContext context, string person) => context.Items[ItemKey] = person;
+    /// <summary>The verified identity on <paramref name="context"/>, its person and its end; null when the request names none.</summary>
+    public static VerifiedRateLimitIdentity? IdentityOf(HttpContext context) =>
+        context.Items.TryGetValue(ItemKey, out var identity) ? identity as VerifiedRateLimitIdentity : null;
+
+    internal static void MarkOn(HttpContext context, VerifiedRateLimitIdentity identity) => context.Items[ItemKey] = identity;
 }

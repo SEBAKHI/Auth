@@ -1086,9 +1086,10 @@ public class AuthController : ApiController
     /// <para>
     /// One of the two places that give back the rate-limit identity (OI-326 PR D), with the refresh
     /// that confirms its session: with a live session, a browser whose identity is missing or does not
-    /// verify (expired among them) gets one for the session's person, which the query mints. One whose
-    /// identity names another person has it expired, and nothing signed in its place (review of #231).
-    /// A person signed in before the identity existed has it from their first bar or renewal.
+    /// verify (expired among them), or whose own has less than half a lifetime left, gets the person's from
+    /// the record the query asks (rows 484 (a) and 485 (a)), signed at most once per person per eighth of a
+    /// lifetime. One whose identity names another person has it expired, and nothing signed in its place
+    /// (review of #231). A person signed in before the identity existed has it from their first bar or renewal.
     /// </para>
     /// </remarks>
     [HttpGet("account-bar")]
@@ -1100,10 +1101,12 @@ public class AuthController : ApiController
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetAccountBar([FromServices] TimeProvider clock, CancellationToken cancellationToken)
     {
+        // The person this request's rate-limit identity names, and when it ends, as RateLimitIdentityMiddleware verified it.
+        var identity = RateLimitIdentityHolder.IdentityOf(HttpContext);
         var query = new GetAccountBarQuery(
             IdpSessionCookie.Read(Request, _idpSettings),
-            // The person this request's rate-limit identity names, as RateLimitIdentityMiddleware verified it.
-            RateLimitIdentityHolder.Of(HttpContext));
+            identity?.Person,
+            identity?.EndsAt);
         var result = await _sender.Send(query, cancellationToken);
 
         return result.Match<IActionResult>(

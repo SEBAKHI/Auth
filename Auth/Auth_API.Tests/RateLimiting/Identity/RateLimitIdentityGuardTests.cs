@@ -138,7 +138,7 @@ public sealed class RateLimitIdentityGuardTests(RateLimitPolicyCoverageTests.Bui
             "the gateway reads it after the list, and verifies it with the identity's parameters; elsewhere only a bearer");
         Regex.Matches(gateway, @"RateLimitIdentity\.CookieOf\(").Count.Should().Be(1, "one read, on the list's endpoints");
         Code(sources.Single(source => Path.GetFileName(source.Key) == "RateLimitIdentityMiddleware.cs").Value).Should().MatchRegex(
-            @"GetMetadata<ReadsRateLimitIdentityAttribute>\(\) is not null\s*&& await _verifier\.PersonAsync\(RateLimitIdentity\.CookieOf\(context\.Request\)\)",
+            @"GetMetadata<ReadsRateLimitIdentityAttribute>\(\) is not null\s*&& await _verifier\.VerifyAsync\(RateLimitIdentity\.CookieOf\(context\.Request\)\)",
             "the API reads it after the marker");
     }
 

@@ -29,7 +29,13 @@ public sealed class RateLimitIdentityVerifier
     public TokenValidationParameters Parameters { get; }
 
     /// <summary>The <c>sub</c> of <paramref name="token"/> when it verifies and names someone; null otherwise.</summary>
-    public async Task<string?> PersonAsync(string? token)
+    public async Task<string?> PersonAsync(string? token) => (await VerifyAsync(token))?.Person;
+
+    /// <summary>
+    /// The person <paramref name="token"/> names and when it ends, when it verifies and names someone; null otherwise.
+    /// The end lets the account bar renew an identity ahead (owner's word on deviation row 484 (a)).
+    /// </summary>
+    public async Task<VerifiedRateLimitIdentity?> VerifyAsync(string? token)
     {
         if (string.IsNullOrEmpty(token))
         {
@@ -39,7 +45,9 @@ public sealed class RateLimitIdentityVerifier
         try
         {
             var result = await _handler.ValidateTokenAsync(token, Parameters);
-            return result.IsValid && result.SecurityToken is JsonWebToken { Subject: { Length: > 0 } subject } ? subject : null;
+            return result.IsValid && result.SecurityToken is JsonWebToken { Subject: { Length: > 0 } subject } verified
+                ? new VerifiedRateLimitIdentity(subject, verified.ValidTo)
+                : null;
         }
         catch (Exception)
         {
@@ -49,3 +57,8 @@ public sealed class RateLimitIdentityVerifier
         }
     }
 }
+
+/// <summary>A rate-limit identity that verified: the person it names, and when it ends (its exp, UTC).</summary>
+/// <param name="Person">The identity's <c>sub</c>.</param>
+/// <param name="EndsAt">Its exp, as a UTC time.</param>
+public sealed record VerifiedRateLimitIdentity(string Person, DateTime EndsAt);

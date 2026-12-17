@@ -830,6 +830,10 @@ StartupStep.Run(
         signingKeys,
         tempServiceProvider.GetRequiredService<IOptionsMonitor<JwtSettings>>()));
 builder.Services.AddSingleton<IJwtTokenService>(jwtTokenService);
+// The record the account bar gives a person's rate-limit identity from (OI-326 PR D, owner's word on rows 484 (a)
+// and 485 (a)): one slot per person in this process, so the bar signs at most once per person per eighth of an
+// access-token lifetime, and renews an identity ahead before it ends.
+builder.Services.AddSingleton<IRateLimitIdentityRecord, RateLimitIdentityRecord>();
 
 // Token blacklist: one singleton behind both the interface and the concrete
 // type (the background service needs the concrete LoadSnapshot for rehydration),

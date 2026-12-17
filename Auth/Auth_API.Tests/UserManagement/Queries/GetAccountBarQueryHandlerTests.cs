@@ -9,7 +9,6 @@ using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ReadModels.Access;
 using Auth_API.Tests.Helpers;
-using Microsoft.Extensions.Logging;
 
 namespace Auth_API.Tests.UserManagement.Queries;
 
@@ -25,8 +24,7 @@ public class GetAccountBarQueryHandlerTests
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<IApplicationAccessRepository> _accessRepository = new();
     private readonly Mock<IImageUrlComposer> _images = new();
-    private readonly Mock<IJwtTokenService> _tokens = new();
-    private readonly Mock<ILogger<GetAccountBarQueryHandler>> _logger = new();
+    private readonly Mock<IRateLimitIdentityRecord> _identities = new();
 
     public GetAccountBarQueryHandlerTests()
     {
@@ -44,8 +42,7 @@ public class GetAccountBarQueryHandlerTests
             _images.Object,
             TestHelpers.CreateOptions(new IdentityProviderSettings { FirstPartySpaOrigins = firstPartyOrigins })),
         _images.Object,
-        _tokens.Object,
-        _logger.Object);
+        _identities.Object);
 
     private static User CreateUser(UserStatus status = UserStatus.Active) => new(
         id: Guid.NewGuid(),
@@ -156,26 +153,42 @@ public class GetAccountBarQueryHandlerTests
         account.Applications[0].LaunchUrl.Should().Be("https://crm.example.com/");
     }
 
-    // OI-326 PR D: the bar gives a live session's browser its rate-limit identity back when the
-    // one it presented names no one (missing, unverifiable or expired: the API passes null); the
-    // API writes it beside the bar. One that names someone else is expired, and nothing is signed
-    // in its place (review of #231, R2-3).
+    // OI-326 PR D: the bar asks the person's record for the rate-limit identity it gives back (rows 484 (a) and
+    // 485 (a)): with no presented identity (missing, unverifiable or expired: the API passes none), or with the
+    // person's own and its end, which the record renews ahead. One that names someone else is expired, and the
+    // record is never asked (review of #231, R2-3). The record's rules have their own tests.
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ALiveSession_GivesBackItsIdentity_WhenThePresentedOneNamesNoOne(bool persistent)
+    [Fact]
+    public async Task ALiveSession_AsksThePersonsRecord_WithNoEnd_WhenThePresentedIdentityNamesNoOne()
     {
         var user = CreateUser();
-        var session = LiveSessionOf(user, persistent);
-        _tokens.Setup(t => t.GenerateRateLimitIdentity(user.Id, session.ExpiresAt)).Returns("the-identity");
+        var session = LiveSessionOf(user, persistent: false);
+        var grant = new RateLimitIdentityGrant("the-identity", null);
+        _identities.Setup(r => r.ForAccountBar(session, null)).Returns(grant);
 
         var result = await Handler().Handle(new GetAccountBarQuery(Cookie, RateLimitIdentityPerson: null), CancellationToken.None);
 
         result.Value.SignInRequired.Should().BeFalse();
-        result.Value.RateLimitIdentity.Should().Be(new RateLimitIdentityGrant("the-identity", persistent ? session.ExpiresAt : null),
-            "the session's person, its cookie lasting as long as the session's");
+        result.Value.RateLimitIdentity.Should().BeSameAs(grant);
         result.Value.ExpiresRateLimitIdentity.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALiveSession_AsksThePersonsRecord_WithTheEnd_OfAnIdentityThatNamesItsPerson(bool renewed)
+    {
+        var user = CreateUser();
+        var session = LiveSessionOf(user, persistent: false);
+        var ends = DateTime.UtcNow.AddMinutes(5);
+        var grant = renewed ? new RateLimitIdentityGrant("renewed", null) : null;
+        _identities.Setup(r => r.ForAccountBar(session, ends)).Returns(grant);
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, user.Id.ToString(), ends), CancellationToken.None);
+
+        result.Value.RateLimitIdentity.Should().BeSameAs(grant, "the record decides whether it is renewed ahead");
+        result.Value.ExpiresRateLimitIdentity.Should().BeFalse();
+        _identities.Verify(r => r.ForAccountBar(session, ends), Times.Once());
     }
 
     /// <summary>
@@ -192,55 +205,13 @@ public class GetAccountBarQueryHandlerTests
         var user = CreateUser();
         LiveSessionOf(user, persistent: false);
 
-        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, presented), CancellationToken.None);
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, presented, DateTime.UtcNow.AddMinutes(5)), CancellationToken.None);
 
         result.Value.SignInRequired.Should().BeFalse("the bar is still drawn for the session's person");
         result.Value.Account.Should().NotBeNull();
         result.Value.ExpiresRateLimitIdentity.Should().BeTrue();
         result.Value.RateLimitIdentity.Should().BeNull();
-        _tokens.Verify(t => t.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
-    }
-
-    /// <summary>
-    /// Review of #231 (R2-6): a failure to sign the identity fails no read. The bar is drawn without an identity,
-    /// and a warning says why.
-    /// </summary>
-    [Fact]
-    public async Task ASigningFailure_FailsNoRead_TheBarIsDrawnWithoutAnIdentity()
-    {
-        var user = CreateUser();
-        LiveSessionOf(user, persistent: false);
-        _tokens
-            .Setup(t => t.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()))
-            .Throws(new System.Security.Cryptography.CryptographicException("the key is unavailable"));
-
-        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, RateLimitIdentityPerson: null), CancellationToken.None);
-
-        result.IsError.Should().BeFalse();
-        result.Value.Account.Should().NotBeNull();
-        result.Value.RateLimitIdentity.Should().BeNull();
-        _logger.Verify(
-            l => l.Log(
-                LogLevel.Warning,
-                It.IsAny<EventId>(),
-                It.IsAny<It.IsAnyType>(),
-                It.Is<System.Security.Cryptography.CryptographicException>(exception => exception != null),
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once());
-    }
-
-    [Fact]
-    public async Task ALiveSession_GivesNoIdentity_WhenThePresentedOneNamesItsPerson()
-    {
-        var user = CreateUser();
-        LiveSessionOf(user, persistent: false);
-
-        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, user.Id.ToString()), CancellationToken.None);
-
-        result.Value.SignInRequired.Should().BeFalse();
-        result.Value.RateLimitIdentity.Should().BeNull("the browser already holds it: signing one on every page view would be waste");
-        result.Value.ExpiresRateLimitIdentity.Should().BeFalse();
-        _tokens.Verify(t => t.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+        _identities.Verify(r => r.ForAccountBar(It.IsAny<IdpSession>(), It.IsAny<DateTime?>()), Times.Never());
     }
 
     [Theory]
@@ -258,7 +229,7 @@ public class GetAccountBarQueryHandlerTests
 
         result.Value.SignInRequired.Should().BeTrue();
         result.Value.RateLimitIdentity.Should().BeNull();
-        _tokens.Verify(t => t.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never());
+        _identities.Verify(r => r.ForAccountBar(It.IsAny<IdpSession>(), It.IsAny<DateTime?>()), Times.Never());
     }
 
     /// <summary>A live session of <paramref name="user"/>, who may sign in and has no tiles.</summary>

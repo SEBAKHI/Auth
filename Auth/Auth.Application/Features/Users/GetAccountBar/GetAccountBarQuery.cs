@@ -13,7 +13,14 @@ namespace Auth.Application.Features.Users.GetAccountBar;
 /// The person the request's rate-limit identity names, already verified (OI-326 PR D); null when it has
 /// none, or one that did not verify or has expired. Only the API mints an identity, always for a user id.
 /// </param>
-public record GetAccountBarQuery(string? IdpSessionToken, string? RateLimitIdentityPerson = null) : IRequest<ErrorOr<AccountBarResult>>;
+/// <param name="RateLimitIdentityEndsAt">
+/// When that verified identity ends (its exp, UTC); null with no person. The bar renews it ahead once less than half
+/// an access-token lifetime is left (owner's word on deviation row 484 (a)).
+/// </param>
+public record GetAccountBarQuery(
+    string? IdpSessionToken,
+    string? RateLimitIdentityPerson = null,
+    DateTime? RateLimitIdentityEndsAt = null) : IRequest<ErrorOr<AccountBarResult>>;
 
 /// <summary>
 /// The bar's content, or that the browser has no usable single sign-on session (the bar then
@@ -24,9 +31,10 @@ public record GetAccountBarQuery(string? IdpSessionToken, string? RateLimitIdent
 /// handler decides and the API layer answers, as for the organization-setup state.
 /// </remarks>
 /// <param name="RateLimitIdentity">
-/// The rate-limit identity to give back (OI-326 PR D): the live session's, when the request presented
-/// none, or one that did not verify (expired among them); null otherwise. The API writes it beside the
-/// bar's content, which never carries it.
+/// The rate-limit identity to give back (OI-326 PR D), from the person's record: for a request that presented
+/// none, or one that did not verify (expired among them), or the person's own with less than half a lifetime
+/// left; null otherwise, and inside an eighth of a lifetime after the record last signed for the person. The API
+/// writes it beside the bar's content, which never carries it.
 /// </param>
 /// <param name="ExpiresRateLimitIdentity">
 /// True when the request's identity verified but names someone other than the live session's person: the
