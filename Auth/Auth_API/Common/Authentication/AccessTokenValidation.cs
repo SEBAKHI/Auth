@@ -3,6 +3,8 @@ using Auth.Application.Configuration;
 using Auth.Application.Validators.Rules;
 using Auth.Domain.Constants;
 using Auth.Infrastructure.Authentication;
+using Auth.Shared.Authentication;
+using Auth.Shared.RateLimiting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -41,23 +43,28 @@ public static class AccessTokenValidation
     public static readonly IReadOnlyList<string> MachineAccessTokenTypes = ["at+jwt"];
 
     /// <summary>
-    /// The <c>typ</c> header values an application access token may carry. Today every access
-    /// token is minted with <c>JWT</c>; the two RFC 9068 values are accepted ahead of the change
-    /// that starts minting them.
+    /// The <c>typ</c> header values an access token may carry (<see cref="AccessTokenTypes.Accepted"/>), the
+    /// platform's and an application's. Today every access token is minted with <c>JWT</c>; the two RFC 9068
+    /// values are accepted ahead of the change that starts minting them.
     /// </summary>
-    public static readonly IReadOnlyList<string> AppAccessTokenTypes = ["JWT", "at+jwt", "application/at+jwt"];
+    public static readonly IReadOnlyList<string> AppAccessTokenTypes = AccessTokenTypes.Accepted;
 
     private static readonly Regex CodeShape = new(
         SharedValidationRules.CodePattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     /// <summary>
     /// The platform scheme (the default): tokens issued to the console and the accounts app, whose
-    /// audience is <c>Jwt:Audience</c>.
+    /// audience is <c>Jwt:Audience</c>, and whose type is one of <see cref="AppAccessTokenTypes"/>.
     /// </summary>
+    /// <remarks>
+    /// The type is what keeps every other token the platform signs off this scheme, whatever audience an
+    /// administrator saves for it: the rate-limit identity (OI-326 PR D) and the logout token carry their own.
+    /// </remarks>
     public static TokenValidationParameters Platform(JwtSettings settings, ISigningKeyMaterial signingKeys)
     {
         var parameters = Common(settings, signingKeys);
         parameters.ValidAudience = settings.Audience;
+        parameters.ValidTypes = AppAccessTokenTypes;
         return parameters;
     }
 
@@ -86,6 +93,21 @@ public static class AccessTokenValidation
         var parameters = Common(settings, signingKeys);
         parameters.AudienceValidator = (audiences, token, _) => IsMachineAudience(audiences, token);
         parameters.ValidTypes = MachineAccessTokenTypes;
+        return parameters;
+    }
+
+    /// <summary>
+    /// The rate-limit identity cookie (OI-326 PR D): the same issuer, keys, algorithm and lifetime rules
+    /// as <see cref="Platform"/>, but the audience must be exactly <see cref="RateLimitIdentity.Audience"/>
+    /// and the type <see cref="RateLimitIdentity.TokenType"/>, which no scheme accepts. Not a scheme: the
+    /// identity names the person a request counts on, and authenticates nothing. The gateway builds the same
+    /// from what it pulls, and a guard holds the two equal.
+    /// </summary>
+    public static TokenValidationParameters IdentityCookie(JwtSettings settings, ISigningKeyMaterial signingKeys)
+    {
+        var parameters = Common(settings, signingKeys);
+        parameters.ValidAudience = RateLimitIdentity.Audience;
+        parameters.ValidTypes = [RateLimitIdentity.TokenType];
         return parameters;
     }
 

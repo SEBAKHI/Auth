@@ -442,6 +442,10 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             RequiresTwoFactor = false,
             IdpSessionToken = idpSessionToken,
             IdpSessionId = minted?.Id,
+            // The rate-limit identity of the session just minted, written beside its cookie (OI-326 PR D).
+            RateLimitIdentity = minted is { } mintedSession
+                ? RateLimitIdentityGrant.For(_jwtTokenService, _logger, user.Id, mintedSession.ExpiresAt, persistentInForce)
+                : null,
             // Only a session actually minted can make the cookies outlive the
             // browser; a failed minting is a browser session.
             IdpSessionIsPersistent = persistentInForce && idpSessionToken is not null,
@@ -452,7 +456,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     /// <summary>
     /// Mints the IdP session of this sign-in, or null when that failed (logged).
     /// </summary>
-    private async Task<(Guid Id, string Token)?> MintIdpSessionAsync(
+    private async Task<(Guid Id, string Token, DateTime ExpiresAt)?> MintIdpSessionAsync(
         User user,
         bool persistent,
         DateTime nowUtc,
@@ -479,7 +483,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                 // application's sign-in is filed under this browser (OI-178).
                 deviceId);
             await _idpSessionRepository.CreateAsync(idpSession, cancellationToken);
-            return (idpSession.Id, plainIdpToken);
+            return (idpSession.Id, plainIdpToken, idpSession.ExpiresAt);
         }
         catch (Exception ex)
         {

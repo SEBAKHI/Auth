@@ -97,23 +97,27 @@ public sealed class IdpSessionReader : IIdpSessionReader
             idpSessionId, UtcNow(), _idpSettings.IdpBrowserSessionIdleLimit, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<bool> IsLiveAsync(Guid idpSessionId, CancellationToken cancellationToken)
+    public async Task<bool> IsLiveAsync(Guid idpSessionId, CancellationToken cancellationToken) =>
+        await FindLiveByIdAsync(idpSessionId, cancellationToken) is not null;
+
+    /// <inheritdoc />
+    public async Task<IdpSession?> FindLiveByIdAsync(Guid idpSessionId, CancellationToken cancellationToken)
     {
         var session = await _idpSessionRepository.GetByIdAsync(idpSessionId, cancellationToken);
         if (session is null)
         {
-            return false;
+            return null;
         }
 
         var now = UtcNow();
         var idleLimit = _idpSettings.IdpBrowserSessionIdleLimit;
         if (session.IsValidAt(now, idleLimit))
         {
-            return true;
+            return session;
         }
 
         await EndIfIdleAsync(session, now, idleLimit, cancellationToken);
-        return false;
+        return null;
     }
 
     /// <summary>

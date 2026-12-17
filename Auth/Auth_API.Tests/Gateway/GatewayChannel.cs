@@ -122,7 +122,15 @@ internal sealed class GatewayChannel
     /// What the gateway's middleware marks a request with, for <paramref name="method"/>,
     /// <paramref name="path"/> and a bearer <paramref name="token"/>, if any.
     /// </summary>
-    public async Task<GatewayCaller> CallerAsync(string method, string path, string? token)
+    public async Task<GatewayCaller> CallerAsync(string method, string path, string? token, string? identity = null) =>
+        GatewayCaller.Of(await MarkedAsync(method, path, token, identity));
+
+    /// <summary>
+    /// The request, for <paramref name="method"/> and <paramref name="path"/>, with a bearer
+    /// <paramref name="token"/> and a rate-limit identity cookie <paramref name="identity"/> (OI-326 PR D)
+    /// when given, as the gateway's middleware left it for the limiter.
+    /// </summary>
+    public async Task<HttpContext> MarkedAsync(string method, string path, string? token = null, string? identity = null)
     {
         var context = new DefaultHttpContext();
         context.Request.Method = method;
@@ -132,6 +140,17 @@ internal sealed class GatewayChannel
             context.Request.Headers.Authorization = $"Bearer {token}";
         }
 
+        if (identity is not null)
+        {
+            context.Request.Headers.Cookie = $"auth_idp=a-sign-on-token; {Auth.Shared.RateLimiting.RateLimitIdentity.CookieName}={identity}";
+        }
+
+        return await MarkAsync(context);
+    }
+
+    /// <summary><paramref name="context"/>, as built so far, after the gateway's middleware marked it for the limiter.</summary>
+    public async Task<HttpContext> MarkAsync(HttpContext context)
+    {
         var reached = 0;
         await new GatewayCallerMiddleware(_ =>
         {
@@ -140,7 +159,17 @@ internal sealed class GatewayChannel
         }, Settings).InvokeAsync(context);
 
         reached.Should().Be(1, "the middleware passes every request on");
-        return GatewayCaller.Of(context);
+        return context;
+    }
+
+    /// <summary>
+    /// The API's verifier of the rate-limit identity (OI-326 PR D), as its registration builds it from
+    /// <paramref name="startup"/> and <paramref name="keys"/>, the schemes' own arguments.
+    /// </summary>
+    public static Auth_API.Common.RateLimiting.RateLimitIdentityVerifier ApiIdentityVerifier(JwtSettings startup, ISigningKeyMaterial keys)
+    {
+        using var provider = ApiServices(startup, keys, new ConfigurationBuilder().Build());
+        return provider.GetRequiredService<Auth_API.Common.RateLimiting.RateLimitIdentityVerifier>();
     }
 
     /// <summary>The services the API registers its bearer schemes on (<see cref="BearerSchemeRegistration"/>).</summary>

@@ -252,7 +252,10 @@ public sealed class RateLimitSubjectMvcMetadataTests : IAsyncLifetime
 
     /// <summary>
     /// S1: these find their person in the handler, from the sign-in session's cookie, so the
-    /// endpoint does not say it requires one. They stay on the network (the identity cookie is PR D).
+    /// endpoint does not say it requires one, and a bearer token chooses no bucket on them (I1). Of
+    /// them, OI-326 PR D counts only the sign-out confirmation on the person a verified rate-limit
+    /// identity names, through its token policy; delegation consent and organization setup are not
+    /// among the five endpoints the owner named (row 483), and stay on the network.
     /// </summary>
     [Theory]
     [InlineData(nameof(AuthController.ConfirmEndSession))]

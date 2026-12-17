@@ -197,6 +197,9 @@ public sealed class NetworkCountedEndpointsGuardTests(
     [InlineData("POST", "/api/v1/Auth/login", true)]
     [InlineData("POST", "/api/v1/auth/LOGIN/", true)]
     [InlineData("POST", "/api/v1/Auth/login/more", false)]
+    // Review of #231 (R2-5): the whole path, to its very end; $ would match before a final newline.
+    [InlineData("POST", "/api/v1/Auth/login\n", false)]
+    [InlineData("POST", "/api/v1/Auth/login/\n", false)]
     [InlineData("HEAD", "/health", true)]
     public void AnEntry_MatchesItsMethodAndItsWholePath(string method, string path, bool listed) =>
         NetworkCountedEndpoints.Contains(method, path).Should().Be(listed);

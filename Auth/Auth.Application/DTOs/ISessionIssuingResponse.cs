@@ -31,6 +31,12 @@ public interface ISessionIssuingResponse
     Guid? IssuedIdpSessionId { get; }
 
     /// <summary>
+    /// Gets the rate-limit identity this response gives the browser (OI-326 PR D): a sign-in's, when it
+    /// minted a session; a refresh's, when it confirmed the live session its token was born with.
+    /// </summary>
+    RateLimitIdentityGrant? IssuedRateLimitIdentity { get; }
+
+    /// <summary>
     /// Gets whether this response's sign-in cookies outlive the browser ("Stay
     /// signed in", OI-154): for a sign-in, whether the IdP session it minted is
     /// persistent (false when it minted none); null for a refresh, whose cookie

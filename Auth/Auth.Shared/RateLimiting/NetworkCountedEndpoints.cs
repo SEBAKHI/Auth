@@ -137,7 +137,7 @@ public static class NetworkCountedEndpoints
     public static bool IsAuthorizationRequest(HttpRequest request) =>
         AuthorizationMatchers.Any(matcher => matcher.Matches(request.Method, request.Path.Value ?? string.Empty));
 
-    private sealed class Matcher
+    internal sealed class Matcher
     {
         private static readonly Regex Parameter = new(@"\\\{(?<name>[^}:]+)(?::(?<constraint>[^}]+))?}", RegexOptions.CultureInvariant);
 
@@ -160,7 +160,9 @@ public static class NetworkCountedEndpoints
 
                 return $"(?<{group}>[^/]+)";
             });
-            _path = new Regex("^" + pattern + "/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            // \z, not $: $ also matches before a final newline, so a path ending in one would match too
+            // (review of #231, R2-5).
+            _path = new Regex("^" + pattern + "/?\\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             _guids = [.. guids];
         }
 

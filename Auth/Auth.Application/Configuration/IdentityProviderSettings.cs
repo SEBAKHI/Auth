@@ -43,9 +43,25 @@ public class IdentityProviderSettings
     public int AuthorizationCodeLifetimeSeconds { get; set; } = 60;
 
     /// <summary>
-    /// Gets or sets the name of the HttpOnly IdP session cookie.
+    /// Gets or sets the name of the HttpOnly IdP session cookie. Never the rate-limit identity cookie's
+    /// (<see cref="IsRateLimitIdentityCookieName"/>).
     /// </summary>
     public string IdpSessionCookieName { get; set; } = "auth_idp";
+
+    /// <summary>
+    /// The name of the rate-limit identity cookie the API writes beside the IdP session cookie (OI-326 PR D):
+    /// the value of <c>RateLimitIdentity.CookieName</c> in Auth.Shared, which this layer does not reference.
+    /// A test holds the two equal.
+    /// </summary>
+    public const string RateLimitIdentityCookieName = "auth_rl";
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is the rate-limit identity cookie's name, in any case, which the IdP
+    /// session cookie may never take (review of #231, R2-4): the API reads cookie names ignoring case, so the
+    /// two cookies would overwrite each other and no sign-in would last. Refused at save and at startup.
+    /// </summary>
+    public static bool IsRateLimitIdentityCookieName(string? name) =>
+        string.Equals(name, RateLimitIdentityCookieName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Gets or sets the absolute lifetime of an IdP session in days, when the

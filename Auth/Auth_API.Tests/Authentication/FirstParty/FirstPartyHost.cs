@@ -9,6 +9,7 @@ using Auth.Application.DTOs;
 using Auth.Application.Interfaces;
 using Auth.Shared.Http.ErrorContract;
 using Auth_API.Common;
+using Auth_API.Common.Authentication;
 using Auth_API.Common.Errors;
 using Auth_API.Common.FirstParty;
 using Auth_API.Common.Middleware;
@@ -156,6 +157,11 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     services.PostConfigure<IdentityProviderSettings>(SettingsArrayNormalizer.Apply);
 
                     // The registrations Program.cs makes.
+                    // The signer the session filter mints the rate-limit identity with, and the verifier
+                    // BearerSchemeRegistration builds from the same key and issuer (OI-326 PR D).
+                    services.AddSingleton<IJwtTokenService>(Signer);
+                    services.AddSingleton(TimeProvider.System);
+                    services.AddSingleton(new RateLimitIdentityVerifier(AccessTokenValidation.IdentityCookie(SignerSettings, Signer.SigningKeys)));
                     services.AddScoped<IFirstPartyOriginResolver>(provider =>
                         FirstPartyOriginResolver.From(provider.GetRequiredService<IOptionsSnapshot<IdentityProviderSettings>>()));
                     services.AddSingleton<IRefreshCredentialSource, BodyRefreshCredentialSource>();
@@ -236,6 +242,10 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     }
 
                     app.UseAuthentication();
+
+                    // Where Program.cs puts it (OI-326 PR D): it reads the identity on the five marked
+                    // endpoints only, and refuses nothing.
+                    app.UseMiddleware<RateLimitIdentityMiddleware>();
                     if (signInAllowance is not null)
                     {
                         app.UseMiddleware<SignInAllowanceMiddleware>();
@@ -341,11 +351,42 @@ public sealed class FirstPartyHost : IAsyncDisposable
         User = new UserInfo { Id = SignedInUser, Email = "a@example.com", FirstName = "A", LastName = "B" },
         IdpSessionToken = "idp-session-token",
         IdpSessionId = MintedIdpSession,
+        RateLimitIdentity = MintedIdentity(persistent),
         IdpSessionIsPersistent = persistent
     };
 
+    /// <summary>
+    /// The rate-limit identity the builder gives with the session <see cref="SignIn"/> mints (OI-326 PR D):
+    /// a browser session's ends with the browser; a persistent one's cookie lasts the seven days of the
+    /// session, as the session's own cookie does.
+    /// </summary>
+    public static RateLimitIdentityGrant MintedIdentity(bool persistent)
+    {
+        var ends = persistent ? DateTime.UtcNow.AddDays(7) : MintedIdpSessionEnds;
+        return new RateLimitIdentityGrant(Signer.GenerateRateLimitIdentity(SignedInUser, ends), persistent ? ends : null);
+    }
+
     /// <summary>The user <see cref="SignIn"/> signs in.</summary>
     public static readonly Guid SignedInUser = Guid.NewGuid();
+
+    /// <summary>
+    /// The absolute end of the IdP session <see cref="SignIn"/> mints (UTC, whole seconds): ten hours on,
+    /// a browser session's default lifetime.
+    /// </summary>
+    public static readonly DateTime MintedIdpSessionEnds =
+        DateTime.UnixEpoch.AddSeconds(DateTimeOffset.UtcNow.AddHours(10).ToUnixTimeSeconds());
+
+    /// <summary>The issuer and key the hosts' signer mints with and their verifier accepts.</summary>
+    public static JwtSettings SignerSettings { get; } = new()
+    {
+        Issuer = "https://auth.example.com",
+        Audience = "authsystem-api",
+        KeyId = "first-party-host-key",
+        PrivateKeyPem = Helpers.TestSigningKeys.NewPrivateKeyPem()
+    };
+
+    /// <summary>The real token signer every host here registers (one key for the run: RSA keys are slow to make).</summary>
+    public static Auth.Infrastructure.Authentication.JwtTokenService Signer { get; } = Helpers.TestSigningKeys.Service(SignerSettings);
 
     /// <summary>The IdP session <see cref="SignIn"/> mints.</summary>
     public static readonly Guid MintedIdpSession = Guid.NewGuid();

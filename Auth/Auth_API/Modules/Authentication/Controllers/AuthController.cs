@@ -51,9 +51,11 @@ using Auth.Domain.Constants;
 using Auth.Domain.Enums;
 using Auth.Shared.Http;
 using Auth.Shared.Http.ErrorContract;
+using Auth.Shared.RateLimiting;
 using MediatR;
 using Auth_API.Common;
 using Auth_API.Common.Authentication;
+using Auth_API.Common.Middleware;
 using Auth_API.Common.Errors;
 using Auth_API.Common.FirstParty;
 using Microsoft.AspNetCore.Authorization;
@@ -548,6 +550,8 @@ public class AuthController : ApiController
     // The refresh token's own endpoint, on the token endpoint's policy (OI-326 B2): a 256-bit
     // token, nothing guessed, many people's renewals from one server or office.
     [EnableRateLimiting("token")]
+    // A browser's renewal counts on the person its rate-limit identity names (OI-326 PR D).
+    [ReadsRateLimitIdentity]
     [IssuesFirstPartySession]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(TokenResponse), StatusCodes.Status200OK)]
@@ -571,7 +575,10 @@ public class AuthController : ApiController
             // the cookie is still read (the rollback path) but earns no grace: a
             // non-browser client can forge a listed Origin and the cookie header.
             ReplayGraceEligible: credential.Channel == RefreshCredentialChannel.Cookie
-                && _idpSettings.SpaRefreshCookieEnabled);
+                && _idpSettings.SpaRefreshCookieEnabled,
+            // This answer writes the browser's cookies, so a refresh that confirmed its session
+            // gives back its rate-limit identity (OI-326 PR D).
+            IssuesRateLimitIdentity: true);
 
         var result = await _sender.Send(command, cancellationToken);
 
@@ -781,7 +788,8 @@ public class AuthController : ApiController
                 // client_id is optional on this grant. When sent, it must name the
                 // application the token was issued to, and it is what earns that
                 // application's token the replay grace (RFC 6749 §6). A server-side
-                // application's bound token needs its client assertion (OI-171).
+                // application's bound token needs its client assertion (OI-171). No
+                // rate-limit identity is asked for: no cookie is written here (OI-326 PR D).
                 var command = new RefreshTokenCommand(
                     request.RefreshToken ?? string.Empty,
                     GetClientIpAddress(),
@@ -922,8 +930,9 @@ public class AuthController : ApiController
     // Reads the sign-on cookie to send the browser on to the sign-out screen, where the person
     // answers (it signs no one out itself, and ends only a session it finds idle): nothing
     // guessed, and an office signing out at once must not meet a page's number. On the token
-    // endpoint's policy (OI-326 B2).
+    // endpoint's policy (OI-326 B2), on the person its rate-limit identity names (OI-326 PR D).
     [EnableRateLimiting("token")]
+    [ReadsRateLimitIdentity]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -965,7 +974,11 @@ public class AuthController : ApiController
     /// </remarks>
     [HttpPost("end-session")]
     [AllowAnonymous]
-    [EnableRateLimiting("login")]
+    // It ends a session by the sign-on cookie and creates nothing, as GET end-session does, so it is on
+    // the token endpoint's policy (OI-326 PR D), never on the sign-in failure allowance: a sign-out is not a
+    // failed sign-in. On the person its rate-limit identity names, else on the network.
+    [EnableRateLimiting("token")]
+    [ReadsRateLimitIdentity]
     [RequireFirstPartyOrigin]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ConfirmEndSession(CancellationToken cancellationToken)
@@ -1070,20 +1083,51 @@ public class AuthController : ApiController
     /// page on the site or on a sibling subdomain is same-site and SameSite would hand it the
     /// cookie. Throttled at the edge on the 'api' policy (its own gateway route): every page
     /// view of a linked application reads it, which is page traffic, not sign-in traffic.
+    /// <para>
+    /// One of the two places that give back the rate-limit identity (OI-326 PR D), with the refresh
+    /// that confirms its session: with a live session, a browser whose identity is missing or does not
+    /// verify (expired among them), or whose own has less than half a lifetime left, gets the person's from
+    /// the record the query asks (rows 484 (a) and 485 (a)), signed at most once per person per eighth of a
+    /// lifetime. One whose identity names another person has it expired, and nothing signed in its place
+    /// (review of #231). A person signed in before the identity existed has it from their first bar or renewal.
+    /// </para>
     /// </remarks>
     [HttpGet("account-bar")]
     [AllowAnonymous]
     [RequireAccountsOrigin]
+    [ReadsRateLimitIdentity]
     [ProducesResponseType(typeof(AccountBarDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> GetAccountBar(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetAccountBar([FromServices] TimeProvider clock, CancellationToken cancellationToken)
     {
-        var query = new GetAccountBarQuery(IdpSessionCookie.Read(Request, _idpSettings));
+        // The person this request's rate-limit identity names, and when it ends, as RateLimitIdentityMiddleware verified it.
+        var identity = RateLimitIdentityHolder.IdentityOf(HttpContext);
+        var query = new GetAccountBarQuery(
+            IdpSessionCookie.Read(Request, _idpSettings),
+            identity?.Person,
+            identity?.EndsAt);
         var result = await _sender.Send(query, cancellationToken);
 
         return result.Match<IActionResult>(
-            response => response.SignInRequired ? NoStore(Unauthorized()) : NoStore(Ok(response.Account)),
+            response =>
+            {
+                if (response.SignInRequired)
+                {
+                    return NoStore(Unauthorized());
+                }
+
+                if (response.RateLimitIdentity is { } identity)
+                {
+                    RateLimitIdentityCookie.Apply(Response, identity, clock);
+                }
+                else if (response.ExpiresRateLimitIdentity)
+                {
+                    RateLimitIdentityCookie.Delete(Response, _idpSettings);
+                }
+
+                return NoStore(Ok(response.Account));
+            },
             errors => Problem(errors));
     }
 
@@ -1252,12 +1296,14 @@ public class AuthController : ApiController
     /// request. When <c>sessionId</c> is given and the cookie now belongs to another
     /// session, nothing is ended: a new sign-in happened since. Without a refresh cookie, the
     /// SSO session the browser's cookie names ends only when it belongs to the person whose
-    /// <c>sessionId</c> this is (OI-155). Rate-limited by the gateway's auth route, and by the
-    /// API's <c>token</c> policy (OI-326 B2).
+    /// <c>sessionId</c> this is (OI-155). Rate-limited on the <c>token</c> policy at both hosts
+    /// (OI-326 B2 and PR C), on the person its rate-limit identity names (PR D).
     /// </remarks>
     [HttpPost("logout/cookie")]
     [AllowAnonymous]
     [EnableRateLimiting("token")]
+    // On the person its rate-limit identity names (OI-326 PR D).
+    [ReadsRateLimitIdentity]
     [RequireFirstPartyOrigin]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(LogoutWithRefreshCookieResult), StatusCodes.Status200OK)]

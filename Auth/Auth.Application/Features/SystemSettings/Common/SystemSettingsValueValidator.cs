@@ -174,6 +174,7 @@ internal static class SystemSettingsValueValidator
                 RequireAbsoluteUrl(values, "AccountsBaseUrl", allowEmpty: false, errors);
                 RequireAbsoluteUrl(values, "PublicBaseUrl", allowEmpty: true, errors);
                 ValidateFirstPartySpaOrigins(values, section, errors, effectiveValue, baselineValue ?? effectiveValue, requestOrigin);
+                RefuseRateLimitIdentityCookieName(values, errors);
                 ValidateIdleLimitAgainstAccessTokenLifetime(
                     values, section, errors, baselineValue ?? effectiveValue, liveValue ?? effectiveValue);
                 break;
@@ -580,6 +581,27 @@ internal static class SystemSettingsValueValidator
             if (!Uri.IsWellFormedUriString(text, UriKind.Absolute))
             {
                 errors.Add(SystemSettingsErrors.InvalidFieldValue(path, "must be an absolute URL (e.g. https://auth.example.com)."));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Refuses the rate-limit identity cookie's name for the IdP session cookie, in any case (review of #231,
+    /// R2-4; <see cref="IdentityProviderSettings.IsRateLimitIdentityCookieName"/>). The startup check refuses the
+    /// same from a file.
+    /// </summary>
+    private static void RefuseRateLimitIdentityCookieName(
+        IReadOnlyList<KeyValuePair<string, JsonElement>> values,
+        List<Error> errors)
+    {
+        foreach (var (path, value) in values)
+        {
+            if (path.Equals(nameof(IdentityProviderSettings.IdpSessionCookieName), StringComparison.OrdinalIgnoreCase)
+                && value.ValueKind == JsonValueKind.String
+                && IdentityProviderSettings.IsRateLimitIdentityCookieName(value.GetString()))
+            {
+                errors.Add(SystemSettingsErrors.InvalidFieldValue(
+                    path, $"must not be '{IdentityProviderSettings.RateLimitIdentityCookieName}' in any case: that is the rate-limit identity cookie's name."));
             }
         }
     }

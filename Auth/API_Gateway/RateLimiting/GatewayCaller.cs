@@ -1,14 +1,16 @@
 using API_Gateway.Configuration;
+using Auth.Shared.Http;
 using Auth.Shared.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace API_Gateway.RateLimiting;
 
 /// <summary>
 /// What the gateway's buckets count a request on (OI-326 PR C), as the API counts it: the person a
-/// verified platform token names, on an endpoint the API counts per person; the client's network
-/// otherwise. Decided once per request by <see cref="GatewayCallerMiddleware"/>, before the limiter,
+/// verified platform token names, on an endpoint the API counts per person, or the person a verified
+/// rate-limit identity cookie names, on its five endpoints (PR D); the client's network otherwise. Decided once per request by <see cref="GatewayCallerMiddleware"/>, before the limiter,
 /// because the partitioners are synchronous and verifying a token is not.
 /// </summary>
 /// <param name="HoldsKeys">
@@ -64,6 +66,11 @@ public readonly record struct GatewayCaller(bool HoldsKeys, string? Person)
 /// <see cref="NetworkCountedEndpoints"/>. An application's, delegated, machine or logout token carries
 /// another audience and verifies as none. A path with no endpoint behind it is not listed, so it counts
 /// on the token's holder.
+/// <para>
+/// On the five <see cref="RateLimitIdentity.Endpoints"/> (OI-326 PR D), the person is instead the <c>sub</c>
+/// of the rate-limit identity cookie that verifies under <see cref="GatewayPlatformTokens.IdentityValidationParameters"/>,
+/// and a visitor's account bar, with none, counts apart (<see cref="BrowserRequestBarrier.VisitorAccountBar"/>).
+/// </para>
 /// </remarks>
 public sealed class GatewayCallerMiddleware
 {
@@ -81,22 +88,48 @@ public sealed class GatewayCallerMiddleware
     {
         if (_settings.Current.PlatformTokens is { } platform)
         {
-            new GatewayCaller(HoldsKeys: true, Person: await PersonAsync(context.Request, platform)).MarkOn(context);
+            // On the five endpoints of the rate-limit identity (OI-326 PR D), the person its cookie names,
+            // and a bearer token there names no one, as at the API (I1); anywhere else, the person a bearer
+            // token names. Nothing else is read.
+            var request = context.Request;
+            var readsIdentity = RateLimitIdentity.IsReadOn(request);
+            var person = readsIdentity
+                ? await SubjectAsync(RateLimitIdentity.CookieOf(request), platform.IdentityValidationParameters)
+                : await BearersPersonAsync(request, platform);
+            new GatewayCaller(HoldsKeys: true, Person: person).MarkOn(context);
+
+            // A visitor's account bar, with no verified identity, counts in a partition of its own at the
+            // same numbers (OI-326 PR D, row 483): every page of a linked application reads it, and a full
+            // partition must hide the bar from visitors, never refuse a sign-in from the same network.
+            if (readsIdentity && person is null && RateLimitIdentity.IsAccountBar(request))
+            {
+                BrowserRequestBarrier.CountVisitorAccountBarApart(context);
+            }
         }
 
         await _next(context);
     }
 
-    private async Task<string?> PersonAsync(HttpRequest request, GatewayPlatformTokens platform)
+    /// <summary>
+    /// The person a bearer token names, on an endpoint the API counts per person. The header is read first,
+    /// so a request without one costs no look-up in the list.
+    /// </summary>
+    private Task<string?> BearersPersonAsync(HttpRequest request, GatewayPlatformTokens platform) =>
+        BearerToken(request) is not { } token || NetworkCountedEndpoints.Contains(request)
+            ? Task.FromResult<string?>(null)
+            : SubjectAsync(token, platform.ValidationParameters);
+
+    /// <summary>The <c>sub</c> of <paramref name="token"/> when it verifies under <paramref name="parameters"/> and names someone.</summary>
+    private async Task<string?> SubjectAsync(string? token, TokenValidationParameters parameters)
     {
-        if (BearerToken(request) is not { } token || NetworkCountedEndpoints.Contains(request))
+        if (token is null)
         {
             return null;
         }
 
         try
         {
-            var result = await _tokens.ValidateTokenAsync(token, platform.ValidationParameters);
+            var result = await _tokens.ValidateTokenAsync(token, parameters);
             return result.IsValid && result.SecurityToken is JsonWebToken { Subject: { Length: > 0 } subject } ? subject : null;
         }
         catch (Exception)

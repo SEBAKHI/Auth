@@ -1,5 +1,6 @@
 using Auth.Application.Common;
 using Auth.Application.Configuration;
+using Auth.Application.DTOs;
 using Auth.Application.Features.Users.GetAccountBar;
 using Auth.Application.Features.Users.GetMyApplications;
 using Auth.Application.Interfaces;
@@ -23,6 +24,7 @@ public class GetAccountBarQueryHandlerTests
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<IApplicationAccessRepository> _accessRepository = new();
     private readonly Mock<IImageUrlComposer> _images = new();
+    private readonly Mock<IRateLimitIdentityRecord> _identities = new();
 
     public GetAccountBarQueryHandlerTests()
     {
@@ -39,7 +41,8 @@ public class GetAccountBarQueryHandlerTests
             new ApplicationLaunchTarget(TestHelpers.CreateOptions(new JwtSettings { Issuer = "https://id.example.com" })),
             _images.Object,
             TestHelpers.CreateOptions(new IdentityProviderSettings { FirstPartySpaOrigins = firstPartyOrigins })),
-        _images.Object);
+        _images.Object,
+        _identities.Object);
 
     private static User CreateUser(UserStatus status = UserStatus.Active) => new(
         id: Guid.NewGuid(),
@@ -148,5 +151,98 @@ public class GetAccountBarQueryHandlerTests
         account.PreferredLanguage.Should().Be("ar");
         account.Applications.Select(a => a.Name).Should().Equal("Crm");
         account.Applications[0].LaunchUrl.Should().Be("https://crm.example.com/");
+    }
+
+    // OI-326 PR D: the bar asks the person's record for the rate-limit identity it gives back (rows 484 (a) and
+    // 485 (a)): with no presented identity (missing, unverifiable or expired: the API passes none), or with the
+    // person's own and its end, which the record renews ahead. One that names someone else is expired, and the
+    // record is never asked (review of #231, R2-3). The record's rules have their own tests.
+
+    [Fact]
+    public async Task ALiveSession_AsksThePersonsRecord_WithNoEnd_WhenThePresentedIdentityNamesNoOne()
+    {
+        var user = CreateUser();
+        var session = LiveSessionOf(user, persistent: false);
+        var grant = new RateLimitIdentityGrant("the-identity", null);
+        _identities.Setup(r => r.ForAccountBar(session, null)).Returns(grant);
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, RateLimitIdentityPerson: null), CancellationToken.None);
+
+        result.Value.SignInRequired.Should().BeFalse();
+        result.Value.RateLimitIdentity.Should().BeSameAs(grant);
+        result.Value.ExpiresRateLimitIdentity.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALiveSession_AsksThePersonsRecord_WithTheEnd_OfAnIdentityThatNamesItsPerson(bool renewed)
+    {
+        var user = CreateUser();
+        var session = LiveSessionOf(user, persistent: false);
+        var ends = DateTime.UtcNow.AddMinutes(5);
+        var grant = renewed ? new RateLimitIdentityGrant("renewed", null) : null;
+        _identities.Setup(r => r.ForAccountBar(session, ends)).Returns(grant);
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, user.Id.ToString(), ends), CancellationToken.None);
+
+        result.Value.RateLimitIdentity.Should().BeSameAs(grant, "the record decides whether it is renewed ahead");
+        result.Value.ExpiresRateLimitIdentity.Should().BeFalse();
+        _identities.Verify(r => r.ForAccountBar(session, ends), Times.Once());
+    }
+
+    /// <summary>
+    /// Review of #231 (R2-3): an identity that verified but names someone other than the session's person is
+    /// expired, and nothing is signed in its place: re-signing it on each read would let one holder of many
+    /// accounts force a signature per read. Every legitimate change of person is a sign-in, which writes the
+    /// new identity.
+    /// </summary>
+    [Theory]
+    [InlineData("6f9619ff-8b86-d011-b42d-00c04fc964ff")]
+    [InlineData("not-a-person")]
+    public async Task ALiveSession_ExpiresAnIdentityNamingSomeoneElse_AndSignsNone(string presented)
+    {
+        var user = CreateUser();
+        LiveSessionOf(user, persistent: false);
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, presented, DateTime.UtcNow.AddMinutes(5)), CancellationToken.None);
+
+        result.Value.SignInRequired.Should().BeFalse("the bar is still drawn for the session's person");
+        result.Value.Account.Should().NotBeNull();
+        result.Value.ExpiresRateLimitIdentity.Should().BeTrue();
+        result.Value.RateLimitIdentity.Should().BeNull();
+        _identities.Verify(r => r.ForAccountBar(It.IsAny<IdpSession>(), It.IsAny<DateTime?>()), Times.Never());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoIdentity_WithoutALiveSession_OrForAnAccountThatMayNoLongerSignIn(bool locked)
+    {
+        if (locked)
+        {
+            var user = CreateUser(UserStatus.Inactive);
+            LiveSessionOf(user, persistent: false);
+        }
+
+        var result = await Handler().Handle(new GetAccountBarQuery(Cookie, RateLimitIdentityPerson: null), CancellationToken.None);
+
+        result.Value.SignInRequired.Should().BeTrue();
+        result.Value.RateLimitIdentity.Should().BeNull();
+        _identities.Verify(r => r.ForAccountBar(It.IsAny<IdpSession>(), It.IsAny<DateTime?>()), Times.Never());
+    }
+
+    /// <summary>A live session of <paramref name="user"/>, who may sign in and has no tiles.</summary>
+    private IdpSession LiveSessionOf(User user, bool persistent)
+    {
+        var session = IdpSession.Create(Guid.NewGuid(), user.Id, "hash", persistent, TimeSpan.FromHours(10), DateTime.UtcNow, null, null);
+        _sessions
+            .Setup(r => r.FindLiveAsync(Cookie, IdpSessionReadMode.Inspect, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+        _users.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _accessRepository
+            .Setup(r => r.GetApplicationsForUserAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        return session;
     }
 }

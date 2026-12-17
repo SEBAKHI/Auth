@@ -80,8 +80,8 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
         ["AuthController.ResendVerificationEmail"] = typeof(ResendEmailVerificationCommandHandler),
         ["AuthController.ForgotPassword"] = typeof(ForgotPasswordCommandHandler),
         ["AuthController.RequestPublicDeletion"] = typeof(PublicRequestDeletionCommandHandler),
-        // Per person in PR D, with the identity cookie.
-        ["AuthController.ConfirmEndSession"] = typeof(ConfirmEndSessionCommandHandler),
+        // POST end-session left this table in OI-326 PR D: on the token policy, a sign-out spends no
+        // sign-in failure (TheSignOutConfirmation_IsOnTheTokenPolicy_NeverOnTheAllowance).
     };
 
     private IHost _host = null!;
@@ -152,11 +152,11 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
             .Any(parameter => ReachesTheMarker(parameter, depth - 1)));
 
     [Fact]
-    public void TheAnonymousEndpointsOfTheLoginPolicy_AreTheTwentyOfTheTable()
+    public void TheAnonymousEndpointsOfTheLoginPolicy_AreTheNineteenOfTheTable()
     {
         var anonymous = Endpoints().Where(SignInAllowanceMiddleware.IsAnonymousSignIn).Select(NameOf).ToList();
 
-        anonymous.Should().HaveCount(20);
+        anonymous.Should().HaveCount(19, "twenty until OI-326 PR D moved POST end-session to the token policy");
         anonymous.Should().BeEquivalentTo(GiveTheirPlaceBack.Keys.Concat(NeverGiveItBack.Keys),
             "each decides when it gives its place back, or that it never does");
     }
@@ -185,8 +185,24 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
         ReachesTheMarker(typeof(LoginCommandHandler)).Should().BeTrue("the walk finds a marker the handler holds");
         ReachesTheMarker(typeof(Auth.Application.Features.Passkeys.VerifyPasskeyAssertion.VerifyPasskeyAssertionCommandHandler))
             .Should().BeTrue("and one a component it takes holds, so a miss below means none");
-        NeverGiveItBack.Values.Should().HaveCount(5).And.OnlyContain(type => !ReachesTheMarker(type, 4),
+        NeverGiveItBack.Values.Should().HaveCount(4).And.OnlyContain(type => !ReachesTheMarker(type, 4),
             "a handler that cannot reach the marker can never give a place back, whatever it answers");
+    }
+
+    /// <summary>
+    /// OI-326 PR D: the sign-out confirmation ends a session by the sign-on cookie and creates nothing,
+    /// so it is on the token policy, and the sign-in failure allowance never sees it: before, every
+    /// sign-out spent one of its network's twenty failures a minute and never gave it back.
+    /// </summary>
+    [Fact]
+    public void TheSignOutConfirmation_IsOnTheTokenPolicy_NeverOnTheAllowance()
+    {
+        var confirm = Endpoints().Should().ContainSingle(endpoint => NameOf(endpoint) == "AuthController.ConfirmEndSession").Subject;
+
+        confirm.Metadata.GetMetadata<EnableRateLimitingAttribute>()!.PolicyName.Should().Be("token");
+        SignInAllowanceMiddleware.IsAnonymousSignIn(confirm).Should().BeFalse();
+        typeof(ConfirmEndSessionCommandHandler).Should().Match<Type>(type => !ReachesTheMarker(type, 4),
+            "and its handler could not give a place back if it were");
     }
 
     /// <summary>Q3 (b): only the two bot-checked surfaces of the policy let a passed check carry an attempt above it.</summary>

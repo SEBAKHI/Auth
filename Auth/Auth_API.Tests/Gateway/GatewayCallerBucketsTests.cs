@@ -137,26 +137,12 @@ public sealed class GatewayCallerBucketsTests
 
     #endregion
 
-    /// <summary>A bucket as Program.cs builds it, at <paramref name="permits"/> a minute.</summary>
-    private static RateLimitPartition<string> Bucket(string scope, HttpContext context, RateLimitWideLayer wide, int permits)
-    {
-        var caller = GatewayCaller.Of(context);
-        if (scope == "auth" && caller.LeavesAuthToTheGlobalBucket(context.Request))
-        {
-            return RateLimitPartition.GetNoLimiter("auth");
-        }
-
-        if (scope == "api" && caller.LeftToTheGlobalBucket)
-        {
-            return RateLimitPartition.GetNoLimiter("api");
-        }
-
-        return caller.Subject(Office).FixedWindow(
-            BrowserRequestBarrier.PartitionPrefix(Prefix, context),
-            wide,
-            scope,
-            () => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
-    }
+    /// <summary>
+    /// A bucket as the gateway builds it (<see cref="GatewayBuckets"/>, the builders its Program.cs calls; review of #231,
+    /// R2-7), at <paramref name="permits"/> a minute.
+    /// </summary>
+    private static RateLimitPartition<string> Bucket(string scope, HttpContext context, RateLimitWideLayer wide, int permits) =>
+        GatewayBuckets.Of(scope, context, Office, wide, permits);
 
     private static HttpContext Context(string path, GatewayCaller caller)
     {

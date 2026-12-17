@@ -16,6 +16,8 @@ public record LoginResponse : ISessionIssuingResponse
 
     Guid? ISessionIssuingResponse.IssuedIdpSessionId => IdpSessionId;
 
+    RateLimitIdentityGrant? ISessionIssuingResponse.IssuedRateLimitIdentity => RateLimitIdentity;
+
     bool? ISessionIssuingResponse.IssuedSessionIsPersistent => IdpSessionIsPersistent;
 
     Guid? ISessionIssuingResponse.IssuedToUserId => User?.Id;
@@ -101,6 +103,13 @@ public record LoginResponse : ISessionIssuingResponse
     /// </summary>
     [JsonIgnore]
     public Guid? IdpSessionId { get; init; }
+
+    /// <summary>
+    /// Gets the rate-limit identity of the IdP session minted for this login, if any (OI-326 PR D): the
+    /// HTTP layer writes it beside the session's cookie. [JsonIgnore] like the token above.
+    /// </summary>
+    [JsonIgnore]
+    public RateLimitIdentityGrant? RateLimitIdentity { get; init; }
 
     /// <summary>
     /// Gets the session this sign-in created, for callers that must be able to

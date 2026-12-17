@@ -8,6 +8,7 @@ using Auth.Application.Configuration;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
+using Auth.Shared.RateLimiting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -22,6 +23,7 @@ public class JwtTokenService : IJwtTokenService, IDisposable
 {
     private readonly JwtSettings _settings;
     private readonly IOptionsMonitor<JwtSettings>? _liveSettings;
+    private readonly TimeProvider _clock;
     private readonly RSA? _ownedRsa;
     private readonly JwtSecurityTokenHandler _tokenHandler;
     private bool _disposed;
@@ -34,13 +36,16 @@ public class JwtTokenService : IJwtTokenService, IDisposable
     public JwtTokenService(
         JwtSettings settings,
         ISigningKeyMaterial signingKeys,
-        IOptionsMonitor<JwtSettings>? liveSettings = null)
+        IOptionsMonitor<JwtSettings>? liveSettings = null,
+        TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(signingKeys);
 
         _settings = settings;
         _liveSettings = liveSettings;
+        // The clock the rate-limit identity's end is read from; the system's but in a test.
+        _clock = clock ?? TimeProvider.System;
         SigningKeys = signingKeys;
         _tokenHandler = new JwtSecurityTokenHandler();
     }
@@ -299,6 +304,39 @@ public class JwtTokenService : IJwtTokenService, IDisposable
 
         // As for the machine token: the JSON handler writes typ from the descriptor, and with
         // default times off exactly iat and exp, no nbf.
+        return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
+    }
+
+    /// <inheritdoc />
+    public string GenerateRateLimitIdentity(Guid subject, DateTime sessionEndsAtUtc)
+    {
+        // A time read from the database has no kind, and the handler would read it as local time.
+        var sessionEnds = sessionEndsAtUtc.Kind == DateTimeKind.Local
+            ? sessionEndsAtUtc.ToUniversalTime()
+            : DateTime.SpecifyKind(sessionEndsAtUtc, DateTimeKind.Utc);
+
+        // No longer than an access token minted now lives, read live as the access token reads it:
+        // a session ended on the server, or an account locked, stops counting as its person as soon
+        // as its access tokens stop working.
+        var accessTokenEnds = _clock.GetUtcNow().UtcDateTime.Add((_liveSettings?.CurrentValue ?? _settings).AccessTokenLifetime);
+
+        var descriptor = new SecurityTokenDescriptor
+        {
+            TokenType = RateLimitIdentity.TokenType,
+            // The startup issuer, as for every other token: the schemes were built with it, and the
+            // gateway verifies with what the platform scheme sends it.
+            Issuer = _settings.Issuer,
+            Audience = RateLimitIdentity.Audience,
+            Expires = sessionEnds < accessTokenEnds ? sessionEnds : accessTokenEnds,
+            Claims = new Dictionary<string, object>
+            {
+                [JwtClaimNames.Subject] = subject.ToString(),
+            },
+            SigningCredentials = SigningKeys.Current
+        };
+
+        // As for the machine token: the JSON handler writes typ from the descriptor, and with
+        // default times off exactly exp, with no iat or nbf the claim list does not name.
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
     }
 

@@ -124,6 +124,14 @@ builder.Services.Configure<RegistrationSettings>(builder.Configuration.GetSectio
 builder.Services.Configure<OrganizationSettings>(builder.Configuration.GetSection(OrganizationSettings.SectionName));
 builder.Services.Configure<IdentityProviderSettings>(builder.Configuration.GetSection(IdentityProviderSettings.SectionName));
 builder.Services.PostConfigure<IdentityProviderSettings>(SettingsArrayNormalizer.Apply);
+// The IdP session cookie never takes the rate-limit identity cookie's name, in any case (OI-326 PR D,
+// review of #231): the two would overwrite each other and no sign-in would last. The console refuses the
+// name at save; this refuses it from a file.
+builder.Services.AddOptions<IdentityProviderSettings>()
+    .Validate(
+        settings => !IdentityProviderSettings.IsRateLimitIdentityCookieName(settings.IdpSessionCookieName),
+        $"IdentityProvider:IdpSessionCookieName must not be '{IdentityProviderSettings.RateLimitIdentityCookieName}' in any case: that is the rate-limit identity cookie's name.")
+    .ValidateOnStart();
 // S20: passkeys. Enabled is read per request, the RP ID once, at start-up (restart required),
 // after the database settings layer joined: both are in the console's Passkeys section too.
 builder.Services.Configure<PasskeySettings>(builder.Configuration.GetSection(PasskeySettings.SectionName));
@@ -822,6 +830,10 @@ StartupStep.Run(
         signingKeys,
         tempServiceProvider.GetRequiredService<IOptionsMonitor<JwtSettings>>()));
 builder.Services.AddSingleton<IJwtTokenService>(jwtTokenService);
+// The record the account bar gives a person's rate-limit identity from (OI-326 PR D, owner's word on rows 484 (a)
+// and 485 (a)): one slot per person in this process, so the bar signs at most once per person per eighth of an
+// access-token lifetime, and renews an identity ahead before it ends.
+builder.Services.AddSingleton<IRateLimitIdentityRecord, RateLimitIdentityRecord>();
 
 // Token blacklist: one singleton behind both the interface and the concrete
 // type (the background service needs the concrete LoadSnapshot for rehydration),
@@ -1421,11 +1433,12 @@ builder.Services.AddRateLimiter(options =>
     // bucket beside it, not a loosening of it: a named policy owns its own
     // partitions, so spending one never spends the other.
     //
-    // Its six endpoints: POST auth/token, POST auth/revoke, POST
-    // auth/end-session/server (OI-183), and since OI-326 B2 POST auth/refresh, GET
-    // auth/end-session and POST auth/logout/cookie, which manage a session by a
-    // 256-bit token or the sign-on cookie and create nothing. The gateway carries all
-    // six on "token" routes of its own, the last three since OI-326 PR C.
+    // Its seven endpoints: POST auth/token, POST auth/revoke, POST
+    // auth/end-session/server (OI-183), since OI-326 B2 POST auth/refresh, GET
+    // auth/end-session and POST auth/logout/cookie, and since OI-326 PR D POST
+    // auth/end-session, which manage a session by a 256-bit token or the sign-on cookie
+    // and create nothing. The gateway carries the first six on "token" routes of its own,
+    // the three B2 moved since OI-326 PR C; POST auth/end-session stays on its auth route.
     //
     // Why it exists: one server address carries many people's renewals. A
     // server-side web application (a Backend-for-Frontend) or a fleet of
@@ -1458,6 +1471,11 @@ builder.Services.AddRateLimiter(options =>
     // partition the browser request barrier counts it apart in (OI-326 B3, rows 475 and 478), which
     // TokenRequestClass.Of reads: a page that keeps sending browsers there never spends the
     // network's own refreshes.
+    //
+    // Per person, on the four session endpoints (OI-326 PR D, row 483): a request whose rate-limit
+    // identity cookie verified counts on the person it names, at the address's numbers and with no /48
+    // layer, in the barrier's partition when there is one, so an office's sign-outs and renewals are
+    // not one network's allowance. RateLimitIdentityMiddleware decided before this runs.
     options.AddPolicy("token", httpContext =>
         TokenRequestClass.Of(httpContext).Partition(
             settingsVersion(),
@@ -1931,6 +1949,13 @@ app.UseApiBrowserRequestBarrier(imageStorageSettings.RequestPath);
 app.UseMiddleware<PasskeysAvailabilityMiddleware>();
 app.UseAuthentication();
 
+// OI-326 PR D: on the five endpoints marked [ReadsRateLimitIdentity], the person a verified rate-limit
+// identity cookie names, for the token policy to count on and for the account bar to give the cookie
+// back. Decided before the limiter, because its partitioners are synchronous and verifying a signature is
+// not; after the barrier, so a refused request costs no verification. It refuses nothing, authenticates
+// no one, and reads the cookie nowhere else.
+app.UseMiddleware<RateLimitIdentityMiddleware>();
+
 // AFTER UseAuthentication, deliberately. A limiter placed ahead of it sees only
 // the anonymous principal, so any policy that partitions on the caller silently
 // degrades to its IP fallback — which is what "apikey-validate" did, turning a
@@ -1941,7 +1966,9 @@ app.UseAuthentication();
 //
 // An endpoint anyone may call counts on the client's network whatever the request
 // carries (RateLimitSubject, I1), so a token attached to it chooses no bucket; an
-// endpoint that requires a person counts on the person this step verified.
+// endpoint that requires a person counts on the person this step verified. The one
+// exception is the owner's (OI-326 PR D, row 483): on the session endpoints of the token
+// policy, a verified rate-limit identity cookie counts its person.
 //
 // Immediately before it, the token endpoint's classification (OI-178): which
 // budget a token request counts in is decided by verifying its client assertion,

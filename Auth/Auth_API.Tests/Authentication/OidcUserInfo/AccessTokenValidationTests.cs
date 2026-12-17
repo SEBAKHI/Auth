@@ -216,8 +216,11 @@ public sealed class AccessTokenValidationTests : IDisposable
         RequireSignedTokens = true,
         ValidateIssuerSigningKey = true,
         ValidAlgorithms = ["RS256"],
-        // The one field S12 changed: no fixed key, the keys come from the signer's key set per token.
-        IssuerSigningKeyResolver = (_, _, _, _) => []
+        // The field S12 changed: no fixed key, the keys come from the signer's key set per token.
+        IssuerSigningKeyResolver = (_, _, _, _) => [],
+        // And the one the review of #231 changed (R2-2): an access token's type, so no other token the platform
+        // signs (the rate-limit identity, the logout token) passes, whatever audience is saved for the scheme.
+        ValidTypes = ["JWT", "at+jwt", "application/at+jwt"]
     };
 
     [Fact]
@@ -226,8 +229,9 @@ public sealed class AccessTokenValidationTests : IDisposable
         AssertSameParameters(_tokens.PlatformParameters, ProgramLiteralBeforeTheBuilder());
     }
 
+    /// <summary>Since the review of #231 (R2-2) the platform scheme checks the same types: only the audience rule differs.</summary>
     [Fact]
-    public void UserInfo_DiffersFromPlatform_OnlyInTheAudienceRuleAndTheTypes()
+    public void UserInfo_DiffersFromPlatform_OnlyInTheAudienceRule()
     {
         var userInfo = _tokens.UserInfoParameters;
         var platform = _tokens.PlatformParameters;
@@ -235,12 +239,11 @@ public sealed class AccessTokenValidationTests : IDisposable
         userInfo.ValidAudience.Should().BeNull();
         userInfo.AudienceValidator.Should().NotBeNull();
         platform.AudienceValidator.Should().BeNull();
-        platform.ValidTypes.Should().BeNull();
+        platform.ValidTypes.Should().Equal(userInfo.ValidTypes);
 
         // Everything else, key and issuer included, is the same: the drift a second literal had.
         platform.ValidAudience = null;
         platform.AudienceValidator = userInfo.AudienceValidator;
-        platform.ValidTypes = userInfo.ValidTypes;
         AssertSameParameters(userInfo, platform);
     }
 

@@ -88,7 +88,7 @@ public class RiskEvaluatorExitCoverageTests
                 StringComparison.Ordinal))
             .Source;
         var build = builder[builder.IndexOf("public async Task<ErrorOr<LoginResponse>> BuildAsync(", StringComparison.Ordinal)..];
-        return build[..build.IndexOf("private async Task<(Guid Id, string Token)?> MintIdpSessionAsync", StringComparison.Ordinal)];
+        return build[..build.IndexOf("private async Task<(Guid Id, string Token, DateTime ExpiresAt)?> MintIdpSessionAsync", StringComparison.Ordinal)];
     }
 
     [Fact]
