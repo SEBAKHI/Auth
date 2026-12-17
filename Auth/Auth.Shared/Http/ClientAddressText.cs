@@ -12,7 +12,9 @@ namespace Auth.Shared.Http;
 /// <see cref="TryParse"/> reads an address as a forwarded header or a socket states it:
 /// <c>203.0.113.7</c>, <c>203.0.113.7:51234</c>, <c>2001:db8::7</c>, <c>[2001:db8::7]:443</c>,
 /// <c>2001:db8::7%eth0</c>. The port and the zone are dropped. A port that is not one to five digits,
-/// a zone on an IPv4 address, and any text <see cref="IPAddress"/> does not read are no address.
+/// a zone on an IPv4 address, and any text <see cref="IPAddress"/> does not read are no address. These
+/// are the rules of <c>RateLimitAddress.Parse</c>, written there too until that method reads through this
+/// one; a test holds the two equal meanwhile.
 /// </para>
 /// <para>
 /// <see cref="TryCanonicalize"/> adds what a stored or counted address needs: a text longer than

@@ -74,9 +74,10 @@ public class GatewayTokenValidationMiddleware
     /// Whether <paramref name="presented"/> is one value equal to <paramref name="expected"/> (OI-332). The
     /// two are compared as SHA-256 digests in constant time, so the comparison takes as long whatever the
     /// lengths, and two empty values never match. The token admits a direct caller; it proves no client
-    /// address (see <see cref="ClientAddressResolver"/>).
+    /// address (see <see cref="ClientAddressResolver"/>). The one comparison of the gateway token: the
+    /// gateway's settings pull uses it too.
     /// </summary>
-    private static bool IsExpectedToken(StringValues presented, string? expected)
+    internal static bool IsExpectedToken(StringValues presented, string? expected)
     {
         if (presented.Count != 1 || string.IsNullOrEmpty(presented[0]) || string.IsNullOrEmpty(expected))
         {

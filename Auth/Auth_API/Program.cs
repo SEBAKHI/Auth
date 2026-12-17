@@ -1787,8 +1787,9 @@ builder.Services.AddRateLimiter(options =>
     // The gateway-exempt public surface: /health, /ready and the three
     // /.well-known discovery documents answer without the gateway token, so
     // they are the one place this process meets anonymous traffic it cannot
-    // attribute — a direct caller writes X-Forwarded-For itself, and a
-    // per-client partition here would hand every request a fresh bucket.
+    // attribute — under Legacy a direct caller still chooses its forwarded
+    // address (OI-332), and a per-client partition here would hand every
+    // request a fresh bucket.
     // Hence a SINGLE process-wide partition and a concurrency ceiling rather
     // than a window: the number bounds how many of these requests are in
     // flight at once, which is what shields the thread pool and, behind

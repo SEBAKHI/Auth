@@ -124,8 +124,8 @@ public sealed class ClientAddressResolverTests
     [Fact]
     public void Resolve_SixtyFiveCharacters_IsTheSocket()
     {
-        // An address made long by its zone: read without the length rule, it would be fe80::1.
-        var tooLong = "fe80::1%" + new string('a', 57);
+        // An address made long by its zone: read without the length rule, it would be 2001:db8::1.
+        var tooLong = "2001:db8::1%" + new string('a', 53);
         tooLong.Length.Should().Be(65);
 
         Resolver().Resolve(Proven(tooLong)).Should().Be(new ClientAddress(Socket, ClientAddressProvenance.Socket));
@@ -205,6 +205,60 @@ public sealed class ClientAddressResolverTests
         context.Request.Headers[ClientAddressResolver.ForwardedForHeader] = "198.51.100.77";
 
         resolver.Resolve(context).Should().Be(first, "every reader of one request sees the one address");
+    }
+
+    /// <summary>
+    /// The two readers of the address format, held equal until <c>RateLimitAddress.Parse</c> reads through
+    /// <see cref="ClientAddressText.TryParse"/> (it lives in a file of OI-326 PR D, so the change waits for
+    /// a decision): every text reads as the same network, or as none.
+    /// </summary>
+    [Theory]
+    [InlineData("203.0.113.7")]
+    [InlineData("203.0.113.7:51234")]
+    [InlineData("203.0.113.7:")]
+    [InlineData("203.0.113.7:123456")]
+    [InlineData("203.0.113.7:4x")]
+    [InlineData("::ffff:203.0.113.7")]
+    [InlineData("2001:db8::7")]
+    [InlineData("[2001:db8::7]:443")]
+    [InlineData("[2001:db8::7]")]
+    [InlineData("[2001:db8::7]x")]
+    [InlineData("2001:db8::7%eth0")]
+    [InlineData("203.0.113.7%eth0")]
+    [InlineData("  203.0.113.7  ")]
+    [InlineData("203.1")]
+    [InlineData("not-an-address")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void TheAddressFormat_ReadsTheSameForTheLimitsAndForTheResolver(string? text)
+    {
+        var resolverReads = ClientAddressText.TryParse(text, out var address)
+            ? Auth.Shared.RateLimiting.RateLimitAddress.From(address).Network
+            : Auth.Shared.RateLimiting.RateLimitAddress.Unknown.Network;
+
+        resolverReads.Should().Be(Auth.Shared.RateLimiting.RateLimitAddress.Parse(text).Network);
+    }
+
+    /// <summary>
+    /// How Program.cs builds the one resolver: over the forwarding key and the trust it read at startup. A
+    /// resolver built without the key would count every request the gateway forwards on the gateway's own
+    /// address, and every test above builds its own.
+    /// </summary>
+    [Fact]
+    public void Program_BuildsTheOneResolver_OverTheKeyAndTheTrustReadAtStartup()
+    {
+        var program = File.ReadAllText(Path.Combine(
+            Auth_API.Tests.Infrastructure.ApiSourceScan.SolutionDirectory(), "Auth_API", "Program.cs"));
+
+        program.Should().MatchRegex(
+            @"forwardedForTrust = builder\.Configuration\.GetValue\(\s*\$""\{GatewaySettings\.SectionName\}:\{nameof\(GatewaySettings\.ForwardedForTrust\)\}"", ForwardedForTrust\.GatewayProof\);");
+        program.Should().MatchRegex(
+            @"var forwardedForProof = ForwardedForProof\.FromKey\(builder\.Configuration\[ForwardedForProof\.KeyConfigurationKey\]\);\s*" +
+            @"builder\.Services\.AddSingleton<IClientAddressResolver>\(sp => new ClientAddressResolver\(\s*forwardedForProof,\s*forwardedForTrust,");
+        System.Text.RegularExpressions.Regex.Matches(program, @"new ClientAddressResolver\(").Count.Should().Be(1);
+        program.IndexOf("var forwardedForProof = ", StringComparison.Ordinal)
+            .Should().BeGreaterThan(program.IndexOf("\"forwarding-key top-up\"", StringComparison.Ordinal),
+                "the key is read after the top-up wrote it");
     }
 
     [Fact]

@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.RateLimiting;
-using Auth.Shared.Http;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -43,14 +42,62 @@ public sealed class RateLimitAddress
     public string? WideNetwork { get; }
 
     /// <summary>
-    /// Reads an address as a forwarded header or a socket states it (<see cref="ClientAddressText.TryParse"/>:
-    /// the port and the zone dropped). A text that states no address is <see cref="Unknown"/>. Not every
+    /// Reads an address as a forwarded header or a socket states it: <c>203.0.113.7</c>,
+    /// <c>203.0.113.7:51234</c>, <c>2001:db8::7</c>, <c>[2001:db8::7]:443</c>,
+    /// <c>2001:db8::7%eth0</c>. A port that is not digits, a zone on an IPv4 address, and any text
+    /// <see cref="IPAddress"/> does not read as an address are <see cref="Unknown"/>. Not every
     /// accepted text is canonical: <see cref="IPAddress"/> also reads shorthand forms such as
     /// <c>203.1</c> or a hexadecimal part, each as one address, so each still counts on that one
     /// address's bucket, never a bucket of its own.
     /// </summary>
-    public static RateLimitAddress Parse(string? text) =>
-        ClientAddressText.TryParse(text, out var parsed) ? From(parsed) : Unknown;
+    public static RateLimitAddress Parse(string? text)
+    {
+        var address = text?.Trim();
+        if (string.IsNullOrEmpty(address))
+        {
+            return Unknown;
+        }
+
+        if (address.StartsWith('['))
+        {
+            // [2001:db8::7]:443 or [2001:db8::7], and nothing else after the bracket.
+            var close = address.IndexOf(']');
+            if (close < 0 || !IsPortOrNothing(address.AsSpan(close + 1)))
+            {
+                return Unknown;
+            }
+
+            address = address[1..close];
+        }
+        else
+        {
+            // One colon is an IPv4 address and its port; an IPv6 address has at least two.
+            var colon = address.IndexOf(':');
+            if (colon > 0 && address.IndexOf(':', colon + 1) < 0)
+            {
+                if (!IsPortOrNothing(address.AsSpan(colon)))
+                {
+                    return Unknown;
+                }
+
+                address = address[..colon];
+            }
+        }
+
+        // A zone names an IPv6 interface; an IPv4 address has none.
+        var zone = address.IndexOf('%');
+        if (zone >= 0)
+        {
+            if (!address.Contains(':'))
+            {
+                return Unknown;
+            }
+
+            address = address[..zone];
+        }
+
+        return IPAddress.TryParse(address, out var parsed) ? From(parsed) : Unknown;
+    }
 
     /// <summary>The network <paramref name="address"/> counts on; <see cref="Unknown"/> for none.</summary>
     public static RateLimitAddress From(IPAddress? address)
@@ -81,6 +128,11 @@ public sealed class RateLimitAddress
         Array.Clear(bytes, bits / 8, bytes.Length - bits / 8);
         return $"{new IPAddress(bytes)}/{bits}";
     }
+
+    /// <summary>Nothing, or a colon and a port of one to five digits.</summary>
+    private static bool IsPortOrNothing(ReadOnlySpan<char> rest) =>
+        rest.IsEmpty
+        || (rest.Length is >= 2 and <= 6 && rest[0] == ':' && rest[1..].IndexOfAnyExceptInRange('0', '9') < 0);
 }
 
 /// <summary>

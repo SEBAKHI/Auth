@@ -130,9 +130,14 @@ public sealed class ForwardedForProofStampTests
         var program = File.ReadAllText(Path.Combine(root, "API_Gateway", "Program.cs"));
 
         stamp.Should().NotContain("ILogger").And.NotContain("Log.");
-        foreach (System.Text.RegularExpressions.Match call in Regex.Matches(program, @"\bLog(?:ger)?\.\w+\([^;]*\);"))
+        var calls = Regex.Matches(program, @"\b(?:Log|_?logger)\.\w+\([^;]*\);", RegexOptions.IgnoreCase);
+        calls.Should().NotBeEmpty("the scan must read the gateway's log lines, or it proves nothing");
+        foreach (System.Text.RegularExpressions.Match call in calls)
         {
-            call.Value.Should().NotContain("forwardedForProof").And.NotContain("ForwardingKey]");
+            call.Value.Should().NotContainEquivalentOf("ForwardingKey", "the key, by name or by its configuration key")
+                .And.NotContainEquivalentOf("KeyConfigurationKey")
+                .And.NotContainEquivalentOf("forwardedForProof")
+                .And.NotContain(".Sign(", "a proof value");
         }
     }
 }

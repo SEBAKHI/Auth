@@ -276,6 +276,13 @@ public class GatewayTokenValidationMiddlewareTests
         source.Should().Contain("CryptographicOperations.FixedTimeEquals(\n            SHA256.HashData(Encoding.UTF8.GetBytes(presented[0]!)),\n            SHA256.HashData(Encoding.UTF8.GetBytes(expected)));"
             .Replace("\n", source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"));
         source.Should().NotContain(".Length ==").And.NotContain(".Length !=");
+
+        // The gateway's settings pull checks the same token, through the same comparison.
+        var settingsPull = File.ReadAllText(Path.Combine(
+            Auth_API.Tests.Infrastructure.ApiSourceScan.SolutionDirectory(),
+            "Auth_API", "Modules", "Internal", "Controllers", "GatewayRuntimeSettingsController.cs"));
+        settingsPull.Should().Contain("return GatewayTokenValidationMiddleware.IsExpectedToken(presented, expected);")
+            .And.NotContain("FixedTimeEquals").And.NotContain(".Length ==");
     }
 }
 

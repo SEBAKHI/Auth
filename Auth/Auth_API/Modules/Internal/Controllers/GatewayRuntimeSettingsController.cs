@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
-using System.Text;
 using Asp.Versioning;
 using Auth.Application.Configuration;
 using Auth.Application.SystemSettings;
 using Auth.Infrastructure.Authentication;
+using Auth_API.Common.Middleware;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -173,11 +173,8 @@ public sealed class GatewayRuntimeSettingsController : ControllerBase
             return false;
         }
 
-        var expectedBytes = Encoding.UTF8.GetBytes(expected);
-        var presentedBytes = Encoding.UTF8.GetBytes(presented.ToString());
-
-        return expectedBytes.Length == presentedBytes.Length
-            && CryptographicOperations.FixedTimeEquals(expectedBytes, presentedBytes);
+        // One value, compared as digests in constant time, as at the API's front door (OI-332).
+        return GatewayTokenValidationMiddleware.IsExpectedToken(presented, expected);
     }
 }
 

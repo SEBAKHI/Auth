@@ -354,8 +354,8 @@ public sealed class SignInRiskEventHandler : INotificationHandler<SignInSucceede
 
     /// <summary>
     /// The address as the unusual-sign-in email may show it: parsed, in its canonical form,
-    /// or nothing (the email then shows a dash). Until every hop states the address, the first
-    /// forwarded entry is text a caller wrote; only an address, never words or a link, goes
+    /// or nothing (the email then shows a dash). A row recorded before OI-332 may hold text a
+    /// caller wrote; only an address, never words or a link, goes
     /// into the owner's security email. The new-device notice keeps the address as it was
     /// recorded, unchanged by this release.
     /// </summary>
