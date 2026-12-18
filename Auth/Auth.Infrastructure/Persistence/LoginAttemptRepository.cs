@@ -155,7 +155,8 @@ public class LoginAttemptRepository : ILoginAttemptRepository
     /// count. Refusals ("Account locked", "Source locked") and open two-factor ceremonies (no reason yet)
     /// are rows too, and counting them would let every refused retry re-arm the window — one request per
     /// window could then keep a shared address refused for ever. A row written before the keys counts in
-    /// both by its address (the transitional read): it is one address, so in its own /64 and /48 alike.
+    /// both by its address (the transitional read, SUNSET(OI-326)): it is one address, so in its own /64 and
+    /// /48 alike.
     /// </remarks>
     internal const string SourceFailureCountsSql = @"
             SELECT
@@ -204,7 +205,7 @@ public class LoginAttemptRepository : ILoginAttemptRepository
     /// is the /64, never the /48: a /48 is a whole site. A signed-out, revoked or expired session confers
     /// nothing: session rows are kept for history, and a device the owner forgot or an administrator revoked
     /// must not stay familiar for the life of the table. EXISTS stops at the first matching row of either.
-    /// A row written before the keys counts by its address (the transitional read).
+    /// A row written before the keys counts by its address (the transitional read, SUNSET(OI-326)).
     /// </remarks>
     internal const string FamiliarSourceSql = @"
             SELECT CAST(CASE WHEN EXISTS (

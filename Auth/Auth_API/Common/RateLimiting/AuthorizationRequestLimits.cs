@@ -20,8 +20,9 @@ namespace Auth_API.Common.RateLimiting;
 /// site, a framed silent sign-in), keyed as the policy keyed it without the settings version
 /// (<c>[class:]ip:{network}</c>, and <c>[class:]ip48:{network}</c> for the /48). The numbers are the policy's:
 /// <see cref="AuthorizationRequestCeiling"/>, and fifty times that for a /48 (Q5). A layer the database
-/// found full is refused here until its first place frees (<see cref="FullPendingPartitions"/>), so a flood
-/// from a full partition never counts in the database again.
+/// found full is refused here for one login window at most, and never past the wait its refusal named
+/// (<see cref="FullPendingPartitions"/>), so a flood from a full partition counts in the database at most once
+/// per login window in each instance.
 /// </para>
 /// <para>
 /// A refusal needs an error for the handler to return, because a handler's result is an ErrorOr. It returns
@@ -34,7 +35,7 @@ namespace Auth_API.Common.RateLimiting;
 /// <param name="accessor">The request whose limits these are.</param>
 /// <param name="codes">The code windows, one per person.</param>
 /// <param name="ceiling">R1's number: the sign-in allowance's permits over a request's lifetime.</param>
-/// <param name="full">The partitions this instance found full, until their first place frees.</param>
+/// <param name="full">The partitions this instance found full, each for one login window at most.</param>
 public sealed class AuthorizationRequestLimits(
     IHttpContextAccessor accessor, AuthorizationCodeBudget codes, Func<FixedWindowBudget> ceiling, FullPendingPartitions full)
     : IAuthorizationRequestLimits

@@ -1392,13 +1392,14 @@ builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService
 // completed it; a resume, which writes no new pending request, is not counted (owner, row 473). Every
 // code issued to a live session first takes one from its person's window, in memory, per process. One
 // number for all of it, the policy's: the login policy's permits for each of its windows in a request's
-// lifetime (AuthorizationRequestCeiling), 1,200 an hour with the defaults, read when it is used. A
-// refusal is the rate limiter's own 429 (SignInAllowanceResultFilter). A partition the database found full is
-// refused in memory until its first place frees (FullPendingPartitions), so a flood never counts there again.
+// lifetime (AuthorizationRequestCeiling), read when it is used: 1,200 live requests with the defaults, and
+// 1,200 codes an hour. A refusal is the rate limiter's own 429 (SignInAllowanceResultFilter). A partition the
+// database found full is refused in memory for one login window at most (FullPendingPartitions), so a flood
+// counts there at most once per login window in each instance.
 FixedWindowBudget AuthorizationRequestNumbers() => AuthorizationRequestCeiling.For(LoginAllowance(), AuthorizationRequestLifetime());
 builder.Services.AddSingleton(sp => new AuthorizationCodeBudget(
     () => settingsVersion(), AuthorizationRequestNumbers, sp.GetRequiredService<TimeProvider>()));
-builder.Services.AddSingleton<FullPendingPartitions>();
+builder.Services.AddSingleton(_ => new FullPendingPartitions(LoginAllowance));
 builder.Services.AddScoped(sp => new AuthorizationRequestLimits(
     sp.GetRequiredService<IHttpContextAccessor>(), sp.GetRequiredService<AuthorizationCodeBudget>(), AuthorizationRequestNumbers,
     sp.GetRequiredService<FullPendingPartitions>()));

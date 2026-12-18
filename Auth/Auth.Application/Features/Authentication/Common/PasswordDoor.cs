@@ -136,14 +136,15 @@ public sealed class PasswordDoor
             return lockRefusal;
         }
 
-        // Per-source ceiling: the same number of WRONG PASSWORDS from one address
-        // refuses that address for the lockout window, locked account or not. It
+        // Per-source ceiling: the same number of WRONG PASSWORDS from one network
+        // (an IPv4 address or an IPv6 /64), or fifty times that from its /48,
+        // refuses that source for the lockout window, locked account or not. It
         // is what keeps the familiar-source door above from being an unlimited
         // guessing slot for an attacker who shares the owner's network, and it
-        // stops a guessing address before its next Argon2 verify rather than
+        // stops a guessing source before its next Argon2 verify rather than
         // after. Only genuine password failures count: this refusal, the
         // account-locked refusal and open two-factor ceremonies are recorded but
-        // never extend the window, so an address is free again exactly one
+        // never extend the window, so a source is free again exactly one
         // window after its last wrong guess. No address (proxy-less tests, odd
         // clients) means nothing to attribute to, so nothing extra to refuse.
         if (await AuthenticationHelper.IsSourceCeilingReachedAsync(

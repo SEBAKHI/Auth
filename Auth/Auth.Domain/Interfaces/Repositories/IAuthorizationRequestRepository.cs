@@ -26,12 +26,14 @@ public interface IAuthorizationRequestRepository
 
     /// <summary>
     /// Counts a pending request on the person whose sign-in completed it, from then on, while that person
-    /// holds fewer than <paramref name="ceiling"/> live completed requests (OI-326 PR E, R1); otherwise it
-    /// stays on its source. A request completed once keeps its first person.
+    /// holds fewer than <paramref name="ceiling"/> live completed requests (OI-326 PR E, R1): the request then
+    /// leaves its source's keys. Otherwise it stays on its source. A request completed once keeps its first
+    /// person.
     /// </summary>
     /// <remarks>
-    /// Never refuses and never fails: the code is already issued, so a full person or a database failure
-    /// leaves the request counting on its source, the stricter of the two, and the sign-in goes on.
+    /// Never refuses: the code is already issued, so a full person leaves the request counting on its source,
+    /// the stricter of the two. A database failure, opening the connection included, leaves it there too, and
+    /// the sign-in goes on; any other exception, cancellation included, reaches the caller.
     /// </remarks>
     Task CompleteAsync(Guid id, Guid userId, int ceiling, DateTime nowUtc, CancellationToken cancellationToken);
 
@@ -77,8 +79,9 @@ public sealed record PendingRequestCeiling(string SourceKey, string? SourceWideK
 
 /// <summary>A pending request refused for its source's ceiling (OI-326 PR E, R1).</summary>
 /// <param name="RetryAtUtc">
-/// When the oldest request of the full partition expires and frees a place; the moment of the refusal when
-/// one was already free again by the time it was read.
+/// When the full layer frees a place: the expiry of its C-th newest live pending request, C being its ceiling,
+/// which is its oldest when it holds exactly C; the moment of the refusal when a place was already free again
+/// by the time it was read.
 /// </param>
 /// <param name="OnWideLayer">Whether the /48 was full and the network was not.</param>
 public sealed record PendingRequestRefusal(DateTime RetryAtUtc, bool OnWideLayer);

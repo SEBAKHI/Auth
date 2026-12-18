@@ -99,6 +99,34 @@ public sealed class RateLimitSubjectGuardTests
     }
 
     /// <summary>
+    /// Review of #233 (R2-1): R1's number, the code budget, the memory of full partitions and the limits, as
+    /// Program.cs registers them. No test runs Program.cs, and the test host registers these by hand: the budget
+    /// or the memory registered scoped would be a fresh one in every request, which never refuses a code and
+    /// never remembers a full partition, and every test would still pass.
+    /// </summary>
+    [Fact]
+    public void TheAuthorizationRequestLimits_AreRegisteredAsTheyMustBe()
+    {
+        var program = ApiProgram();
+
+        program.Should().Contain(
+            "FixedWindowBudget AuthorizationRequestNumbers() => AuthorizationRequestCeiling.For(LoginAllowance(), AuthorizationRequestLifetime());",
+            "R1's number: the login policy's permits for each of its windows in a request's lifetime, read when it is used");
+        program.Should().MatchRegex(
+            @"builder\.Services\.AddSingleton\(sp => new AuthorizationCodeBudget\(\s*\(\) => settingsVersion\(\), AuthorizationRequestNumbers, sp\.GetRequiredService<TimeProvider>\(\)\)\);",
+            "one code budget in each instance: scoped, every request would find a whole one");
+        program.Should().Contain(
+            "builder.Services.AddSingleton(_ => new FullPendingPartitions(LoginAllowance));",
+            "one memory of full partitions in each instance, for one login window: scoped, it would remember nothing");
+        program.Should().MatchRegex(
+            @"builder\.Services\.AddScoped\(sp => new AuthorizationRequestLimits\(\s*sp\.GetRequiredService<IHttpContextAccessor>\(\), sp\.GetRequiredService<AuthorizationCodeBudget>\(\), AuthorizationRequestNumbers,\s*sp\.GetRequiredService<FullPendingPartitions>\(\)\)\);",
+            "the limits are the request's own: they read its address and the barrier's class");
+        program.Should().Contain(
+            "builder.Services.AddScoped<IAuthorizationRequestLimits>(sp => sp.GetRequiredService<AuthorizationRequestLimits>());",
+            "the handler and the result filter share the request's one limits, which hold its refusal");
+    }
+
+    /// <summary>
     /// Review round 3 (R2-10, D4 (b)): a key's excuse from its /48 is sized from the live token
     /// settings, as the token service reads them, never from a number of its own.
     /// </summary>
@@ -245,8 +273,8 @@ public sealed class RateLimitSubjectGuardTests
     /// barrier's partition. The global bucket, auth, api and admin count the caller (a verified person
     /// on their own partition, else the network and its /48), and since PR D so does the token policy's
     /// plain bucket on the rate-limit identity's endpoints (review of #231, R2-9); the others count the network
-    /// and its /48. Only auth and api leave a request without a person to the global bucket (Q4), auth except
-    /// authorize until PR E. The global bucket and the auth, token, api and admin policies are built by
+    /// and its /48. Only auth and api leave a request without a person to the global bucket (Q4), authorize and
+    /// its resume included since PR E. The global bucket and the auth, token, api and admin policies are built by
     /// GatewayPartitions, whose builders the tests run (R2-7): their bodies are read there.
     /// </summary>
     [Fact]

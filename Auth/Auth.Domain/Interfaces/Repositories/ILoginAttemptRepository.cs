@@ -65,6 +65,12 @@ public interface ILoginAttemptRepository
     /// per-source half of the lockout: a source that keeps failing is refused even when it is otherwise
     /// trusted, and changing addresses inside one network or one /48 brings no fresh allowance.
     /// </summary>
+    /// <remarks>
+    /// The application keeps the number and the decision: it passes <paramref name="maxFailedAttempts"/> and
+    /// refuses on the answer. The repository applies the /48's multiple, because that multiple is
+    /// <c>RateLimitWideLayer</c>'s, in Auth.Shared, which carries ASP.NET Core and which the application layer
+    /// does not reference (P1): comparing there would need that reference or a second copy of the factor.
+    /// </remarks>
     Task<bool> HasReachedSourceFailureCeilingAsync(
         Guid userId,
         string ipAddress,

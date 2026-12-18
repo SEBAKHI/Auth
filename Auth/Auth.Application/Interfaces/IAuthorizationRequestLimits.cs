@@ -11,9 +11,10 @@ namespace Auth.Application.Interfaces;
 /// <remarks>
 /// <para>
 /// R1: a pending request counts on the network that stored it, and on its /48, while it lives; once a
-/// sign-in completes it, on that person instead. One number for all three: the sign-in allowance's
-/// permits for each of its windows in a request's lifetime, 1,200 an hour with the defaults, and fifty
-/// times that for a /48. A resume is not counted: it writes no new pending request (owner, row 473).
+/// sign-in completes it, on that person instead, while that person has room; otherwise on its network
+/// still. One number for all three ceilings of live requests: the sign-in allowance's permits for each of
+/// its windows in a request's lifetime, 1,200 with the defaults, and fifty times that for a /48. A resume
+/// is not counted: it writes no new pending request (owner, row 473).
 /// </para>
 /// <para>
 /// The code budget: every code issued to a live session, at authorize or at a resume, first takes one
@@ -25,9 +26,9 @@ public interface IAuthorizationRequestLimits
 {
     /// <summary>
     /// Where a pending request this request stores counts, and how many each of its layers may hold; or, when
-    /// this instance already found one of those layers full and its first place has not freed by
-    /// <paramref name="nowUtc"/>, the error to return without asking the database, answered as
-    /// <see cref="RefusePending"/>'s is.
+    /// this instance found one of those layers full less than one login window before <paramref name="nowUtc"/>
+    /// and the wait its refusal named has not passed, the error to return without asking the database, answered
+    /// as <see cref="RefusePending"/>'s is.
     /// </summary>
     ErrorOr<PendingRequestCeiling> PendingCeiling(DateTime nowUtc);
 
@@ -44,7 +45,8 @@ public interface IAuthorizationRequestLimits
     /// <summary>
     /// The error to return for a pending request the database refused for <paramref name="ceiling"/>'s full
     /// layer; the API answers it with its rate limiter's own refusal, a 429 with a wait until
-    /// <see cref="PendingRequestRefusal.RetryAtUtc"/>, and remembers the layer full until then.
+    /// <see cref="PendingRequestRefusal.RetryAtUtc"/>, and remembers the layer full until then, for one login
+    /// window at most.
     /// </summary>
     Error RefusePending(PendingRequestCeiling ceiling, PendingRequestRefusal refusal, DateTime nowUtc);
 }

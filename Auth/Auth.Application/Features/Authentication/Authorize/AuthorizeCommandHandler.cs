@@ -475,7 +475,7 @@ public class AuthorizeCommandHandler :
         // code keeps no session alive either.
         if (_limits.TakeCode(user.Id) is { IsError: true } budgetSpent)
         {
-            _logger.LogWarning(
+            _logger.LogInformation(
                 "Authorize request for client {ClientId} refused: user {UserId} has spent the budget of codes",
                 request.ClientId, user.Id);
 
@@ -872,7 +872,7 @@ public class AuthorizeCommandHandler :
         var ceiling = _limits.PendingCeiling(now);
         if (ceiling.IsError)
         {
-            _logger.LogWarning(
+            _logger.LogInformation(
                 "Authorize request for client {ClientId} refused: its source is still full of pending requests",
                 request.ClientId);
 
@@ -908,7 +908,7 @@ public class AuthorizeCommandHandler :
         if (await _authorizationRequestRepository.TryCreateAsync(stored, ceiling.Value, cancellationToken)
             is { } refusal)
         {
-            _logger.LogWarning(
+            _logger.LogInformation(
                 "Authorize request for client {ClientId} refused: its source holds its ceiling of pending requests",
                 request.ClientId);
 

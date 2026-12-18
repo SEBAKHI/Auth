@@ -14,14 +14,17 @@ namespace Auth_API.Tests.RateLimiting;
 /// </summary>
 public sealed class AuthorizationRequestLimitsTests
 {
+    /// <summary>The login policy's numbers with the defaults: twenty a minute.</summary>
+    private static readonly FixedWindowBudget Login = new(20, 60);
+
     /// <summary>R1's number with the defaults: twenty a minute over an hour.</summary>
-    private static readonly FixedWindowBudget Defaults = AuthorizationRequestCeiling.For(new FixedWindowBudget(20, 60), TimeSpan.FromHours(1));
+    private static readonly FixedWindowBudget Defaults = AuthorizationRequestCeiling.For(Login, TimeSpan.FromHours(1));
 
     private static readonly DateTimeOffset WindowStart = new(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
 
     private static DateTime Now => WindowStart.UtcDateTime;
 
-    private readonly FullPendingPartitions _full = new();
+    private readonly FullPendingPartitions _full = new(() => Login);
 
     #region T-E5: where a pending request counts
 
@@ -125,6 +128,50 @@ public sealed class AuthorizationRequestLimitsTests
         neighbour.Refusal.Should().Be(new SignInRefusal("authorize/48", TimeSpan.FromSeconds(60)));
 
         Limits(Request("2001:db8:2:2::9")).PendingCeiling(Now).IsError.Should().BeFalse("another /48 has room");
+    }
+
+    /// <summary>
+    /// Review of #233, R2-2: a full partition is remembered for one login window at most, however long its
+    /// refusal's wait, so a place a completed request freed is seen within that window. Within it a request
+    /// is refused from memory, with the database's wait, and the database is asked once; after it the
+    /// database is asked again and, a place having freed, stores the request. Deliberate break: remember the
+    /// partition until its refusal's wait; red.
+    /// </summary>
+    [Fact]
+    public void AFullPartition_IsRememberedForOneLoginWindowAtMost_ThenTheDatabaseStoresWhatFreed()
+    {
+        var asked = 0;
+        PendingRequestRefusal? database = new PendingRequestRefusal(Now.AddMinutes(50), OnWideLayer: false);
+
+        // The handler's order: the memory first, then the database's count, whose refusal is remembered.
+        (bool Stored, SignInRefusal? Refusal) Store(DateTime at)
+        {
+            var limits = Limits(Request("203.0.113.7"));
+            var ceiling = limits.PendingCeiling(at);
+            if (ceiling.IsError)
+            {
+                return (false, limits.Refusal);
+            }
+
+            asked++;
+            if (database is { } refusal)
+            {
+                limits.RefusePending(ceiling.Value, refusal, at);
+                return (false, limits.Refusal);
+            }
+
+            return (true, null);
+        }
+
+        Store(Now).Should().Be((false, new SignInRefusal("authorize", TimeSpan.FromMinutes(50))), "the database finds the network full");
+        Store(Now.AddSeconds(59)).Should().Be(
+            (false, new SignInRefusal("authorize", TimeSpan.FromMinutes(50) - TimeSpan.FromSeconds(59))),
+            "refused from memory a second before one login window ends, with the database's wait");
+        asked.Should().Be(1, "the database is asked once in the window");
+
+        database = null; // a completed request frees a place
+        Store(Now.AddSeconds(60)).Should().Be((true, null), "one login window on, the database is asked again and stores it");
+        asked.Should().Be(2);
     }
 
     [Fact]

@@ -239,7 +239,7 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     if (authorizationNumbers is not null)
                     {
                         services.AddSingleton(_ => new AuthorizationCodeBudget(() => 0, authorizationNumbers, TimeProvider.System));
-                        services.AddSingleton<FullPendingPartitions>();
+                        services.AddSingleton(_ => new FullPendingPartitions(() => new FixedWindowBudget(20, 60)));
                         services.AddScoped(provider => new AuthorizationRequestLimits(
                             provider.GetRequiredService<IHttpContextAccessor>(),
                             provider.GetRequiredService<AuthorizationCodeBudget>(),

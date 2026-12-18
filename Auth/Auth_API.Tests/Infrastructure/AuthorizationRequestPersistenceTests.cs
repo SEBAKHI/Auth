@@ -65,7 +65,7 @@ public class AuthorizationRequestPersistenceTests
 
         var command = db.LastCommand!;
         command.CommandText.Should().Contain("INSERT INTO [dbo].[AuthorizationRequests]");
-        command.Parameters.Should().HaveCount(22, "the 20 columns, and the two ceilings");
+        command.Parameters.Should().HaveCount(23, "the 20 columns, the two ceilings, and the instant the count reads");
         command.Parameters["Id"].Should().Be(request.Id);
         command.Parameters["HandleHash"].Should().Be("handle-hash");
         command.Parameters["ApplicationId"].Should().Be(request.ApplicationId);
@@ -88,7 +88,8 @@ public class AuthorizationRequestPersistenceTests
         command.Parameters["SourceWideKey"].Should().Be("ip48:2001:db8:1::/48");
         command.Parameters["Ceiling"].Should().Be(1_200);
         command.Parameters["WideCeiling"].Should().Be(60_000);
-        foreach (var name in command.Parameters.Keys.Except(["Ceiling", "WideCeiling"]))
+        command.Parameters["Now"].Should().Be(Now, "the pending requests live at the request's own instant");
+        foreach (var name in command.Parameters.Keys.Except(["Ceiling", "WideCeiling", "Now"]))
         {
             command.CommandText.Should().Contain($"[{name}]").And.Contain($"@{name}");
         }
@@ -325,8 +326,9 @@ public class AuthorizationRequestPersistenceTests
 
     /// <summary>
     /// T-E5: the one insert counts the live pending requests of the source's partition and of its /48, and
-    /// stores the request only under both ceilings; nothing is counted apart from it. Deliberate break: drop
-    /// the /48's count; red.
+    /// stores the request only under both ceilings; nothing is counted apart from it. Pinned whole (review of
+    /// #233, R2-6), so no reordering of its names passes. Deliberate breaks: drop the /48's count; swap the two
+    /// ceilings; red.
     /// </summary>
     [Fact]
     public async Task TryCreateAsync_CountsBothLayers_InTheInsertItself()
@@ -337,26 +339,32 @@ public class AuthorizationRequestPersistenceTests
 
         refusal.Should().BeNull("stored");
         db.Commands.Should().HaveCount(2, "the purge, then the one statement that counts and inserts");
-        var insert = LockSql.Normalize(db.Commands[1].CommandText);
-        insert.Should().Contain(
-            "WHERE (SELECT COUNT(1) FROM dbo.AuthorizationRequests WHERE SourceKey = @SourceKey AND CompletedByUserId IS NULL AND ExpiresAt > @CreatedAt) < @Ceiling",
-            "the network's live pending requests, a completed one counting on its person instead");
-        insert.Should().Contain(
-            "AND (@SourceWideKey IS NULL OR (SELECT COUNT(1) FROM dbo.AuthorizationRequests WHERE SourceWideKey = @SourceWideKey AND CompletedByUserId IS NULL AND ExpiresAt > @CreatedAt) < @WideCeiling)",
-            "and its /48's, which an IPv4 network has none of");
-        insert.Should().StartWith("INSERT INTO dbo.AuthorizationRequests (").And.Contain(") SELECT @Id, @HandleHash,");
+        LockSql.Normalize(db.Commands[1].CommandText).Should().Be(
+            "INSERT INTO dbo.AuthorizationRequests ( Id, HandleHash, ApplicationId, ClientId, ResponseType, " +
+            "RedirectUri, CodeChallenge, CodeChallengeMethod, State, Prompt, MaxAge, Scope, CreateOrganization, CreatedAt, ExpiresAt, " +
+            "UiLocale, UiTheme, Resource, SourceKey, SourceWideKey ) " +
+            "SELECT @Id, @HandleHash, @ApplicationId, @ClientId, @ResponseType, " +
+            "@RedirectUri, @CodeChallenge, @CodeChallengeMethod, @State, @Prompt, @MaxAge, @Scope, @CreateOrganization, @CreatedAt, @ExpiresAt, " +
+            "@UiLocale, @UiTheme, @Resource, @SourceKey, @SourceWideKey " +
+            "WHERE (SELECT COUNT(1) FROM dbo.AuthorizationRequests " +
+            "WHERE SourceKey = @SourceKey AND CompletedByUserId IS NULL AND ExpiresAt > @Now) < @Ceiling " +
+            "AND (@SourceWideKey IS NULL OR (SELECT COUNT(1) FROM dbo.AuthorizationRequests " +
+            "WHERE SourceWideKey = @SourceWideKey AND CompletedByUserId IS NULL AND ExpiresAt > @Now) < @WideCeiling)",
+            "the network's live pending requests and its /48's, which an IPv4 network has none of; a completed one counts on its person");
     }
 
     /// <summary>
-    /// T-E5: a refused insert stores nothing, and the wait is until the oldest pending request of the full
-    /// layer expires: the network refuses first, the /48 only when the network had room, and when both are
-    /// full a place is free in both after the later of the two first expiries.
+    /// T-E5: a refused insert stores nothing, and the wait is until the full layer frees a place: the network
+    /// refuses first, the /48 only when the network had room, and when both are full a place is free in both
+    /// after the later of the two waits. The read is pinned whole (review of #233, R2-4 and R2-6): a layer's wait
+    /// is the expiry of its C-th newest live pending request, its oldest when it holds exactly C, which the
+    /// LocalDB run checks with more than C. Deliberate breaks: the oldest of all; the layers' bits swapped; red.
     /// </summary>
     [Theory]
     [InlineData(new[] { false }, new[] { 13 }, 13, false)]
     [InlineData(new[] { true }, new[] { 7 }, 7, true)]
     [InlineData(new[] { false, true }, new[] { 13, 21 }, 21, false)]
-    public async Task TryCreateAsync_Refused_WaitsUntilTheFullLayersOldestExpires(
+    public async Task TryCreateAsync_Refused_WaitsUntilTheFullLayerFreesAPlace(
         bool[] wideLayers, int[] minutes, int waitMinutes, bool onWideLayer)
     {
         var rows = wideLayers.Select((wide, index) => (object)new { WideLayer = wide, OldestExpiresAt = Now.AddMinutes(minutes[index]) }).ToArray();
@@ -369,9 +377,17 @@ public class AuthorizationRequestPersistenceTests
         refusal.Should().Be(new PendingRequestRefusal(Now.AddMinutes(waitMinutes), onWideLayer));
         refusal!.RetryAtUtc.Kind.Should().Be(DateTimeKind.Utc, "a wait is measured against the application's clock");
         var read = db.Commands.Should().HaveCount(3).And.Subject.Last();
-        var sql = LockSql.Normalize(read.CommandText);
-        sql.Should().Contain("WHERE SourceKey = @SourceKey AND CompletedByUserId IS NULL AND ExpiresAt > @Now HAVING COUNT(1) >= @Ceiling")
-            .And.Contain("WHERE SourceWideKey = @SourceWideKey AND CompletedByUserId IS NULL AND ExpiresAt > @Now HAVING COUNT(1) >= @WideCeiling");
+        LockSql.Normalize(read.CommandText).Should().Be(
+            "SELECT CAST(0 AS BIT) AS WideLayer, MIN(ExpiresAt) AS OldestExpiresAt " +
+            "FROM (SELECT TOP (@Ceiling) ExpiresAt FROM dbo.AuthorizationRequests " +
+            "WHERE SourceKey = @SourceKey AND CompletedByUserId IS NULL AND ExpiresAt > @Now " +
+            "ORDER BY ExpiresAt DESC) AS Newest HAVING COUNT(1) >= @Ceiling " +
+            "UNION ALL " +
+            "SELECT CAST(1 AS BIT), MIN(ExpiresAt) " +
+            "FROM (SELECT TOP (@WideCeiling) ExpiresAt FROM dbo.AuthorizationRequests " +
+            "WHERE SourceWideKey = @SourceWideKey AND CompletedByUserId IS NULL AND ExpiresAt > @Now " +
+            "ORDER BY ExpiresAt DESC) AS WideNewest HAVING COUNT(1) >= @WideCeiling",
+            "the network's layer, then the /48's, each read at most C rows deep");
         read.Parameters["Now"].Should().Be(Now);
         read.Parameters["Ceiling"].Should().Be(1_200);
         read.Parameters["WideCeiling"].Should().Be(60_000);
@@ -389,7 +405,8 @@ public class AuthorizationRequestPersistenceTests
 
     /// <summary>
     /// T-E6: the request counts on the person whose sign-in completed it while that person has room, and
-    /// keeps its first person. Deliberate break: move it whatever the person holds; red.
+    /// keeps its first person. It leaves its source's keys in the same statement (review of #233, R2-3), so no
+    /// pending count reads it again. Deliberate breaks: move it whatever the person holds; keep the keys; red.
     /// </summary>
     [Fact]
     public async Task CompleteAsync_MovesTheRequestToItsPerson_OnlyUnderTheirCeiling()
@@ -402,7 +419,8 @@ public class AuthorizationRequestPersistenceTests
 
         var command = db.Commands.Should().ContainSingle().Subject;
         LockSql.Normalize(command.CommandText).Should().Be(
-            "UPDATE dbo.AuthorizationRequests SET CompletedByUserId = @UserId WHERE Id = @Id AND CompletedByUserId IS NULL " +
+            "UPDATE dbo.AuthorizationRequests SET CompletedByUserId = @UserId, SourceKey = NULL, SourceWideKey = NULL " +
+            "WHERE Id = @Id AND CompletedByUserId IS NULL " +
             "AND (SELECT COUNT(1) FROM dbo.AuthorizationRequests WHERE CompletedByUserId = @UserId AND ExpiresAt > @Now) < @Ceiling");
         command.Parameters["Id"].Should().Be(id);
         command.Parameters["UserId"].Should().Be(person);
