@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ApplicationModel = Auth.Application.Configuration.SecretConfiguration;
 using SharedModel = Auth.Shared.Configuration.SecretConfiguration;
 
@@ -40,6 +42,22 @@ public class SecretConfigurationModelParityTests
     {
         typeof(ApplicationModel).GetProperty(member).Should().NotBeNull();
         typeof(SharedModel).GetProperty(member).Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(typeof(ApplicationModel))]
+    [InlineData(typeof(SharedModel))]
+    public void BothModels_KeepTheMembersTheyDoNotKnow(Type model)
+    {
+        // Review of #232 (R2-5, R2-15): each model has one extension-data member, so a member a later build adds
+        // survives a read and a write. The shape test above sees the member but not its attribute; this sees both.
+        model.GetProperties()
+            .Where(property => property.GetCustomAttribute<JsonExtensionDataAttribute>() is not null)
+            .Should().ContainSingle($"{model.FullName} keeps the members it does not know")
+            .Which.Name.Should().Be("UnknownMembers");
+
+        var read = JsonSerializer.Deserialize("""{ "aSecretALaterBuildAdds": "kept as it was" }""", model)!;
+        JsonSerializer.Serialize(read, model).Should().Contain("\"aSecretALaterBuildAdds\":\"kept as it was\"");
     }
 
     [Fact]

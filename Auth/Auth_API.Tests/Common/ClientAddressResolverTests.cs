@@ -240,38 +240,6 @@ public sealed class ClientAddressResolverTests
     }
 
     /// <summary>
-    /// The two readers of the address format, held equal until <c>RateLimitAddress.Parse</c> reads through
-    /// <see cref="ClientAddressText.TryParse"/> (it lives in a file of OI-326 PR D, so the change waits for
-    /// a decision): every text reads as the same network, or as none.
-    /// </summary>
-    [Theory]
-    [InlineData("203.0.113.7")]
-    [InlineData("203.0.113.7:51234")]
-    [InlineData("203.0.113.7:")]
-    [InlineData("203.0.113.7:123456")]
-    [InlineData("203.0.113.7:4x")]
-    [InlineData("::ffff:203.0.113.7")]
-    [InlineData("2001:db8::7")]
-    [InlineData("[2001:db8::7]:443")]
-    [InlineData("[2001:db8::7]")]
-    [InlineData("[2001:db8::7]x")]
-    [InlineData("2001:db8::7%eth0")]
-    [InlineData("203.0.113.7%eth0")]
-    [InlineData("  203.0.113.7  ")]
-    [InlineData("203.1")]
-    [InlineData("not-an-address")]
-    [InlineData("")]
-    [InlineData(null)]
-    public void TheAddressFormat_ReadsTheSameForTheLimitsAndForTheResolver(string? text)
-    {
-        var resolverReads = ClientAddressText.TryParse(text, out var address)
-            ? Auth.Shared.RateLimiting.RateLimitAddress.From(address).Network
-            : Auth.Shared.RateLimiting.RateLimitAddress.Unknown.Network;
-
-        resolverReads.Should().Be(Auth.Shared.RateLimiting.RateLimitAddress.Parse(text).Network);
-    }
-
-    /// <summary>
     /// How Program.cs builds the one resolver: over the forwarding key and the trust it read at startup. A
     /// resolver built without the key would count every request the gateway forwards on the gateway's own
     /// address, and every test above builds its own.

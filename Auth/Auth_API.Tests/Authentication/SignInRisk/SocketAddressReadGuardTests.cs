@@ -24,6 +24,12 @@ namespace Auth_API.Tests.Authentication.SignInRisk;
 /// Deliberate breaks: read <c>HttpContext.Connection.RemoteIpAddress</c> in <c>AuthController</c>, or read
 /// <c>Request.Headers[ForwardedForProof.CoveredHeaderName]</c> there → red.
 /// </para>
+/// <para>
+/// And one reader of the address text a request states (review of #232, R2-14): every parse of an address
+/// from text in all production code is listed by file, and <c>ClientAddressText</c> alone reads one as a header
+/// or a socket states it; every limit reads through it. Deliberate break: <c>RateLimitAddress.Parse</c>'s
+/// former copy of the rules back → red.
+/// </para>
 /// </remarks>
 public class SocketAddressReadGuardTests
 {
@@ -104,6 +110,55 @@ public class SocketAddressReadGuardTests
         scanned.Should().OnlyContain(pair => pair.Value > 0, "each project must really be read, or the guard proves nothing");
         reads.Should().BeEquivalentTo(AllowedReads,
             "a client address comes from IClientAddressResolver alone; a stored row has no provenance column (D-210-2)");
+    }
+
+    /// <summary>A parse of an address from text: an IPEndPoint too, which would read a port.</summary>
+    private static readonly Regex AddressParse = new(@"\bIP(?:Address|EndPoint)\.(?:Try)?Parse\(");
+
+    /// <summary>
+    /// Every parse of an address from text in production code, by file. One reads the address a request or a
+    /// socket states, with its port, brackets and zone; each other reads text that is no request's address.
+    /// </summary>
+    private static readonly Dictionary<string, int> AllowedAddressParses = new()
+    {
+        // The one reader of an address as a forwarded header or a socket states it: the resolver and every
+        // limit read through it, RateLimitAddress.Parse included.
+        ["Auth.Shared/Http/ClientAddressText.cs"] = 1,
+        // An address this API stored itself: the sign-in risk comparison, its event handler, and the country lookup.
+        ["Auth.Application/Features/Authentication/SignInRisk/ClientNetworkClassifier.cs"] = 1,
+        ["Auth_API/Modules/Authentication/EventHandlers/SignInRiskEventHandler.cs"] = 1,
+        ["Auth.Infrastructure/Services/GeoIpLookup.cs"] = 1,
+        // An administrator's allowlist entries, in the domain and in the SDK.
+        ["Auth.Domain/ValueObjects/IpAllowList.cs"] = 2,
+        ["Auth.Sdk/Validation/AllowedIpMatcher.cs"] = 1,
+        // An outbound host literal, and the ranges it is refused from.
+        ["Auth.Infrastructure/Security/OutboundAddressGuard.cs"] = 2,
+        // The documentation address the IP database is probed with.
+        ["Auth.Infrastructure/IpIntelligence/IpDataLoader.cs"] = 1,
+    };
+
+    [Fact]
+    public void TheAddressARequestStates_IsReadInOnePlace()
+    {
+        // Review of #232 (R2-14): the limits read an address through ClientAddressText, as the resolver does, so
+        // the two never read one text two ways. A second reader, such as RateLimitAddress.Parse's former copy of
+        // the rules, is a file this list does not name. Deliberate break: that copy back; red.
+        var root = ApiSourceScan.SolutionDirectory();
+        var parses = new Dictionary<string, int>();
+        foreach (var (file, source) in ApiSourceScan.ProductionSources())
+        {
+            var count = AddressParse.Matches(WithoutComments(source)).Count;
+            if (count > 0)
+            {
+                parses[Path.GetRelativePath(root, file).Replace('\\', '/')] = count;
+            }
+        }
+
+        parses.Should().BeEquivalentTo(AllowedAddressParses, "an address a request states is read by ClientAddressText alone");
+        WithoutComments(File.ReadAllText(Path.Combine(root, "Auth.Shared", "RateLimiting", "RateLimitSubject.cs")))
+            .Should().MatchRegex(
+                @"public static RateLimitAddress Parse\(string\? text\) =>\s*ClientAddressText\.TryParse\(text, out var parsed\) \? From\(parsed\) : Unknown;",
+                "every limit reads an address as the resolver does");
     }
 
     [Fact]
