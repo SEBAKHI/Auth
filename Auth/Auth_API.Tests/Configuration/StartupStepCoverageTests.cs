@@ -16,6 +16,12 @@ public class StartupStepCoverageTests
         { "storage mode resolution", "AuthDataProtectionExtensions.ParseStorageMode(" },
         { "storage mode resolution", "AuthDataProtectionExtensions.ResolveStorageMode(" },
         { "production plaintext-secret check", "ProductionSecretGuard.EnsureNoPlaintextSecrets(" },
+        // OI-332: the framework's forwarded-headers switch, the forwarding key written into an existing file,
+        // the trust read once, and the key read once (review of #232, R2-4 and R2-9).
+        { "forwarded-headers switch check", "ForwardedHeadersGuard.EnsureFrameworkForwardingIsOff(" },
+        { "forwarding-key top-up", "ForwardingKeyTopUp.Run(" },
+        { "forwarded-for trust", "ForwardedForTrustSetting.Read(" },
+        { "forwarding-key check", "ForwardedForProof.FromKey(" },
         { "data protection key ring setup", "ConfigureSecretKeyRing(builder.Services.AddDataProtection())" },
         { "secrets file load", "() => Auth.Infrastructure.Configuration.SecretConfigurationExtensions.AddDpapiSecrets(" },
         { "plain-text secret generation", "PlainTextSecretInitializer.EnsureSecrets(" },

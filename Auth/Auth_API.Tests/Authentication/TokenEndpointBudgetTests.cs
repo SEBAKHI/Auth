@@ -6,6 +6,7 @@ using Auth.Application.Features.Authentication.RevokeToken;
 using Auth.Shared.Http.ErrorContract;
 using Auth_API.Common;
 using Auth_API.Tests.Authentication.FirstParty;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
@@ -26,7 +27,7 @@ namespace Auth_API.Tests.Authentication;
 ///
 /// <para>
 /// The two policies are registered here with tiny limits and partitioned the way Program.cs
-/// partitions them: the settings-version stamp and <see cref="ClientIpResolver"/>. The policy
+/// partitions them: the settings-version stamp and <see cref="Auth_API.Common.IClientAddressResolver"/>. The policy
 /// bodies in Program.cs themselves — which settings they read, their defaults, their key — stay
 /// pinned by <see cref="Configuration.TokenEndpointThrottleGuardTests"/>, which reads that file.
 /// </para>
@@ -164,7 +165,7 @@ public class TokenEndpointBudgetTests
     /// </summary>
     private static RateLimitPartition<string> PerAddress(HttpContext httpContext, int permitLimit) =>
         RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"v0:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
+            partitionKey: $"v0:{httpContext.ResolveClientAddress().Address ?? "unknown"}",
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = permitLimit,
@@ -201,7 +202,7 @@ public class TokenEndpointBudgetTests
                 """{"email":"a@example.com","password":"a-password"}""", System.Text.Encoding.UTF8, "application/json")
         };
         request.Headers.TryAddWithoutValidation("Origin", ConsoleApp);
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         return host.Client.SendAsync(request);
     }
 
@@ -209,7 +210,7 @@ public class TokenEndpointBudgetTests
         FirstPartyHost host, string path, string address, Dictionary<string, string> fields)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new FormUrlEncodedContent(fields) };
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         return host.Client.SendAsync(request);
     }
 

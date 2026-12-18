@@ -43,4 +43,28 @@ public class GatewaySettings
     /// after binding only when configuration provides nothing.
     /// </summary>
     public string[] ExemptPaths { get; set; } = [];
+
+    /// <summary>
+    /// Which <c>X-Forwarded-For</c> the API believes (OI-332). Read once at startup, never from the
+    /// database, so a change needs a restart. <see cref="ForwardedForTrust.GatewayProof"/> unless set.
+    /// </summary>
+    public ForwardedForTrust ForwardedForTrust { get; set; } = ForwardedForTrust.GatewayProof;
+}
+
+/// <summary>
+/// Which <c>X-Forwarded-For</c> the API believes (OI-332).
+/// </summary>
+public enum ForwardedForTrust
+{
+    /// <summary>
+    /// Only a value the API Gateway proved with the forwarding key; any other request is counted and
+    /// recorded on the address of its own connection.
+    /// </summary>
+    GatewayProof = 0,
+
+    /// <summary>
+    /// The rollback: a request without a valid proof is counted and recorded on the first address its
+    /// <c>X-Forwarded-For</c> states, which any caller can forge. Removed by SUNSET(S15).
+    /// </summary>
+    Legacy = 1
 }

@@ -6,6 +6,7 @@ using Auth.Domain.Errors;
 using Auth.Shared.Http.ErrorContract;
 using Auth_API.Common;
 using Auth_API.Tests.Authentication.FirstParty;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -118,7 +119,7 @@ public class ServerSignOutEndpointTests
             // A plain per-address bucket standing in for the token policy: this test proves which
             // budget the endpoint spends, not the key Program.cs builds (OI-326: the parsed network).
             options.AddPolicy("token", httpContext => RateLimitPartition.GetFixedWindowLimiter(
-                $"v0:{ClientIpResolver.Resolve(httpContext) ?? "unknown"}",
+                $"v0:{httpContext.ResolveClientAddress().Address ?? "unknown"}",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = TokenLimit, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));
             options.OnRejected = (context, _) =>
             {
@@ -140,7 +141,7 @@ public class ServerSignOutEndpointTests
         {
             Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["token"] = "x" })
         };
-        revoke.Headers.TryAddWithoutValidation("X-Forwarded-For", "203.0.113.23");
+        revoke.ForwardedFor("203.0.113.23");
         (await host.Client.SendAsync(revoke)).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var refused = await PostAsync(host, AForm, "203.0.113.23");
@@ -152,7 +153,7 @@ public class ServerSignOutEndpointTests
     private static Task<HttpResponseMessage> PostAsync(FirstPartyHost host, Dictionary<string, string> fields, string address)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, Path) { Content = new FormUrlEncodedContent(fields) };
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         return host.Client.SendAsync(request);
     }
 }

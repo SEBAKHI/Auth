@@ -30,8 +30,6 @@ public class ThrottlingIdentityGuardTests
 
     private static string ApiProgram() => ReadSource("Auth_API", "Program.cs");
 
-    private static string GatewayProgram() => ReadSource("API_Gateway", "Program.cs");
-
     [Fact]
     public void RateLimiter_RunsAfterAuthentication_SoCallerPartitionedPoliciesSeeAPrincipal()
     {
@@ -124,15 +122,15 @@ public class ThrottlingIdentityGuardTests
     [InlineData("AddXForwardedProto")]
     public void Gateway_ForwardedHeaderTransforms_StateTheActionExplicitly(string transform)
     {
-        var program = GatewayProgram();
+        // Every route's transforms live in one method since the review of #232 (R2-6), which Program.cs calls.
+        var transforms = ReadSource("API_Gateway", "Forwarding", "GatewayRequestTransforms.cs");
 
-        program.Should().Contain($"{transform}(action: ForwardedTransformActions.Set)",
-            "the Auth API takes the FIRST entry of X-Forwarded-For as the client address and " +
-            "partitions its login and password-reset limiters on it, so whether that entry is " +
-            "trustworthy is decided by this transform. Append would preserve the caller's own " +
-            "value in front of the observed one and hand every client the power to pick its " +
-            "rate-limit bucket and to write any address it likes into the audit log. That is far " +
-            "too load-bearing to rest on a default parameter in a dependency");
+        transforms.Should().Contain($"{transform}(action: ForwardedTransformActions.Set)",
+            "the Auth API counts every limit per network, and records every address, on the one " +
+            "X-Forwarded-For value the gateway proves (OI-332), so what that value says is decided by " +
+            "this transform. Append would preserve the caller's own value in front of the observed " +
+            "one and put a caller's choice under the proof. That is far too load-bearing to rest on " +
+            "a default parameter in a dependency");
     }
 
     [Fact]

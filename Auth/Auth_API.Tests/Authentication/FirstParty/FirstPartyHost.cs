@@ -15,6 +15,7 @@ using Auth_API.Common.FirstParty;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Authentication.Controllers;
+using Auth_API.Tests.Infrastructure;
 using Auth_Localization.Extensions;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
@@ -113,6 +114,14 @@ public sealed class FirstPartyHost : IAsyncDisposable
     /// middleware goes in where Program.cs puts it, immediately before the limiter, with an
     /// authenticator that reads no claimed key. Null leaves it out.
     /// </param>
+    /// <param name="socket">
+    /// The address of every request's connection (OI-332), as a real socket would give it. Null leaves the
+    /// test server's own, which is none.
+    /// </param>
+    /// <param name="gateway">
+    /// Puts the gateway-token check in front, as Program.cs does, under these settings (OI-332). Null leaves
+    /// it out, as in a deployment without a gateway.
+    /// </param>
     public static async Task<FirstPartyHost> StartAsync(
         string[] firstPartyOrigins,
         bool? cookieEnabled,
@@ -121,7 +130,9 @@ public sealed class FirstPartyHost : IAsyncDisposable
         Action<RateLimiterOptions>? configureRateLimiter = null,
         BotDefenseSettings? signInAllowance = null,
         bool browserRequestBarrier = false,
-        TokenAssertionFailureBudget? tokenAssertionFailures = null)
+        TokenAssertionFailureBudget? tokenAssertionFailures = null,
+        System.Net.IPAddress? socket = null,
+        GatewaySettings? gateway = null)
     {
         var sender = new Mock<ISender>();
         var idpSessions = new Mock<IIdpSessionReader>();
@@ -136,6 +147,17 @@ public sealed class FirstPartyHost : IAsyncDisposable
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
+                    services.AddTestClientAddressResolver();
+                    if (gateway is not null)
+                    {
+                        services.Configure<GatewaySettings>(settings =>
+                        {
+                            settings.ValidationEnabled = gateway.ValidationEnabled;
+                            settings.ExpectedToken = gateway.ExpectedToken;
+                            settings.ExemptPaths = gateway.ExemptPaths;
+                        });
+                    }
+
                     services.AddRouting();
                     services.AddAuthLocalization();
                     services.AddSingleton(sender.Object);
@@ -232,8 +254,22 @@ public sealed class FirstPartyHost : IAsyncDisposable
                 })
                 .Configure(app =>
                 {
+                    if (socket is not null)
+                    {
+                        app.Use((context, next) =>
+                        {
+                            context.Connection.RemoteIpAddress = socket;
+                            return next(context);
+                        });
+                    }
+
                     app.UseAuthLocalization();
                     app.UseErrorContract();
+                    if (gateway is not null)
+                    {
+                        app.UseMiddleware<GatewayTokenValidationMiddleware>();
+                    }
+
                     app.UseRouting();
                     if (browserRequestBarrier)
                     {

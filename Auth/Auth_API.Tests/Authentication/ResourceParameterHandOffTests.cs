@@ -5,6 +5,7 @@ using Auth.Application.Features.Authentication.TokenExchange;
 using Auth_API.Common.FirstParty;
 using Auth_API.Modules.Authentication.Contracts;
 using Auth_API.Modules.Authentication.Controllers;
+using Auth_API.Tests.Infrastructure;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -46,7 +47,7 @@ public class ResourceParameterHandOffTests
 
     private static HttpContext WithQuery(string query)
     {
-        var http = new DefaultHttpContext();
+        var http = new DefaultHttpContext { RequestServices = GatewayForwarding.ResolverOnly() };
         http.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
         http.Request.QueryString = new QueryString(query);
         return http;
@@ -54,7 +55,7 @@ public class ResourceParameterHandOffTests
 
     private static HttpContext WithForm(params string[] resources)
     {
-        var http = new DefaultHttpContext();
+        var http = new DefaultHttpContext { RequestServices = GatewayForwarding.ResolverOnly() };
         http.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
         http.Request.ContentType = "application/x-www-form-urlencoded";
         http.Request.Form = new FormCollection(resources.Length == 0

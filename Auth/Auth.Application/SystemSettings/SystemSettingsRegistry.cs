@@ -244,7 +244,16 @@ public static class SystemSettingsRegistry
                 // The gateway process hardcodes the header name on its side;
                 // changing it here alone would lock the API away.
                 new SettingFieldDefinition("TokenHeaderName", SettingKind.String, ReadOnly: true, DefaultValue: "X-Gateway-Token"),
-                new SettingFieldDefinition("ExpectedToken", SettingKind.String, Sensitive: true)
+                new SettingFieldDefinition("ExpectedToken", SettingKind.String, Sensitive: true),
+                // OI-332: shown, never saved or loaded from the database, and read once at startup.
+                // Legacy believes a forgeable address; SUNSET(S15) removes it.
+                new SettingFieldDefinition(
+                    "ForwardedForTrust",
+                    SettingKind.Enum,
+                    RestartRequired: true,
+                    ReadOnly: true,
+                    AllowedValues: Enum.GetNames<ForwardedForTrust>(),
+                    DefaultValue: nameof(ForwardedForTrust.GatewayProof))
             ]),
 
         new SettingSectionDefinition(

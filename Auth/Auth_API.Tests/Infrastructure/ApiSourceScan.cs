@@ -14,22 +14,46 @@ namespace Auth_API.Tests.Infrastructure;
 /// </remarks>
 internal static class ApiSourceScan
 {
-    /// <summary>Every non-test C# file under the solution.</summary>
+    /// <summary>Every C# file of the solution's production projects: test projects and build output left out.</summary>
     internal static IEnumerable<(string File, string Source)> ProductionSources()
     {
         var root = SolutionDirectory();
+        var testProjects = TestProjectDirectories();
 
         foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
         {
-            if (file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-                || file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-                || file.Contains("Tests", StringComparison.Ordinal))
+            if (!IsProductionPath(Path.GetRelativePath(root, file), testProjects))
             {
                 continue;
             }
 
             yield return (file, File.ReadAllText(file));
         }
+    }
+
+    /// <summary>
+    /// The directory of every test project, from the solution directory: each holds a project file that
+    /// references the test SDK.
+    /// </summary>
+    internal static IReadOnlyList<string> TestProjectDirectories()
+    {
+        var root = SolutionDirectory();
+        return Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories)
+            .Where(project => File.ReadAllText(project).Contains("Microsoft.NET.Test.Sdk", StringComparison.Ordinal))
+            .Select(project => Path.GetRelativePath(root, Path.GetDirectoryName(project)!).Replace('\\', '/'))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Whether a file, by its path from the solution directory, is production source: outside build output
+    /// and outside every test project. A test project is left out by its directory, never by a word in a
+    /// path, so a production file whose path holds "Tests" is read like any other (review of #232).
+    /// </summary>
+    internal static bool IsProductionPath(string relativePath, IReadOnlyCollection<string> testProjectDirectories)
+    {
+        var path = relativePath.Replace('\\', '/');
+        return !path.Split('/').Any(segment => segment is "bin" or "obj")
+            && !testProjectDirectories.Any(project => path.StartsWith(project + "/", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Every database script of the <c>Auth_DB</c> project, build output excluded.</summary>

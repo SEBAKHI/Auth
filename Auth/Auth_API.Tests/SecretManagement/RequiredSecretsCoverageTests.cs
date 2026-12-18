@@ -239,6 +239,19 @@ public class RequiredSecretsCoverageTests : IDisposable
     }
 
     [Fact]
+    public void EveryRequiredSecret_OfBothProcesses_IsOwnedByTheSecretLayer()
+    {
+        // Review of #232 (A2): the system settings never read or write a key the secret layer owns. A required
+        // secret they could hold would be replaced by a settings row, which sits after the secrets file: for the
+        // forwarding key, a key the gateway does not hold, or one chosen by whoever can write that table.
+        foreach (var secret in RequiredSecretsRegistry.All.Concat(RequiredSecretsRegistry.Gateway))
+        {
+            Auth.Application.SystemSettings.SecretOwnedKeys.IsSecretOwned(secret.ConfigurationKey)
+                .Should().BeTrue($"{secret.ConfigurationKey} belongs to the secret layer");
+        }
+    }
+
+    [Fact]
     public void TheVendorIssuedSecrets_AreMapped_Rotatable_OwnedAndNeverRequired()
     {
         // S13 (C10, D-T5 A): Cloudflare Turnstile's secret is issued by Cloudflare. It is mapped

@@ -2814,6 +2814,9 @@ export const tr: TranslationResources = {
       tokenHeaderName: "Üst bilgi adı",
       tokenHeaderNameHint:
         "Ağ geçidi tarafında sabittir; burada yalnızca bilgi amaçlı gösterilir.",
+      forwardedForTrust: "İletilen istemci adresi",
+      forwardedForTrustHint:
+        "GatewayProof, iletilen istemci adresine (X-Forwarded-For) yalnızca ağ geçidi bunu iletme anahtarıyla kanıtladığında güvenir; diğer her istek kendi bağlantısının adresi üzerinden sayılır ve kaydedilir. Legacy, isteğin bildirdiği adrese de güvenir; bu adresi herhangi bir çağıran taklit edebilir ve yalnızca sonraki bir sürüm kaldırana kadar bir geri dönüş yoludur. API'nin ayar dosyasında belirlenir; değişiklik yeniden başlatma gerektirir. Önerilen: GatewayProof.",
       expectedToken: "Ağ geçidi jetonu",
     },
     cors: {

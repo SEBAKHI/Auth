@@ -22,6 +22,7 @@ using Auth_API.Common;
 using Auth_API.Common.Errors;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -457,7 +458,7 @@ public sealed class BrowserRequestBarrierEndpointTests
     {
         var wide = new RateLimitWideLayer();
         RateLimitSubject Caller(HttpContext httpContext) =>
-            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)));
+            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address));
 
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.AddPolicy("login", httpContext =>
@@ -471,7 +472,7 @@ public sealed class BrowserRequestBarrierEndpointTests
         options.AddPolicy("token", httpContext =>
             TokenRequestClass.Of(httpContext).Partition(
                 0,
-                RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+                RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address),
                 wide,
                 "token",
                 perAddress: () => new FixedWindowBudget(tokenPermits, 60),
@@ -489,7 +490,7 @@ public sealed class BrowserRequestBarrierEndpointTests
         FirstPartyHost host, HttpMethod method, string pathAndQuery, Headers? headers, HttpContent? content = null)
     {
         var request = new HttpRequestMessage(method, pathAndQuery) { Content = content };
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", Office);
+        request.ForwardedFor(Office);
         if (headers is not null)
         {
             Add(BrowserRequestRule.ModeHeader, headers.Mode);

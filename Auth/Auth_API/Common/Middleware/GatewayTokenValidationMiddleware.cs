@@ -4,6 +4,7 @@ using Auth.Application.Configuration;
 using Auth.Domain.Errors;
 using Auth_API.Common.Errors;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace Auth_API.Common.Middleware;
 
@@ -55,17 +56,7 @@ public class GatewayTokenValidationMiddleware
             return;
         }
 
-        var token = tokenHeader.ToString();
-
-        // Use constant-time comparison to prevent timing attacks
-        var expectedToken = gatewaySettings.ExpectedToken ?? string.Empty;
-        var expectedBytes = Encoding.UTF8.GetBytes(expectedToken);
-        var actualBytes = Encoding.UTF8.GetBytes(token ?? string.Empty);
-
-        var isValidToken = expectedBytes.Length == actualBytes.Length &&
-                          CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
-
-        if (string.IsNullOrEmpty(token) || !isValidToken)
+        if (!IsExpectedToken(tokenHeader, gatewaySettings.ExpectedToken))
         {
             _logger.LogWarning(
                 "Request rejected: Invalid gateway token. Path: {Path}, IP: {IP}",
@@ -77,6 +68,25 @@ public class GatewayTokenValidationMiddleware
         }
 
         await _next(context);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="presented"/> is one value equal to <paramref name="expected"/> (OI-332). The
+    /// two are compared as SHA-256 digests in constant time, so the comparison takes as long whatever the
+    /// lengths, and two empty values never match. The token admits a direct caller; it proves no client
+    /// address (see <see cref="ClientAddressResolver"/>). The one comparison of the gateway token: the
+    /// gateway's settings pull uses it too.
+    /// </summary>
+    internal static bool IsExpectedToken(StringValues presented, string? expected)
+    {
+        if (presented.Count != 1 || string.IsNullOrEmpty(presented[0]) || string.IsNullOrEmpty(expected))
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(
+            SHA256.HashData(Encoding.UTF8.GetBytes(presented[0]!)),
+            SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
     }
 
     private static bool IsExemptPath(string path, string[] exemptPaths)

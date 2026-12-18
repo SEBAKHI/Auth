@@ -17,6 +17,7 @@ using Auth_API.Tests.Authentication.FirstParty;
 using Auth_API.Tests.Authentication.OidcUserInfo;
 using Auth_API.Tests.Gateway;
 using Auth_API.Tests.Helpers;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http;
@@ -455,7 +456,7 @@ public sealed class RateLimitIdentityCountingTests : IAsyncLifetime, IDisposable
         options.AddPolicy("token", httpContext =>
             TokenRequestClass.Of(httpContext).Partition(
                 0,
-                RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+                RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address),
                 wide,
                 "token",
                 perAddress: () => new FixedWindowBudget(tokenPermits, 60),
@@ -463,7 +464,7 @@ public sealed class RateLimitIdentityCountingTests : IAsyncLifetime, IDisposable
         options.AddPolicy("login", httpContext =>
             SignInAdmission.Of(httpContext) is { } signIn
                 ? signIn.Partition(0)
-                : RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)))
+                : RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address))
                     .FixedWindow("v0:", wide, "login", () => new FixedWindowBudget(20, 60).Options()));
         options.OnRejected = RateLimitRefusal.OnRejected;
     }
@@ -494,7 +495,7 @@ public sealed class RateLimitIdentityCountingTests : IAsyncLifetime, IDisposable
             request.Headers.TryAddWithoutValidation("Origin", origin);
         }
 
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         request.Headers.TryAddWithoutValidation("Cookie", identity is null ? "auth_idp=a-session" : $"auth_idp=a-session; {RateLimitIdentity.CookieName}={identity}");
         foreach (var (name, value) in headers ?? [])
         {

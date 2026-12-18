@@ -16,6 +16,16 @@ public enum ClientAddressProvenance
     /// </summary>
     Socket = 0,
 
-    /// <summary>The address the gateway stated for the request (the first <c>X-Forwarded-For</c> entry).</summary>
+    /// <summary>
+    /// The address the gateway stated for the request: the one <c>X-Forwarded-For</c> value its proof,
+    /// under the forwarding key, verifies (OI-332).
+    /// </summary>
     Gateway = 1,
+
+    /// <summary>
+    /// The first <c>X-Forwarded-For</c> entry of a request without a valid gateway proof, believed only
+    /// under <c>Gateway:ForwardedForTrust = Legacy</c> (OI-332): any caller can state it, so it is never
+    /// compared. Removed with Legacy by SUNSET(S15).
+    /// </summary>
+    Unverified = 2,
 }

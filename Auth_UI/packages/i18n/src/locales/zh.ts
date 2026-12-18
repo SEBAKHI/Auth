@@ -2672,6 +2672,9 @@ export const zh: TranslationResources = {
         "无需网关请求头即可访问的路径——健康探测和公开的发现文档。条目必须以 '/' 开头；结尾的 '/' 匹配整个前缀。",
       tokenHeaderName: "请求头名称",
       tokenHeaderNameHint: "在网关侧固定；此处仅供参考。",
+      forwardedForTrust: "转发的客户端地址",
+      forwardedForTrustHint:
+        "GatewayProof 仅在网关用其转发密钥证明时才采信转发的客户端地址（X-Forwarded-For）；其他任何请求都按其自身连接的地址计数和记录。Legacy 还会采信请求自行声明的地址，任何调用方都可以伪造该地址，它仅用作回退，直到后续版本将其移除。在 API 的配置文件中设置；更改需要重启。推荐：GatewayProof。",
       expectedToken: "网关令牌",
     },
     cors: {

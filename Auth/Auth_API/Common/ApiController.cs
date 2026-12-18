@@ -76,7 +76,7 @@ public abstract class ApiController : ControllerBase
 
     protected string? GetClientIpAddress()
     {
-        return ClientIpResolver.Resolve(HttpContext);
+        return HttpContext.ResolveClientAddress().Address;
     }
 
     protected string? GetUserAgent()

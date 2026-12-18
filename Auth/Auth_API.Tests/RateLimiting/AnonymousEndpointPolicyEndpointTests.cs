@@ -14,6 +14,7 @@ using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
@@ -218,7 +219,7 @@ public sealed class AnonymousEndpointPolicyEndpointTests
     {
         var wide = new RateLimitWideLayer();
         RateLimitSubject Caller(HttpContext httpContext) =>
-            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)));
+            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address));
 
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.AddPolicy("authorize", httpContext =>
@@ -227,7 +228,7 @@ public sealed class AnonymousEndpointPolicyEndpointTests
         options.AddPolicy("token", httpContext =>
             TokenRequestClass.Of(httpContext).Partition(
                 0,
-                RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)),
+                RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address),
                 wide,
                 "token",
                 perAddress: () => new FixedWindowBudget(TokenPermits, 60),
@@ -278,7 +279,7 @@ public sealed class AnonymousEndpointPolicyEndpointTests
         }
 
         request.Headers.TryAddWithoutValidation("Origin", origin);
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         return host.Client.SendAsync(request);
     }
 
@@ -289,7 +290,7 @@ public sealed class AnonymousEndpointPolicyEndpointTests
         {
             Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["grant_type"] = "unknown_grant" })
         };
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         return host.Client.SendAsync(request);
     }
 

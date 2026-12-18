@@ -2833,6 +2833,9 @@ export const en = {
       tokenHeaderName: "Header name",
       tokenHeaderNameHint:
         "Fixed on the gateway side; shown here for reference.",
+      forwardedForTrust: "Forwarded client address",
+      forwardedForTrustHint:
+        "GatewayProof believes a forwarded client address (X-Forwarded-For) only when the gateway proves it with its forwarding key; any other request is counted and recorded on the address of its own connection. Legacy also believes the address a request states, which any caller can forge, and exists only as a rollback until a later release removes it. Set in the API's settings file; a change needs a restart. Recommended: GatewayProof.",
       expectedToken: "Gateway token",
     },
     cors: {

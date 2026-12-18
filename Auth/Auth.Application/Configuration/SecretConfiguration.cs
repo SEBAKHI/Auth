@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Auth.Application.Configuration;
 
 /// <summary>
@@ -92,6 +95,14 @@ public class SecretConfiguration
     public string? GatewayToken { get; set; }
 
     /// <summary>
+    /// The API Gateway's forwarding key (OI-332): it proves the client address the gateway forwards.
+    /// Held by the Auth API and the gateway alone, never by an application, unlike the gateway token.
+    /// Generated with the other keys of a new file, and written into an existing file by the API's first
+    /// start that finds it missing. Mapped to configuration as <c>Gateway:ForwardingKey</c>.
+    /// </summary>
+    public string? GatewayForwardingKey { get; set; }
+
+    /// <summary>
     /// Argon2id password pepper(s) (base64), keyed by key id. The pepper is a server-side secret
     /// mixed into every password hash via <c>Argon2id.KnownSecret</c>. Multiple ids are retained so
     /// that hashes produced with an older pepper still verify until they are transparently rehashed
@@ -175,6 +186,15 @@ public class SecretConfiguration
     /// Custom key-value pairs for future extensibility.
     /// </summary>
     public Dictionary<string, string> Custom { get; set; } = new();
+
+    /// <summary>
+    /// The members of the file this build does not know, read and written back as they are (review of #232):
+    /// without them a save by an older build, after a rollback, would drop a secret a later build added, and the
+    /// later build would generate a new one at its next start. Builds before OI-332 lack this and drop the
+    /// forwarding key so.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? UnknownMembers { get; set; }
 
     /// <summary>
     /// Checks if all required cryptographic keys are configured.

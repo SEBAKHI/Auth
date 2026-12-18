@@ -239,11 +239,14 @@ public class CredentialHasherSourceGuardTests
     [Fact]
     public void AnHmac_IsComputedOnlyByTheCredentialHasher_AndTheIdentifierHasher()
     {
-        // The identifier hasher keeps its own permanent key, outside the keyring (KR5).
+        // The identifier hasher keeps its own permanent key, outside the keyring (KR5). The gateway's
+        // proof of the address it forwards (OI-332) is a MAC of a header under the forwarding key, which
+        // rotates by restarting both processes; it fingerprints nothing that is stored.
         string[] allowed =
         [
             Infra + "Security/KeyringCredentialHasher.cs",
             Infra + "Security/IdentifierHasher.cs",
+            "Auth.Shared/Http/ForwardedForProof.cs",
         ];
 
         var offenders = ProductionFiles()

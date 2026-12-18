@@ -1,3 +1,4 @@
+using Auth.Shared.Configuration;
 using Microsoft.Extensions.Configuration;
 
 namespace Auth_API.Common;
@@ -28,7 +29,10 @@ public static class ProductionSecretGuard
         // Whoever holds it can exchange codes for this deployment's Google client.
         "ExternalAuth:Google:ClientSecret",
         // S13: whoever holds it can ask Cloudflare to judge tokens as this deployment.
-        "BotDefense:TurnstileSecret"
+        "BotDefense:TurnstileSecret",
+        // OI-334: the gateway token under both its names, and the forwarding key (OI-332). The
+        // gateway refuses the same three (GatewaySecretGuard).
+        .. GatewaySecretGuard.PlaintextRefusedKeys
     ];
 
     /// <summary>
@@ -65,8 +69,9 @@ public static class ProductionSecretGuard
 
         throw new InvalidOperationException(
             $"Refusing to start: plaintext secret(s) [{string.Join(", ", found)}] were found in the " +
-            "Production configuration. The JWT signing key, the refresh-token HMAC key and the keyrings must never be " +
-            "stored in plaintext in appsettings. Use SecretManagement:StorageMode = Certificate (or Dpapi) " +
+            "Production configuration. The JWT signing key, the refresh-token HMAC key, the keyrings, the gateway token " +
+            "and the gateway's forwarding key must never be stored in plaintext in appsettings or the environment. Use " +
+            "SecretManagement:StorageMode = Certificate (or Dpapi) " +
             "so they live encrypted in the secrets file, and REMOVE these plaintext values (and Jwt:PublicKeyPem) " +
             "from appsettings.Production.json; Jwt:PrivateKeyPath points at a plaintext key file, so remove it too. " +
             "If they were ever committed or exposed, rotate the keys.");

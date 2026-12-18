@@ -26,7 +26,7 @@ public static class ApiBrowserRequestBarrier
                 HttpMethods.IsGet(context.Request.Method)
                 && context.GetEndpoint()?.Metadata.GetMetadata<NavigableFromOtherSitesAttribute>() is not null,
             // The network, as the limiter's refusal line names it.
-            ClientNetwork = context => RateLimitAddress.Parse(ClientIpResolver.Resolve(context)).Network,
+            ClientNetwork = context => RateLimitAddress.Parse(context.ResolveClientAddress().Address).Network,
             Refuse = context => ProblemMapping.Reject(context, BrowserRequestErrors.ContextNotAllowed),
         });
 }

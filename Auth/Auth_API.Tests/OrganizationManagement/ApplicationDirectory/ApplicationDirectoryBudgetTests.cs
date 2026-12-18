@@ -13,6 +13,7 @@ using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.OrganizationManagement.Controllers;
 using Auth_API.Tests.Authentication.OidcUserInfo;
 using Auth_API.Tests.Helpers;
+using Auth_API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -53,6 +54,7 @@ public sealed class ApplicationDirectoryBudgetTests : IAsyncLifetime
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
+                    services.AddTestClientAddressResolver();
                     services.AddRouting();
                     services.AddLogging();
                     services.AddAuthSystemBearerSchemes(_tokens.Settings, _tokens.SigningKeys);
@@ -79,7 +81,7 @@ public sealed class ApplicationDirectoryBudgetTests : IAsyncLifetime
                 })
                 .Configure(app =>
                 {
-                    // ClientIpResolver reads X-Forwarded-For, as behind the gateway.
+                    // The API reads X-Forwarded-For with the gateway proof, as behind the gateway.
                     app.UseRouting();
                     app.UseAuthentication();
                     app.UseMiddleware<ApplicationReadClassificationMiddleware>();
@@ -105,7 +107,7 @@ public sealed class ApplicationDirectoryBudgetTests : IAsyncLifetime
     private async Task<HttpStatusCode> CallAsync(string? token, string address = Server)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Path);
-        request.Headers.Add("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         if (token is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

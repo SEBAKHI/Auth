@@ -52,8 +52,8 @@ public class ExternalNonceGuard
 
     /// <summary>
     /// The longest client address a rejection line carries: an IPv6 address with a zone fits.
-    /// Where the API is reached without the gateway, the address is the first forwarded entry
-    /// as the caller sent it.
+    /// The API resolves every address to its canonical form (OI-332), which is at most 45
+    /// characters.
     /// </summary>
     public const int MaxLoggedAddressLength = 64;
 
@@ -114,7 +114,7 @@ public class ExternalNonceGuard
     }
 
     /// <summary>
-    /// The caller chooses its user agent (and, without the gateway, its forwarded address),
+    /// The caller chooses its user agent (the address is canonical since OI-332),
     /// so a line break in it would write a second, forged log line, and a bidirectional
     /// override would show the rest of the line reversed in a viewer that honours it. Control
     /// characters, the two Unicode line separators, format characters and lone surrogate halves

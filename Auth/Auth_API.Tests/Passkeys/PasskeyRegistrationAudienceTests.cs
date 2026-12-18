@@ -19,6 +19,7 @@ using Auth_API.Common.Passkeys;
 using Auth_API.Modules.Authentication.Controllers;
 using Auth_API.Tests.Authentication.OidcUserInfo;
 using Auth_API.Tests.Helpers;
+using Auth_API.Tests.Infrastructure;
 using Auth_Localization.Extensions;
 using ErrorOr;
 using MediatR;
@@ -96,6 +97,7 @@ public sealed class PasskeyRegistrationAudienceTests : IAsyncLifetime
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
+                    services.AddTestClientAddressResolver();
                     services.AddRouting();
                     services.AddAuthLocalization();
                     services.AddLogging();

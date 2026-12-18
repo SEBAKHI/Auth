@@ -102,9 +102,10 @@ public sealed class TokenClientClassificationMiddleware
         // that key verified from this /64 within an access token's life (D4 (b)). The
         // authenticator is resolved here alone, for a request it verifies next in this scope:
         // no other request builds it.
-        var network = RateLimitAddress.Parse(ClientIpResolver.Resolve(context));
+        var address = context.ResolveClientAddress().Address;
+        var network = RateLimitAddress.Parse(address);
         var claimedKeyId = context.RequestServices.GetRequiredService<IClientAuthenticator>().ClaimedKeyId(
-            new ClientAssertionRequest(assertionType, assertion, Field("client_id"), ClientIpResolver.Resolve(context)));
+            new ClientAssertionRequest(assertionType, assertion, Field("client_id"), address));
         using var reservation = _failures.TryReserve(network, claimedKeyId);
         if (reservation is null)
         {
@@ -120,7 +121,7 @@ public sealed class TokenClientClassificationMiddleware
         {
             var verified = await sender.Send(
                 new ClassifyTokenClientQuery(
-                    Field("grant_type"), assertionType, assertion, Field("client_id"), ClientIpResolver.Resolve(context), Field("audience")),
+                    Field("grant_type"), assertionType, assertion, Field("client_id"), address, Field("audience")),
                 context.RequestAborted);
             if (verified.IsError)
             {

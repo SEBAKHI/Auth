@@ -86,18 +86,22 @@ public static class PlainTextSecretInitializer
         var existingHmac = configuration["Jwt:RefreshTokenHmacKeyPlain"];
         var existingGateway = configuration["Gateway:ExpectedToken"] ?? configuration["Gateway:Token"];
         var existingIdentifierHmac = configuration["AccountDeletion:IdentifierHmacKeyPlain"];
+        var existingForwardingKey = configuration["Gateway:ForwardingKey"];
 
         var needsPrivateKey = string.IsNullOrWhiteSpace(existingPrivateKey);
         var needsHmac = string.IsNullOrWhiteSpace(existingHmac);
         var needsGateway = string.IsNullOrWhiteSpace(existingGateway);
         var needsIdentifierHmac = string.IsNullOrWhiteSpace(existingIdentifierHmac);
+        var needsForwardingKey = string.IsNullOrWhiteSpace(existingForwardingKey);
 
         // Everything already present, or generation disabled: nothing to do.
-        if ((!needsPrivateKey && !needsHmac && !needsGateway && !needsIdentifierHmac) || !autoGenerate)
+        if ((!needsPrivateKey && !needsHmac && !needsGateway && !needsIdentifierHmac && !needsForwardingKey) || !autoGenerate)
         {
             return new PlainTextSecretResult { Generated = false };
         }
 
+        // The forwarding key (OI-332) is not listed: nothing stored derives from it, so a new one
+        // orphans nothing and the database has nothing to say about it.
         beforeGenerate?.Invoke(
             new (bool Needed, GeneratedSecret Secret)[]
                 {
@@ -143,6 +147,14 @@ public static class PlainTextSecretInitializer
             // PERMANENT once generated: reservations depend on stable hashes.
             configValues["AccountDeletion:IdentifierHmacKeyPlain"] = KeyMaterialGenerator.GenerateHmacKeyBase64();
             generatedKeys.Add("AccountDeletion:IdentifierHmacKeyPlain");
+        }
+
+        if (needsForwardingKey)
+        {
+            // The API Gateway's forwarding key (OI-332). In PlainText mode the gateway reads its own
+            // appsettings: give it the same Gateway:ForwardingKey, or it proves no client address.
+            configValues["Gateway:ForwardingKey"] = KeyMaterialGenerator.GenerateForwardingKey();
+            generatedKeys.Add("Gateway:ForwardingKey");
         }
 
         var persistError = PersistToFile(contentRootPath, targetFile, configValues);

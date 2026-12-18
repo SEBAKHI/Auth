@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ApplicationModel = Auth.Application.Configuration.SecretConfiguration;
 using SharedModel = Auth.Shared.Configuration.SecretConfiguration;
 
@@ -7,9 +9,10 @@ namespace Auth_API.Tests.SecretManagement;
 /// <summary>
 /// S11 TS7 (KR1, P4-R1): two classes deserialize the one secrets file — the API's
 /// service reads and writes it with the Application model, the configuration
-/// provider reads it with the Shared one. Neither keeps unknown members, so a field
-/// that exists in one model only is erased by the first save through the other.
-/// They must be the same shape, nested types included.
+/// provider reads it with the Shared one. Both now keep the members they do not know
+/// (review of #232), so a save no longer erases a field the other model has; but the
+/// provider maps only what its model declares, so a field missing there never reaches
+/// configuration. They must be the same shape, nested types included.
 /// </summary>
 public class SecretConfigurationModelParityTests
 {
@@ -39,6 +42,22 @@ public class SecretConfigurationModelParityTests
     {
         typeof(ApplicationModel).GetProperty(member).Should().NotBeNull();
         typeof(SharedModel).GetProperty(member).Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(typeof(ApplicationModel))]
+    [InlineData(typeof(SharedModel))]
+    public void BothModels_KeepTheMembersTheyDoNotKnow(Type model)
+    {
+        // Review of #232 (R2-5, R2-15): each model has one extension-data member, so a member a later build adds
+        // survives a read and a write. The shape test above sees the member but not its attribute; this sees both.
+        model.GetProperties()
+            .Where(property => property.GetCustomAttribute<JsonExtensionDataAttribute>() is not null)
+            .Should().ContainSingle($"{model.FullName} keeps the members it does not know")
+            .Which.Name.Should().Be("UnknownMembers");
+
+        var read = JsonSerializer.Deserialize("""{ "aSecretALaterBuildAdds": "kept as it was" }""", model)!;
+        JsonSerializer.Serialize(read, model).Should().Contain("\"aSecretALaterBuildAdds\":\"kept as it was\"");
     }
 
     [Fact]

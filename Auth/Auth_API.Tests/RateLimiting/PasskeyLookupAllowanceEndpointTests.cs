@@ -18,6 +18,7 @@ using Auth_API.Common;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
 using Auth_API.Tests.Helpers;
+using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -238,7 +239,7 @@ public sealed class PasskeyLookupAllowanceEndpointTests
     {
         var wide = new RateLimitWideLayer();
         RateLimitSubject Caller(HttpContext httpContext) =>
-            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(ClientIpResolver.Resolve(httpContext)));
+            RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address));
 
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.AddPolicy("login", httpContext =>
@@ -339,7 +340,7 @@ public sealed class PasskeyLookupAllowanceEndpointTests
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
         request.Headers.TryAddWithoutValidation("Origin", FirstPartyHost.ConsoleApp);
-        request.Headers.TryAddWithoutValidation("X-Forwarded-For", address);
+        request.ForwardedFor(address);
         return host.Client.SendAsync(request, cancellation);
     }
 

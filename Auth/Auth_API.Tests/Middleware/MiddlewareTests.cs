@@ -225,6 +225,65 @@ public class GatewayTokenValidationMiddlewareTests
 
         nextCalled.Should().BeTrue();
     }
+
+    /// <summary>OI-332 T8: one value, or no match, even when one of two is the token.</summary>
+    [Fact]
+    public async Task InvokeAsync_TheTokenTwice_Returns403()
+    {
+        var nextCalled = false;
+        var middleware = CreateMiddleware(_ => { nextCalled = true; return Task.CompletedTask; });
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        context.Request.Path = "/api/users";
+        context.Request.Headers["X-Gateway-Token"] = new[] { "secret-token", "secret-token" };
+
+        await middleware.InvokeAsync(context, CreateSettings(expectedToken: "secret-token"));
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(403);
+        context.Items[ProblemItems.Code].Should().Be(AuthErrors.InvalidGatewayToken.Code);
+    }
+
+    /// <summary>OI-332 T8: compared as digests, two empty values would be equal; they never match.</summary>
+    [Fact]
+    public async Task InvokeAsync_NoExpectedToken_RefusesAnEmptyOne_Returns403()
+    {
+        var nextCalled = false;
+        var middleware = CreateMiddleware(_ => { nextCalled = true; return Task.CompletedTask; });
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        context.Request.Path = "/api/users";
+        context.Request.Headers["X-Gateway-Token"] = "";
+
+        await middleware.InvokeAsync(context, CreateSettings(expectedToken: ""));
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(403);
+    }
+
+    /// <summary>
+    /// OI-332 T8: the token is compared as two SHA-256 digests in constant time, so the time taken tells
+    /// nothing of its length. Read from the source, because a comparison that checks the length first
+    /// gives the same answers. Deliberate break: compare the lengths first (B10); red.
+    /// </summary>
+    [Fact]
+    public void TheTokenComparison_IsOnDigests_WithNoLengthCheck()
+    {
+        var source = File.ReadAllText(Path.Combine(
+            Auth_API.Tests.Infrastructure.ApiSourceScan.SolutionDirectory(),
+            "Auth_API", "Common", "Middleware", "GatewayTokenValidationMiddleware.cs"));
+
+        source.Should().Contain("CryptographicOperations.FixedTimeEquals(\n            SHA256.HashData(Encoding.UTF8.GetBytes(presented[0]!)),\n            SHA256.HashData(Encoding.UTF8.GetBytes(expected)));"
+            .Replace("\n", source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"));
+        source.Should().NotContain(".Length ==").And.NotContain(".Length !=");
+
+        // The gateway's settings pull checks the same token, through the same comparison.
+        var settingsPull = File.ReadAllText(Path.Combine(
+            Auth_API.Tests.Infrastructure.ApiSourceScan.SolutionDirectory(),
+            "Auth_API", "Modules", "Internal", "Controllers", "GatewayRuntimeSettingsController.cs"));
+        settingsPull.Should().Contain("return GatewayTokenValidationMiddleware.IsExpectedToken(presented, expected);")
+            .And.NotContain("FixedTimeEquals").And.NotContain(".Length ==");
+    }
 }
 
 #endregion
