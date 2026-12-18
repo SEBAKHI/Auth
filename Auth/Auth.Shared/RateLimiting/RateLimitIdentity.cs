@@ -28,8 +28,8 @@ public sealed class ReadsRateLimitIdentityAttribute : Attribute;
 /// The five are anonymous, so they count on the network (invariant I1, <see cref="RateLimitSubject"/>);
 /// counting a verified holder on themselves there is the exception the owner accepted, whose cost is Q1's:
 /// the owner of many accounts sends more from one address. Nothing on them can be guessed: each takes a
-/// 256-bit sign-on cookie or refresh token. <c>authorize</c> and <c>authorize/resume</c> are not among them
-/// (PR E, row 473).
+/// 256-bit sign-on cookie or refresh token. <c>authorize</c> and <c>authorize/resume</c> are not among them:
+/// the API counts the pending requests they store and the codes they issue in their handler (PR E, R1).
 /// </para>
 /// </remarks>
 public static class RateLimitIdentity

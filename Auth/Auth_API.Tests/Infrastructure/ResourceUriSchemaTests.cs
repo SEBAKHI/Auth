@@ -25,12 +25,13 @@ public class ResourceUriSchemaTests
 
     /// <summary>
     /// Columns a LATER batch appended after this one, in their order: the default role for new
-    /// members (DefaultMemberRoleSchemaTests). Only these may follow it.
+    /// members (DefaultMemberRoleSchemaTests), and R1's source and completion (OI-326 PR E,
+    /// AuthorizationRequestSourceSchemaTests). Only these may follow it.
     /// </summary>
     private static readonly Dictionary<string, string[]> LaterBatchColumns = new()
     {
         ["Applications"] = ["DefaultMemberRoleId"],
-        ["AuthorizationRequests"] = [],
+        ["AuthorizationRequests"] = ["SourceKey", "SourceWideKey", "CompletedByUserId"],
     };
 
     // ResourceUri is compared byte for byte (BIN2), as sign-in matches it (ordinal): under the

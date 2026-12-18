@@ -154,8 +154,8 @@ public class LoginAttemptPersistenceSqlTests
             contract.Should().NotContain(name);
         }
 
-        // The live per-address count (X12) stays.
-        contract.Should().Contain("CountFailedAttemptsForUserFromIpAsync");
+        // The live per-source ceiling (X12; per network and per /48 since OI-326 PR E) stays.
+        contract.Should().Contain("HasReachedSourceFailureCeilingAsync");
     }
 
     /// <summary>
@@ -168,14 +168,10 @@ public class LoginAttemptPersistenceSqlTests
     [Fact]
     public void AnApplicationsSuccessRow_KeepsItsAddressFamiliar()
     {
-        var familiar = MethodBody(
-            ReadLoginAttemptRepository(),
-            "public async Task<bool> HasSucceededFromAsync",
-            "public async Task<int> CleanupOldAttemptsAsync");
-        var addressLeg = Section(familiar, "SELECT 1 FROM [dbo].[LoginAttempts]", "OR EXISTS");
+        var addressLeg = Section(LoginAttemptRepository.FamiliarSourceSql, "SELECT 1 FROM [dbo].[LoginAttempts]", "OR EXISTS");
 
         addressLeg.Should().Contain("[IsSuccessful] = 1");
-        addressLeg.Should().Contain("[IpAddress] = @IpAddress");
+        addressLeg.Should().Contain("[SourceKey] = @SourceKey", "the network the address is in (OI-326 PR E)");
         addressLeg.Should().NotContain("ApplicationId", "an exchange row records the browser, not the application server");
     }
 
@@ -187,7 +183,7 @@ public class LoginAttemptPersistenceSqlTests
         var history = MethodBody(
             ReadLoginAttemptRepository(),
             "public async Task<IReadOnlyList<SignInHistoryEntry>> GetSignInHistoryAsync",
-            "public async Task<int> CountFailedAttemptsForUserFromIpAsync");
+            "internal const string SourceFailureCountsSql");
 
         history.Should().Contain("LEFT JOIN [dbo].[TwoFactorChallenges]");
         history.Should().Contain("ISNULL(ch.[AttemptCount], 0)");
@@ -246,14 +242,15 @@ public class LoginAttemptPersistenceSqlTests
         // too. Counting them would let each refused retry re-arm the window, and a
         // shared address could then be kept refused for ever by one request per
         // window.
-        var count = MethodBody(
+        var count = LoginAttemptRepository.SourceFailureCountsSql;
+        var bound = MethodBody(
             ReadLoginAttemptRepository(),
-            "public async Task<int> CountFailedAttemptsForUserFromIpAsync",
-            "public async Task<bool> HasSucceededFromAsync");
+            "public async Task<bool> HasReachedSourceFailureCeilingAsync",
+            "internal const string FamiliarSourceSql");
 
         count.Should().Contain("AND [IsSuccessful] = 0");
         count.Should().Contain("AND [FailureReason] = @WrongPassword");
-        count.Should().Contain("LoginFailureReasons.InvalidPassword");
+        bound.Should().Contain("LoginFailureReasons.InvalidPassword");
     }
 
     [Fact]
@@ -261,10 +258,7 @@ public class LoginAttemptPersistenceSqlTests
     {
         // Session rows are kept for history. A device the owner forgot or an
         // administrator revoked must not stay familiar for the life of the table.
-        var familiar = MethodBody(
-            ReadLoginAttemptRepository(),
-            "public async Task<bool> HasSucceededFromAsync",
-            "public async Task<int> CleanupOldAttemptsAsync");
+        var familiar = LoginAttemptRepository.FamiliarSourceSql;
 
         familiar.Should().Contain("AND [IsSuccessful] = 1");
         familiar.Should().Contain("AND [EndedAt] IS NULL");

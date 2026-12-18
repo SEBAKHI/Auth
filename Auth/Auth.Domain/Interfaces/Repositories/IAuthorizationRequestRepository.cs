@@ -9,15 +9,31 @@ namespace Auth.Domain.Interfaces.Repositories;
 public interface IAuthorizationRequestRepository
 {
     /// <summary>
-    /// Stores a new pending request, first removing a few expired ones.
+    /// Stores a new pending request where its source still has room (OI-326 PR E, R1), first removing a
+    /// few expired ones: one statement counts the live pending requests of the source's partition, and of
+    /// its /48 when it has one, and stores the request only under both ceilings.
     /// </summary>
     /// <remarks>
-    /// Every authorize without a session writes a row, so creation is bounded per
-    /// address by the gateway but not in total; removing more expired rows than it
-    /// adds keeps the table near the requests that can still resume, whatever the
-    /// daily sweep's per-run ceiling.
+    /// Every authorize without a session writes a row, so creation is bounded per network here and not
+    /// in total; removing more expired rows than it adds keeps the table near the requests that can still
+    /// resume, whatever the daily sweep's per-run ceiling. A completed request counts on its person
+    /// instead (<see cref="CompleteAsync"/>). Two requests that count at the same moment may both pass a
+    /// partition with one place left: a few rows over, which the gateway's general bucket bounds.
     /// </remarks>
-    Task CreateAsync(AuthorizationRequest request, CancellationToken cancellationToken);
+    /// <returns>Null when the request was stored; otherwise why not, and until when.</returns>
+    Task<PendingRequestRefusal?> TryCreateAsync(
+        AuthorizationRequest request, PendingRequestCeiling ceiling, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Counts a pending request on the person whose sign-in completed it, from then on, while that person
+    /// holds fewer than <paramref name="ceiling"/> live completed requests (OI-326 PR E, R1); otherwise it
+    /// stays on its source. A request completed once keeps its first person.
+    /// </summary>
+    /// <remarks>
+    /// Never refuses and never fails: the code is already issued, so a full person or a database failure
+    /// leaves the request counting on its source, the stricter of the two, and the sign-in goes on.
+    /// </remarks>
+    Task CompleteAsync(Guid id, Guid userId, int ceiling, DateTime nowUtc, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the request whose handle is stored under one of the candidates, or null when there is none
@@ -48,3 +64,21 @@ public interface IAuthorizationRequestRepository
     /// <returns>Rows deleted; a value below <paramref name="batchSize"/> means the table is drained.</returns>
     Task<int> CleanupExpiredAsync(DateTime olderThanUtc, int batchSize, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Where a new pending request counts (OI-326 PR E, R1), and how many live pending requests each of its two
+/// layers may hold.
+/// </summary>
+/// <param name="SourceKey">The source's partition: the network, after the class a request counted apart is in.</param>
+/// <param name="SourceWideKey">The same for the network's IPv6 /48; null for IPv4.</param>
+/// <param name="Ceiling">The live pending requests one partition may hold.</param>
+/// <param name="WideCeiling">The live pending requests one /48 partition may hold.</param>
+public sealed record PendingRequestCeiling(string SourceKey, string? SourceWideKey, int Ceiling, int WideCeiling);
+
+/// <summary>A pending request refused for its source's ceiling (OI-326 PR E, R1).</summary>
+/// <param name="RetryAtUtc">
+/// When the oldest request of the full partition expires and frees a place; the moment of the refusal when
+/// one was already free again by the time it was read.
+/// </param>
+/// <param name="OnWideLayer">Whether the /48 was full and the network was not.</param>
+public sealed record PendingRequestRefusal(DateTime RetryAtUtc, bool OnWideLayer);

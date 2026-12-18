@@ -115,27 +115,11 @@ public static class NetworkCountedEndpoints
 
     private static readonly Matcher[] Matchers = Entries.Select(entry => new Matcher(entry)).ToArray();
 
-    /// <summary>
-    /// The authorization endpoint and its resume, taken from the <see cref="Entries"/>: the gateway's auth
-    /// bucket keeps them on the network until PR E (OI-326 deviation row 473). A guard holds them equal to
-    /// the API's endpoints on its <c>authorize</c> policy, and to no other entry.
-    /// </summary>
-    public static IReadOnlyList<NetworkCountedEndpoint> AuthorizationRequests { get; } = Entries
-        .Where(entry => entry.Template.EndsWith("/Auth/authorize", StringComparison.OrdinalIgnoreCase)
-            || entry.Template.EndsWith("/Auth/authorize/resume", StringComparison.OrdinalIgnoreCase))
-        .ToArray();
-
-    private static readonly Matcher[] AuthorizationMatchers = AuthorizationRequests.Select(entry => new Matcher(entry)).ToArray();
-
     /// <summary>Whether <paramref name="request"/> reaches one of the <see cref="Entries"/>.</summary>
     public static bool Contains(HttpRequest request) => Contains(request.Method, request.Path.Value ?? string.Empty);
 
     /// <summary>Whether a request of <paramref name="method"/> to <paramref name="path"/> reaches one of the <see cref="Entries"/>.</summary>
     public static bool Contains(string method, string path) => Matchers.Any(matcher => matcher.Matches(method, path));
-
-    /// <summary>Whether <paramref name="request"/> reaches one of the <see cref="AuthorizationRequests"/>.</summary>
-    public static bool IsAuthorizationRequest(HttpRequest request) =>
-        AuthorizationMatchers.Any(matcher => matcher.Matches(request.Method, request.Path.Value ?? string.Empty));
 
     internal sealed class Matcher
     {

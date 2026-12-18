@@ -1,23 +1,23 @@
 namespace Auth_API.Common.RateLimiting;
 
 /// <summary>
-/// The window of the <c>authorize</c> policy (OI-326 B2): a storage ceiling per network on the
-/// OAuth authorization endpoint and its resume, each of which may write a pending request that
-/// lives as long as <c>IdentityProvider:AuthorizationRequestLifetimeMinutes</c> says.
+/// R1's number (OI-326 PR E): the ceiling on the pending requests the OAuth authorization endpoint
+/// stores, which live as long as <c>IdentityProvider:AuthorizationRequestLifetimeMinutes</c> says,
+/// and on the codes it issues to one person's live session (<see cref="AuthorizationCodeBudget"/>).
 /// </summary>
 /// <remarks>
 /// <para>
 /// No number of its own: one window as long as a pending request lives, and the sign-in
 /// allowance's permits for each of its windows in that lifetime. With the defaults, 20 a minute
-/// for an hour: 1,200 an hour per network, and its /48 at fifty times that (Q5). So one network
-/// starts no more pending requests in a window than it could have made sign-in attempts in that
-/// time. The window is fixed, so requests made near its end live on into the next one: at most
-/// twice the ceiling are pending at once (2,400 with the defaults). A saved change to either
-/// number moves the ceiling with it.
+/// for an hour: 1,200. A saved change to either number moves the ceiling with it.
 /// </para>
 /// <para>
-/// Counted on the network until R1 (PR E), which counts a completed request on the person who
-/// completed it.
+/// Counted in the database since PR E (<see cref="AuthorizationRequestLimits"/>): a network holds at
+/// most this many live pending requests, and its /48 fifty times that (Q5); a person holds at most
+/// this many live requests their sign-in completed, past which a completed request stays on its
+/// network; and a person's live session is issued at most this many codes in one window, in each
+/// instance of the API. Before PR E the <c>authorize</c> policy counted every request, the resume
+/// included, on its network in a fixed window of this length.
 /// </para>
 /// </remarks>
 public static class AuthorizationRequestCeiling

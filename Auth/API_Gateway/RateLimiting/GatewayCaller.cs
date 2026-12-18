@@ -37,19 +37,11 @@ public readonly record struct GatewayCaller(bool HoldsKeys, string? Person)
         Person is { } person ? RateLimitSubject.Person(person) : RateLimitSubject.Address(network);
 
     /// <summary>
-    /// Whether the api bucket leaves this request to the global bucket alone (Q4): it names no person,
-    /// and this process holds the keys that would have verified one.
+    /// Whether the api and auth buckets leave this request to the global bucket alone (Q4): it names no
+    /// person, and this process holds the keys that would have verified one. <c>authorize</c> and
+    /// <c>authorize/resume</c> too, since OI-326 PR E: the API counts what they write itself.
     /// </summary>
     public bool LeftToTheGlobalBucket => HoldsKeys && Person is null;
-
-    /// <summary>
-    /// Whether the auth bucket leaves this request to the global bucket alone: as
-    /// <see cref="LeftToTheGlobalBucket"/>, except <c>authorize</c> and <c>authorize/resume</c>
-    /// (<see cref="NetworkCountedEndpoints.AuthorizationRequests"/>), which stay on the network until PR E
-    /// (deviation row 473).
-    /// </summary>
-    public bool LeavesAuthToTheGlobalBucket(HttpRequest request) =>
-        LeftToTheGlobalBucket && !NetworkCountedEndpoints.IsAuthorizationRequest(request);
 
     internal void MarkOn(HttpContext context) => context.Items[ItemKey] = this;
 }

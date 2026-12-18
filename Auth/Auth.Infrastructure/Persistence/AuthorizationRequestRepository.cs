@@ -17,18 +17,51 @@ namespace Auth.Infrastructure.Persistence;
 /// </remarks>
 public class AuthorizationRequestRepository : IAuthorizationRequestRepository
 {
+    // R1 (OI-326 PR E): one statement counts the live pending requests of the source's partition, and of
+    // its /48 when it has one, and inserts only under both ceilings. A completed request (CompletedByUserId
+    // set) counts on its person instead. No lock is taken: two requests counting at the same moment may
+    // both pass a partition with one place left, a few rows over, which the gateway's general bucket bounds.
     internal const string InsertSql = @"
             INSERT INTO [dbo].[AuthorizationRequests] (
                 [Id], [HandleHash], [ApplicationId], [ClientId], [ResponseType],
                 [RedirectUri], [CodeChallenge], [CodeChallengeMethod], [State], [Prompt],
                 [MaxAge], [Scope], [CreateOrganization], [CreatedAt], [ExpiresAt],
-                [UiLocale], [UiTheme], [Resource]
-            ) VALUES (
+                [UiLocale], [UiTheme], [Resource], [SourceKey], [SourceWideKey]
+            )
+            SELECT
                 @Id, @HandleHash, @ApplicationId, @ClientId, @ResponseType,
                 @RedirectUri, @CodeChallenge, @CodeChallengeMethod, @State, @Prompt,
                 @MaxAge, @Scope, @CreateOrganization, @CreatedAt, @ExpiresAt,
-                @UiLocale, @UiTheme, @Resource
-            )";
+                @UiLocale, @UiTheme, @Resource, @SourceKey, @SourceWideKey
+            WHERE (SELECT COUNT(1) FROM [dbo].[AuthorizationRequests]
+                   WHERE [SourceKey] = @SourceKey AND [CompletedByUserId] IS NULL AND [ExpiresAt] > @CreatedAt) < @Ceiling
+              AND (@SourceWideKey IS NULL
+                   OR (SELECT COUNT(1) FROM [dbo].[AuthorizationRequests]
+                       WHERE [SourceWideKey] = @SourceWideKey AND [CompletedByUserId] IS NULL AND [ExpiresAt] > @CreatedAt) < @WideCeiling)";
+
+    // After a refusal only: when each full layer frees its first place, the expiry of its oldest live
+    // pending request. Read apart from the insert, so a place may have freed meanwhile: then no row.
+    internal const string FullLayersSql = @"
+            SELECT CAST(0 AS BIT) AS [WideLayer], MIN([ExpiresAt]) AS [OldestExpiresAt]
+            FROM [dbo].[AuthorizationRequests]
+            WHERE [SourceKey] = @SourceKey AND [CompletedByUserId] IS NULL AND [ExpiresAt] > @Now
+            HAVING COUNT(1) >= @Ceiling
+            UNION ALL
+            SELECT CAST(1 AS BIT), MIN([ExpiresAt])
+            FROM [dbo].[AuthorizationRequests]
+            WHERE [SourceWideKey] = @SourceWideKey AND [CompletedByUserId] IS NULL AND [ExpiresAt] > @Now
+            HAVING COUNT(1) >= @WideCeiling";
+
+    // R1's completion: the request counts on the person whose sign-in completed it while that person holds
+    // fewer than the ceiling of live completed requests; else it stays on its source. Once completed, it
+    // keeps its first person.
+    internal const string CompleteSql = @"
+            UPDATE [dbo].[AuthorizationRequests] SET
+                [CompletedByUserId] = @UserId
+            WHERE [Id] = @Id
+              AND [CompletedByUserId] IS NULL
+              AND (SELECT COUNT(1) FROM [dbo].[AuthorizationRequests]
+                   WHERE [CompletedByUserId] = @UserId AND [ExpiresAt] > @Now) < @Ceiling";
 
     /// <summary>
     /// Expired rows removed with every insert, so cleanup outpaces creation and
@@ -76,7 +109,8 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
     }
 
     /// <inheritdoc />
-    public async Task CreateAsync(AuthorizationRequest request, CancellationToken cancellationToken)
+    public async Task<PendingRequestRefusal?> TryCreateAsync(
+        AuthorizationRequest request, PendingRequestCeiling ceiling, CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
@@ -96,7 +130,7 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
                 "Purging expired pending authorize requests failed; the new request is stored anyway and the daily sweep removes them");
         }
 
-        await connection.ExecuteAsync(InsertSql, new
+        var stored = await connection.ExecuteAsync(InsertSql, new
         {
             request.Id,
             request.HandleHash,
@@ -115,8 +149,52 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
             request.ExpiresAt,
             UiLocale = request.Hints.Language,
             UiTheme = request.Hints.Theme,
-            request.Resource
+            request.Resource,
+            ceiling.SourceKey,
+            ceiling.SourceWideKey,
+            ceiling.Ceiling,
+            ceiling.WideCeiling
         });
+        if (stored > 0)
+        {
+            return null;
+        }
+
+        // The network's own layer refuses first, as the limiters' layers do; the /48 only when the network
+        // had room. Both full: a place is free in both once the later of the two first expiries has passed.
+        var full = (await connection.QueryAsync<FullLayer>(FullLayersSql, new
+        {
+            ceiling.SourceKey,
+            ceiling.SourceWideKey,
+            ceiling.Ceiling,
+            ceiling.WideCeiling,
+            Now = request.CreatedAt
+        })).ToList();
+
+        return new PendingRequestRefusal(
+            full.Count == 0
+                ? request.CreatedAt
+                : DateTime.SpecifyKind(full.Max(layer => layer.OldestExpiresAt), DateTimeKind.Utc),
+            OnWideLayer: full.Count > 0 && full.All(layer => layer.WideLayer));
+    }
+
+    /// <inheritdoc />
+    public async Task CompleteAsync(Guid id, Guid userId, int ceiling, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        // The code is already issued: a failure here leaves the request on its source, never the sign-in
+        // failed. Only the database's own failure is caught, never cancellation, as for the purge.
+        try
+        {
+            await connection.ExecuteAsync(CompleteSql, new { Id = id, UserId = userId, Ceiling = ceiling, Now = nowUtc });
+        }
+        catch (DbException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex,
+                "Counting pending authorize request {AuthorizationRequestId} on the person who completed it failed; it keeps counting on its source",
+                id);
+        }
     }
 
     /// <inheritdoc />
@@ -147,6 +225,13 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
 
         return await connection.ExecuteAsync(
             CleanupExpiredSql, new { OlderThan = olderThanUtc, BatchSize = batchSize });
+    }
+
+    /// <summary>One full layer of <see cref="FullLayersSql"/>: which, and when its first place frees.</summary>
+    private sealed record FullLayer
+    {
+        public bool WideLayer { get; init; }
+        public DateTime OldestExpiresAt { get; init; }
     }
 
     // Internal DTO for mapping from database

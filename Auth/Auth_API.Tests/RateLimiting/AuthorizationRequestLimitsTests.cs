@@ -1,0 +1,175 @@
+using Auth.Domain.Errors;
+using Auth.Domain.Interfaces.Repositories;
+using Auth.Shared.Http;
+using Auth_API.Common.RateLimiting;
+using Auth_API.Tests.Infrastructure;
+using Microsoft.AspNetCore.Http;
+
+namespace Auth_API.Tests.RateLimiting;
+
+/// <summary>
+/// OI-326 PR E at the API: where a pending request counts and against what (T-E5), the code budget of each
+/// person (T-E7), and the refusal each answers with, named as the rate limiter names its own.
+/// </summary>
+public sealed class AuthorizationRequestLimitsTests
+{
+    /// <summary>R1's number with the defaults: twenty a minute over an hour.</summary>
+    private static readonly FixedWindowBudget Defaults = AuthorizationRequestCeiling.For(new FixedWindowBudget(20, 60), TimeSpan.FromHours(1));
+
+    private static readonly DateTimeOffset WindowStart = new(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+
+    #region T-E5: where a pending request counts
+
+    [Theory]
+    [InlineData("203.0.113.7", "ip:203.0.113.7", null)]
+    [InlineData("::ffff:203.0.113.7", "ip:203.0.113.7", null)]
+    [InlineData("2001:db8:1:2::9", "ip:2001:db8:1:2::/64", "ip48:2001:db8:1::/48")]
+    public void APendingRequest_CountsOnItsNetwork_AsThePolicyKeyedIt_AndItsSlash48AtFiftyTimes(string address, string key, string? wideKey)
+    {
+        Defaults.Should().Be(new FixedWindowBudget(1_200, 3_600), "1,200 an hour with the defaults: no number of its own");
+
+        Limits(Request(address), out _).PendingCeiling()
+            .Should().Be(new PendingRequestCeiling(key, wideKey, 1_200, 60_000));
+    }
+
+    /// <summary>A class the barrier counts apart goes first in both keys: a partition of its own, at the same numbers.</summary>
+    [Fact]
+    public void WhatTheBarrierCountsApart_IsAPartitionOfItsOwn()
+    {
+        var context = Request("2001:db8:1:2::9");
+        BrowserRequestBarrier.CountVisitorAccountBarApart(context);
+
+        Limits(context, out _).PendingCeiling().Should().Be(new PendingRequestCeiling(
+            "visitor-account-bar:ip:2001:db8:1:2::/64", "visitor-account-bar:ip48:2001:db8:1::/48", 1_200, 60_000));
+    }
+
+    [Theory]
+    [InlineData(false, false, "authorize")]
+    [InlineData(true, false, "authorize/48")]
+    [InlineData(false, true, "authorize:visitor-account-bar")]
+    [InlineData(true, true, "authorize:visitor-account-bar/48")]
+    public void APendingRefusal_IsNamedAsTheLimitersWas_AndWaitsUntilTheOldestExpires(bool onWideLayer, bool apart, string limiter)
+    {
+        var context = Request("2001:db8:1:2::9");
+        if (apart)
+        {
+            BrowserRequestBarrier.CountVisitorAccountBarApart(context);
+        }
+
+        var limits = Limits(context, out _);
+        var now = WindowStart.UtcDateTime;
+
+        var error = limits.RefusePending(new PendingRequestRefusal(now.AddSeconds(95), onWideLayer), now);
+
+        error.Should().Be(UserErrors.AccountLockedUntil(null), "a placeholder the result filter replaces with the limiter's 429");
+        limits.Refusal.Should().Be(new SignInRefusal(limiter, TimeSpan.FromSeconds(95)));
+    }
+
+    [Fact]
+    public void APendingRefusal_WhoseFirstPlaceHasFreedAlready_WaitsNothing()
+    {
+        var limits = Limits(Request("203.0.113.7"), out _);
+        var now = WindowStart.UtcDateTime;
+
+        limits.RefusePending(new PendingRequestRefusal(now.AddSeconds(-1), false), now);
+
+        limits.Refusal!.RetryAfter.Should().Be(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public void TheLimits_AreReadInsideTheRequestTheyBound_Only()
+    {
+        var limits = new AuthorizationRequestLimits(new HttpContextAccessor(), Budget(new SettableClock(), () => Defaults), () => Defaults);
+
+        limits.Invoking(l => l.PendingCeiling()).Should().Throw<InvalidOperationException>();
+    }
+
+    #endregion
+
+    #region T-E7: the code budget of each person
+
+    [Fact]
+    public void TenApplicationsOpened_AreNeverRefused()
+    {
+        var limits = Limits(Request("203.0.113.7"), out _);
+        var person = Guid.NewGuid();
+
+        for (var application = 0; application < 10; application++)
+        {
+            limits.TakeCode(person).IsError.Should().BeFalse("application {0}: a person is far from 1,200 an hour", application + 1);
+        }
+
+        limits.Refusal.Should().BeNull();
+    }
+
+    /// <summary>
+    /// R1's number of codes in a window, then the limiter's refusal with a wait until the window ends; another
+    /// person has a budget of their own, and the next window is whole again. Deliberate break: issue a code
+    /// without taking one (the handler's test is red).
+    /// </summary>
+    [Fact]
+    public void PastItsNumber_ACodeIsRefusedUntilTheWindowEnds_AnotherPersonHasTheirOwn_AndTheNextWindowIsWhole()
+    {
+        var clock = new SettableClock { Now = WindowStart.AddSeconds(20) };
+        var three = () => new FixedWindowBudget(3, 60);
+        var codes = Budget(clock, three);
+        var person = Guid.NewGuid();
+
+        for (var code = 0; code < 3; code++)
+        {
+            codes.TryTake(person, out _).Should().BeTrue();
+        }
+
+        var limits = new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), codes, three);
+        limits.TakeCode(person).FirstError.Should().Be(UserErrors.AccountLockedUntil(null));
+        limits.Refusal.Should().Be(new SignInRefusal("authorize-code", TimeSpan.FromSeconds(40)), "until the window ends, 40 s on");
+
+        codes.TryTake(Guid.NewGuid(), out _).Should().BeTrue("another person has a budget of their own");
+
+        clock.Now = WindowStart.AddSeconds(60);
+        codes.TryTake(person, out var wait).Should().BeTrue("the next window is whole");
+        wait.Should().Be(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public void ASavedChange_OpensFreshWindows()
+    {
+        var clock = new SettableClock { Now = WindowStart };
+        var version = 1;
+        var codes = new AuthorizationCodeBudget(() => version, () => new FixedWindowBudget(1, 60), clock);
+        var person = Guid.NewGuid();
+
+        codes.TryTake(person, out _).Should().BeTrue();
+        codes.TryTake(person, out _).Should().BeFalse();
+
+        version = 2;
+        codes.TryTake(person, out _).Should().BeTrue("the settings version is in every key");
+    }
+
+    #endregion
+
+    private static AuthorizationRequestLimits Limits(HttpContext context, out AuthorizationCodeBudget codes)
+    {
+        codes = Budget(new SettableClock { Now = WindowStart }, () => Defaults);
+        return new AuthorizationRequestLimits(Accessor(context), codes, () => Defaults);
+    }
+
+    private static AuthorizationCodeBudget Budget(TimeProvider clock, Func<FixedWindowBudget> numbers) => new(() => 0, numbers, clock);
+
+    private static HttpContext Request(string address)
+    {
+        var context = new DefaultHttpContext { RequestServices = GatewayForwarding.ResolverOnly() };
+        context.Request.Path = "/api/v1/Auth/authorize";
+        context.Request.ForwardedFor(address);
+        return context;
+    }
+
+    private static IHttpContextAccessor Accessor(HttpContext context) => new HttpContextAccessor { HttpContext = context };
+
+    private sealed class SettableClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = WindowStart;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}

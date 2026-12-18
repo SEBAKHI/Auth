@@ -238,8 +238,8 @@ public class LockResponseSurfaceTests
         var user = _fx.Given(UserStatus.Locked, 100, null);
         _fx.Familiar(true);
         _fx.Attempts
-            .Setup(r => r.CountFailedAttemptsForUserFromIpAsync(user.Id, "203.0.113.7", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(5);
+            .Setup(r => r.HasReachedSourceFailureCeilingAsync(user.Id, "203.0.113.7", It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         var result = await _fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
 
@@ -252,8 +252,8 @@ public class LockResponseSurfaceTests
     {
         _fx.Given(UserStatus.Active, 0, null);
         _fx.Attempts
-            .Setup(r => r.CountFailedAttemptsForUserFromIpAsync(It.IsAny<Guid>(), "203.0.113.7", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(5);
+            .Setup(r => r.HasReachedSourceFailureCeilingAsync(It.IsAny<Guid>(), "203.0.113.7", It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         var result = await _fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
 
@@ -300,9 +300,9 @@ public class LockJudgedAfterThePasswordTests
         _fx.Familiar(true);
         _fx.PasswordIs(true);
         _fx.Attempts
-            .SetupSequence(r => r.CountFailedAttemptsForUserFromIpAsync(user.Id, "203.0.113.7", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0)
-            .ReturnsAsync(5);
+            .SetupSequence(r => r.HasReachedSourceFailureCeilingAsync(user.Id, "203.0.113.7", It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false)
+            .ReturnsAsync(true);
 
         var result = await _fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
 
@@ -357,8 +357,8 @@ public class LockJudgedAfterThePasswordTests
         _fx.Familiar(true);
         _fx.PasswordIs(true);
         _fx.Attempts
-            .Setup(r => r.CountFailedAttemptsForUserFromIpAsync(user.Id, "203.0.113.7", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4);
+            .Setup(r => r.HasReachedSourceFailureCeilingAsync(user.Id, "203.0.113.7", It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
 
         var result = await _fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
 
@@ -536,8 +536,8 @@ public class PendingDeletionNoLockTests
     {
         GivenPendingDeletion();
         _fx.Attempts
-            .Setup(r => r.CountFailedAttemptsForUserFromIpAsync(_deleted.Id, "203.0.113.7", TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(5);
+            .Setup(r => r.HasReachedSourceFailureCeilingAsync(_deleted.Id, "203.0.113.7", It.IsAny<int>(), TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         var result = await _fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
 
@@ -565,9 +565,9 @@ public class PendingDeletionNoLockTests
         GivenPendingDeletion();
         _fx.PasswordIs(true);
         _fx.Attempts
-            .SetupSequence(r => r.CountFailedAttemptsForUserFromIpAsync(_deleted.Id, "203.0.113.7", TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4)
-            .ReturnsAsync(5);
+            .SetupSequence(r => r.HasReachedSourceFailureCeilingAsync(_deleted.Id, "203.0.113.7", It.IsAny<int>(), TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false)
+            .ReturnsAsync(true);
 
         var result = await _fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
 
@@ -629,7 +629,7 @@ public class ConsecutiveFailureModeTests
         await fx.Handler().Handle(LoginLockFixture.Command(), CancellationToken.None);
 
         fx.Attempts.Verify(
-            r => r.CountFailedAttemptsForUserFromIpAsync(deleted.Id, It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            r => r.HasReachedSourceFailureCeilingAsync(deleted.Id, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
             Times.Never());
     }
 

@@ -1,0 +1,44 @@
+using Auth.Domain.Interfaces.Repositories;
+using ErrorOr;
+
+namespace Auth.Application.Interfaces;
+
+/// <summary>
+/// What bounds the OAuth authorization endpoint and its resume (OI-326 PR E), in place of the rate-limit
+/// policy that counted every request on the network. Request-scoped; the API implements it, from the
+/// request's own trusted address and the browser request barrier's class.
+/// </summary>
+/// <remarks>
+/// <para>
+/// R1: a pending request counts on the network that stored it, and on its /48, while it lives; once a
+/// sign-in completes it, on that person instead. One number for all three: the sign-in allowance's
+/// permits for each of its windows in a request's lifetime, 1,200 an hour with the defaults, and fifty
+/// times that for a /48. A resume is not counted: it writes no new pending request (owner, row 473).
+/// </para>
+/// <para>
+/// The code budget: every code issued to a live session, at authorize or at a resume, first takes one
+/// from its person's window, in memory in each instance of the API, at the same number. Nobody signing in
+/// reaches it; a script with one account's session does.
+/// </para>
+/// </remarks>
+public interface IAuthorizationRequestLimits
+{
+    /// <summary>Where a pending request this request stores counts, and how many each of its layers may hold.</summary>
+    PendingRequestCeiling PendingCeiling();
+
+    /// <summary>How many live completed requests one person may hold: the same number.</summary>
+    int CompletedCeiling();
+
+    /// <summary>
+    /// Takes one code from the window of <paramref name="userId"/>, before the code is issued: success when
+    /// it had room; otherwise the error to return, which the API answers with its rate limiter's own refusal,
+    /// a 429 with a wait until the window ends.
+    /// </summary>
+    ErrorOr<Success> TakeCode(Guid userId);
+
+    /// <summary>
+    /// The error to return for a pending request its source's ceiling refused; the API answers it with its
+    /// rate limiter's own refusal, a 429 with a wait until <see cref="PendingRequestRefusal.RetryAtUtc"/>.
+    /// </summary>
+    Error RefusePending(PendingRequestRefusal refusal, DateTime nowUtc);
+}

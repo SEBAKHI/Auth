@@ -513,8 +513,7 @@ public class LoginCommandHandlerTests
         // Assert
         result.IsError.Should().BeFalse();
         _loginAttemptRepositoryMock.Verify(
-            r => r.CountFailedAttemptsForUserFromIpAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            r => r.HasReachedSourceFailureCeilingAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -529,9 +528,8 @@ public class LoginCommandHandlerTests
             .Setup(r => r.GetByEmailAsync(user.Email, It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
         _loginAttemptRepositoryMock
-            .Setup(r => r.CountFailedAttemptsForUserFromIpAsync(
-                user.Id, command.IpAddress!, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(5);
+            .Setup(r => r.HasReachedSourceFailureCeilingAsync(user.Id, command.IpAddress!, It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);

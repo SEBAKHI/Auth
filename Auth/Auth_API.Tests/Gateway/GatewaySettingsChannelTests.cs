@@ -303,8 +303,6 @@ public sealed class GatewaySettingsChannelTests : IDisposable
         var caller = await gateway.CallerAsync("GET", "/api/v1/Auth/me", _tokens.ForPlatform(_user));
         caller.Should().Be(default(GatewayCaller), because);
         caller.LeftToTheGlobalBucket.Should().BeFalse("Q4 applies only while the gateway holds keys ({0})", because);
-        caller.LeavesAuthToTheGlobalBucket(new Microsoft.AspNetCore.Http.DefaultHttpContext { Request = { Path = "/api/v1/Auth/login" } }.Request)
-            .Should().BeFalse(because);
     }
 
     #endregion

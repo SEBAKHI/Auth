@@ -154,22 +154,27 @@ public sealed class NetworkCountedEndpointsGuardTests(
     }
 
     /// <summary>
-    /// R2-12: the auth bucket's exception (authorize and its resume, on the network until PR E) is the
-    /// API's endpoints on its authorize policy, and no other entry.
+    /// T-E7 (OI-326 PR E): the authorization endpoint and its resume name no rate-limit policy, so no request
+    /// to either counts on its network: a resume writes no new pending request (owner, row 473), and what the
+    /// two write is counted in their handler (R1, and the person's code budget). Both stay listed here, as
+    /// anonymous endpoints the API never counts on a token's holder. Deliberate break: give the resume a
+    /// policy again; red.
     /// </summary>
     [Fact]
-    public void TheAuthorizationRequests_AreTheApisAuthorizePolicyEndpoints_AndNoOtherEntry()
+    public void TheAuthorizationEndpointAndItsResume_NameNoRateLimitPolicy()
     {
         var authorize = api.Endpoints.OfType<RouteEndpoint>()
-            .Where(endpoint => endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == "authorize"
-                && endpoint.Metadata.GetMetadata<DisableRateLimitingAttribute>() is null)
-            .SelectMany(endpoint => (endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"])
-                .Select(method => Key(method, endpoint.RoutePattern.RawText!)))
-            .ToHashSet();
-        var derived = NetworkCountedEndpoints.AuthorizationRequests.Select(entry => Key(entry.Method ?? "*", entry.Template)).ToHashSet();
+            .Where(endpoint => endpoint.RoutePattern.RawText is { } route
+                && (route.EndsWith("/Auth/authorize", StringComparison.OrdinalIgnoreCase)
+                    || route.EndsWith("/Auth/authorize/resume", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
 
         authorize.Should().HaveCount(2, "authorize and authorize/resume");
-        derived.Should().BeEquivalentTo(authorize);
+        authorize.Should().OnlyContain(
+            endpoint => endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>() == null,
+            "neither is counted on the network since PR E");
+        authorize.Select(endpoint => Key("GET", endpoint.RoutePattern.RawText!))
+            .Should().BeSubsetOf(NetworkCountedEndpoints.Entries.Select(entry => Key(entry.Method ?? "*", entry.Template)));
     }
 
     [Fact]

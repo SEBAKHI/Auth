@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.RateLimiting;
@@ -122,6 +123,11 @@ public sealed class FirstPartyHost : IAsyncDisposable
     /// Puts the gateway-token check in front, as Program.cs does, under these settings (OI-332). Null leaves
     /// it out, as in a deployment without a gateway.
     /// </param>
+    /// <param name="authorizationNumbers">
+    /// R1's number (OI-326 PR E), with which the authorization endpoint's limits and the code budget are
+    /// registered as Program.cs registers them, and the result filter that answers their refusals. Null
+    /// leaves them out.
+    /// </param>
     public static async Task<FirstPartyHost> StartAsync(
         string[] firstPartyOrigins,
         bool? cookieEnabled,
@@ -132,7 +138,8 @@ public sealed class FirstPartyHost : IAsyncDisposable
         bool browserRequestBarrier = false,
         TokenAssertionFailureBudget? tokenAssertionFailures = null,
         System.Net.IPAddress? socket = null,
-        GatewaySettings? gateway = null)
+        GatewaySettings? gateway = null,
+        Func<FixedWindowBudget>? authorizationNumbers = null)
     {
         var sender = new Mock<ISender>();
         var idpSessions = new Mock<IIdpSessionReader>();
@@ -229,9 +236,19 @@ public sealed class FirstPartyHost : IAsyncDisposable
                         });
                     }
 
+                    if (authorizationNumbers is not null)
+                    {
+                        services.AddSingleton(_ => new AuthorizationCodeBudget(() => 0, authorizationNumbers, TimeProvider.System));
+                        services.AddScoped(provider => new AuthorizationRequestLimits(
+                            provider.GetRequiredService<IHttpContextAccessor>(),
+                            provider.GetRequiredService<AuthorizationCodeBudget>(),
+                            authorizationNumbers));
+                        services.AddScoped<IAuthorizationRequestLimits>(provider => provider.GetRequiredService<AuthorizationRequestLimits>());
+                    }
+
                     services.AddControllers(options =>
                         {
-                            if (signInAllowance is not null)
+                            if (signInAllowance is not null || authorizationNumbers is not null)
                             {
                                 options.Filters.Add<SignInAllowanceResultFilter>(SignInAllowanceResultFilter.FilterOrder);
                             }

@@ -10,6 +10,14 @@ CREATE TABLE [dbo].[LoginAttempts]
     [IsSuccessful] BIT NOT NULL CONSTRAINT [DF_LoginAttempts_IsSuccessful] DEFAULT 0,
     [FailureReason] NVARCHAR(100) NULL,
     [TwoFactorChallengeId] UNIQUEIDENTIFIER NULL,
+    -- The source of the attempt as the rate limits count it (OI-326 PR E): the network, an IPv4
+    -- address or an IPv6 /64 (RateLimitAddress.Network), and the IPv6 /48 (NULL for IPv4). Written
+    -- with IpAddress, from the same trusted client address. The per-source ceiling and the familiar
+    -- source read them; a row written before them (NULL) is read by its IpAddress until that
+    -- transitional read is removed (SUNSET(OI-326), 30 days after the deploy). Last, and nullable without a default,
+    -- so the API before them keeps writing rows while the schema is ahead of it.
+    [SourceKey] NVARCHAR(64) NULL,
+    [SourceWideKey] NVARCHAR(64) NULL,
 
     CONSTRAINT [PK_LoginAttempts] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [FK_LoginAttempts_Users] FOREIGN KEY ([UserId]) REFERENCES [dbo].[Users]([Id]),
@@ -22,8 +30,8 @@ GO
 --
 -- ONE ROW PER SIGN-IN CEREMONY, not per HTTP request. A two-factor sign-in spans
 -- two requests: the row is opened when the challenge is issued and closed when the
--- second factor settles it. A successful settlement also writes the IpAddress and
--- UserAgent of the request that completed it, in place of the opening request's, so
+-- second factor settles it. A successful settlement also writes the IpAddress, its
+-- two source keys and the UserAgent of the request that completed it, in place of the opening request's, so
 -- the row names where the sign-in was completed; a value that request lacks keeps the
 -- opening one. A refused ceremony keeps the opening request's: where the password was
 -- proven. The opening address also stays on the TwoFactorChallenges row. The three
@@ -56,8 +64,8 @@ GO
 -- account), 'No password set', 'Invalid password', 'Email not confirmed',
 -- 'Too many incorrect verification codes', 'Maximum concurrent sessions reached',
 -- and the localized description of a failed account-status check.
--- WARNING: DashboardStatsRepository hardcodes N'Account locked', and the per-address
--- lockout ceiling (LoginAttemptRepository.CountFailedAttemptsForUserFromIpAsync)
+-- WARNING: DashboardStatsRepository hardcodes N'Account locked', and the per-source
+-- lockout ceiling (LoginAttemptRepository.HasReachedSourceFailureCeilingAsync)
 -- counts only N'Invalid password' rows. The sign-in handlers write those two from
 -- Auth.Domain.Constants.LoginFailureReasons; changing a literal in one place
 -- silently zeroes a control rather than failing.

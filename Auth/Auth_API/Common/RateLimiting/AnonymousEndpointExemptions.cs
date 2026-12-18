@@ -22,7 +22,9 @@ namespace Auth_API.Common.RateLimiting;
 /// and may sign an identity, which the gateway's partitions bound. An
 /// endpoint that writes a row, sends mail or checks a secret takes a policy, however cheap it
 /// looks: before the gateway counts a signed-in person instead of the network (PR C), the API must
-/// bound every such endpoint behind it on its own (I2).
+/// bound every such endpoint behind it on its own (I2). The one other way to bound one is a count
+/// of its own writes in its handler, as the authorization endpoint and its resume have since
+/// OI-326 PR E: R1 on the pending requests they store, and the person's budget on the codes.
 /// </para>
 /// <para>
 /// An endpoint is named as the guard names it: a controller action as <c>Controller.Action</c>,
@@ -42,6 +44,13 @@ public static class AnonymousEndpointExemptions
         // partitions bound how many, its visitor partition for a read with no verified identity.
         [Action<AuthController>(nameof(AuthController.GetAccountBar))] =
             "reads the sign-on cookie, whose 256 bits cannot be guessed, and writes no row; it sets auth_rl and may sign an identity per read, bounded by the gateway's partitions (Q4, OI-326 PR D)",
+
+        // The authorization endpoint and its resume (OI-326 PR E): bounded by counts of their own writes, not
+        // by a policy. Their secrets, the sign-on cookie and the request handle, are 256 bits each.
+        [Action<AuthController>(nameof(AuthController.Authorize))] =
+            "each pending request it stores counts on its network's ceiling of them (R1), and each code a live session is issued on its person's budget (OI-326 PR E)",
+        [Action<AuthController>(nameof(AuthController.ResumeAuthorize))] =
+            "writes no new pending request, so it is not counted (row 473); each code it issues counts on its person's budget, and the request it finishes then counts on that person (OI-326 PR E)",
 
         // Reads anyone may make while no one is signed in: no secret, no write (Q4).
         [Action<PlatformController>(nameof(PlatformController.GetBranding))] = "the platform's public branding: a read (Q4)",

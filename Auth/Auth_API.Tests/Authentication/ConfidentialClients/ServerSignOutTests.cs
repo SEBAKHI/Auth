@@ -205,6 +205,7 @@ public sealed class ServerSignOutTests : IDisposable
         new Auth.Application.Common.OrganizationCreatorRoleCheck(new Auth.Application.Common.ApplicationRoleUsabilityCheck(
             new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
         TestDelegationConsent.NotRequired(),
+        new TestAuthorizationRequestLimits(),
         TestHelpers.CreateOptions(_idpSettings), TimeProvider.System, NullLogger<AuthorizeCommandHandler>.Instance);
 
     private ServerSignOutCommandHandler SignOutHandler(

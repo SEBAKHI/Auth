@@ -34,7 +34,7 @@ public sealed class RateLimitSubjectMvcMetadataTests : IAsyncLifetime
     public static readonly string[] CallerPolicies =
     [
         "login", "register", "registration-followup", "sign-in-page",
-        "passkey-lookup", "external-code", "password-reset", "two-factor-email-code", "authorize"
+        "passkey-lookup", "external-code", "password-reset", "two-factor-email-code"
     ];
 
     /// <summary>

@@ -3,11 +3,13 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace Auth_API.Common.RateLimiting;
 
 /// <summary>
-/// Answers a sign-in attempt that the sign-in allowance refused after the rate limiter ran (OI-326
-/// B1) with the rate limiter's own refusal: an attempt above its network's allowance whose bot
-/// check did not pass. The handler returned at once with a placeholder error
-/// (<see cref="SignInAttemptContext"/>); this replaces that result before anything of it is
-/// written, through <see cref="RateLimitRefusal.Answer"/>.
+/// Answers a request that a limit decided inside its handler refused, after the rate limiter ran,
+/// with the rate limiter's own refusal: a sign-in attempt above its network's allowance whose bot
+/// check did not pass (OI-326 B1, <see cref="SignInAttemptContext"/>), and at the authorization
+/// endpoint a pending request its source's ceiling refused or a code its person's budget refused
+/// (OI-326 PR E, <see cref="AuthorizationRequestLimits"/>). The handler returned at once with a
+/// placeholder error; this replaces that result before anything of it is written, through
+/// <see cref="RateLimitRefusal.Answer"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -29,16 +31,14 @@ public sealed class SignInAllowanceResultFilter : IAsyncResourceFilter, IAsyncRe
     public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
         var httpContext = context.HttpContext;
-        ApiVersionReportHeaders.RemoveWhenStarting(
-            httpContext.Response,
-            () => httpContext.RequestServices.GetService<SignInAttemptContext>() is { Refusal: not null });
+        ApiVersionReportHeaders.RemoveWhenStarting(httpContext.Response, () => RefusalOf(httpContext) is not null);
 
         await next();
     }
 
     public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
     {
-        if (context.HttpContext.RequestServices.GetService<SignInAttemptContext>() is { Refusal: { } refusal })
+        if (RefusalOf(context.HttpContext) is { } refusal)
         {
             RateLimitRefusal.Answer(context.HttpContext, refusal.Limiter, refusal.RetryAfter.TotalSeconds);
             context.Cancel = true;
@@ -47,4 +47,9 @@ public sealed class SignInAllowanceResultFilter : IAsyncResourceFilter, IAsyncRe
 
         await next();
     }
+
+    /// <summary>The refusal a handler decided on this request, if any.</summary>
+    private static SignInRefusal? RefusalOf(HttpContext context) =>
+        context.RequestServices.GetService<SignInAttemptContext>()?.Refusal
+        ?? context.RequestServices.GetService<AuthorizationRequestLimits>()?.Refusal;
 }
