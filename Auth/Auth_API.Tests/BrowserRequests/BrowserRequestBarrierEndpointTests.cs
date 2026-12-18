@@ -301,12 +301,12 @@ public sealed class BrowserRequestBarrierEndpointTests
             .ReturnsAsync(() =>
             {
                 var limits = Limits(host);
-                var ceiling = limits.PendingCeiling();
+                var ceiling = limits.PendingCeiling(now).Value;
                 keys.Add(ceiling.SourceKey);
 
                 // The partition apart is full; the network's own has room.
                 return (ErrorOr<AuthorizeResult>)(ceiling.SourceKey.StartsWith(partition + ":", StringComparison.Ordinal)
-                    ? limits.RefusePending(new PendingRequestRefusal(now.AddSeconds(60), OnWideLayer: false), now)
+                    ? limits.RefusePending(ceiling, new PendingRequestRefusal(now.AddSeconds(60), OnWideLayer: false), now)
                     : AuthErrors.InvalidClient);
             });
 

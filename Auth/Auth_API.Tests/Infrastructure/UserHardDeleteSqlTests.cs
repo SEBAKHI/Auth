@@ -171,10 +171,14 @@ public class UserHardDeleteSqlTests
         "audit rows about the user must be anonymized in place (identity and PII payloads stripped), never deleted")]
     [InlineData(@"UPDATE\s+\[dbo\]\.\[AuditLogs\]\s+SET\s+\[PerformedBy\]\s*=\s*@SystemUserId,\s*\[IpAddress\]\s*=\s*NULL,\s*\[UserAgent\]\s*=\s*NULL\s+WHERE\s+\[PerformedBy\]\s*=\s*@Id",
         "audit rows the user performed must be reattributed to the system account with their IP/agent stripped")]
-    [InlineData(@"UPDATE\s+\[dbo\]\.\[LoginAttempts\]\s+SET\s+\[UserId\]\s*=\s*NULL,\s*\[Username\]\s*=\s*N'\[deleted\]',\s*\[IpAddress\]\s*=\s*N'0\.0\.0\.0',\s*\[UserAgent\]\s*=\s*NULL\s+WHERE\s+\[UserId\]\s*=\s*@Id\s+OR\s+\[Username\]\s*=\s*@Email\s+OR\s+\[Username\]\s*=\s*@Username",
+    [InlineData(@"UPDATE\s+\[dbo\]\.\[LoginAttempts\]\s+SET\s+\[UserId\]\s*=\s*NULL,\s*\[Username\]\s*=\s*N'\[deleted\]',\s*\[IpAddress\]\s*=\s*N'0\.0\.0\.0',\s*\[UserAgent\]\s*=\s*NULL,\s*\[SourceKey\]\s*=\s*NULL,\s*\[SourceWideKey\]\s*=\s*NULL\s+WHERE\s+\[UserId\]\s*=\s*@Id\s+OR\s+\[Username\]\s*=\s*@Email\s+OR\s+\[Username\]\s*=\s*@Username",
         "login attempts must be anonymized (fraud signal retained within retention, identity stripped) — " +
         "including IpAddress and UserAgent, which the published policy promises are de-identified " +
-        "immediately and which a UserId/Username-only update left intact for a further 365 days")]
+        "immediately and which a UserId/Username-only update left intact for a further 365 days, and " +
+        "the two source keys (OI-326 PR E), an IPv4 one being the address itself")]
+    [InlineData(@"DELETE\s+FROM\s+\[dbo\]\.\[AuthorizationRequests\]\s+WHERE\s+\[CompletedByUserId\]\s*=\s*@Id",
+        "a pending request the user's sign-in completed names the user beside the network's key, with no " +
+        "foreign key the drift guard could see (OI-326 PR E)")]
     [InlineData(@"DELETE\s+FROM\s+\[dbo\]\.\[NotificationOutbox\]\s+WHERE\s+\[RecipientUserId\]\s*=\s*@Id\s+OR\s+\[Recipient\]\s*=\s*@Email",
         "queued notifications addressed to the user must be purged")]
     [InlineData(@"DELETE\s+FROM\s+\[dbo\]\.\[AccountDeletionVerifications\]\s+WHERE\s+\[UserId\]\s*=\s*@Id",

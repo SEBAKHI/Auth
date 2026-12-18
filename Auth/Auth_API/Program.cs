@@ -1393,12 +1393,15 @@ builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService
 // code issued to a live session first takes one from its person's window, in memory, per process. One
 // number for all of it, the policy's: the login policy's permits for each of its windows in a request's
 // lifetime (AuthorizationRequestCeiling), 1,200 an hour with the defaults, read when it is used. A
-// refusal is the rate limiter's own 429 (SignInAllowanceResultFilter).
+// refusal is the rate limiter's own 429 (SignInAllowanceResultFilter). A partition the database found full is
+// refused in memory until its first place frees (FullPendingPartitions), so a flood never counts there again.
 FixedWindowBudget AuthorizationRequestNumbers() => AuthorizationRequestCeiling.For(LoginAllowance(), AuthorizationRequestLifetime());
 builder.Services.AddSingleton(sp => new AuthorizationCodeBudget(
     () => settingsVersion(), AuthorizationRequestNumbers, sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton<FullPendingPartitions>();
 builder.Services.AddScoped(sp => new AuthorizationRequestLimits(
-    sp.GetRequiredService<IHttpContextAccessor>(), sp.GetRequiredService<AuthorizationCodeBudget>(), AuthorizationRequestNumbers));
+    sp.GetRequiredService<IHttpContextAccessor>(), sp.GetRequiredService<AuthorizationCodeBudget>(), AuthorizationRequestNumbers,
+    sp.GetRequiredService<FullPendingPartitions>()));
 builder.Services.AddScoped<IAuthorizationRequestLimits>(sp => sp.GetRequiredService<AuthorizationRequestLimits>());
 
 // The sign-in page's passkey lookups one network may have unanswered (OI-326 B2), at the

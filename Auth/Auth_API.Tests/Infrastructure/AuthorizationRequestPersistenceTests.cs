@@ -425,6 +425,29 @@ public class AuthorizationRequestPersistenceTests
         warning.Values.Should().Contain(id.ToString());
     }
 
+    /// <summary>
+    /// T-E6 (review of #233, finding 4): a pool with no connection to give fails no sign-in either, since the
+    /// code is already issued. Deliberate break: open the connection outside the guarded block; red.
+    /// </summary>
+    [Fact]
+    public async Task CompleteAsync_NoConnectionToBeHad_KeepsTheSignIn_AndWarns()
+    {
+        var repository = new AuthorizationRequestRepository(new UnopenableConnections(), _logger);
+
+        var act = () => repository.CompleteAsync(Guid.NewGuid(), Guid.NewGuid(), 1_200, Now, CancellationToken.None);
+
+        await act.Should().NotThrowAsync();
+        _logger.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+    }
+
+    /// <summary>A pool that has no connection to give, as SqlClient reports it.</summary>
+    private sealed class UnopenableConnections : IDbConnectionFactory
+    {
+        public Task<System.Data.IDbConnection> CreateConnectionAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException(
+                "Timeout expired. The timeout period elapsed prior to obtaining a connection from the pool.");
+    }
+
     [Fact]
     public async Task CompleteAsync_Cancelled_IsNotSwallowed()
     {

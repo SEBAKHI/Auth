@@ -862,11 +862,23 @@ public class AuthorizeCommandHandler :
     /// to the full URL would hand the browser, silently, to the firewall rule the
     /// handle exists to avoid. A source at its ceiling of pending requests (R1,
     /// OI-326 PR E) stores nothing and gets the rate limiter's refusal, with a wait
-    /// until its oldest pending request expires.
+    /// until its oldest pending request expires; one this instance already found
+    /// full is refused before anything is read or written.
     /// </remarks>
     private async Task<ErrorOr<string>> StoreRequestAsync(
         AuthorizeCommand request, PendingContext pending, CancellationToken cancellationToken)
     {
+        var now = UtcNow();
+        var ceiling = _limits.PendingCeiling(now);
+        if (ceiling.IsError)
+        {
+            _logger.LogWarning(
+                "Authorize request for client {ClientId} refused: its source is still full of pending requests",
+                request.ClientId);
+
+            return ceiling.Errors;
+        }
+
         // The authorization code's generator: 32 random bytes as 64 lowercase hex
         // characters since OI-142, nothing a firewall can read as anything.
         var handle = _jwtTokenService.GenerateRefreshToken();
@@ -886,21 +898,21 @@ public class AuthorizeCommandHandler :
             // Validated above: present means "true".
             createOrganization: request.CreateOrganization is not null,
             _idpSettings.AuthorizationRequestLifetime,
-            UtcNow(),
+            now,
             pending.Hints,
             // Only a resource the check above held against the application's address, so the
             // stored value is that address; for any other application the parameter was
             // ignored, and the client's unread text is not kept.
             resource: pending.Application.ResourceUri is null ? null : request.Resource);
 
-        if (await _authorizationRequestRepository.TryCreateAsync(stored, _limits.PendingCeiling(), cancellationToken)
+        if (await _authorizationRequestRepository.TryCreateAsync(stored, ceiling.Value, cancellationToken)
             is { } refusal)
         {
             _logger.LogWarning(
                 "Authorize request for client {ClientId} refused: its source holds its ceiling of pending requests",
                 request.ClientId);
 
-            return _limits.RefusePending(refusal, stored.CreatedAt);
+            return _limits.RefusePending(ceiling.Value, refusal, now);
         }
 
         _logger.LogInformation(

@@ -1217,6 +1217,26 @@ public class AuthorizationRequestHandleTests
         _store.Ceilings.Should().Equal(_limits.Ceiling);
     }
 
+    /// <summary>
+    /// Review of #233, finding 3: a source this instance already found full is refused before anything is read
+    /// or written: no handle is made and the database is not asked. Deliberate break: store whatever the limits
+    /// say; red.
+    /// </summary>
+    [Fact]
+    public async Task Authorize_SourceKnownFull_IsRefusedBeforeTheDatabase()
+    {
+        SetupApplication();
+        _limits.KnownFull = true;
+
+        var result = await _handler.Handle(Command(), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Should().Be(TestAuthorizationRequestLimits.Refused);
+        _store.Ceilings.Should().BeEmpty("the database is not asked");
+        _store.Rows.Should().BeEmpty();
+        _generated.Should().BeEmpty("no handle is made");
+    }
+
     /// <summary>T-E5: the stored request counts where its source says, against both layers' ceilings.</summary>
     [Fact]
     public async Task Authorize_ToAnAccountsPage_CountsTheStoredRequestOnItsSource()

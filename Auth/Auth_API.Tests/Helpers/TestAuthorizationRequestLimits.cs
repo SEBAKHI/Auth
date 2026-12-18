@@ -29,7 +29,10 @@ internal sealed class TestAuthorizationRequestLimits : IAuthorizationRequestLimi
     /// <summary>The pending refusals the handler asked to answer, in order.</summary>
     public List<PendingRequestRefusal> PendingRefusals { get; } = [];
 
-    public PendingRequestCeiling PendingCeiling() => Ceiling;
+    /// <summary>Whether the source is already known full in this instance: refused before the database.</summary>
+    public bool KnownFull { get; set; }
+
+    public ErrorOr<PendingRequestCeiling> PendingCeiling(DateTime nowUtc) => KnownFull ? Refused : Ceiling;
 
     public int CompletedCeiling() => Completed;
 
@@ -50,8 +53,9 @@ internal sealed class TestAuthorizationRequestLimits : IAuthorizationRequestLimi
         return Result.Success;
     }
 
-    public Error RefusePending(PendingRequestRefusal refusal, DateTime nowUtc)
+    public Error RefusePending(PendingRequestCeiling ceiling, PendingRequestRefusal refusal, DateTime nowUtc)
     {
+        ceiling.Should().Be(Ceiling, "a refusal names the ceiling it was counted under");
         PendingRefusals.Add(refusal);
         return Refused;
     }

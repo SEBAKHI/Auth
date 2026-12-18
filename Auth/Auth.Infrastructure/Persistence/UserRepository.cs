@@ -602,6 +602,9 @@ public class UserRepository : IUserRepository
             DELETE FROM [dbo].[UserSessions] WHERE [UserId] = @Id;
             DELETE FROM [dbo].[IdpSessions] WHERE [UserId] = @Id;
             DELETE FROM [dbo].[AuthorizationCodes] WHERE [UserId] = @Id;
+            -- The pending requests the user's sign-ins completed (OI-326 PR E, R1):
+            -- a loose reference, without a foreign key, beside the network's key.
+            DELETE FROM [dbo].[AuthorizationRequests] WHERE [CompletedByUserId] = @Id;
             DELETE FROM [dbo].[UserExternalLogins] WHERE [UserId] = @Id;
             DELETE FROM [dbo].[EmailVerificationTokens] WHERE [UserId] = @Id;
             DELETE FROM [dbo].[PasswordResetTokens] WHERE [UserId] = @Id;
@@ -714,10 +717,13 @@ public class UserRepository : IUserRepository
             -- de-identified immediately on deletion, and leaving the IP and
             -- user-agent in place kept identifying data of an erased account
             -- alive for a further LoginAttemptRetentionDays. The AuditLogs
-            -- statement above already strips both.
+            -- statement above already strips both. The two source keys go
+            -- with the address (OI-326 PR E): an IPv4 key IS the address, and
+            -- an IPv6 one its /64.
             UPDATE [dbo].[LoginAttempts]
             SET [UserId] = NULL, [Username] = N'[deleted]',
-                [IpAddress] = N'0.0.0.0', [UserAgent] = NULL
+                [IpAddress] = N'0.0.0.0', [UserAgent] = NULL,
+                [SourceKey] = NULL, [SourceWideKey] = NULL
             WHERE [UserId] = @Id OR [Username] = @Email OR [Username] = @Username;
 
             -- Actor references on surviving records of other entities

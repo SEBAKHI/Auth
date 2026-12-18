@@ -97,7 +97,7 @@ public sealed class AnonymousEndpointPolicyEndpointTests
         await using var host = await StartAsync();
         var now = DateTime.UtcNow;
         host.Sender.Setup(s => s.Send(It.IsAny<AuthorizeCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => (ErrorOr<AuthorizeResult>)Limits(host).RefusePending(new PendingRequestRefusal(now.AddSeconds(95), onWideLayer), now));
+            .ReturnsAsync(() => (ErrorOr<AuthorizeResult>)RefusePending(host, new PendingRequestRefusal(now.AddSeconds(95), onWideLayer), now));
 
         await ShouldBeTheLimitersRefusalAsync(await SendAsync(host, HttpMethod.Get, Authorize, Office), waitSeconds: 95);
         Warnings(host).Should().ContainSingle(line => line.Contains(named) && line.Contains("client 203.0.113.40"));
@@ -219,7 +219,7 @@ public sealed class AnonymousEndpointPolicyEndpointTests
         // R1 (OI-326 PR E): its refusal is decided in the handler, here with a wait of 120 s.
         var now = DateTime.UtcNow;
         host.Sender.Setup(s => s.Send(It.IsAny<AuthorizeCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => (ErrorOr<AuthorizeResult>)Limits(host).RefusePending(new PendingRequestRefusal(now.AddSeconds(120), false), now));
+            .ReturnsAsync(() => (ErrorOr<AuthorizeResult>)RefusePending(host, new PendingRequestRefusal(now.AddSeconds(120), false), now));
         var authorize = await AnswerOf(await SendAsync(host, HttpMethod.Get, Authorize, Office));
 
         for (var i = 0; i < TokenPermits; i++)
@@ -360,6 +360,13 @@ public sealed class AnonymousEndpointPolicyEndpointTests
     /// <summary>The limits of the request the host is serving: what the handler would ask (OI-326 PR E).</summary>
     private static IAuthorizationRequestLimits Limits(FirstPartyHost host) =>
         host.Services.GetRequiredService<IHttpContextAccessor>().HttpContext!.RequestServices.GetRequiredService<IAuthorizationRequestLimits>();
+
+    /// <summary>What the handler does when the database refused its pending request: the limits answer for it.</summary>
+    private static ErrorOr.Error RefusePending(FirstPartyHost host, PendingRequestRefusal refusal, DateTime now)
+    {
+        var limits = Limits(host);
+        return limits.RefusePending(limits.PendingCeiling(now).Value, refusal, now);
+    }
 
     private static IReadOnlyCollection<string> Warnings(FirstPartyHost host) =>
         host.Warnings.Where(line => line.StartsWith("Rate limit refused", StringComparison.Ordinal)).ToList();

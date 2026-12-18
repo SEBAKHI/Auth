@@ -19,7 +19,9 @@ namespace Auth_API.Common.RateLimiting;
 /// partition the browser request barrier counts it apart in when it does (OI-326 B3: a navigation from another
 /// site, a framed silent sign-in), keyed as the policy keyed it without the settings version
 /// (<c>[class:]ip:{network}</c>, and <c>[class:]ip48:{network}</c> for the /48). The numbers are the policy's:
-/// <see cref="AuthorizationRequestCeiling"/>, and fifty times that for a /48 (Q5).
+/// <see cref="AuthorizationRequestCeiling"/>, and fifty times that for a /48 (Q5). A layer the database
+/// found full is refused here until its first place frees (<see cref="FullPendingPartitions"/>), so a flood
+/// from a full partition never counts in the database again.
 /// </para>
 /// <para>
 /// A refusal needs an error for the handler to return, because a handler's result is an ErrorOr. It returns
@@ -32,8 +34,10 @@ namespace Auth_API.Common.RateLimiting;
 /// <param name="accessor">The request whose limits these are.</param>
 /// <param name="codes">The code windows, one per person.</param>
 /// <param name="ceiling">R1's number: the sign-in allowance's permits over a request's lifetime.</param>
+/// <param name="full">The partitions this instance found full, until their first place frees.</param>
 public sealed class AuthorizationRequestLimits(
-    IHttpContextAccessor accessor, AuthorizationCodeBudget codes, Func<FixedWindowBudget> ceiling) : IAuthorizationRequestLimits
+    IHttpContextAccessor accessor, AuthorizationCodeBudget codes, Func<FixedWindowBudget> ceiling, FullPendingPartitions full)
+    : IAuthorizationRequestLimits
 {
     /// <summary>What the rejection log names for a pending request R1 refused: the policy it replaces.</summary>
     public const string PendingLimiter = "authorize";
@@ -45,15 +49,16 @@ public sealed class AuthorizationRequestLimits(
     public SignInRefusal? Refusal { get; private set; }
 
     /// <inheritdoc />
-    public PendingRequestCeiling PendingCeiling()
+    public ErrorOr<PendingRequestCeiling> PendingCeiling(DateTime nowUtc)
     {
         var context = Request();
         var partition = BrowserRequestBarrier.PartitionPrefix(string.Empty, context);
         var source = RateLimitSubject.Address(RateLimitAddress.Parse(context.ResolveClientAddress().Address));
         var permits = ceiling().PermitLimit;
-
-        return new PendingRequestCeiling(
+        var pending = new PendingRequestCeiling(
             source.Key(partition), source.WideKey(partition), permits, RateLimitWideLayer.PermitsFor(permits));
+
+        return full.Of(pending, nowUtc) is { } known ? Refused(known, nowUtc) : pending;
     }
 
     /// <inheritdoc />
@@ -64,7 +69,13 @@ public sealed class AuthorizationRequestLimits(
         codes.TryTake(userId, out var retryAfter) ? Result.Success : Refuse(CodeLimiter, retryAfter);
 
     /// <inheritdoc />
-    public Error RefusePending(PendingRequestRefusal refusal, DateTime nowUtc) =>
+    public Error RefusePending(PendingRequestCeiling ceiling, PendingRequestRefusal refusal, DateTime nowUtc)
+    {
+        full.Remember(ceiling, refusal, nowUtc);
+        return Refused(refusal, nowUtc);
+    }
+
+    private Error Refused(PendingRequestRefusal refusal, DateTime nowUtc) =>
         Refuse(
             // Named as a refusal of the policy was: the class a request counted apart is in, and the layer.
             PendingLimiter

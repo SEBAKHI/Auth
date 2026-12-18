@@ -23,8 +23,13 @@ namespace Auth.Application.Interfaces;
 /// </remarks>
 public interface IAuthorizationRequestLimits
 {
-    /// <summary>Where a pending request this request stores counts, and how many each of its layers may hold.</summary>
-    PendingRequestCeiling PendingCeiling();
+    /// <summary>
+    /// Where a pending request this request stores counts, and how many each of its layers may hold; or, when
+    /// this instance already found one of those layers full and its first place has not freed by
+    /// <paramref name="nowUtc"/>, the error to return without asking the database, answered as
+    /// <see cref="RefusePending"/>'s is.
+    /// </summary>
+    ErrorOr<PendingRequestCeiling> PendingCeiling(DateTime nowUtc);
 
     /// <summary>How many live completed requests one person may hold: the same number.</summary>
     int CompletedCeiling();
@@ -37,8 +42,9 @@ public interface IAuthorizationRequestLimits
     ErrorOr<Success> TakeCode(Guid userId);
 
     /// <summary>
-    /// The error to return for a pending request its source's ceiling refused; the API answers it with its
-    /// rate limiter's own refusal, a 429 with a wait until <see cref="PendingRequestRefusal.RetryAtUtc"/>.
+    /// The error to return for a pending request the database refused for <paramref name="ceiling"/>'s full
+    /// layer; the API answers it with its rate limiter's own refusal, a 429 with a wait until
+    /// <see cref="PendingRequestRefusal.RetryAtUtc"/>, and remembers the layer full until then.
     /// </summary>
-    Error RefusePending(PendingRequestRefusal refusal, DateTime nowUtc);
+    Error RefusePending(PendingRequestCeiling ceiling, PendingRequestRefusal refusal, DateTime nowUtc);
 }

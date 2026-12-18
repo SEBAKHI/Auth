@@ -8,8 +8,9 @@ using Microsoft.AspNetCore.Http;
 namespace Auth_API.Tests.RateLimiting;
 
 /// <summary>
-/// OI-326 PR E at the API: where a pending request counts and against what (T-E5), the code budget of each
-/// person (T-E7), and the refusal each answers with, named as the rate limiter names its own.
+/// OI-326 PR E at the API: where a pending request counts and against what (T-E5), the partitions this instance
+/// found full (review of #233, finding 3), the code budget of each person (T-E7), and the refusal each answers
+/// with, named as the rate limiter names its own.
 /// </summary>
 public sealed class AuthorizationRequestLimitsTests
 {
@@ -17,6 +18,10 @@ public sealed class AuthorizationRequestLimitsTests
     private static readonly FixedWindowBudget Defaults = AuthorizationRequestCeiling.For(new FixedWindowBudget(20, 60), TimeSpan.FromHours(1));
 
     private static readonly DateTimeOffset WindowStart = new(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+
+    private static DateTime Now => WindowStart.UtcDateTime;
+
+    private readonly FullPendingPartitions _full = new();
 
     #region T-E5: where a pending request counts
 
@@ -28,7 +33,7 @@ public sealed class AuthorizationRequestLimitsTests
     {
         Defaults.Should().Be(new FixedWindowBudget(1_200, 3_600), "1,200 an hour with the defaults: no number of its own");
 
-        Limits(Request(address), out _).PendingCeiling()
+        Limits(Request(address)).PendingCeiling(Now).Value
             .Should().Be(new PendingRequestCeiling(key, wideKey, 1_200, 60_000));
     }
 
@@ -39,7 +44,7 @@ public sealed class AuthorizationRequestLimitsTests
         var context = Request("2001:db8:1:2::9");
         BrowserRequestBarrier.CountVisitorAccountBarApart(context);
 
-        Limits(context, out _).PendingCeiling().Should().Be(new PendingRequestCeiling(
+        Limits(context).PendingCeiling(Now).Value.Should().Be(new PendingRequestCeiling(
             "visitor-account-bar:ip:2001:db8:1:2::/64", "visitor-account-bar:ip48:2001:db8:1::/48", 1_200, 60_000));
     }
 
@@ -56,32 +61,81 @@ public sealed class AuthorizationRequestLimitsTests
             BrowserRequestBarrier.CountVisitorAccountBarApart(context);
         }
 
-        var limits = Limits(context, out _);
-        var now = WindowStart.UtcDateTime;
+        var limits = Limits(context);
+        var ceiling = limits.PendingCeiling(Now).Value;
 
-        var error = limits.RefusePending(new PendingRequestRefusal(now.AddSeconds(95), onWideLayer), now);
+        var error = limits.RefusePending(ceiling, new PendingRequestRefusal(Now.AddSeconds(95), onWideLayer), Now);
 
         error.Should().Be(UserErrors.AccountLockedUntil(null), "a placeholder the result filter replaces with the limiter's 429");
         limits.Refusal.Should().Be(new SignInRefusal(limiter, TimeSpan.FromSeconds(95)));
     }
 
     [Fact]
-    public void APendingRefusal_WhoseFirstPlaceHasFreedAlready_WaitsNothing()
+    public void APendingRefusal_WhoseFirstPlaceHasFreedAlready_WaitsNothing_AndIsNotRemembered()
     {
-        var limits = Limits(Request("203.0.113.7"), out _);
-        var now = WindowStart.UtcDateTime;
+        var limits = Limits(Request("203.0.113.7"));
+        var ceiling = limits.PendingCeiling(Now).Value;
 
-        limits.RefusePending(new PendingRequestRefusal(now.AddSeconds(-1), false), now);
+        limits.RefusePending(ceiling, new PendingRequestRefusal(Now.AddSeconds(-1), false), Now);
 
         limits.Refusal!.RetryAfter.Should().Be(TimeSpan.Zero);
+        Limits(Request("203.0.113.7")).PendingCeiling(Now).IsError.Should().BeFalse("nothing is full any more");
     }
 
     [Fact]
     public void TheLimits_AreReadInsideTheRequestTheyBound_Only()
     {
-        var limits = new AuthorizationRequestLimits(new HttpContextAccessor(), Budget(new SettableClock(), () => Defaults), () => Defaults);
+        var limits = new AuthorizationRequestLimits(new HttpContextAccessor(), Budget(new SettableClock(), () => Defaults), () => Defaults, _full);
 
-        limits.Invoking(l => l.PendingCeiling()).Should().Throw<InvalidOperationException>();
+        limits.Invoking(l => l.PendingCeiling(Now)).Should().Throw<InvalidOperationException>();
+    }
+
+    #endregion
+
+    #region Review of #233, finding 3: a full partition is refused here, not counted again
+
+    /// <summary>
+    /// A network the database found full is refused from memory, with the wait shrinking, until its first place
+    /// frees; then the database is asked again. Another network has room. Deliberate break: never consult the
+    /// memory; red.
+    /// </summary>
+    [Fact]
+    public void AFullNetwork_IsRefusedFromMemory_UntilItsFirstPlaceFrees()
+    {
+        var first = Limits(Request("203.0.113.7"));
+        first.RefusePending(first.PendingCeiling(Now).Value, new PendingRequestRefusal(Now.AddSeconds(60), false), Now);
+
+        var next = Limits(Request("203.0.113.7"));
+        next.PendingCeiling(Now.AddSeconds(10)).FirstError.Should().Be(UserErrors.AccountLockedUntil(null));
+        next.Refusal.Should().Be(new SignInRefusal("authorize", TimeSpan.FromSeconds(50)), "the same refusal, its wait 10 s shorter");
+
+        Limits(Request("203.0.113.7")).PendingCeiling(Now.AddSeconds(60)).IsError.Should().BeFalse("its first place has freed: ask again");
+        Limits(Request("203.0.113.8")).PendingCeiling(Now.AddSeconds(10)).IsError.Should().BeFalse("another network has room");
+    }
+
+    /// <summary>A full /48 is refused from memory for every network in it, named as the /48's refusal.</summary>
+    [Fact]
+    public void AFullSlash48_IsRefusedFromMemory_ForEveryNetworkInIt()
+    {
+        var first = Limits(Request("2001:db8:1:2::9"));
+        first.RefusePending(first.PendingCeiling(Now).Value, new PendingRequestRefusal(Now.AddSeconds(60), OnWideLayer: true), Now);
+
+        var neighbour = Limits(Request("2001:db8:1:7::1"));
+        neighbour.PendingCeiling(Now).IsError.Should().BeTrue("another /64 of the full /48");
+        neighbour.Refusal.Should().Be(new SignInRefusal("authorize/48", TimeSpan.FromSeconds(60)));
+
+        Limits(Request("2001:db8:2:2::9")).PendingCeiling(Now).IsError.Should().BeFalse("another /48 has room");
+    }
+
+    [Fact]
+    public void ASavedChangeOfTheNumber_AsksTheDatabaseAgain()
+    {
+        var first = Limits(Request("203.0.113.7"));
+        first.RefusePending(first.PendingCeiling(Now).Value, new PendingRequestRefusal(Now.AddSeconds(60), false), Now);
+
+        var raised = () => new FixedWindowBudget(2_400, 3_600);
+        new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), Budget(new SettableClock(), raised), raised, _full)
+            .PendingCeiling(Now).IsError.Should().BeFalse("the memory is of the ceiling that refused");
     }
 
     #endregion
@@ -91,7 +145,7 @@ public sealed class AuthorizationRequestLimitsTests
     [Fact]
     public void TenApplicationsOpened_AreNeverRefused()
     {
-        var limits = Limits(Request("203.0.113.7"), out _);
+        var limits = Limits(Request("203.0.113.7"));
         var person = Guid.NewGuid();
 
         for (var application = 0; application < 10; application++)
@@ -120,7 +174,7 @@ public sealed class AuthorizationRequestLimitsTests
             codes.TryTake(person, out _).Should().BeTrue();
         }
 
-        var limits = new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), codes, three);
+        var limits = new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), codes, three, _full);
         limits.TakeCode(person).FirstError.Should().Be(UserErrors.AccountLockedUntil(null));
         limits.Refusal.Should().Be(new SignInRefusal("authorize-code", TimeSpan.FromSeconds(40)), "until the window ends, 40 s on");
 
@@ -148,11 +202,8 @@ public sealed class AuthorizationRequestLimitsTests
 
     #endregion
 
-    private static AuthorizationRequestLimits Limits(HttpContext context, out AuthorizationCodeBudget codes)
-    {
-        codes = Budget(new SettableClock { Now = WindowStart }, () => Defaults);
-        return new AuthorizationRequestLimits(Accessor(context), codes, () => Defaults);
-    }
+    private AuthorizationRequestLimits Limits(HttpContext context) =>
+        new(Accessor(context), Budget(new SettableClock { Now = WindowStart }, () => Defaults), () => Defaults, _full);
 
     private static AuthorizationCodeBudget Budget(TimeProvider clock, Func<FixedWindowBudget> numbers) => new(() => 0, numbers, clock);
 

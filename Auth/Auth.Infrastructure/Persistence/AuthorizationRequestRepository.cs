@@ -181,15 +181,15 @@ public class AuthorizationRequestRepository : IAuthorizationRequestRepository
     /// <inheritdoc />
     public async Task CompleteAsync(Guid id, Guid userId, int ceiling, DateTime nowUtc, CancellationToken cancellationToken)
     {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
         // The code is already issued: a failure here leaves the request on its source, never the sign-in
-        // failed. Only the database's own failure is caught, never cancellation, as for the purge.
+        // failed. Opening the connection is inside, as a pool that has no connection to give throws
+        // InvalidOperationException; only the database's own failures are caught, never cancellation.
         try
         {
+            using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
             await connection.ExecuteAsync(CompleteSql, new { Id = id, UserId = userId, Ceiling = ceiling, Now = nowUtc });
         }
-        catch (DbException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when ((ex is DbException or InvalidOperationException) && !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex,
                 "Counting pending authorize request {AuthorizationRequestId} on the person who completed it failed; it keeps counting on its source",
