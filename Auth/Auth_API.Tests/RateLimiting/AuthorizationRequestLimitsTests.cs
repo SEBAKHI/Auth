@@ -9,8 +9,8 @@ namespace Auth_API.Tests.RateLimiting;
 
 /// <summary>
 /// OI-326 PR E at the API: where a pending request counts and against what (T-E5), the partitions this instance
-/// found full (review of #233, finding 3), the code budget of each person (T-E7), and the refusal each answers
-/// with, named as the rate limiter names its own.
+/// found full (review of #233, finding 3), the code budget of each person per kind of arrival at the login
+/// numbers (T-E7, R2-10), and the refusal each answers with, named as the rate limiter names its own.
 /// </summary>
 public sealed class AuthorizationRequestLimitsTests
 {
@@ -88,7 +88,7 @@ public sealed class AuthorizationRequestLimitsTests
     [Fact]
     public void TheLimits_AreReadInsideTheRequestTheyBound_Only()
     {
-        var limits = new AuthorizationRequestLimits(new HttpContextAccessor(), Budget(new SettableClock(), () => Defaults), () => Defaults, _full);
+        var limits = new AuthorizationRequestLimits(new HttpContextAccessor(), Budget(new SettableClock(), () => Login), () => Defaults, _full);
 
         limits.Invoking(l => l.PendingCeiling(Now)).Should().Throw<InvalidOperationException>();
     }
@@ -181,13 +181,13 @@ public sealed class AuthorizationRequestLimitsTests
         first.RefusePending(first.PendingCeiling(Now).Value, new PendingRequestRefusal(Now.AddSeconds(60), false), Now);
 
         var raised = () => new FixedWindowBudget(2_400, 3_600);
-        new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), Budget(new SettableClock(), raised), raised, _full)
+        new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), Budget(new SettableClock(), () => Login), raised, _full)
             .PendingCeiling(Now).IsError.Should().BeFalse("the memory is of the ceiling that refused");
     }
 
     #endregion
 
-    #region T-E7: the code budget of each person
+    #region T-E7 and R2-10: the code budget of each person, per kind of arrival, at the login numbers
 
     [Fact]
     public void TenApplicationsOpened_AreNeverRefused()
@@ -197,39 +197,65 @@ public sealed class AuthorizationRequestLimitsTests
 
         for (var application = 0; application < 10; application++)
         {
-            limits.TakeCode(person).IsError.Should().BeFalse("application {0}: a person is far from 1,200 an hour", application + 1);
+            limits.TakeCode(person).IsError.Should().BeFalse("application {0}: within the login policy's twenty a minute", application + 1);
         }
 
         limits.Refusal.Should().BeNull();
     }
 
     /// <summary>
-    /// R1's number of codes in a window, then the limiter's refusal with a wait until the window ends; another
-    /// person has a budget of their own, and the next window is whole again. Deliberate break: issue a code
-    /// without taking one (the handler's test is red).
+    /// The login policy's number of codes in a login window, then the limiter's refusal with a wait until that
+    /// window ends; another person has a budget of their own, and the next window is whole again. Deliberate
+    /// break: issue a code without taking one (the handler's test is red).
     /// </summary>
     [Fact]
-    public void PastItsNumber_ACodeIsRefusedUntilTheWindowEnds_AnotherPersonHasTheirOwn_AndTheNextWindowIsWhole()
+    public void PastItsNumber_ACodeIsRefusedUntilTheLoginWindowEnds_AnotherPersonHasTheirOwn_AndTheNextWindowIsWhole()
     {
         var clock = new SettableClock { Now = WindowStart.AddSeconds(20) };
-        var three = () => new FixedWindowBudget(3, 60);
-        var codes = Budget(clock, three);
+        var codes = Budget(clock, () => Login);
         var person = Guid.NewGuid();
 
-        for (var code = 0; code < 3; code++)
+        for (var code = 0; code < Login.PermitLimit; code++)
         {
-            codes.TryTake(person, out _).Should().BeTrue();
+            codes.TryTake("", person, out _).Should().BeTrue("code {0} of the login policy's twenty a minute", code + 1);
         }
 
-        var limits = new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), codes, three, _full);
+        var limits = new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), codes, () => Defaults, _full);
         limits.TakeCode(person).FirstError.Should().Be(UserErrors.AccountLockedUntil(null));
-        limits.Refusal.Should().Be(new SignInRefusal("authorize-code", TimeSpan.FromSeconds(40)), "until the window ends, 40 s on");
+        limits.Refusal.Should().Be(new SignInRefusal("authorize-code", TimeSpan.FromSeconds(40)), "until the login window ends, 40 s on");
 
-        codes.TryTake(Guid.NewGuid(), out _).Should().BeTrue("another person has a budget of their own");
+        codes.TryTake("", Guid.NewGuid(), out _).Should().BeTrue("another person has a budget of their own");
 
         clock.Now = WindowStart.AddSeconds(60);
-        codes.TryTake(person, out var wait).Should().BeTrue("the next window is whole");
+        codes.TryTake("", person, out var wait).Should().BeTrue("the next login window is whole");
         wait.Should().Be(TimeSpan.Zero);
+    }
+
+    /// <summary>
+    /// R2-10 (owner, row 487): a code counts in the class the barrier counts its request in. A class spent to
+    /// its last code refuses, named so, while the person's own requests still get theirs. Deliberate break: key
+    /// the budget without the class; red.
+    /// </summary>
+    [Fact]
+    public void AClassApart_SpendsItsOwnWindow_AndThePersonsOwnStaysWhole()
+    {
+        var codes = Budget(new SettableClock { Now = WindowStart }, () => Login);
+        var person = Guid.NewGuid();
+        var apart = Request("203.0.113.7");
+        BrowserRequestBarrier.CountVisitorAccountBarApart(apart);
+        var fromApart = new AuthorizationRequestLimits(Accessor(apart), codes, () => Defaults, _full);
+
+        for (var code = 0; code < Login.PermitLimit; code++)
+        {
+            fromApart.TakeCode(person).IsError.Should().BeFalse("code {0} of the class's own window", code + 1);
+        }
+
+        fromApart.TakeCode(person).IsError.Should().BeTrue("the class's window is spent");
+        fromApart.Refusal.Should().Be(new SignInRefusal("authorize-code:visitor-account-bar", TimeSpan.FromSeconds(60)), "named by its class, as R1's refusal is");
+
+        var own = new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), codes, () => Defaults, _full);
+        own.TakeCode(person).IsError.Should().BeFalse("the person's own class is whole");
+        own.Refusal.Should().BeNull();
     }
 
     [Fact]
@@ -240,17 +266,17 @@ public sealed class AuthorizationRequestLimitsTests
         var codes = new AuthorizationCodeBudget(() => version, () => new FixedWindowBudget(1, 60), clock);
         var person = Guid.NewGuid();
 
-        codes.TryTake(person, out _).Should().BeTrue();
-        codes.TryTake(person, out _).Should().BeFalse();
+        codes.TryTake("", person, out _).Should().BeTrue();
+        codes.TryTake("", person, out _).Should().BeFalse();
 
         version = 2;
-        codes.TryTake(person, out _).Should().BeTrue("the settings version is in every key");
+        codes.TryTake("", person, out _).Should().BeTrue("the settings version is in every key");
     }
 
     #endregion
 
     private AuthorizationRequestLimits Limits(HttpContext context) =>
-        new(Accessor(context), Budget(new SettableClock { Now = WindowStart }, () => Defaults), () => Defaults, _full);
+        new(Accessor(context), Budget(new SettableClock { Now = WindowStart }, () => Login), () => Defaults, _full);
 
     private static AuthorizationCodeBudget Budget(TimeProvider clock, Func<FixedWindowBudget> numbers) => new(() => 0, numbers, clock);
 

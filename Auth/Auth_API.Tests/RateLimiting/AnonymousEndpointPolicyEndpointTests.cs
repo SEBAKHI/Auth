@@ -16,6 +16,7 @@ using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
+using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using Microsoft.AspNetCore.Http;
@@ -105,13 +106,16 @@ public sealed class AnonymousEndpointPolicyEndpointTests
 
     /// <summary>
     /// T-E7 at the endpoint: every code a live session is issued counts on its person, here at a resume.
-    /// R1's number of codes passes; the next is the limiter's own refusal with a wait until the window ends,
-    /// and another person still has a budget of their own.
+    /// The login policy's number of codes passes; the next is the limiter's own refusal with a wait until the
+    /// login window ends (owner, row 487), and another person still has a budget of their own.
     /// </summary>
     [Fact]
     public async Task ACodePastItsPersonsBudget_IsTheLimitersRefusal_UntilTheWindowEnds_AndAnotherPersonHasTheirOwn()
     {
-        await using var host = await StartAsync();
+        // The budget's clock stands still, so its window cannot end between the requests.
+        var clock = new AdjustableTimeProvider();
+        clock.Advance(TimeSpan.Zero);
+        await using var host = await StartAsync(codeClock: clock);
         var person = Guid.NewGuid();
         var another = Guid.NewGuid();
         host.Sender.Setup(s => s.Send(It.IsAny<ResumeAuthorizationCommand>(), It.IsAny<CancellationToken>()))
@@ -121,7 +125,7 @@ public sealed class AnonymousEndpointPolicyEndpointTests
                 return code.IsError ? code.Errors : new AuthorizeResult { RedirectUrl = "https://app.example.com/callback?code=a-code" };
             });
 
-        for (var i = 0; i < AuthorizeCeiling; i++)
+        for (var i = 0; i < LoginPermits; i++)
         {
             (await SendAsync(host, HttpMethod.Get, ResumeAuthorize, Office)).StatusCode
                 .Should().Be(HttpStatusCode.Redirect, "code {0} is within the person's budget", i + 1);
@@ -131,7 +135,7 @@ public sealed class AnonymousEndpointPolicyEndpointTests
         refused.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         (await FirstPartyHost.ProblemCodeAsync(refused)).Should().Be(TransportErrorCodes.RateLimited);
         int.Parse(refused.Headers.GetValues("Retry-After").Single(), System.Globalization.CultureInfo.InvariantCulture)
-            .Should().BeInRange(1, 120, "until the person's window of 120 s ends");
+            .Should().BeInRange(1, 60, "until the person's login window of 60 s ends");
         Warnings(host).Should().ContainSingle(line => line.Contains("limiter authorize-code,"));
 
         (await SendAsync(host, HttpMethod.Get, ResumeAuthorize.Replace("a-client", "another-client"), Office)).StatusCode
@@ -263,7 +267,7 @@ public sealed class AnonymousEndpointPolicyEndpointTests
         options.OnRejected = RateLimitRefusal.OnRejected;
     }
 
-    private static async Task<FirstPartyHost> StartAsync()
+    private static async Task<FirstPartyHost> StartAsync(TimeProvider? codeClock = null)
     {
         var host = await FirstPartyHost.StartAsync(
             [FirstPartyHost.ConsoleApp, FirstPartyHost.AccountsApp],
@@ -271,7 +275,9 @@ public sealed class AnonymousEndpointPolicyEndpointTests
             // The account bar answers the accounts app only.
             configureIdp: settings => settings.AccountsBaseUrl = FirstPartyHost.AccountsApp,
             configureRateLimiter: Policies,
-            authorizationNumbers: () => AuthorizationRequestCeiling.For(new FixedWindowBudget(LoginPermits, 60), RequestLifetime));
+            authorizationNumbers: () => AuthorizationRequestCeiling.For(new FixedWindowBudget(LoginPermits, 60), RequestLifetime),
+            loginNumbers: () => new FixedWindowBudget(LoginPermits, 60),
+            codeClock: codeClock);
 
         // What each handler answers when the limiter lets it run: these tests are about the limiter.
         host.Sender.Setup(s => s.Send(It.IsAny<AuthorizeCommand>(), It.IsAny<CancellationToken>()))

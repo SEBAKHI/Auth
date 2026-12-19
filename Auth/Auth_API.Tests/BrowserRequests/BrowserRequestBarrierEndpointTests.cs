@@ -24,6 +24,7 @@ using Auth_API.Common;
 using Auth_API.Common.Errors;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
+using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
@@ -322,6 +323,44 @@ public sealed class BrowserRequestBarrierEndpointTests
         keys.Should().Equal([$"{partition}:ip:{Office}", $"ip:{Office}"], "each class is a partition of its own, keyed as the policy was");
     }
 
+    /// <summary>
+    /// R2-10 (owner, row 487): a code issued to a navigation from another site counts in that class alone. A
+    /// page on another site that keeps sending a person's browser to the authorization endpoint spends the
+    /// class's window, at the login numbers, and the refusal is named so; a navigation from the person's own
+    /// site still gets its code. Deliberate break: key the code budget without the class; red.
+    /// </summary>
+    [Fact]
+    public async Task Authorize_CodesForNavigationsFromAnotherSite_SpendThatClassAlone_ThePersonsOwnStaysWhole()
+    {
+        const int loginPermits = 3;
+        // The budget's clock stands still, so its window cannot end between the requests.
+        var clock = new AdjustableTimeProvider();
+        clock.Advance(TimeSpan.Zero);
+        await using var host = await StartAsync(loginPermits: loginPermits, codeClock: clock);
+        var person = Guid.NewGuid();
+        host.Sender.Setup(s => s.Send(It.IsAny<AuthorizeCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                var code = Limits(host).TakeCode(person);
+                return code.IsError ? code.Errors : new AuthorizeResult { RedirectUrl = "https://app.example.com/callback?code=a-code" };
+            });
+        var fromAnotherSite = new Headers("navigate", "cross-site", "document", null);
+
+        for (var i = 0; i < loginPermits; i++)
+        {
+            (await SendAsync(host, HttpMethod.Get, Authorize + "?client_id=app", fromAnotherSite)).StatusCode
+                .Should().Be(HttpStatusCode.Redirect, "code {0} of the class's login window", i + 1);
+        }
+
+        var refused = await SendAsync(host, HttpMethod.Get, Authorize + "?client_id=app", fromAnotherSite);
+        refused.StatusCode.Should().Be(HttpStatusCode.TooManyRequests, "the class's window is spent");
+        host.Warnings.Should().ContainSingle(line => line.StartsWith("Rate limit refused", StringComparison.Ordinal))
+            .Subject.Should().Contain("limiter authorize-code:cross-site-navigation,", "the line names the class that ran out");
+
+        (await SendAsync(host, HttpMethod.Get, Authorize + "?client_id=app", new Headers("navigate", "same-site", "document", null))).StatusCode
+            .Should().Be(HttpStatusCode.Redirect, "the person's own class is whole");
+    }
+
     [Fact]
     public async Task EndSession_NavigationsFromAnotherSite_LeaveTheNetworksRefreshPartitionWhole()
     {
@@ -422,7 +461,7 @@ public sealed class BrowserRequestBarrierEndpointTests
     private const string SignInBody = """{"email":"person@example.com","password":"wrong"}""";
     private const string LookupBody = """{"email":"person@example.com"}""";
 
-    private async Task<FirstPartyHost> StartAsync(int tokenPermits = 100, int assertionFailures = 100)
+    private async Task<FirstPartyHost> StartAsync(int tokenPermits = 100, int assertionFailures = 100, int loginPermits = 20, TimeProvider? codeClock = null)
     {
         var host = await FirstPartyHost.StartAsync(
             [FirstPartyHost.ConsoleApp, FirstPartyHost.AccountsApp],
@@ -434,7 +473,9 @@ public sealed class BrowserRequestBarrierEndpointTests
             signInAllowance: new BotDefenseSettings(),
             browserRequestBarrier: true,
             tokenAssertionFailures: new TokenAssertionFailureBudget(() => 0, () => new FixedWindowBudget(assertionFailures, 3600)),
-            authorizationNumbers: () => new FixedWindowBudget(1000, 3600));
+            authorizationNumbers: () => new FixedWindowBudget(1000, 3600),
+            loginNumbers: () => new FixedWindowBudget(loginPermits, 60),
+            codeClock: codeClock);
 
         // What each handler answers when the request reaches it: these tests are about what runs before.
         host.Sender.Setup(s => s.Send(It.IsAny<LoginCommand>(), It.IsAny<CancellationToken>()))

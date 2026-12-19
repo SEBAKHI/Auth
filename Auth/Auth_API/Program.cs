@@ -1373,7 +1373,7 @@ FixedWindowBudget LoginAllowance() => new(
     builder.Configuration.GetValue("RateLimiting:LoginWindowSeconds", 60));
 
 // How long a pending authorization request lives, as the authorization endpoint stores it: the
-// window of R1's ceiling and of the code budget (OI-326 PR E), read when it is used.
+// window of R1's ceiling (OI-326 PR E), read when it is used.
 TimeSpan AuthorizationRequestLifetime() => new IdentityProviderSettings
 {
     AuthorizationRequestLifetimeMinutes = builder.Configuration.GetValue(
@@ -1389,16 +1389,17 @@ builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService
 // The OAuth authorization endpoint and its resume (OI-326 PR E), in place of the "authorize" policy,
 // which counted every request on its network: R1 counts in the database the pending requests one
 // network holds, and its /48 at fifty times (Q5), and a completed request on the person whose sign-in
-// completed it; a resume, which writes no new pending request, is not counted (owner, row 473). Every
-// code issued to a live session first takes one from its person's window, in memory, per process. One
-// number for all of it, the policy's: the login policy's permits for each of its windows in a request's
-// lifetime (AuthorizationRequestCeiling), read when it is used: 1,200 live requests with the defaults, and
-// 1,200 codes an hour. A refusal is the rate limiter's own 429 (SignInAllowanceResultFilter). A partition the
+// completed it; a resume, which writes no new pending request, is not counted (owner, row 473). R1's number
+// is the policy's: the login policy's permits for each of its windows in a request's lifetime
+// (AuthorizationRequestCeiling), read when it is used, 1,200 live requests with the defaults. Every code issued
+// to a live session first takes one from its person's window in the class the browser request barrier counts
+// its request in, in memory, per process, at the login policy's own numbers, 20 a minute with the defaults
+// (owner, row 487). A refusal is the rate limiter's own 429 (SignInAllowanceResultFilter). A partition the
 // database found full is refused in memory for one login window at most (FullPendingPartitions), so a flood
 // counts there at most once per login window in each instance.
 FixedWindowBudget AuthorizationRequestNumbers() => AuthorizationRequestCeiling.For(LoginAllowance(), AuthorizationRequestLifetime());
 builder.Services.AddSingleton(sp => new AuthorizationCodeBudget(
-    () => settingsVersion(), AuthorizationRequestNumbers, sp.GetRequiredService<TimeProvider>()));
+    () => settingsVersion(), LoginAllowance, sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton(_ => new FullPendingPartitions(LoginAllowance));
 builder.Services.AddScoped(sp => new AuthorizationRequestLimits(
     sp.GetRequiredService<IHttpContextAccessor>(), sp.GetRequiredService<AuthorizationCodeBudget>(), AuthorizationRequestNumbers,

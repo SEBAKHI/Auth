@@ -2,8 +2,7 @@ namespace Auth_API.Common.RateLimiting;
 
 /// <summary>
 /// R1's number (OI-326 PR E): the ceiling on the pending requests the OAuth authorization endpoint
-/// stores, which live as long as <c>IdentityProvider:AuthorizationRequestLifetimeMinutes</c> says,
-/// and on the codes it issues to one person's live session (<see cref="AuthorizationCodeBudget"/>).
+/// stores, which live as long as <c>IdentityProvider:AuthorizationRequestLifetimeMinutes</c> says.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -13,11 +12,11 @@ namespace Auth_API.Common.RateLimiting;
 /// </para>
 /// <para>
 /// Counted in the database since PR E (<see cref="AuthorizationRequestLimits"/>): a network holds at
-/// most this many live pending requests, and its /48 fifty times that (Q5); a person holds at most
+/// most this many live pending requests, and its /48 fifty times that (Q5); and a person holds at most
 /// this many live requests their sign-in completed, past which a completed request stays on its
-/// network; and a person's live session is issued at most this many codes in one window, in each
-/// instance of the API. Before PR E the <c>authorize</c> policy counted every request, the resume
-/// included, on its network in a fixed window of this length.
+/// network. The codes a person is issued count at the login numbers instead, per class
+/// (<see cref="AuthorizationCodeBudget"/>, owner, row 487). Before PR E the <c>authorize</c> policy
+/// counted every request, the resume included, on its network in a fixed window of this length.
 /// </para>
 /// </remarks>
 public static class AuthorizationRequestCeiling

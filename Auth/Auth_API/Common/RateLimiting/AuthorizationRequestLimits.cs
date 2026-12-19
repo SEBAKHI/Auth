@@ -10,8 +10,8 @@ namespace Auth_API.Common.RateLimiting;
 /// <summary>
 /// One request's limits at the OAuth authorization endpoint and its resume (OI-326 PR E): where a pending
 /// request it stores counts (R1), the ceilings at R1's number, the code budget of the person a live session
-/// names, and a refusal of either, which <see cref="SignInAllowanceResultFilter"/> answers with the rate
-/// limiter's own refusal. Request-scoped.
+/// names in the class the request came in, and a refusal of either, which <see cref="SignInAllowanceResultFilter"/>
+/// answers with the rate limiter's own refusal. Request-scoped.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -33,7 +33,7 @@ namespace Auth_API.Common.RateLimiting;
 /// </para>
 /// </remarks>
 /// <param name="accessor">The request whose limits these are.</param>
-/// <param name="codes">The code windows, one per person.</param>
+/// <param name="codes">The code windows, one per person and class, at the login policy's numbers.</param>
 /// <param name="ceiling">R1's number: the sign-in allowance's permits over a request's lifetime.</param>
 /// <param name="full">The partitions this instance found full, each for one login window at most.</param>
 public sealed class AuthorizationRequestLimits(
@@ -43,7 +43,7 @@ public sealed class AuthorizationRequestLimits(
     /// <summary>What the rejection log names for a pending request R1 refused: the policy it replaces.</summary>
     public const string PendingLimiter = "authorize";
 
-    /// <summary>What the rejection log names for a code the person's budget refused.</summary>
+    /// <summary>What the rejection log names for a code the person's budget refused, with the class as R1's is.</summary>
     public const string CodeLimiter = "authorize-code";
 
     /// <summary>The refusal to answer with the rate limiter's 429; null when there is none.</summary>
@@ -66,8 +66,14 @@ public sealed class AuthorizationRequestLimits(
     public int CompletedCeiling() => ceiling().PermitLimit;
 
     /// <inheritdoc />
-    public ErrorOr<Success> TakeCode(Guid userId) =>
-        codes.TryTake(userId, out var retryAfter) ? Result.Success : Refuse(CodeLimiter, retryAfter);
+    public ErrorOr<Success> TakeCode(Guid userId)
+    {
+        // In the class the barrier counts the request in, as R1's partitions are (owner, row 487).
+        var context = Request();
+        return codes.TryTake(BrowserRequestBarrier.PartitionPrefix(string.Empty, context), userId, out var retryAfter)
+            ? Result.Success
+            : Refuse(CodeLimiter + Apart(context), retryAfter);
+    }
 
     /// <inheritdoc />
     public Error RefusePending(PendingRequestCeiling ceiling, PendingRequestRefusal refusal, DateTime nowUtc)
@@ -79,10 +85,12 @@ public sealed class AuthorizationRequestLimits(
     private Error Refused(PendingRequestRefusal refusal, DateTime nowUtc) =>
         Refuse(
             // Named as a refusal of the policy was: the class a request counted apart is in, and the layer.
-            PendingLimiter
-                + (BrowserRequestBarrier.CountedApart(Request()) is { } apart ? ":" + apart : "")
-                + (refusal.OnWideLayer ? "/48" : ""),
+            PendingLimiter + Apart(Request()) + (refusal.OnWideLayer ? "/48" : ""),
             refusal.RetryAtUtc > nowUtc ? refusal.RetryAtUtc - nowUtc : TimeSpan.Zero);
+
+    // The class a refusal's name carries, as the limiter's own names carried it: empty for the request's own.
+    private static string Apart(HttpContext context) =>
+        BrowserRequestBarrier.CountedApart(context) is { } apart ? ":" + apart : "";
 
     private Error Refuse(string limiter, TimeSpan retryAfter)
     {

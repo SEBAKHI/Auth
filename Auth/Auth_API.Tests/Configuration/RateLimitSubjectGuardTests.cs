@@ -102,7 +102,8 @@ public sealed class RateLimitSubjectGuardTests
     /// Review of #233 (R2-1): R1's number, the code budget, the memory of full partitions and the limits, as
     /// Program.cs registers them. No test runs Program.cs, and the test host registers these by hand: the budget
     /// or the memory registered scoped would be a fresh one in every request, which never refuses a code and
-    /// never remembers a full partition, and every test would still pass.
+    /// never remembers a full partition, and every test would still pass. Since R2-10 the budget is sized by the
+    /// login numbers, and wiring it back to R1's is red too.
     /// </summary>
     [Fact]
     public void TheAuthorizationRequestLimits_AreRegisteredAsTheyMustBe()
@@ -113,8 +114,8 @@ public sealed class RateLimitSubjectGuardTests
             "FixedWindowBudget AuthorizationRequestNumbers() => AuthorizationRequestCeiling.For(LoginAllowance(), AuthorizationRequestLifetime());",
             "R1's number: the login policy's permits for each of its windows in a request's lifetime, read when it is used");
         program.Should().MatchRegex(
-            @"builder\.Services\.AddSingleton\(sp => new AuthorizationCodeBudget\(\s*\(\) => settingsVersion\(\), AuthorizationRequestNumbers, sp\.GetRequiredService<TimeProvider>\(\)\)\);",
-            "one code budget in each instance: scoped, every request would find a whole one");
+            @"builder\.Services\.AddSingleton\(sp => new AuthorizationCodeBudget\(\s*\(\) => settingsVersion\(\), LoginAllowance, sp\.GetRequiredService<TimeProvider>\(\)\)\);",
+            "one code budget in each instance, at the login policy's numbers (owner, row 487): scoped, every request would find a whole one, and at R1's a page on another site would refuse a person's codes for a request's lifetime");
         program.Should().Contain(
             "builder.Services.AddSingleton(_ => new FullPendingPartitions(LoginAllowance));",
             "one memory of full partitions in each instance, for one login window: scoped, it would remember nothing");

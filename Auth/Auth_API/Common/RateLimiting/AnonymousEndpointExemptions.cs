@@ -48,9 +48,9 @@ public static class AnonymousEndpointExemptions
         // The authorization endpoint and its resume (OI-326 PR E): bounded by counts of their own writes, not
         // by a policy. Their secrets, the sign-on cookie and the request handle, are 256 bits each.
         [Action<AuthController>(nameof(AuthController.Authorize))] =
-            "each pending request it stores counts on its network's ceiling of them (R1), and each code a live session is issued on its person's budget (OI-326 PR E)",
+            "each pending request it stores counts on its network's ceiling of them (R1), and each code a live session is issued on its person's budget for its kind of arrival, at the login numbers (OI-326 PR E)",
         [Action<AuthController>(nameof(AuthController.ResumeAuthorize))] =
-            "writes no new pending request, so it is not counted (row 473); each code it issues counts on its person's budget, and the request it finishes then counts on that person (OI-326 PR E)",
+            "writes no new pending request, so it is not counted (row 473); each code it issues counts on its person's budget for its kind of arrival, at the login numbers, and the request it finishes then counts on that person (OI-326 PR E)",
 
         // Reads anyone may make while no one is signed in: no secret, no write (Q4).
         [Action<PlatformController>(nameof(PlatformController.GetBranding))] = "the platform's public branding: a read (Q4)",

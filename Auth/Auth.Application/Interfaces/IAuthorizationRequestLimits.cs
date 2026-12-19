@@ -18,8 +18,10 @@ namespace Auth.Application.Interfaces;
 /// </para>
 /// <para>
 /// The code budget: every code issued to a live session, at authorize or at a resume, first takes one
-/// from its person's window, in memory in each instance of the API, at the same number. Nobody signing in
-/// reaches it; a script with one account's session does.
+/// from its person's window in the kind of arrival its request came by (the class the browser request
+/// barrier counts it in), in memory in each instance of the API, at the login policy's numbers: 20 a minute
+/// with the defaults (owner, row 487). Nobody signing in reaches it; a script with one account's session
+/// does, and a page on another site spends its own class only.
 /// </para>
 /// </remarks>
 public interface IAuthorizationRequestLimits
@@ -36,9 +38,9 @@ public interface IAuthorizationRequestLimits
     int CompletedCeiling();
 
     /// <summary>
-    /// Takes one code from the window of <paramref name="userId"/>, before the code is issued: success when
-    /// it had room; otherwise the error to return, which the API answers with its rate limiter's own refusal,
-    /// a 429 with a wait until the window ends.
+    /// Takes one code from the window of <paramref name="userId"/> in this request's kind of arrival, before
+    /// the code is issued: success when it had room; otherwise the error to return, which the API answers with
+    /// its rate limiter's own refusal, a 429 with a wait until the login window ends.
     /// </summary>
     ErrorOr<Success> TakeCode(Guid userId);
 
