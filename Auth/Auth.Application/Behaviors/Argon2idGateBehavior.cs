@@ -21,7 +21,8 @@ namespace Auth.Application.Behaviors;
 /// handler, so nothing of it is spent: no failed attempt, no counted factor, no link or code used. The
 /// refusal is recorded for the API (<see cref="ICapacityRefusal"/>), which answers with its rate
 /// limiter's own 429, and its error is returned in place of a result. The caller's own cancellation is
-/// thrown, as everywhere else, never answered as a refusal.
+/// thrown, as everywhere else, never answered as a refusal. When it comes while the request waits for a
+/// permit, the API is told first that nothing of the request was checked, as for a refusal.
 /// </para>
 /// </remarks>
 public sealed class Argon2idGateBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
@@ -45,7 +46,18 @@ public sealed class Argon2idGateBehavior<TRequest, TResponse> : IPipelineBehavio
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        var permit = await _gate.TryEnterAsync(cancellationToken);
+        IDisposable? permit;
+        try
+        {
+            permit = await _gate.TryEnterAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The caller left while the request waited: its handler never ran.
+            _refusal.CallerLeft();
+            throw;
+        }
+
         if (permit is null)
         {
             return (dynamic)new List<Error> { _refusal.Refuse(Limiter, _gate.RetryAfter) };

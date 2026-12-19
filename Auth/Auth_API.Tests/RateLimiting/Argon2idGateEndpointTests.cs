@@ -32,7 +32,10 @@ namespace Auth_API.Tests.RateLimiting;
 /// gate is real, its one permit held and its queue full; the mediator stands in for the handlers behind the real
 /// behavior, which a container builds for each request as the API's does: by the request's marker.
 /// </summary>
-/// <remarks>Deliberate breaks, verified red: the refusal keeping the sign-in's place as a failure; a wait other than one second.</remarks>
+/// <remarks>
+/// Deliberate breaks, verified red: the refusal keeping the sign-in's place as a failure; a wait other than one second;
+/// a caller who leaves while waiting keeping its place as a failure.
+/// </remarks>
 public sealed class Argon2idGateEndpointTests
 {
     private const string Login = "/api/v1/Auth/login";
@@ -76,6 +79,62 @@ public sealed class Argon2idGateEndpointTests
         for (var attempt = 0; attempt < 20; attempt++)
         {
             (await SignInAsync(host)).StatusCode.Should().Be(Failed, "nothing was guessed while the gate was full");
+        }
+
+        _handled.Should().Be(20);
+        var refused = await SignInAsync(host);
+        refused.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        refused.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromSeconds(60), "the allowance's own refusal, at its twenty-first failure");
+    }
+
+    /// <summary>
+    /// F8 (deviation 494 (a)): a sign-in whose caller leaves while it waits for a permit ends as the caller's
+    /// cancellation, not as a refusal, and gives its place back uncounted: its handler never ran, so nothing was guessed.
+    /// The gate's one permit is held and its queue has room; its clock never moves, so the second never ends.
+    /// </summary>
+    [Fact]
+    public async Task Login_ACallerWhoLeavesWhileWaiting_EndsAsACancellation_AndTheNetworkKeepsItsWholeAllowance()
+    {
+        using var gate = new Argon2idGate(1, 1, new SteppingTimerClock(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero)));
+        var held = await gate.TryEnterAsync(CancellationToken.None);
+        held.Should().NotBeNull("a fresh gate gives its first permit");
+        await using var host = await StartAsync(gate);
+
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ended = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Sender.Setup(s => s.Send(It.IsAny<LoginCommand>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IRequest<ErrorOr<LoginResponse>> request, CancellationToken cancellationToken) =>
+            {
+                waiting.TrySetResult();
+                try
+                {
+                    var result = await Gated<LoginCommand, LoginResponse>(
+                        host, (LoginCommand)request, () => UserErrors.InvalidCredentials, cancellationToken);
+                    ended.TrySetResult(null);
+                    return result;
+                }
+                catch (Exception exception)
+                {
+                    ended.TrySetResult(exception);
+                    throw;
+                }
+            });
+
+        using var leaving = new CancellationTokenSource();
+        var call = SignInAsync(host, leaving.Token);
+        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        leaving.Cancel();
+
+        (await ended.Task.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeAssignableTo<OperationCanceledException>(
+            "the caller's cancellation is thrown, never answered as a refusal");
+        await FluentActions.Awaiting(() => call.WaitAsync(TimeSpan.FromSeconds(30)))
+            .Should().ThrowAsync<OperationCanceledException>();
+        _handled.Should().Be(0, "the request never reached its handler");
+
+        held!.Dispose();
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            (await SignInAsync(host)).StatusCode.Should().Be(Failed, "the caller who left guessed nothing");
         }
 
         _handled.Should().Be(20);
@@ -199,10 +258,11 @@ public sealed class Argon2idGateEndpointTests
         FirstPartyHost.SetCookies(response).Should().BeEmpty("a refused request issues nothing");
     }
 
-    private static Task<HttpResponseMessage> SignInAsync(FirstPartyHost host) =>
-        PostAsync(host, Login, """{"email":"person@example.com","password":"a wrong one"}""");
+    private static Task<HttpResponseMessage> SignInAsync(FirstPartyHost host, CancellationToken cancellationToken = default) =>
+        PostAsync(host, Login, """{"email":"person@example.com","password":"a wrong one"}""", cancellationToken: cancellationToken);
 
-    private static Task<HttpResponseMessage> PostAsync(FirstPartyHost host, string path, string json, Guid? asUser = null)
+    private static Task<HttpResponseMessage> PostAsync(
+        FirstPartyHost host, string path, string json, Guid? asUser = null, CancellationToken cancellationToken = default)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
@@ -215,6 +275,6 @@ public sealed class Argon2idGateEndpointTests
             request.Headers.TryAddWithoutValidation("X-Test-User", user.ToString());
         }
 
-        return host.Client.SendAsync(request);
+        return host.Client.SendAsync(request, cancellationToken);
     }
 }

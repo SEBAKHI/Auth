@@ -24,9 +24,10 @@ namespace Auth_API.Common.RateLimiting;
 /// goes back. Within the allowance every attempt that does not succeed keeps its place.
 /// </para>
 /// <para>
-/// An attempt the server's Argon2id gate refused before its handler ran gives its place back uncounted,
-/// within the allowance or above it (OI-329, Q4): the allowance counts guesses, and nothing was guessed.
-/// Its handler never ran, so it marked nothing, and nothing was taken from any window.
+/// An attempt the server's Argon2id gate refused before its handler ran, or whose caller left while it
+/// waited at the gate, gives its place back uncounted, within the allowance or above it (OI-329, Q4;
+/// deviation 494 (a)): the allowance counts guesses, and nothing was guessed. Its handler never ran, so
+/// it marked nothing, and nothing was taken from any window.
 /// </para>
 /// <para>
 /// The same first mark answers the sign-in page's passkey lookups (OI-326 B2): when it proves an
@@ -69,7 +70,8 @@ public sealed class SignInAttemptContext(SignInSuccessWindows successes, Passkey
     /// secret was put to the test, it did not give its place back as a success and, above the allowance,
     /// the bot check asked its provider about its token. A request refused as the limiter refuses keeps
     /// its place on that condition, as one the limiter refused never had one to give back; one the
-    /// server's capacity refused before its handler ran never keeps it (OI-329).
+    /// server's capacity refused before its handler ran, or whose caller left while it waited for that
+    /// capacity, never keeps it (OI-329).
     /// </summary>
     public bool KeepsItsPlace => !_nothingChecked && !GivesItsPlaceBack && (!RequiresPassedCheck || _providerAsked);
 
@@ -101,8 +103,9 @@ public sealed class SignInAttemptContext(SignInSuccessWindows successes, Passkey
     public void ProviderAsked() => _providerAsked = true;
 
     /// <summary>
-    /// The server's capacity refused this request before its handler ran (OI-329,
-    /// <see cref="CapacityRefusal"/>): nothing of it was checked, so its place goes back uncounted.
+    /// The server's capacity refused this request before its handler ran, or its caller left while it
+    /// waited for that capacity (OI-329, <see cref="CapacityRefusal"/>): nothing of it was checked, so
+    /// its place goes back uncounted.
     /// </summary>
     public void NothingChecked() => _nothingChecked = true;
 

@@ -178,6 +178,7 @@ public sealed class Argon2idGateTests
         await FluentActions.Awaiting(() => waiting.WaitAsync(TimeSpan.FromSeconds(30)))
             .Should().ThrowAsync<OperationCanceledException>();
         refusal.Refusals.Should().Be(0);
+        refusal.CallersWhoLeft.Should().Be(1, "the API is told that nothing of the request was checked (F8)");
         holder.Release();
     }
 

@@ -66,8 +66,11 @@ internal sealed class FullArgon2idGate : IAsyncDisposable
 internal sealed class RecordingCapacityRefusal : ICapacityRefusal
 {
     private int _refusals;
+    private int _callersWhoLeft;
 
     public int Refusals => Volatile.Read(ref _refusals);
+
+    public int CallersWhoLeft => Volatile.Read(ref _callersWhoLeft);
 
     public System.Collections.Concurrent.ConcurrentQueue<string> Limiters { get; } = new();
 
@@ -80,6 +83,8 @@ internal sealed class RecordingCapacityRefusal : ICapacityRefusal
         Waits.Enqueue(retryAfter);
         return UserErrors.AccountLockedUntil(null);
     }
+
+    public void CallerLeft() => Interlocked.Increment(ref _callersWhoLeft);
 }
 
 /// <summary>

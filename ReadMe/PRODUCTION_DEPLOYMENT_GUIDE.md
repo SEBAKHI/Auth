@@ -3150,7 +3150,8 @@ A request past the queue, or one whose second ends, is refused before its handle
 `Rate limit refused` line naming the limiter `argon2id`. Nothing the handler would spend is spent: no
 failed sign-in is counted, no attempt is taken from a second factor or a challenge, no reset link or
 registration code is used, and a sign-in refused so gives its place in its network's sign-in
-allowance back.
+allowance back. A sign-in whose caller leaves while it waits in the queue gives its place back as
+well: nothing of it was checked.
 
 **What a refusal still spends**, because it comes before the gate:
 
