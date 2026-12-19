@@ -105,7 +105,11 @@ test("a sign-in keeps its account, and the next visit picks it instead of typing
   await page.goto("/login")
   await expect(page.getByRole("heading", { name: "Pick an account" })).toBeVisible()
   const row = accountList(page).getByRole("button", { name: /^Ada Lovelace/ })
-  await expect(row).toBeFocused()
+  await expect(row).toBeVisible()
+  // Nothing is picked as the page opens (owner, 2026-12-19): no row has the focus, so
+  // none is outlined. Coming back to the list from a later step still focuses it (below).
+  await expect(row).not.toBeFocused()
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
   await expect(page.getByRole("textbox", { name: "Email" })).toHaveCount(0)
 
   // The row is the address and "Continue": the password step, with the chip

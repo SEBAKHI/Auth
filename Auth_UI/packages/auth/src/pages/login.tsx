@@ -466,6 +466,12 @@ export function LoginPage({
   // the password, where it would share that step, waits for the account pressed.
   const accountsView =
     step.kind === "credentials" && showAccounts && accounts.length > 0
+  // Whether the page has shown anything but the list while accounts were listed: the
+  // list then takes the focus when it comes back, since the control pressed went with
+  // the step it left. As the page opens on the list, nothing has it (owner, 2026-12-19).
+  // Decided while rendering, as the address field's step above.
+  const [listLeft, setListLeft] = React.useState(false)
+  if (!listLeft && !accountsView && accounts.length > 0) setListLeft(true)
   const showPassword =
     step.kind === "password" ||
     (step.kind === "credentials" &&
@@ -848,6 +854,7 @@ export function LoginPage({
     <AccountPicker
       accounts={accounts}
       picking={picking}
+      takeFocus={listLeft}
       onPick={(account) => void pickAccount(account)}
       onRemove={removeAccount}
       onUseAnother={toAddressField}
