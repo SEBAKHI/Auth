@@ -238,8 +238,12 @@ describe("the first step with remembered accounts", () => {
     // password waits here for the account pressed.
     expect(screen.queryByLabelText("auth.password")).toBeNull()
     expect(screen.queryByRole("button", { name: "auth.signIn" })).toBeNull()
-    // The first row takes the focus, as the address field did.
-    await waitFor(() => expect(row("Ada Lovelace")).toHaveFocus())
+    // Nothing is picked as the page opens (owner, 2026-12-19): no row takes the focus,
+    // so none is outlined and no Enter goes on with an account nobody chose. Coming
+    // back to the list from a later step still focuses its first row (below).
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(row("Ada Lovelace")).not.toHaveFocus()
+    expect(document.activeElement).toBe(document.body)
   })
 
   it("is the address field as before when none is remembered", () => {

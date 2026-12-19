@@ -30,12 +30,19 @@ import type { RememberedAccount } from "./remembered-accounts"
 export function AccountPicker({
   accounts,
   picking,
+  takeFocus,
   onPick,
   onRemove,
   onUseAnother,
 }: {
   /** Newest first, as remembered-accounts.ts keeps them. */
   accounts: readonly RememberedAccount[]
+  /**
+   * Whether the first row takes the focus as the list appears: when the page comes back
+   * to it from a later step, whose pressed control went with that step. Never as the
+   * page opens (owner, 2026-12-19): nothing is picked before the person chooses.
+   */
+  takeFocus: boolean
   /** The account whose press is on its way, if any. */
   picking: string | null
   onPick: (account: RememberedAccount) => void
@@ -81,8 +88,9 @@ export function AccountPicker({
                 // the page's to ignore.
                 disabled={busy && picking !== account.id}
                 aria-busy={picking === account.id}
-                // The list takes the focus as the address field did.
-                autoFocus={index === 0}
+                // Back on the list from a later step, the list takes the focus as
+                // the address field did; not as the page opens.
+                autoFocus={takeFocus && index === 0}
                 data-account={account.id}
                 onClick={() => onPick(account)}
               >
