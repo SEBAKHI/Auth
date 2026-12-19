@@ -1,6 +1,6 @@
 # The Argon2id gate, measured (OI-329, T7)
 
-A console program that measures the API's Argon2id gate on one machine. It runs the real `Argon2PasswordHasher` at the API's parameters, the real `Argon2idGate` sized for the machine, and the real `Argon2idGateBehavior` and `PasswordBreachCheckBehavior`. It measures time, so it is not a test: CI neither builds nor runs it.
+A single-file program (`Argon2idGateProbe.cs`, run by `dotnet run` with no project file) that measures the API's Argon2id gate on one machine. It runs the real `Argon2PasswordHasher` at the API's parameters, the real `Argon2idGate` sized for the machine, and the real `Argon2idGateBehavior` and `PasswordBreachCheckBehavior`. It measures time, so it is not a test: CI neither builds nor runs it.
 
 ## Run it
 
@@ -10,19 +10,20 @@ A console program that measures the API's Argon2id gate on one machine. It runs 
    sqlcmd -S "(localdb)\MSSQLLocalDB" -E -b -i setup.sql
    ```
 
-2. Build: `dotnet build -c Release`.
-3. Run each measurement in its own process. Each one prints one line:
+2. Run each measurement in its own process, from this folder. Each one prints one line:
 
    ```text
-   bin\Release\net10.0\Argon2idGateProbe.exe login nogate 64 20 "<connection string>"
-   bin\Release\net10.0\Argon2idGateProbe.exe login gate 64 20 "<connection string>"
-   bin\Release\net10.0\Argon2idGateProbe.exe breach before 64 64 20 "<connection string>"
-   bin\Release\net10.0\Argon2idGateProbe.exe breach inside 64 64 20 "<connection string>"
+   dotnet run -c Release Argon2idGateProbe.cs -- login nogate 64 20 "<connection string>"
+   dotnet run -c Release Argon2idGateProbe.cs -- login gate 64 20 "<connection string>"
+   dotnet run -c Release Argon2idGateProbe.cs -- breach before 64 64 20 "<connection string>"
+   dotnet run -c Release Argon2idGateProbe.cs -- breach inside 64 64 20 "<connection string>"
    ```
+
+   The file's first lines reference the API's project and pin .NET 10 and the server garbage collector, as the API runs.
 
    Use this connection string: `Server=(localdb)\MSSQLLocalDB;Database=oi329_t7;Integrated Security=true;TrustServerCertificate=true;Max Pool Size=300`
 
-4. Drop the database afterwards:
+3. Drop the database afterwards:
 
    ```text
    ALTER DATABASE [oi329_t7] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [oi329_t7];

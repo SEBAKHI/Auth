@@ -1,5 +1,10 @@
+#:sdk Microsoft.NET.Sdk.Web
+#:project ../../../Auth/Auth_API/Auth_API.csproj
+#:property TargetFramework=net10.0
+#:property ServerGarbageCollection=true
+#:property PublishAot=false
 // OI-329 T7: the Argon2id gate measured on this machine with the real hasher, the real gate and the real behaviors.
-// Not a test: it measures time. See README.md for how to run it and what each mode shows.
+// Not a test: it measures time, so CI neither builds nor runs it. A file-based program: README.md says how to run it.
 //
 //   login <gate|nogate> <workers> <seconds> <connection string>
 //     Each worker sends one sign-in-shaped request after another: three reads of a throwaway database (the account,
