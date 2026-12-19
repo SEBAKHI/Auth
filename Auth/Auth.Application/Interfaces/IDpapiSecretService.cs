@@ -117,6 +117,15 @@ public interface IDpapiSecretService
     Task GenerateForwardingKeyAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Generates the API Gateway's edge secret (OI-332 PR 2) and stores it in the secrets file, in place of any before
+    /// it. Returned once, for the rule of the proxy in front of the gateway; the gateway reads it at startup, and
+    /// nothing reads it back from here.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The generated secret.</returns>
+    Task<string> GenerateEdgeSecretAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Generates all missing cryptographic keys (RSA, HMAC, Gateway token).
     /// Only generates keys that are not already configured.
     /// </summary>

@@ -221,6 +221,19 @@ public static class SecretRotationImpact
                 RequiresGatewayReconfiguration = true
             },
 
+            // The gateway's edge secret (OI-332 PR 2): no credential is computed under it, no request is refused for
+            // it, and the API never reads it. Until the proxy's rule and the gateway both carry the new value, every
+            // visitor behind the proxy is counted on the proxy's addresses: put it in the rule, then restart the gateway.
+            SecretOperation.GenerateEdgeSecret => new SecretRotationImpactDto
+            {
+                Operation = operation,
+                ApprovalExpiresAt = approvalExpiresAt,
+                AffectedUsers = 0,
+                Details = [],
+                RequiresApiRestart = false,
+                RequiresGatewayReconfiguration = true
+            },
+
             // Gateway token: no user credential is invalidated, but the API stops
             // accepting proxied traffic until the gateway carries the same value,
             // so everyone with a live session is locked out meanwhile.

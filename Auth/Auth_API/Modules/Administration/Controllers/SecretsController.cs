@@ -9,6 +9,7 @@ using Auth.Application.Interfaces;
 using Auth.Application.Features.Secrets.DeleteCustomSecret;
 using Auth.Application.Features.Secrets.DiscardStagedHmacKey;
 using Auth.Application.Features.Secrets.DiscardStagedSigningKey;
+using Auth.Application.Features.Secrets.GenerateEdgeSecret;
 using Auth.Application.Features.Secrets.GenerateForwardingKey;
 using Auth.Application.Features.Secrets.GenerateGatewayToken;
 using Auth.Application.Features.Secrets.GenerateHmacKey;
@@ -599,6 +600,37 @@ public class SecretsController : ApiController
 
         return result.Match<IActionResult>(
             _ => NoContent(),
+            errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Generates the API Gateway's edge secret (OI-332 PR 2): the value a proxy or CDN in front of the gateway adds to
+    /// every request, so the gateway believes the client the proxy names. Needed only where a proxy stands in front of
+    /// the gateway. Returned once: put it in the proxy's rule, then restart the gateway. Nobody is signed out; until
+    /// the rule and the gateway both carry the new value, every visitor behind the proxy is counted on the proxy's
+    /// addresses. Requires a verified confirmation raised for this exact operation.
+    /// </summary>
+    /// <param name="request">The verified confirmation authorizing the generation.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Returns the new edge secret, this once</response>
+    /// <response code="401">Unauthorized - not authenticated</response>
+    /// <response code="403">Forbidden - insufficient permissions, admin API disabled, or unconfirmed operation</response>
+    /// <response code="409">Storage mode in force is PlainText, where the gateway reads the secret from its own settings</response>
+    [HttpPost("generate/edge-secret")]
+    [RequirePermission(PermissionCodes.Secrets.Manage)]
+    [ProducesResponseType(typeof(EdgeSecretGenerationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> GenerateEdgeSecret(
+        [FromBody] ConfirmedSecretOperationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new GenerateEdgeSecretCommand(request.ChallengeId, GetUserId()), cancellationToken);
+
+        return result.Match<IActionResult>(
+            secret => Ok(new EdgeSecretGenerationResponse { Secret = secret }),
             errors => Problem(errors));
     }
 

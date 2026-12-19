@@ -1750,6 +1750,8 @@ export const tr: TranslationResources = {
         "API Ağ Geçidi ile paylaşılır. Her iki süreç de aynı değeri taşımalıdır.",
       gatewayForwardingKey:
         "API Ağ Geçidi ile paylaşılır; ağ geçidi her isteğin istemci adresini bununla imzalar. Oluşturulur, hiçbir zaman içe aktarılmaz veya gösterilmez: burada döndürün, ardından API'yi ve hemen sonra ağ geçidini yeniden başlatın.",
+      gatewayEdgeSecret:
+        "Yalnızca API Ağ Geçidinin önünde bir proxy veya CDN durduğunda gerekir: proxy bunu her isteğe ekler, böylece ağ geçidi proxy'nin bildirdiği ziyaretçi adresine güvenir. Burada oluşturulur ve proxy'nin kuralı için bir kez gösterilir.",
       accountDeletionIdentifierHmacKey:
         "Kalıcıdır. Değiştirilmesi silinmiş hesap kayıtlarını sahipsiz bırakır, bu yüzden buradan değiştirilmez.",
       passwordPepper:
@@ -1767,6 +1769,7 @@ export const tr: TranslationResources = {
     schemaVersion: "Şema sürümü",
     replace: "Değiştir",
     rotate: "Döndür",
+    generate: "Oluştur",
     generateRsa: "RSA anahtarı oluştur",
     generateHmac: "HMAC anahtarı oluştur",
     generateGatewayToken: "Ağ geçidi jetonu oluştur",
@@ -1842,6 +1845,20 @@ export const tr: TranslationResources = {
           "Son on dakikada API Ağ Geçidinden gelen istekler doğrulanmayan kanıtlar taşıdı: ağ geçidi hâlâ başka bir iletme anahtarıyla çalışıyor ve anahtarı yalnızca başlarken okur. Yeniden başlayana kadar arkasındaki tüm istemciler API'de tek bir kotayı paylaşır, yük altında birçok istek reddedilir ve oturum açmalar ağ geçidinin adresiyle kaydedilir. Kendi sunucusunda çalışıyorsa önce bu gizli anahtar dosyasını ona verin. Bu uyarı, doğrulanmayan son kanıttan on dakika sonra kaybolur.",
       },
     },
+    edgeSecret: {
+      warning:
+        "Kimsenin oturumu kapatılmaz. Yeni gizli değer bir kez gösterilir: onu API Ağ Geçidinin önündeki proxy'nin kuralına yazın, ardından ağ geçidini yeniden başlatın; ağ geçidi onu yalnızca başlarken okur. Kural ve ağ geçidi ikisi de onu taşıyana kadar proxy'nin arkasındaki her ziyaretçi proxy'nin adresleriyle sayılır.",
+      impact:
+        "Kimsenin oturumu kapatılmaz: hiçbir oturum açma, oturum, bağlantı veya kod bu gizli değere bağlı değildir.",
+      impactGateway:
+        "Yeni değeri proxy'nin kuralına yazın, ardından API Ağ Geçidini yeniden başlatın. İkisi de onu taşıyana kadar proxy'nin arkasındaki her ziyaretçi proxy'nin adresleriyle sayılır: hepsi tek bir kotayı paylaşır, yük altında birçok istek reddedilir ve oturum açmalar proxy'nin adresiyle kaydedilir.",
+      done: "Yeni gizli değeri şimdi proxy'nin kuralına yazın, ardından API Ağ Geçidini yeniden başlatın: ikisi de onu taşıyana kadar proxy'nin arkasındaki her ziyaretçi proxy'nin adresleriyle sayılır.",
+      plainText:
+        "Burada kullanılamaz: PlainText depolamada API Ağ Geçidi bu gizli değeri bir gizli anahtar dosyasından değil, kendi ayarlarından okur. Ayarlamak için en az 32 karakterlik tek bir yeni değeri ağ geçidinin ayarlarındaki Gateway:EdgeSecret'e ve proxy'nin kuralına yazın, ardından ağ geçidini yeniden başlatın.",
+      revealTitle: "Ağ geçidinin uç gizli değeri",
+      revealBody:
+        "Yalnızca bu kez gösterilir. Onu API Ağ Geçidinin önündeki proxy'nin kuralına X-Edge-Proof başlığının değeri olarak yazın, ardından ağ geçidini yeniden başlatın. Ona sahip olan herkes ağ geçidinin kendi seçtiği bir ziyaretçi adresine güvenmesini sağlayabilir; bu yüzden onu başka hiçbir yerde saklamayın.",
+    },
     operation: {
       generateRsaKey: "RSA imzalama anahtarını yeniden oluştur",
       generateHmacKey: "Yenileme jetonu HMAC anahtarını yeniden oluştur",
@@ -1850,6 +1867,7 @@ export const tr: TranslationResources = {
       importHmacKey: "HMAC anahtarını içe aktar",
       importGatewayToken: "Ağ geçidi jetonunu içe aktar",
       generateForwardingKey: "Ağ geçidi iletme anahtarını döndür",
+      generateEdgeSecret: "Ağ geçidinin uç gizli değerini oluştur",
     },
     confirmTitle:
       "Bu işlem, tüm platformun üzerinde çalıştığı bir anahtarı değiştirir",

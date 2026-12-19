@@ -15,7 +15,8 @@ namespace Auth_API.Tests.SecretManagement;
 /// </summary>
 public sealed class GatewaySecretsFileTests
 {
-    private static readonly string[] GatewaySecrets = ["Gateway:Token", "Gateway:ExpectedToken", "Gateway:ForwardingKey"];
+    private static readonly string[] GatewaySecrets =
+        ["Gateway:Token", "Gateway:ExpectedToken", "Gateway:ForwardingKey", "Gateway:EdgeSecret"];
 
     private static IConfiguration Configuration(string key, string? value) =>
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [key] = value }).Build();
@@ -63,6 +64,7 @@ public sealed class GatewaySecretsFileTests
     [InlineData("Gateway:Token")]
     [InlineData("Gateway:ExpectedToken")]
     [InlineData("Gateway:ForwardingKey")]
+    [InlineData("Gateway:EdgeSecret")]
     public void APlaintextGatewaySecret_IsRefusedInProduction_ByBothHosts(string key)
     {
         var configuration = Configuration(key, "a-plaintext-value");
@@ -80,6 +82,7 @@ public sealed class GatewaySecretsFileTests
     [InlineData("Gateway:Token", "   ")]
     [InlineData("Gateway:ExpectedToken", "")]
     [InlineData("Gateway:ForwardingKey", " ")]
+    [InlineData("Gateway:EdgeSecret", "")]
     public void AnEmptyOrBlankValue_IsAccepted(string key, string value)
     {
         // The shipped API Gateway appsettings.json carries "Token": "" on purpose.
@@ -129,7 +132,8 @@ public sealed class GatewaySecretsFileTests
         var ci = File.ReadAllText(Path.Combine(root, ".github", "workflows", "ci.yml"));
         var crownJewels = ci.Split('\n').Single(line =>
             line.Contains("pattern='", StringComparison.Ordinal) && line.Contains("JwtPrivateKeyPem", StringComparison.Ordinal));
-        crownJewels.Should().Contain("|ForwardingKey|").And.Contain("|GatewayForwardingKey|");
+        crownJewels.Should().Contain("|ForwardingKey|").And.Contain("|GatewayForwardingKey|")
+            .And.Contain("|EdgeSecret|").And.Contain("|GatewayEdgeSecret|");
 
         var json = File.ReadAllText(Path.Combine(root, "Tools", "check-secret-json.mjs"));
         var line = json.Split('\n').Single(l => l.StartsWith("const GATEWAY_SECRETS", StringComparison.Ordinal));

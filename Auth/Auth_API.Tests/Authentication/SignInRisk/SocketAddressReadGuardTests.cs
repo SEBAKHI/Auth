@@ -190,14 +190,23 @@ public class SocketAddressReadGuardTests
         ("ClientHeaderNames.ForwardedPrefix", new Regex(@"\bClientHeaderNames\.ForwardedPrefix\b")),
         ("ClientHeaderNames.CfRay", new Regex(@"\bClientHeaderNames\.CfRay\b")),
         ("ClientHeaderNames.Via", new Regex(@"\bClientHeaderNames\.Via\b")),
+        // The proxy's proof (R2-23), by its constant and by its name.
+        ("EdgeProof.HeaderName", new Regex(@"\bEdgeProof\.HeaderName\b")),
+        ("X-Edge-Proof", new Regex("X-Edge-Proof", RegexOptions.IgnoreCase)),
     ];
 
     private static readonly Dictionary<string, int> AllowedGatewayHeaderReads = new()
     {
         // EdgeTrust: the header a believed proxy names the client in, and the setting that chooses it.
-        ["API_Gateway/Forwarding/EdgeTrustSettings.cs CF-Connecting-IP"] = 1,
+        ["API_Gateway/Forwarding/EdgeTrustSettings.cs ClientHeaderNames.CfConnectingIp"] = 1,
         ["API_Gateway/Forwarding/EdgeTrustSettings.cs CoveredHeaderName"] = 1,
         ["API_Gateway/Forwarding/EdgeTrustSettings.cs XForwardedFor"] = 3,
+        // The proxy's proof (R2-23): named in the refusal that asks for it and in the startup line, read where it is
+        // checked, and removed from everything the gateway forwards.
+        ["API_Gateway/Forwarding/EdgeTrustSettings.cs EdgeProof.HeaderName"] = 1,
+        ["API_Gateway/Program.cs EdgeProof.HeaderName"] = 1,
+        ["API_Gateway/Forwarding/EdgeClientResolver.cs EdgeProof.HeaderName"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs EdgeProof.HeaderName"] = 1,
         // The names the gateway's files write, one spelling each (review of #234).
         ["API_Gateway/Forwarding/ClientHeaderNames.cs X-Real-IP"] = 1,
         ["API_Gateway/Forwarding/ClientHeaderNames.cs CF-Connecting-IP"] = 1,

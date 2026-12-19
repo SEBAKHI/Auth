@@ -1766,6 +1766,8 @@ export const en = {
         "Shared with the API Gateway. Both processes must carry the same value.",
       gatewayForwardingKey:
         "Shared with the API Gateway, which signs each request's client address with it. Generated, never imported or shown: rotate it here, then restart the API and the gateway right after it.",
+      gatewayEdgeSecret:
+        "Needed only when a proxy or CDN stands in front of the API Gateway: the proxy adds it to every request, so the gateway believes the visitor address the proxy names. Generated here and shown once, for the proxy's rule.",
       accountDeletionIdentifierHmacKey:
         "Permanent. Changing it orphans every deleted-account record, so it is never replaced from here.",
       passwordPepper:
@@ -1783,6 +1785,7 @@ export const en = {
     schemaVersion: "Schema version",
     replace: "Replace",
     rotate: "Rotate",
+    generate: "Generate",
     generateRsa: "Generate RSA key",
     generateHmac: "Generate HMAC key",
     generateGatewayToken: "Generate gateway token",
@@ -1857,6 +1860,20 @@ export const en = {
           "In the last ten minutes, requests from the API Gateway carried proofs that do not verify: the gateway still runs with another forwarding key, and it reads the key only when it starts. Until it restarts, every client behind it shares one allowance at the API, many requests are refused under load, and sign-ins are recorded on the gateway's address. Where it runs on its own server, give it this secrets file first. This notice goes away ten minutes after the last proof that did not verify.",
       },
     },
+    edgeSecret: {
+      warning:
+        "Nobody is signed out. The new secret is shown once: put it in the rule of the proxy in front of the API Gateway, then restart the gateway, which reads it only when it starts. Until the rule and the gateway both carry it, every visitor behind the proxy is counted on the proxy's addresses.",
+      impact:
+        "Nobody is signed out: no sign-in, session, link or code depends on this secret.",
+      impactGateway:
+        "Put the new value in the proxy's rule, then restart the API Gateway. Until both carry it, every visitor behind the proxy is counted on the proxy's addresses: they share one allowance, many requests are refused under load, and sign-ins are recorded on the proxy's address.",
+      done: "Put the new secret in the proxy's rule now, then restart the API Gateway: until both carry it, every visitor behind the proxy is counted on the proxy's addresses.",
+      plainText:
+        "Not available here: in PlainText storage the API Gateway reads this secret from its own settings, not from a secrets file. To set it, put one new value of at least 32 characters in Gateway:EdgeSecret in the gateway's settings and in the proxy's rule, then restart the gateway.",
+      revealTitle: "The gateway's edge secret",
+      revealBody:
+        "Shown this once. Put it in the rule of the proxy in front of the API Gateway, as the value of the X-Edge-Proof header, then restart the gateway. Whoever holds it can make the gateway believe a visitor address of their choosing, so keep it nowhere else.",
+    },
     operation: {
       generateRsaKey: "Regenerate RSA signing key",
       generateHmacKey: "Regenerate refresh-token HMAC key",
@@ -1865,6 +1882,7 @@ export const en = {
       importHmacKey: "Import HMAC key",
       importGatewayToken: "Import gateway token",
       generateForwardingKey: "Rotate the gateway forwarding key",
+      generateEdgeSecret: "Generate the gateway edge secret",
     },
     confirmTitle: "This changes a key the whole platform runs on",
     confirmBody:

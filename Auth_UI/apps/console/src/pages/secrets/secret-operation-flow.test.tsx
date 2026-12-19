@@ -3,6 +3,8 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { en } from "@authsystem/i18n/locales/en"
+
 
 const post = vi.fn()
 const toastSuccess = vi.fn()
@@ -267,6 +269,72 @@ describe("SecretOperationFlow", () => {
  * operation's endpoint. Deliberate break: `default:` posting to the gateway
  * token's import, as it did; red.
  */
+/**
+ * T2-14 of OI-332 PR 2 (R2-23): the edge secret is generated behind the same
+ * confirmation, returned this once, and says in its own words what waits: the
+ * proxy's rule, then the gateway's restart, and until both carry it every
+ * visitor behind the proxy is counted on the proxy's addresses. Nobody is signed
+ * out and the API never restarts for it. Deliberate break: generation posting
+ * to another operation's endpoint; red.
+ */
+describe("SecretOperationFlow for the edge secret", () => {
+  beforeEach(() => {
+    post.mockReset().mockImplementation((path: string) => {
+      if (path === "/api/v1/admin/Secrets/challenges") {
+        return Promise.resolve({ data: challenge })
+      }
+      if (path.includes("/verify")) {
+        return Promise.resolve({
+          data: {
+            ...impact,
+            affectedUsers: "0",
+            details: [],
+            requiresApiRestart: false,
+            requiresGatewayReconfiguration: true,
+          },
+        })
+      }
+      if (path === "/api/v1/admin/Secrets/generate/edge-secret") {
+        return Promise.resolve({ data: { secret: "edge-secret-value" } })
+      }
+      return Promise.resolve({ data: undefined })
+    })
+    toastSuccess.mockReset()
+    toastError.mockReset()
+    toastWarning.mockReset()
+  })
+
+  it("generates the secret behind the confirmation, and says what waits in its own words", async () => {
+    const callbacks = renderFlow({ operation: "GenerateEdgeSecret" })
+
+    expect(screen.getByText(en.secrets.edgeSecret.warning)).toBeInTheDocument()
+    expect(screen.queryByText(/Regenerating signing keys/)).toBeNull()
+
+    await completeApproval()
+
+    await waitFor(() =>
+      expect(callbacks.onExecuted).toHaveBeenCalledWith({
+        value: "edge-secret-value",
+        multiline: false,
+      })
+    )
+    expect(post).toHaveBeenCalledWith("/api/v1/admin/Secrets/challenges", {
+      body: { operation: "GenerateEdgeSecret", value: undefined },
+    })
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/admin/Secrets/generate/edge-secret",
+      { body: { challengeId: "challenge-1" } }
+    )
+    expect(screen.getByText(en.secrets.edgeSecret.impact)).toBeInTheDocument()
+    expect(
+      screen.getByText(en.secrets.edgeSecret.impactGateway)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(en.secrets.impactRestart)).toBeNull()
+    expect(screen.queryByText(/reconfigured with the same token/)).toBeNull()
+    expect(toastWarning).toHaveBeenCalledWith(en.secrets.edgeSecret.done)
+  }, 10_000)
+})
+
 describe("SecretOperationFlow for the forwarding key", () => {
   beforeEach(() => {
     post.mockReset().mockImplementation((path: string) => {

@@ -338,6 +338,14 @@ const SECRET_GOVERNANCE: Record<
     rotate: "GenerateForwardingKey",
     rotateRefusedInPlainTextKey: "secrets.forwardingKey.plainText",
   },
+  // Needed only where a proxy stands in front of the gateway (OI-332 PR 2).
+  // Generated, shown once for the proxy's rule, and refused where PlainText is
+  // in force: the gateway then reads it from its own settings.
+  GatewayEdgeSecret: {
+    descriptionKey: "secrets.about.gatewayEdgeSecret",
+    rotate: "GenerateEdgeSecret",
+    rotateRefusedInPlainTextKey: "secrets.edgeSecret.plainText",
+  },
   AccountDeletionIdentifierHmacKey: {
     descriptionKey: "secrets.about.accountDeletionIdentifierHmacKey",
   },
@@ -585,6 +593,7 @@ export function SecretsPage() {
   const [reveal, setReveal] = React.useState<{
     value: string
     multiline: boolean
+    operation: SecretOperationName
   }>()
 
   const statusQuery = useQuery({
@@ -889,7 +898,11 @@ export function SecretsPage() {
                           }
                         >
                           <RotateCw data-icon="inline-start" />
-                          {t("secrets.rotate")}
+                          {/* A secret that is not there yet is generated, not
+                              rotated (OI-332 PR 2). */}
+                          {meta.key === "configured"
+                            ? t("secrets.rotate")
+                            : t("secrets.generate")}
                         </Button>
                       ) : null}
                       {/* `secretStatusMeta` returns one of four fixed keys, all
@@ -967,7 +980,11 @@ export function SecretsPage() {
           onClose={() => setPendingOperation(undefined)}
           onExecuted={(result) =>
             result.value
-              ? setReveal({ value: result.value, multiline: result.multiline })
+              ? setReveal({
+                  value: result.value,
+                  multiline: result.multiline,
+                  operation: pendingOperation.operation,
+                })
               : undefined
           }
         />
@@ -1012,7 +1029,18 @@ export function SecretsPage() {
       <SecretRevealDialog
         open={Boolean(reveal)}
         onOpenChange={(open) => !open && setReveal(undefined)}
-        title={t("secrets.publicKey")}
+        // The edge secret says what it is and where it goes: it is a secret,
+        // never a public key (OI-332 PR 2).
+        title={
+          reveal?.operation === "GenerateEdgeSecret"
+            ? t("secrets.edgeSecret.revealTitle")
+            : t("secrets.publicKey")
+        }
+        description={
+          reveal?.operation === "GenerateEdgeSecret"
+            ? t("secrets.edgeSecret.revealBody")
+            : undefined
+        }
         value={reveal?.value ?? ""}
         multiline={reveal?.multiline ?? false}
       />

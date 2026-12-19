@@ -30,8 +30,8 @@ public static class ProductionSecretGuard
         "ExternalAuth:Google:ClientSecret",
         // S13: whoever holds it can ask Cloudflare to judge tokens as this deployment.
         "BotDefense:TurnstileSecret",
-        // OI-334: the gateway token under both its names, and the forwarding key (OI-332). The
-        // gateway refuses the same three (GatewaySecretGuard).
+        // OI-334: the gateway token under both its names, the forwarding key (OI-332) and the edge
+        // secret (OI-332 PR 2). The gateway refuses the same four (GatewaySecretGuard).
         .. GatewaySecretGuard.PlaintextRefusedKeys
     ];
 

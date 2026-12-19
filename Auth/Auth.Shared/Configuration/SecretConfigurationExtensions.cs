@@ -30,6 +30,7 @@ public static class SecretConfigurationExtensions
     /// - SmtpPassword -> Email:Password
     /// - GatewayToken -> Gateway:ExpectedToken (Auth API) AND Gateway:Token (API Gateway)
     /// - GatewayForwardingKey -> Gateway:ForwardingKey (both)
+    /// - GatewayEdgeSecret -> Gateway:EdgeSecret (API Gateway)
     /// - ConnectionStrings.AuthDb -> ConnectionStrings:AuthDb
     /// - HmacKeys and the HmacCurrentKeyId family -> Keyring:Hmac:*
     /// </remarks>

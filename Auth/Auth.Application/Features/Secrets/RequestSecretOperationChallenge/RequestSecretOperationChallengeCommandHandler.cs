@@ -54,10 +54,11 @@ public class RequestSecretOperationChallengeCommandHandler
             return SecretErrors.ImportNotSupportedInPlainText;
         }
 
-        // In PlainText the hosts read the forwarding key from their own settings, never from the secrets file the
-        // rotation writes (OI-332 PR 2, review of #234). Refused on the mode in force, as the rotation handler
-        // refuses: Development without a certificate runs in PlainText whatever the file configures.
-        if (request.Operation == SecretOperation.GenerateForwardingKey && _storageMode.IsPlainText)
+        // In PlainText the hosts read the forwarding key and the edge secret from their own settings, never from the
+        // secrets file these operations write (OI-332 PR 2, review of #234). Refused on the mode in force, as their
+        // handlers refuse: Development without a certificate runs in PlainText whatever the file configures.
+        if ((request.Operation is SecretOperation.GenerateForwardingKey or SecretOperation.GenerateEdgeSecret)
+            && _storageMode.IsPlainText)
         {
             return SecretErrors.SetNotSupportedInPlainText;
         }

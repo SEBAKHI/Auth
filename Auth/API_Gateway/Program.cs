@@ -180,11 +180,17 @@ if (edgeTrust.Mode == EdgeTrustMode.None)
 }
 else
 {
+    // The belief, the count of the requests whose client it did not believe, and its five-minute line (R2-23).
+    builder.Services.AddSingleton<EdgeClientResolver>();
+    builder.Services.AddSingleton<EdgeProxyClientUnread>();
+    builder.Services.AddHostedService<EdgeProxyClientUnreadReporter>();
+
     // The networks as parsed, so a mistake in one is seen at the start (review of #234).
     Log.Information(
-        "Edge trust: the client is read from {ClientIpHeader} on a connection from {KnownNetworks}",
+        "Edge trust: the client is read from {ClientIpHeader} on a connection from {KnownNetworks} that carries {EdgeProofHeader} with the edge secret",
         edgeTrust.ClientIpHeaderName,
-        string.Join(", ", edgeTrust.KnownNetworks));
+        string.Join(", ", edgeTrust.KnownNetworks),
+        EdgeProof.HeaderName);
 }
 
 // YARP Reverse Proxy
@@ -532,6 +538,12 @@ app.UseSerilogRequestLogging(options =>
     options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
     {
         diagnosticContext.Set("ClientIP", httpContext.Connection.RemoteIpAddress?.ToString());
+        // The proxy a believed client came through (review of #234).
+        if (httpContext.Features.Get<EdgePeer>() is { } edgePeer)
+        {
+            diagnosticContext.Set("EdgePeer", edgePeer.Address.ToString());
+        }
+
         diagnosticContext.Set("UserAgent", httpContext.Request.Headers.UserAgent.ToString());
 
         if (httpContext.Request.Headers.TryGetValue("X-Correlation-ID", out var correlationId))

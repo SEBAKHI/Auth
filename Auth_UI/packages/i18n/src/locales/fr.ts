@@ -1777,6 +1777,8 @@ export const fr: TranslationResources = {
         "Partagé avec la passerelle API. Les deux processus doivent porter la même valeur.",
       gatewayForwardingKey:
         "Partagée avec la passerelle API, qui signe avec elle l'adresse du client de chaque requête. Générée, jamais importée ni affichée : renouvelez-la ici, puis redémarrez l'API et la passerelle juste après.",
+      gatewayEdgeSecret:
+        "Nécessaire seulement quand un proxy ou un CDN se tient devant la passerelle API : le proxy l'ajoute à chaque requête, et la passerelle croit alors l'adresse du visiteur que le proxy indique. Généré ici et affiché une seule fois, pour la règle du proxy.",
       accountDeletionIdentifierHmacKey:
         "Permanente. La changer orpheline chaque enregistrement de compte supprimé ; elle n'est donc jamais remplacée ici.",
       passwordPepper:
@@ -1794,6 +1796,7 @@ export const fr: TranslationResources = {
     schemaVersion: "Version du schéma",
     replace: "Remplacer",
     rotate: "Renouveler",
+    generate: "Générer",
     generateRsa: "Générer une clé RSA",
     generateHmac: "Générer une clé HMAC",
     generateGatewayToken: "Générer un jeton de passerelle",
@@ -1869,6 +1872,20 @@ export const fr: TranslationResources = {
           "Au cours des dix dernières minutes, des requêtes de la passerelle API portaient des preuves non valides : la passerelle fonctionne encore avec une autre clé de transmission, et elle ne lit la clé qu'à son démarrage. Tant qu'elle n'a pas redémarré, tous les clients derrière elle partagent une seule allocation auprès de l'API, de nombreuses requêtes sont refusées sous charge, et les connexions sont enregistrées à l'adresse de la passerelle. Si elle tourne sur son propre serveur, donnez-lui d'abord ce fichier de secrets. Cet avis disparaît dix minutes après la dernière preuve non valide.",
       },
     },
+    edgeSecret: {
+      warning:
+        "Personne n'est déconnecté. Le nouveau secret n'est affiché qu'une fois : placez-le dans la règle du proxy qui se tient devant la passerelle API, puis redémarrez la passerelle, qui ne le lit qu'à son démarrage. Tant que la règle et la passerelle ne le portent pas toutes les deux, chaque visiteur derrière le proxy est compté sur les adresses du proxy.",
+      impact:
+        "Personne n'est déconnecté : aucune connexion, session, lien ou code ne dépend de ce secret.",
+      impactGateway:
+        "Placez la nouvelle valeur dans la règle du proxy, puis redémarrez la passerelle API. Tant que les deux ne la portent pas, chaque visiteur derrière le proxy est compté sur les adresses du proxy : ils partagent une seule allocation, de nombreuses requêtes sont refusées sous charge, et les connexions sont enregistrées à l'adresse du proxy.",
+      done: "Placez maintenant le nouveau secret dans la règle du proxy, puis redémarrez la passerelle API : tant que les deux ne le portent pas, chaque visiteur derrière le proxy est compté sur les adresses du proxy.",
+      plainText:
+        "Indisponible ici : en stockage PlainText, la passerelle API lit ce secret dans ses propres paramètres, et non dans un fichier de secrets. Pour le définir, mettez une même nouvelle valeur d'au moins 32 caractères dans Gateway:EdgeSecret des paramètres de la passerelle et dans la règle du proxy, puis redémarrez la passerelle.",
+      revealTitle: "Le secret d'entrée de la passerelle",
+      revealBody:
+        "Affiché cette seule fois. Placez-le dans la règle du proxy qui se tient devant la passerelle API, comme valeur de l'en-tête X-Edge-Proof, puis redémarrez la passerelle. Quiconque le détient peut faire croire à la passerelle une adresse de visiteur de son choix : ne le gardez nulle part ailleurs.",
+    },
     operation: {
       generateRsaKey: "Régénérer la clé de signature RSA",
       generateHmacKey: "Régénérer la clé HMAC des jetons de rafraîchissement",
@@ -1878,6 +1895,7 @@ export const fr: TranslationResources = {
       importGatewayToken: "Importer le jeton de passerelle",
       generateForwardingKey:
         "Renouveler la clé de transmission de la passerelle",
+      generateEdgeSecret: "Générer le secret d'entrée de la passerelle",
     },
     confirmTitle: "Ceci modifie une clé dont dépend toute la plateforme",
     confirmBody:

@@ -32,7 +32,7 @@ import { Input } from "@authsystem/ui/input"
 import { Spinner } from "@authsystem/ui/spinner"
 
 /**
- * The seven destructive secret operations, by their server-side enum names.
+ * The eight destructive secret operations, by their server-side enum names.
  *
  * The generated schema types `SecretOperation` as `number` because the OpenAPI
  * document describes the CLR enum, but the API is configured with
@@ -48,6 +48,7 @@ export type SecretOperationName =
   | "ImportHmacKey"
   | "ImportGatewayToken"
   | "GenerateForwardingKey"
+  | "GenerateEdgeSecret"
 
 /**
  * A change of a keyring, by the server's enum names, sent the same way as
@@ -269,6 +270,16 @@ async function executeOperation(
       )
       return { multiline: false }
     }
+    case "GenerateEdgeSecret": {
+      // Returned this once, for the rule of the proxy in front of the gateway,
+      // and never kept by the console (OI-332 PR 2).
+      const data = await unwrap(
+        api.POST("/api/v1/admin/Secrets/generate/edge-secret", {
+          body: { challengeId },
+        })
+      )
+      return { value: data?.secret, multiline: false }
+    }
     default: {
       // An operation this console does not know is refused, never sent to
       // another operation's endpoint (OI-332 PR 2).
@@ -339,6 +350,7 @@ export function SecretOperationFlow({
     ImportHmacKey: t("secrets.operation.importHmacKey"),
     ImportGatewayToken: t("secrets.operation.importGatewayToken"),
     GenerateForwardingKey: t("secrets.operation.generateForwardingKey"),
+    GenerateEdgeSecret: t("secrets.operation.generateEdgeSecret"),
   }
 
   // Literal keys, as above. An operation whose consequences the shared texts
@@ -356,6 +368,14 @@ export function SecretOperationFlow({
       impact: t("secrets.forwardingKey.impact"),
       gateway: t("secrets.forwardingKey.impactGateway"),
       done: t("secrets.forwardingKey.restartNow"),
+    },
+    // The edge secret signs nobody out either, and its value goes in the
+    // proxy's rule before the gateway restarts (OI-332 PR 2).
+    GenerateEdgeSecret: {
+      warning: t("secrets.edgeSecret.warning"),
+      impact: t("secrets.edgeSecret.impact"),
+      gateway: t("secrets.edgeSecret.impactGateway"),
+      done: t("secrets.edgeSecret.done"),
     },
   }
 

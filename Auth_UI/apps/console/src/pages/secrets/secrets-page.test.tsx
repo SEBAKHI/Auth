@@ -10,13 +10,47 @@ import { en } from "@authsystem/i18n/locales/en"
 const get = vi.fn()
 const put = vi.fn()
 const del = vi.fn()
+const post = vi.fn()
 
 vi.mock("@authsystem/api/client", () => ({
   api: {
     GET: (...args: unknown[]) => get(...args),
     PUT: (...args: unknown[]) => put(...args),
     DELETE: (...args: unknown[]) => del(...args),
+    POST: (...args: unknown[]) => post(...args),
   },
+}))
+
+// input-otp schedules pointer hit-testing that jsdom does not implement. This
+// adapter preserves the flow's value/onComplete contract without browser-only
+// geometry, as the flow's own tests do.
+vi.mock("@authsystem/ui/common/otp-input", () => ({
+  OTP_CODE_LENGTH: 6,
+  RESEND_COOLDOWN_MS: 60_000,
+  OtpInput: ({
+    value,
+    onChange,
+    onComplete,
+    label,
+    disabled,
+  }: {
+    value: string
+    onChange: (value: string) => void
+    onComplete?: (value: string) => void
+    label: string
+    disabled?: boolean
+  }) => (
+    <input
+      aria-label={label}
+      disabled={disabled}
+      value={value}
+      onChange={(event) => {
+        const next = event.target.value
+        onChange(next)
+        if (next.length === 6) onComplete?.(next)
+      }}
+    />
+  ),
 }))
 
 /**
@@ -83,6 +117,8 @@ function statusPayload() {
         RefreshTokenHmacKey: "Configured",
         GatewayToken: "Configured",
         GatewayForwardingKey: "Configured",
+        // OI-332 PR 2: a deployment with no proxy in front has none.
+        GatewayEdgeSecret: "NotConfigured",
         AccountDeletionIdentifierHmacKey: "Configured",
         PasswordPepper: "Configured",
         SmtpPassword: "NotConfigured",
@@ -267,6 +303,12 @@ describe("SecretsPage — storing the credential secrets", () => {
         .getAllByRole("button")
         .map((button) => button.textContent)
     ).toEqual(["Rotate"])
+    // OI-332 PR 2: likewise generated, and named for what it does while missing.
+    expect(
+      within(rowFor("GatewayEdgeSecret"))
+        .getAllByRole("button")
+        .map((button) => button.textContent)
+    ).toEqual(["Generate"])
 
     // Derived, permanent, not a single value, or rotated in the keyring panel
     // (the HMAC key, S11): nothing to offer on the row itself.
@@ -432,6 +474,136 @@ describe("SecretsPage — storing the credential secrets", () => {
     expect(rotate).toBeDisabled()
     expect(rotate).toHaveAttribute("aria-describedby", reason.id)
   })
+
+  /**
+   * T2-14 of OI-332 PR 2 (R2-23): the edge secret's line says it is needed only
+   * where a proxy stands in front of the gateway; its one button generates it
+   * while it is missing and rotates it once it is there, through the
+   * confirmation flow with its own warning, and the server's refusal in
+   * PlainText is shown as a disabled button with its reason (the R2-10 pattern).
+   * Deliberate break: the button left enabled in PlainText; red.
+   */
+  it("names the edge secret as needed only behind a proxy, and generates it through the confirmation", async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText("GatewayEdgeSecret")
+    const row = rowFor("GatewayEdgeSecret")
+    expect(row).toHaveTextContent(en.secrets.about.gatewayEdgeSecret)
+    await user.click(within(row).getByRole("button", { name: "Generate" }))
+
+    await screen.findByText("This changes a key the whole platform runs on")
+    expect(screen.getByText(en.secrets.edgeSecret.warning)).toBeInTheDocument()
+    expect(put).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it("rotates the edge secret once it is there", async () => {
+    get.mockReset().mockImplementation((path: string) => {
+      if (path === "/api/v1/admin/Secrets/keyring") {
+        return Promise.resolve(keyringPayload())
+      }
+      const status = statusPayload()
+      return Promise.resolve({
+        data: {
+          ...status.data,
+          secrets: { ...status.data.secrets, GatewayEdgeSecret: "Configured" },
+        },
+      })
+    })
+    renderPage()
+
+    await screen.findByText("GatewayEdgeSecret")
+    expect(
+      within(rowFor("GatewayEdgeSecret"))
+        .getAllByRole("button")
+        .map((button) => button.textContent)
+    ).toEqual(["Rotate"])
+  })
+
+  it("offers the edge secret's Generate disabled where PlainText is in force, and says why", async () => {
+    get.mockReset().mockImplementation((path: string) => {
+      if (path === "/api/v1/admin/Secrets/keyring") {
+        return Promise.resolve(keyringPayload())
+      }
+      const status = statusPayload()
+      return Promise.resolve({
+        data: { ...status.data, plainTextInForce: true },
+      })
+    })
+    renderPage()
+
+    await screen.findByText("GatewayEdgeSecret")
+    const row = rowFor("GatewayEdgeSecret")
+    const generate = within(row).getByRole("button", { name: "Generate" })
+    const reason = within(row).getByText(en.secrets.edgeSecret.plainText)
+
+    expect(generate).toBeDisabled()
+    expect(generate).toHaveAttribute("aria-describedby", reason.id)
+  })
+
+  /**
+   * The value is shown this once, under its own title and with where it goes:
+   * the reveal used to be titled as a public key for every value, and a secret
+   * called public is one an administrator might paste anywhere (R2-23).
+   * Deliberate break: the edge secret revealed under the public key's title; red.
+   */
+  it("reveals the generated edge secret once, as a secret, with where it goes", async () => {
+    post.mockReset().mockImplementation((path: string) => {
+      if (path === "/api/v1/admin/Secrets/challenges") {
+        return Promise.resolve({
+          data: {
+            challengeId: "challenge-1",
+            maskedEmail: "a***@company.com",
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        })
+      }
+      if (path.includes("/verify")) {
+        return Promise.resolve({
+          data: {
+            affectedUsers: "0",
+            approvalExpiresAt: "2099-01-01T00:00:00Z",
+            requiresApiRestart: false,
+            requiresGatewayReconfiguration: true,
+            details: [],
+          },
+        })
+      }
+      if (path === "/api/v1/admin/Secrets/generate/edge-secret") {
+        return Promise.resolve({ data: { secret: "edge-secret-value" } })
+      }
+      return Promise.resolve({ data: undefined })
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText("GatewayEdgeSecret")
+    await user.click(
+      within(rowFor("GatewayEdgeSecret")).getByRole("button", {
+        name: "Generate",
+      })
+    )
+    await user.click(await screen.findByRole("button", { name: "Continue" }))
+    await user.type(await screen.findByLabelText("Confirmation code"), "123456")
+    await screen.findByText("Last chance to stop")
+    await user.type(
+      screen.getByLabelText("Type admin@company.com to confirm."),
+      "admin@company.com"
+    )
+    await user.click(
+      screen.getByRole("button", { name: "I understand — do it" })
+    )
+
+    const dialog = await screen.findByRole("dialog", {
+      name: en.secrets.edgeSecret.revealTitle,
+    })
+    expect(dialog).toHaveTextContent(en.secrets.edgeSecret.revealBody)
+    expect(
+      within(dialog).getByDisplayValue("edge-secret-value")
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(en.secrets.publicKey)).toBeNull()
+  }, 10_000)
 
   /**
    * Review of #234 (R2-21): under PlainText in force the server refuses every

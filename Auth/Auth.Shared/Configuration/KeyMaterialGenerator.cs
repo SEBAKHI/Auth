@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -20,6 +21,7 @@ public static class KeyMaterialGenerator
     private const int HmacKeySizeBytes = 32;     // 256-bit HMAC-SHA256 key
     private const int GatewayTokenSizeBytes = 32; // 256-bit gateway token
     private const int ForwardingKeySizeBytes = 32; // 256-bit gateway forwarding key (OI-332)
+    private const int EdgeSecretSizeBytes = 32;    // 256-bit gateway edge secret (OI-332 PR 2)
     private const int PepperSizeBytes = 32;       // 256-bit Argon2id pepper (KnownSecret)
 
     /// <summary>
@@ -56,6 +58,15 @@ public static class KeyMaterialGenerator
     public static string GenerateForwardingKey()
     {
         return Convert.ToBase64String(RandomNumberGenerator.GetBytes(ForwardingKeySizeBytes));
+    }
+
+    /// <summary>
+    /// Generates a new 256-bit API Gateway edge secret (OI-332 PR 2) as base64url without padding: 43 characters
+    /// that a proxy's rule carries as a header value as they are.
+    /// </summary>
+    public static string GenerateEdgeSecret()
+    {
+        return Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(EdgeSecretSizeBytes));
     }
 
     /// <summary>

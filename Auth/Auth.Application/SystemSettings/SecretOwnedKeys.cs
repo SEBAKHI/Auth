@@ -24,6 +24,8 @@ public static class SecretOwnedKeys
         "Gateway:Token",
         // OI-332: a settings row would sit after the secrets file and replace the key the gateway holds.
         "Gateway:ForwardingKey",
+        // R2-23: likewise the edge secret a proxy in front adds.
+        "Gateway:EdgeSecret",
         "Password:Pepper:Keys",
         "Password:Pepper:CurrentKeyId",
         "ExternalAuth:Apple:PrivateKeyPem",

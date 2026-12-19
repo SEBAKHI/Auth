@@ -83,6 +83,9 @@ public static class GatewayRequestTransforms
                 context.ProxyRequest.Headers.Remove(header);
             }
 
+            // The proof a proxy in front adds stops here, under both modes: its secret never reaches the Auth API
+            // (R2-23).
+            context.ProxyRequest.Headers.Remove(EdgeProof.HeaderName);
             return ValueTask.CompletedTask;
         });
 

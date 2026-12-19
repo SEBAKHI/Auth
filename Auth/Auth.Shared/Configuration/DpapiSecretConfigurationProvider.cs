@@ -41,11 +41,11 @@ public class DpapiSecretConfigurationSource : IConfigurationSource
 public static class DpapiSecretFilters
 {
     /// <summary>
-    /// The API Gateway's: the gateway token and the forwarding key (OI-332), and nothing else. In
-    /// particular not the HMAC keyring (S11) or the signing key, which the gateway never uses.
+    /// The API Gateway's: the gateway token, the forwarding key (OI-332) and the edge secret (R2-23), and nothing
+    /// else. In particular not the HMAC keyring (S11) or the signing key, which the gateway never uses.
     /// </summary>
     public static readonly IReadOnlySet<string> Gateway =
-        new[] { "Gateway:Token", "Gateway:ForwardingKey" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        new[] { "Gateway:Token", "Gateway:ForwardingKey", "Gateway:EdgeSecret" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -217,6 +217,12 @@ public class DpapiSecretConfigurationProvider : ConfigurationProvider
         if (!string.IsNullOrEmpty(secrets.GatewayForwardingKey))
         {
             Data["Gateway:ForwardingKey"] = secrets.GatewayForwardingKey;
+        }
+
+        // The edge secret (R2-23), the gateway's alone: a proxy in front adds it to every request.
+        if (!string.IsNullOrEmpty(secrets.GatewayEdgeSecret))
+        {
+            Data["Gateway:EdgeSecret"] = secrets.GatewayEdgeSecret;
         }
 
         // Connection strings (when SQL authentication is used)

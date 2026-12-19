@@ -815,6 +815,7 @@ public sealed class KeyringCommandHandlerTests : IDisposable
         public Task<bool> RemoveSecretAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<string> GenerateGatewayTokenAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task GenerateForwardingKeyAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<string> GenerateEdgeSecretAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<KeyGenerationResult> GenerateMissingKeysAsync(CancellationToken cancellationToken, Action<KeyGenerationResult>? beforeSave = null) => throw new NotSupportedException();
         public Task ImportGatewayTokenAsync(string token, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<SecretStatusResult> GetStatusAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -854,6 +855,7 @@ public sealed class KeyringCommandHandlerTests : IDisposable
         public Task<bool> RemoveSecretAsync(string key, CancellationToken cancellationToken) => inner.RemoveSecretAsync(key, cancellationToken);
         public Task<string> GenerateGatewayTokenAsync(CancellationToken cancellationToken) => inner.GenerateGatewayTokenAsync(cancellationToken);
         public Task GenerateForwardingKeyAsync(CancellationToken cancellationToken) => inner.GenerateForwardingKeyAsync(cancellationToken);
+        public Task<string> GenerateEdgeSecretAsync(CancellationToken cancellationToken) => inner.GenerateEdgeSecretAsync(cancellationToken);
         public Task<KeyGenerationResult> GenerateMissingKeysAsync(CancellationToken cancellationToken, Action<KeyGenerationResult>? beforeSave = null) => inner.GenerateMissingKeysAsync(cancellationToken, beforeSave);
         public Task ImportGatewayTokenAsync(string token, CancellationToken cancellationToken) => inner.ImportGatewayTokenAsync(token, cancellationToken);
         public Task<SecretStatusResult> GetStatusAsync(CancellationToken cancellationToken) => inner.GetStatusAsync(cancellationToken);

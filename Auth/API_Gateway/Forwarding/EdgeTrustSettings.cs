@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
 using Auth.Shared.Http;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 
 namespace API_Gateway.Forwarding;
@@ -31,15 +30,16 @@ public enum EdgeClientIpHeader
 /// </summary>
 /// <remarks>
 /// <para>
-/// It lives in the gateway's settings file alone: the console never saves it and no database holds it, so
-/// trusting a proxy is decided where the gateway runs. Without the section the gateway trusts no proxy.
+/// It is read from the gateway's own configuration, never from the console or the database, so trusting a proxy
+/// is decided where the gateway runs. Without the section the gateway trusts no proxy.
 /// </para>
 /// <para>
 /// Under <see cref="EdgeTrustMode.TrustedProxies"/>, a request whose connection comes from one of
-/// <see cref="KnownNetworks"/> has its client read from the last entry of <see cref="ClientIpHeaderName"/>, the
-/// one that proxy wrote (<see cref="ForwardLimit"/> is 1). Every other request keeps its connection's address.
-/// Every setting outside these rules refuses the start, so a typo never leaves the gateway believing nobody
-/// it should, or anybody.
+/// <see cref="KnownNetworks"/>, and that carries the proxy's proof (<see cref="Proof"/>), has its client read from
+/// the last entry of <see cref="ClientIpHeaderName"/>, the one that proxy wrote (<see cref="ForwardLimit"/> is 1):
+/// see <see cref="EdgeClientResolver"/>. Every other request keeps its connection's address. Every setting outside
+/// these rules refuses the start, so a typo never leaves the gateway believing nobody it should, or anybody. This
+/// class is the setting alone, a value read once (review of #234).
 /// </para>
 /// </remarks>
 public sealed class EdgeTrustSettings
@@ -56,28 +56,35 @@ public sealed class EdgeTrustSettings
 
     private static readonly string[] Settings = ["Mode", "KnownNetworks", "ClientIpHeader", "ForwardLimit"];
 
-    // IPv6 ranges that carry the IPv4 internet (NAT64, Teredo, 6to4, the IPv4-compatible form): a network that
-    // overlaps one would believe IPv4 clients by the million as a proxy (review of #234). The IPv4-mapped form is
-    // refused on its own, before these: IPNetwork.Contains answers true for an IPv4-mapped address on .NET 10
-    // whatever the IPv6 network, so it is never asked about one (a peer is matched as IPv4).
+    // The settings that hold one value; any of them written as a section refuses the start (review of #234).
+    private static readonly string[] ScalarSettings = ["Mode", "ClientIpHeader", "ForwardLimit"];
+
+    // IPv6 ranges that carry the IPv4 internet (NAT64, Teredo, 6to4, SIIT, the IPv4-compatible form): a network
+    // that overlaps one would believe IPv4 clients by the million as a proxy (review of #234). The IPv4-mapped form
+    // is refused on its own, before these: on .NET 10.0.15 an IPv6 network answers true for ::ffff:0:0, the base of
+    // the mapped range (2001:db8::/32 contains it), while other mapped addresses, such as ::ffff:198.51.100.20, are
+    // not contained, so an overlap test against ::ffff:0:0/96 would refuse ordinary IPv6 networks.
     private static readonly IPNetwork[] IPv4CarryingRanges =
     [
         IPNetwork.Parse("64:ff9b::/96"),
         IPNetwork.Parse("64:ff9b:1::/48"),
         IPNetwork.Parse("2001::/32"),
         IPNetwork.Parse("2002::/16"),
+        IPNetwork.Parse("::ffff:0:0:0/96"),
         IPNetwork.Parse("::/96"),
     ];
 
-    private EdgeTrustSettings(EdgeTrustMode mode, IReadOnlyList<IPNetwork> knownNetworks, EdgeClientIpHeader clientIpHeader)
+    private EdgeTrustSettings(
+        EdgeTrustMode mode, IReadOnlyList<IPNetwork> knownNetworks, EdgeClientIpHeader clientIpHeader, EdgeProof? proof)
     {
         Mode = mode;
         KnownNetworks = knownNetworks;
         ClientIpHeader = clientIpHeader;
+        Proof = proof;
     }
 
     /// <summary>The trust a gateway has with no <c>EdgeTrust</c> section: none.</summary>
-    public static EdgeTrustSettings Default { get; } = new(EdgeTrustMode.None, [], EdgeClientIpHeader.XForwardedFor);
+    public static EdgeTrustSettings Default { get; } = new(EdgeTrustMode.None, [], EdgeClientIpHeader.XForwardedFor, null);
 
     /// <summary>Whether a proxy in front is believed.</summary>
     public EdgeTrustMode Mode { get; }
@@ -88,10 +95,16 @@ public sealed class EdgeTrustSettings
     /// <summary>The header a believed proxy names the client in.</summary>
     public EdgeClientIpHeader ClientIpHeader { get; }
 
+    /// <summary>
+    /// The proof a believed proxy adds to every request (<see cref="EdgeProof"/>, R2-23); null under
+    /// <see cref="EdgeTrustMode.None"/>, where no proxy is believed.
+    /// </summary>
+    public EdgeProof? Proof { get; }
+
     /// <summary>The name of the header <see cref="ClientIpHeader"/> stands for.</summary>
     public string ClientIpHeaderName => ClientIpHeader switch
     {
-        EdgeClientIpHeader.CfConnectingIp => "CF-Connecting-IP",
+        EdgeClientIpHeader.CfConnectingIp => ClientHeaderNames.CfConnectingIp,
         _ => ForwardedForProof.CoveredHeaderName,
     };
 
@@ -110,6 +123,14 @@ public sealed class EdgeTrustSettings
             if (!setting.Key.StartsWith('_') && !Settings.Contains(setting.Key, StringComparer.OrdinalIgnoreCase))
             {
                 throw Refusal($"{SectionName}:{setting.Key} is not one of its settings ({string.Join(", ", Settings)}).");
+            }
+        }
+
+        foreach (var key in ScalarSettings)
+        {
+            if (section.GetSection(key).GetChildren().Any())
+            {
+                throw Refusal($"{SectionName}:{key} is one value, not a section.");
             }
         }
 
@@ -136,30 +157,19 @@ public sealed class EdgeTrustSettings
                           "the networks the proxy in front of this gateway connects from, or set the mode back to None.");
         }
 
-        return new EdgeTrustSettings(mode, knownNetworks, clientIpHeader);
-    }
-
-    /// <summary>
-    /// The client a believed proxy names for this request, or null when the request keeps its connection's
-    /// address: under <see cref="EdgeTrustMode.None"/>, from a connection outside <see cref="KnownNetworks"/>,
-    /// or without a readable last entry.
-    /// </summary>
-    public IPAddress? ClientBehind(HttpContext context)
-    {
-        if (Mode != EdgeTrustMode.TrustedProxies || context.Connection.RemoteIpAddress is not { } socket)
+        // A CDN's ranges are shared by all its customers: under TrustedProxies a request is believed only with this
+        // deployment's proof, so the start needs the secret (R2-23).
+        var proof = mode == EdgeTrustMode.TrustedProxies
+            ? EdgeProof.FromSecret(configuration[EdgeProof.SecretConfigurationKey])
+            : null;
+        if (mode == EdgeTrustMode.TrustedProxies && proof is null)
         {
-            return null;
+            throw Refusal($"{SectionName}:Mode is TrustedProxies, but {EdgeProof.SecretConfigurationKey} is not set. " +
+                          "Generate it in the console (Secret keys, GatewayEdgeSecret), have the proxy add it to every " +
+                          $"request as {EdgeProof.HeaderName}, then start the gateway again.");
         }
 
-        var peer = socket.IsIPv4MappedToIPv6 ? socket.MapToIPv4() : socket;
-        if (!KnownNetworks.Any(network => network.Contains(peer)))
-        {
-            return null;
-        }
-
-        var values = context.Request.Headers[ClientIpHeaderName];
-        var lastEntry = values.Count == 0 ? null : values[values.Count - 1]?.Split(',')[^1];
-        return ClientAddressText.TryReadCanonical(lastEntry, out var client) ? client : null;
+        return new EdgeTrustSettings(mode, knownNetworks, clientIpHeader, proof);
     }
 
     private static TEnum ReadName<TEnum>(IConfigurationSection section, string key, TEnum unset)

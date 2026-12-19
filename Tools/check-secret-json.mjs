@@ -16,8 +16,8 @@
  *     or BotDefense:TurnstileSecret (S13), in either spelling, nested or flat. The
  *     text step catches `"ClientSecret": "…"` on one line, but not the flat
  *     `"ExternalAuth:Google:ClientSecret": "…"`, which .NET reads the same way;
- *   - a gateway secret has a value: Gateway:Token, Gateway:ExpectedToken or
- *     Gateway:ForwardingKey (OI-334, OI-332). The text step cannot name the gateway's
+ *   - a gateway secret has a value: Gateway:Token, Gateway:ExpectedToken,
+ *     Gateway:ForwardingKey or Gateway:EdgeSecret (OI-334, OI-332). The text step cannot name the gateway's
  *     own key, `"Token"`, without refusing every unrelated "Token" in any JSON file.
  * Configuration keys are case-insensitive, so property names are compared that way;
  * colon-flattened names ("Keyring:Hmac:…") are read like nested ones, and a leading
@@ -46,8 +46,8 @@ const KEYRING_SECTIONS = ["keyring:hmac", "keyring:rsa"];
 const KEYRING_PREFIXES = KEYRING_SECTIONS.map((section) => `${section}:`);
 /** Secrets a vendor issues (RequiredSecretsRegistry.VendorIssued, and Google's client secret). */
 const VENDOR_SECRETS = ["externalauth:google:clientsecret", "botdefense:turnstilesecret"];
-/** The gateway token under both its names, and the forwarding key (GatewaySecretGuard.PlaintextRefusedKeys). */
-const GATEWAY_SECRETS = ["gateway:token", "gateway:expectedtoken", "gateway:forwardingkey"];
+/** The gateway token under both its names, the forwarding key and the edge secret (GatewaySecretGuard.PlaintextRefusedKeys). */
+const GATEWAY_SECRETS = ["gateway:token", "gateway:expectedtoken", "gateway:forwardingkey", "gateway:edgesecret"];
 
 /**
  * The document as configuration sees it: every leaf with its full key, path
@@ -177,6 +177,7 @@ function selfTest() {
     ["a gateway token at the gateway", { Gateway: { Token: "a-filled-token" } }],
     ["a gateway token at the API", { Gateway: { ExpectedToken: "a-filled-token" } }],
     ["a forwarding key", { Gateway: { ForwardingKey: "a-filled-key" } }],
+    ["an edge secret", { Gateway: { EdgeSecret: "a-filled-secret" } }],
     ["a flat gateway token in another case", { "gateway:token": "a-filled-token" }],
   ];
   const good = [
@@ -185,7 +186,7 @@ function selfTest() {
     ["the keyring setting", { Keyring: { IssueUnderPurposeKeys: false, Hmac: { Keys: { 1: { Material: "" } } } } }],
     ["the shipped bot check", { BotDefense: { Mode: "Off", SiteKey: "", TurnstileSecret: "" } }],
     ["a public sitekey", { BotDefense: { SiteKey: "0x4AAAAAAAexample" } }],
-    ["the shipped gateway section", { Gateway: { ValidationEnabled: true, Token: "", ForwardingKey: " " } }],
+    ["the shipped gateway section", { Gateway: { ValidationEnabled: true, Token: "", ForwardingKey: " ", EdgeSecret: "" } }],
     ["a token somewhere else", { ExternalAuth: { Apple: { Token: "not-a-gateway-secret" } } }],
   ];
   /** Launch profiles: their environment variables are read as configuration. */
@@ -193,6 +194,7 @@ function selfTest() {
   const badLaunch = [
     ["a gateway token in a launch profile", profile({ ASPNETCORE_ENVIRONMENT: "Development", Gateway__Token: "a-filled-token" })],
     ["a forwarding key in a launch profile", profile({ Gateway__ForwardingKey: "a-filled-key" })],
+    ["an edge secret in a launch profile", profile({ Gateway__EdgeSecret: "a-filled-secret" })],
     ["a prefixed expected token in another case", profile({ aspnetcore_gateway__expectedtoken: "a-filled-token" })],
     ["a staged HMAC key in a launch profile", profile({ Keyring__Hmac__Keys__2__Material: "a-filled-key" })],
   ];
