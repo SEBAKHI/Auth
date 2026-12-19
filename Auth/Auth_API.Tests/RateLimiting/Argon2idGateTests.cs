@@ -35,7 +35,7 @@ public sealed class Argon2idGateTests
     [Fact]
     public void ForThisMachine_RunsOneCheckPerProcessor_QueuesFourTimesAsMany_ForASecondAtMost()
     {
-        using var gate = Argon2idGate.ForThisMachine(TimeProvider.System);
+        using var gate = Argon2idGate.ForThisMachine(1, TimeProvider.System);
 
         gate.ProcessorCount.Should().Be(Environment.ProcessorCount);
         gate.PermitLimit.Should().Be(Environment.ProcessorCount, "the owner's number: the machine's processors (D5 (a))");
@@ -50,10 +50,29 @@ public sealed class Argon2idGateTests
     [InlineData(16)]
     public void TheNumbers_FollowTheProcessorCount(int processors)
     {
-        using var gate = new Argon2idGate(processors, TimeProvider.System);
+        using var gate = new Argon2idGate(processors, 1, TimeProvider.System);
 
         gate.PermitLimit.Should().Be(processors);
         gate.QueueLimit.Should().Be(4 * processors);
+    }
+
+    /// <summary>
+    /// F2: the gate counts threads. One check runs on the configured parallelism's threads, so the permits are the
+    /// processors divided by it, one at least.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the permits at the processor count whatever the parallelism.</remarks>
+    [Theory]
+    [InlineData(16, 1, 16)]
+    [InlineData(16, 4, 4)]
+    [InlineData(16, 3, 5)]
+    [InlineData(16, 32, 1)]
+    public void ThePermits_AreTheProcessorsDividedByTheParallelism(int processors, int parallelism, int permits)
+    {
+        using var gate = new Argon2idGate(processors, parallelism, TimeProvider.System);
+
+        gate.PermitLimit.Should().Be(permits);
+        gate.QueueLimit.Should().Be(4 * permits);
+        gate.ThreadsAtMost.Should().Be(permits * parallelism);
     }
 
     [Fact]
@@ -61,7 +80,7 @@ public sealed class Argon2idGateTests
     {
         var sink = new Collect();
         using var logger = new LoggerConfiguration().MinimumLevel.Information().WriteTo.Sink(sink).CreateLogger();
-        using var gate = new Argon2idGate(3, TimeProvider.System);
+        using var gate = new Argon2idGate(12, 4, TimeProvider.System);
 
         gate.WriteStartupLine(logger);
 
@@ -69,7 +88,9 @@ public sealed class Argon2idGateTests
         line.Level.Should().Be(LogEventLevel.Information);
         line.RenderMessage().Should().StartWith(Argon2idGate.EventCode + ":");
         ScalarOf(line, "PermitLimit").Should().Be(3);
-        ScalarOf(line, "ProcessorCount").Should().Be(3);
+        ScalarOf(line, "ProcessorCount").Should().Be(12);
+        ScalarOf(line, "Parallelism").Should().Be(4);
+        ScalarOf(line, "ThreadsAtMost").Should().Be(12);
         ScalarOf(line, "QueueLimit").Should().Be(12);
         ScalarOf(line, "MaxWaitSeconds").Should().Be(1d);
     }
@@ -84,7 +105,7 @@ public sealed class Argon2idGateTests
         // Three processors: three run, twelve wait, the five past them are refused at once.
         const int Processors = 3, Waiting = 4 * Processors;
         var clock = new SteppingTimerClock(Start);
-        using var gate = new Argon2idGate(Processors, clock);
+        using var gate = new Argon2idGate(Processors, 1, clock);
         var refusal = new RecordingCapacityRefusal();
         var work = new BlockingWork();
         var behavior = new Argon2idGateBehavior<GatedProbe, ErrorOr<Success>>(gate, refusal);
@@ -120,7 +141,7 @@ public sealed class Argon2idGateTests
     public async Task AWaiter_RunsAsSoonAsARunningRequestGivesItsPermitBack()
     {
         var clock = new SteppingTimerClock(Start);
-        using var gate = new Argon2idGate(1, clock);
+        using var gate = new Argon2idGate(1, 1, clock);
         var refusal = new RecordingCapacityRefusal();
         var first = new BlockingWork();
         var second = new BlockingWork();
@@ -143,7 +164,7 @@ public sealed class Argon2idGateTests
     public async Task ACallerWhoLeavesWhileWaiting_IsACancellation_NeverARefusal_EvenAsTheSecondEnds()
     {
         var clock = new SteppingTimerClock(Start);
-        using var gate = new Argon2idGate(1, clock);
+        using var gate = new Argon2idGate(1, 1, clock);
         var refusal = new RecordingCapacityRefusal();
         var holder = new BlockingWork();
         var behavior = new Argon2idGateBehavior<GatedProbe, ErrorOr<Success>>(gate, refusal);
@@ -167,7 +188,7 @@ public sealed class Argon2idGateTests
     [Fact]
     public async Task AHandlerThatThrows_GivesItsPermitBack()
     {
-        using var gate = new Argon2idGate(1, TimeProvider.System);
+        using var gate = new Argon2idGate(1, 1, TimeProvider.System);
         var refusal = new RecordingCapacityRefusal();
         var behavior = new Argon2idGateBehavior<GatedProbe, ErrorOr<Success>>(gate, refusal);
 
@@ -183,7 +204,7 @@ public sealed class Argon2idGateTests
     [Fact]
     public async Task AHandlerThatReturns_GivesItsPermitBack()
     {
-        using var gate = new Argon2idGate(1, TimeProvider.System);
+        using var gate = new Argon2idGate(1, 1, TimeProvider.System);
         var behavior = new Argon2idGateBehavior<GatedProbe, ErrorOr<Success>>(gate, new RecordingCapacityRefusal());
 
         for (var request = 0; request < 3; request++)
@@ -200,7 +221,7 @@ public sealed class Argon2idGateTests
     public async Task TheContainer_BuildsTheBehaviorForMarkedRequestsOnly()
     {
         var clock = new SteppingTimerClock(Start);
-        using var gate = new Argon2idGate(1, clock);
+        using var gate = new Argon2idGate(1, 1, clock);
         var refusal = new RecordingCapacityRefusal();
         var services = new ServiceCollection();
         services.AddLogging();
@@ -252,11 +273,13 @@ public sealed class Argon2idGateTests
         }
 
         var botDefense = Registration(program, "BotDefenseBehavior");
+        var breachCheck = Registration(program, "PasswordBreachCheckBehavior");
         var gate = Registration(program, "Argon2idGateBehavior");
 
         botDefense.Should().BeGreaterThan(0, "the bot check is registered");
-        gate.Should().BeGreaterThan(botDefense,
-            "the permit is held for the handler alone, never while the bot check asks its provider");
+        breachCheck.Should().BeGreaterThan(botDefense, "F1: the breach corpus is asked after the bot check");
+        gate.Should().BeGreaterThan(breachCheck,
+            "the permit is held for the handler alone, never while the bot check or the breach corpus is asked");
         Regex.Matches(program, @"(?m)^[ \t]*cfg\.AddBehavior\(").Cast<System.Text.RegularExpressions.Match>().Max(match => match.Index).Should().Be(gate,
             "nothing runs between the permit and the handler");
     }
@@ -266,9 +289,14 @@ public sealed class Argon2idGateTests
     {
         var program = File.ReadAllText(Path.Combine(SolutionDirectory(), "Auth_API", "Program.cs"));
 
-        program.Should().MatchRegex(@"(?m)^var argon2idGate = Argon2idGate\.ForThisMachine\(TimeProvider\.System\);\r?$");
+        program.Should().MatchRegex(
+            @"(?m)^var argon2idGate = Argon2idGate\.ForThisMachine\(passwordSettings\.Argon2Parallelism, TimeProvider\.System\);\r?$",
+            "F2: sized by the processors and the parallelism the hasher is built with");
         program.Should().MatchRegex(@"(?m)^argon2idGate\.WriteStartupLine\(Log\.Logger\);\r?$");
         program.Should().MatchRegex(@"(?m)^builder\.Services\.AddSingleton<IArgon2idGate>\(argon2idGate\);\r?$");
+        // F5: the request's own refusal. As a singleton every response after the first refusal would be the gate's
+        // 429; as transient the filter would read a fresh one, and the refusal would surface as "account locked".
+        program.Should().MatchRegex(@"(?m)^builder\.Services\.AddScoped<CapacityRefusal>\(\);\r?$");
         program.Should().MatchRegex(@"(?m)^builder\.Services\.AddScoped<ICapacityRefusal>\(sp => sp\.GetRequiredService<CapacityRefusal>\(\)\);\r?$");
     }
 

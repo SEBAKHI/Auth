@@ -1,5 +1,7 @@
 using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
+using Auth.Application.Features.Authentication.Common;
+using Auth.Application.Security;
 using ErrorOr;
 using MediatR;
 
@@ -21,4 +23,8 @@ public record RegisterWithInvitationCommand(
     string? FirstName,
     string? LastName,
     string? PreferredLanguage = null,
-    string? TimeZone = null) : IRequest<ErrorOr<RegisterWithInvitationResponse>>, IArgon2idWork;
+    string? TimeZone = null) : IRequest<ErrorOr<RegisterWithInvitationResponse>>, IArgon2idWork, ICandidatePasswordRequest
+{
+    // The password the handler checks: none when the registration sent none.
+    string? ICandidatePasswordRequest.CandidatePassword => SignUpRequirements.Sent(Password) ? Password : null;
+}

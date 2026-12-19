@@ -1600,6 +1600,7 @@ very different mornings.
 - [ ] Every system notification type has a published template — no `no published global Email template` line in the startup log.
 - [ ] A test email actually arrives ([Phase 6](#phase-6--email-and-notifications)).
 - [ ] The application pool is set to **AlwaysRunning** with idle timeout `0` ([Reference §H](#h-iis-hosting-and-application-pool-settings)) — otherwise email delivery and account-deletion work stall whenever the site is idle.
+- [ ] The Auth API's pool runs **one** worker process ([Reference §H](#h-iis-hosting-and-application-pool-settings)), and the API's boot log has one `boot.argon2id-gate:` line. It names the Argon2id checks allowed at once, the processors and the threads per check they come from, the requests that may wait, and the wait. The checks at once should be the processor count divided by `Password:Argon2Parallelism` ([Reference §J.3](#j3-the-argon2id-gate-one-per-api-process)).
 
 ### It will work, and be unsafe
 
@@ -2980,6 +2981,7 @@ once every 30 days. **After restoring a database backup**, the evidence that the
 | Start Mode | **AlwaysRunning** | Starts the process without waiting for a request |
 | Idle Time-out (minutes) | **0** | Never shut down for inactivity |
 | Regular Time Interval (recycling) | **0**, or a fixed quiet-hours schedule | Avoid recycling in the middle of a delivery batch |
+| Maximum Worker Processes | **1** (the Auth API's pool) | Each API process has its own Argon2id gate ([§J.3](#j3-the-argon2id-gate-one-per-api-process)). A web garden of N processes lets N times the machine's limit run Argon2id at once, which is the overload the gate exists to prevent |
 
 On Plesk, these live under the site's **Dedicated IIS Application Pool** settings. Some shared hosts
 do not expose Start Mode or Idle Time-out; if yours does not, expect background work to run only
@@ -3130,6 +3132,51 @@ restart. Saving any of them asks for confirmation first.
 
 `Password:MinimumLength` is separate policy, currently 8. Raising it to 12 is a reasonable hardening
 step and affects only new and changed passwords.
+
+### J.3 The Argon2id gate (one per API process)
+
+Every Argon2id check of the API (a sign-in, a password change or reset, a registration, a user created
+with a password, an API key checked or issued, a recovery code) passes one gate per process. It has no
+setting: it reads the machine once, at start-up.
+
+| Number | Value | Why |
+|---|---|---|
+| Checks at once | The processor count divided by `Password:Argon2Parallelism` (one at least) | Argon2id reaches its highest rate at one check per processor; more at once only lengthens each check and grows memory |
+| Requests waiting | Four times the checks at once, oldest first | The queue drains in about half a second at that rate |
+| Wait | One second at most | A backstop for a machine slower than that |
+
+A request past the queue, or one whose second ends, is refused before its handler runs: **429**,
+`Http.RateLimited`, `Retry-After: 1`, the same answer and text as any rate limit, and one
+`Rate limit refused` line naming the limiter `argon2id`. Nothing the handler would spend is spent: no
+failed sign-in is counted, no attempt is taken from a second factor or a challenge, no reset link or
+registration code is used, and a sign-in refused so gives its place in its network's sign-in
+allowance back.
+
+**What a refusal still spends**, because it comes before the gate:
+
+- the endpoint's own rate-limit window, where it has one, and the Gateway's window for the request;
+- on a sign-in, the bot check's token (the page makes a fresh one), and, while Cloudflare cannot be
+  reached, one permit of the bot check's fallback allowance (`RateLimiting:BotFallbackPermitLimit`);
+- on a password change, reset, registration, or user creation, the question to the breached-password
+  service ([§J.2](#j2-breached-password-check-have-i-been-pwned)): it is asked before the gate, so
+  no Argon2id permit waits on it, and it is asked even for a request that then fails earlier (a
+  wrong code, link or current password).
+
+**A request waiting in the queue holds its network's in-flight sign-in places** for up to that one
+second, as a request being checked does.
+
+**Two requests take a permit and run no Argon2id:** starting an authenticator app's setup, and
+recovering a deleted account with a passkey. Each holds a code path to the password hasher that it
+does not use, and the gate is placed by that path. Under a flood either may be told to try again a
+second later.
+
+**One process per machine.** The gate is per process: two API processes on one machine (an IIS web
+garden) each allow the full number, together twice the machine's limit. Keep Maximum Worker Processes
+at 1 ([§H](#h-iis-hosting-and-application-pool-settings)), and check the boot line after every deploy.
+
+*In code:* `Auth/Auth_API/Common/RateLimiting/Argon2idGate.cs`,
+`Auth/Auth.Application/Behaviors/Argon2idGateBehavior.cs` and
+`Auth/Auth.Application/Behaviors/PasswordBreachCheckBehavior.cs`.
 
 ## K. Two-factor authentication for platform administrators (`TwoFactor:EnforceForPlatformAdmins`)
 

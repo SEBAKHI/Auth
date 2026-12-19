@@ -61,7 +61,7 @@ export function passkeyFailureMessage(error: unknown): string | null {
   if (status === 429) {
     const seconds = retryAfterOf(error)
     return seconds
-      ? i18n.t("auth.passkey.rateLimitedFor", { seconds })
+      ? i18n.t("auth.passkey.rateLimitedFor", { count: seconds })
       : i18n.t("auth.passkey.rateLimited")
   }
   // Passkeys were switched off after the page fetched its options: only the

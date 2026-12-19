@@ -903,6 +903,51 @@ public class LoginCommandHandlerTests
     }
 
     /// <summary>
+    /// OI-329 F9: the rehash's write is best effort too. When storing the new hash throws, the sign-in its password
+    /// proved goes on, with a Warning; the stored hash stays, and the next sign-in rehashes again.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the write's failure thrown.</remarks>
+    [Fact]
+    public async Task Handle_ARehashWriteThatThrows_StillSignsIn_AndWarns()
+    {
+        var user = TestHelpers.CreateUser();
+        var command = CreateCommand(email: user.Email);
+        var loginResponse = CreateLoginResponse();
+
+        _userRepositoryMock
+            .Setup(r => r.GetByEmailAsync(user.Email, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock
+            .Setup(h => h.VerifyPassword(command.Password, user.PasswordHash!))
+            .Returns(true);
+        _passwordHasherMock
+            .Setup(h => h.NeedsRehash(user.PasswordHash!))
+            .Returns(true);
+        _passwordHasherMock
+            .Setup(h => h.HashPassword(command.Password))
+            .Returns("NewRehashValue");
+        _userRepositoryMock
+            .Setup(r => r.RehashPasswordAsync(user.Id, user.PasswordHash!, "NewRehashValue", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("the write failed"));
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(user, command.IpAddress, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(loginResponse);
+
+        var result = (await FluentActions.Awaiting(() => _handler.Handle(command, CancellationToken.None))
+            .Should().NotThrowAsync("a rehash whose write fails never fails the sign-in")).Subject;
+
+        result.Value.Should().BeSameAs(loginResponse);
+        _loggerMock.Verify(
+            logger => logger.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<InvalidOperationException>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    /// <summary>
     /// OI-329 Q4 and T4: a sign-in the Argon2id gate refuses never reaches this handler, through a real container and
     /// the gate's real behavior: no account read, no sign-in attempt recorded, no step towards a lock. With a permit
     /// free, the same wrong password is checked, and recorded as one.

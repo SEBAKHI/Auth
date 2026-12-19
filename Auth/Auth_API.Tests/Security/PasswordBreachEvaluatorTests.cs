@@ -488,4 +488,115 @@ public class PasswordBreachEvaluatorTests
         result.IsError.Should().BeFalse();
         VerifyLogged(logger, LogLevel.Warning, TimeoutPrefix, Times.Once());
     }
+
+    #region OI-329 F1: the answer asked before the gate, the decision at the handler's place
+
+    /// <summary>
+    /// The prefetch, before the request takes an Argon2id permit, makes the one call; the handler's evaluation decides
+    /// from its answer, and warns once.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the prefetch asking nothing, so the evaluation asks inside the permit.</remarks>
+    [Fact]
+    public async Task Prefetch_ThenEvaluate_AsksTheServiceOnce_AtThePrefetch_AndWarnsOnce()
+    {
+        var checker = new Mock<IBreachedPasswordChecker>();
+        checker.Setup(x => x.GetBreachCountAsync(Password, It.IsAny<CancellationToken>())).ReturnsAsync(42);
+        var warnings = new PasswordWarningContext();
+        var evaluator = CreateEvaluator(
+            new BreachedPasswordCheckSettings { Enabled = true, Mode = BreachAction.Warn, RejectThreshold = 1 },
+            checker, warnings);
+
+        await evaluator.PrefetchAsync(Password, CancellationToken.None);
+        warnings.Warnings.Should().BeEmpty("the prefetch decides nothing");
+        checker.Verify(x => x.GetBreachCountAsync(Password, It.IsAny<CancellationToken>()), Times.Once,
+            "the one call is made at the prefetch, before the request takes its permit");
+        var result = await evaluator.EvaluateAsync(Password, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        warnings.Warnings.Should().ContainSingle().Which.Code.Should().Be("User.PasswordBreached");
+        checker.Verify(x => x.GetBreachCountAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// A request that fails before its handler evaluates the password (a wrong code, a weak password) was asked about,
+    /// and records nothing: no warning, so no warning header on its error, and no log line.
+    /// </summary>
+    [Fact]
+    public async Task Prefetch_Alone_RecordsNoWarning_AndWritesNoLine()
+    {
+        var checker = new Mock<IBreachedPasswordChecker>();
+        checker.Setup(x => x.GetBreachCountAsync(Password, It.IsAny<CancellationToken>())).ReturnsAsync(42);
+        var warnings = new PasswordWarningContext();
+        var logger = new Mock<ILogger<PasswordBreachEvaluator>>();
+        var evaluator = CreateEvaluator(
+            new BreachedPasswordCheckSettings { Enabled = true, Mode = BreachAction.Warn, RejectThreshold = 1 },
+            checker, warnings, logger);
+
+        await evaluator.PrefetchAsync(Password, CancellationToken.None);
+
+        warnings.Warnings.Should().BeEmpty();
+        logger.Invocations.Should().BeEmpty();
+    }
+
+    /// <summary>A failure of the service at the prefetch is judged at the evaluation, by the fail mode, and asked once.</summary>
+    [Fact]
+    public async Task Prefetch_KeepsAFailure_ForTheEvaluationToJudge()
+    {
+        var checker = new Mock<IBreachedPasswordChecker>();
+        checker.Setup(x => x.GetBreachCountAsync(Password, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("HIBP down"));
+        var warnings = new PasswordWarningContext();
+        var logger = new Mock<ILogger<PasswordBreachEvaluator>>();
+        var evaluator = CreateEvaluator(
+            new BreachedPasswordCheckSettings { Enabled = true, FailOpen = false }, checker, warnings, logger);
+
+        await evaluator.PrefetchAsync(Password, CancellationToken.None);
+        VerifyNothingLoggedAtOrAbove(logger, LogLevel.Warning);
+        var result = await evaluator.EvaluateAsync(Password, CancellationToken.None);
+
+        result.FirstError.Should().Be(Auth.Domain.Errors.UserErrors.PasswordBreachCheckUnavailable);
+        VerifyLogged(logger, LogLevel.Error, ErrorPrefix, Times.Once());
+        checker.Verify(x => x.GetBreachCountAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Prefetch_TheCallerCancelled_IsThrown()
+    {
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var checker = new Mock<IBreachedPasswordChecker>();
+        checker.Setup(x => x.GetBreachCountAsync(Password, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException(cancelled.Token));
+        var evaluator = CreateEvaluator(new BreachedPasswordCheckSettings { Enabled = true }, checker, new PasswordWarningContext());
+
+        await FluentActions.Awaiting(() => evaluator.PrefetchAsync(Password, cancelled.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task Evaluate_AnotherPassword_IsAskedAbout_Itself()
+    {
+        var checker = new Mock<IBreachedPasswordChecker>();
+        checker.Setup(x => x.GetBreachCountAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        var evaluator = CreateEvaluator(new BreachedPasswordCheckSettings { Enabled = true }, checker, new PasswordWarningContext());
+
+        await evaluator.PrefetchAsync(Password, CancellationToken.None);
+        await evaluator.EvaluateAsync("Another1!", CancellationToken.None);
+
+        checker.Verify(x => x.GetBreachCountAsync(Password, It.IsAny<CancellationToken>()), Times.Once);
+        checker.Verify(x => x.GetBreachCountAsync("Another1!", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Prefetch_Disabled_AsksNothing()
+    {
+        var checker = new Mock<IBreachedPasswordChecker>();
+        var evaluator = CreateEvaluator(new BreachedPasswordCheckSettings { Enabled = false }, checker, new PasswordWarningContext());
+
+        await evaluator.PrefetchAsync(Password, CancellationToken.None);
+
+        checker.VerifyNoOtherCalls();
+    }
+
+    #endregion
 }

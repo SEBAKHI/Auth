@@ -118,10 +118,9 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
         // X12, and this sign-in has not passed the second factor yet). Written only
         // over the hash that was verified, so a reset that lands while this sign-in
         // hashes is never undone by the old password.
-        if (_passwordHasher.NeedsRehash(verifiedHash) && TryRehash(user.Id, request.Password) is { } newHash)
+        if (_passwordHasher.NeedsRehash(verifiedHash))
         {
-            await _userRepository.RehashPasswordAsync(user.Id, verifiedHash, newHash, cancellationToken);
-            _logger.LogInformation("Rehashed password for user {UserId} due to parameter changes", user.Id);
+            await RehashAsync(user.Id, verifiedHash, request.Password, cancellationToken);
         }
 
         // D-S20-4 (ii-s): an administrator whose only usable second factor is a passkey
@@ -169,15 +168,17 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
     }
 
     /// <summary>
-    /// The password hashed again at the current parameters, or null when that failed (OI-329, Q6): a
-    /// rehash never fails a sign-in its password proved. It runs under the request's Argon2id permit;
-    /// on a failure the stored hash stays, and the next sign-in rehashes again.
+    /// The password hashed again at the current parameters and written over the verified hash, best effort
+    /// (OI-329, Q6 and F9): a rehash never fails a sign-in its password proved. The hash runs under the
+    /// request's Argon2id permit. When the hash or the write fails, the stored hash stays, a Warning says
+    /// so, and the next sign-in rehashes again; the caller's own cancellation is thrown.
     /// </summary>
-    private string? TryRehash(Guid userId, string password)
+    private async Task RehashAsync(Guid userId, string verifiedHash, string password, CancellationToken cancellationToken)
     {
+        string newHash;
         try
         {
-            return _passwordHasher.HashPassword(password);
+            newHash = _passwordHasher.HashPassword(password);
         }
         catch (Exception exception)
         {
@@ -185,7 +186,20 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
                 exception,
                 "Rehash of the password of user {UserId} failed; the sign-in goes on with the stored hash, and the next one rehashes",
                 userId);
-            return null;
+            return;
+        }
+
+        try
+        {
+            await _userRepository.RehashPasswordAsync(userId, verifiedHash, newHash, cancellationToken);
+            _logger.LogInformation("Rehashed password for user {UserId} due to parameter changes", userId);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                exception,
+                "Storing the rehashed password of user {UserId} failed; the sign-in goes on with the stored hash, and the next one rehashes",
+                userId);
         }
     }
 

@@ -32,7 +32,7 @@ internal sealed class FullArgon2idGate : IAsyncDisposable
     public static async Task<FullArgon2idGate> CreateAsync()
     {
         var clock = new SteppingTimerClock(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
-        var gate = new Argon2idGate(1, clock);
+        var gate = new Argon2idGate(1, 1, clock);
         var held = await gate.TryEnterAsync(CancellationToken.None)
             ?? throw new InvalidOperationException("A fresh gate gives its first permit.");
         var queued = Enumerable.Range(0, gate.QueueLimit).Select(_ => gate.TryEnterAsync(CancellationToken.None).AsTask()).ToList();
