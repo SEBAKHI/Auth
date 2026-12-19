@@ -1,6 +1,7 @@
 using Auth.Application.Configuration;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
+using Auth.Infrastructure.Security;
 using Auth.Shared.Http;
 
 namespace Auth_API.Common;
@@ -182,4 +183,16 @@ public static class ClientAddressHttpContextExtensions
     /// <summary>The request's client address (<see cref="IClientAddressResolver"/>), computed once per request.</summary>
     public static ClientAddress ResolveClientAddress(this HttpContext context) =>
         context.RequestServices.GetRequiredService<IClientAddressResolver>().Resolve(context);
+
+    /// <summary>
+    /// The request's client address for a limit that counts on it, counted for <c>clientip.socket-share</c>
+    /// (<see cref="ClientAddressProvenanceCounter"/>, OI-332 PR 2): where a policy reads the address it counts on,
+    /// never in the resolver, so a request no limit counts, such as the API Gateway's settings poll, is not.
+    /// </summary>
+    public static ClientAddress ResolveCountedClientAddress(this HttpContext context)
+    {
+        var address = context.ResolveClientAddress();
+        context.RequestServices.GetRequiredService<ClientAddressProvenanceCounter>().Count(address.Provenance);
+        return address;
+    }
 }

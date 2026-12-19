@@ -374,7 +374,9 @@ builder.Services.AddAuthSystemAuthentication(options =>
     // Code instead (e.g. CRM-WEB). Only one value can be set here.
     options.Audience     = "<the aud your tokens carry, e.g. https://localhost:5101 or CRM-WEB>";
 
-    // Required when the server has gateway-token validation enabled (its default).
+    // Required when the server has gateway-token validation enabled (its default). The token
+    // admits your server's calls and proves no client address: the API counts and records
+    // your server's own address (OI-332).
     options.GatewayToken = "<the server's Gateway:ExpectedToken>";
 });
 
@@ -432,7 +434,7 @@ public IActionResult Delete(Guid id) => NoContent();
 | `BaseUrl` | `string` | empty | Yes |
 | `Issuer` | `string` | empty | Yes |
 | `Audience` | `string` | empty | Yes |
-| `GatewayToken` | `string` | empty | Yes, when the server validates gateway tokens |
+| `GatewayToken` | `string` | empty | Yes, when the server validates gateway tokens. It admits the calls and proves no client address |
 | `ApiKeyCacheDuration` | `TimeSpan` | 60 seconds | No |
 | `WebhookKeyCacheDuration` | `TimeSpan` | 5 minutes | No |
 | `EnableAutoRefresh` | `bool` | `true` | No |

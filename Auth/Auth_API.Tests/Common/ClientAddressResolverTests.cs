@@ -68,6 +68,18 @@ public sealed class ClientAddressResolverTests
             "the gateway and the API are deployed apart: the proof is HMAC-SHA256 over \"oi-332:xff:\" and the value, base64url");
     }
 
+    /// <summary>
+    /// OI-332 PR 2: the development probes sign an address as the gateway does
+    /// (<c>Tools/probes/forwarded-for-proof.mjs</c>); this vector is pinned in their test too, so a change of the
+    /// wire format on either side is red. The key is a test key, the bytes 0 to 31.
+    /// </summary>
+    [Fact]
+    public void Sign_MatchesTheVectorTheProbesArePinnedTo()
+    {
+        ForwardedForProof.FromKey("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")!.Sign("198.51.100.20")
+            .Should().Be("2tdLlrE_y80DaEpgTdbHg3r46hukIdD3Xiv7Id95g6Y");
+    }
+
     [Fact]
     public void Resolve_AValidProof_GivesTheForwardedAddress_FromTheGateway()
     {

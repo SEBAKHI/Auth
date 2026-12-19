@@ -115,7 +115,7 @@ public class TokenEndpointThrottleGuardTests
         body.Should().NotContain("Login", "the token budget must not read the sign-in pair");
         body.Should().Contain("settingsVersion()",
             "a saved limit reaches new partitions only through the settings-version stamp");
-        body.Should().Contain("httpContext.ResolveClientAddress().Address",
+        body.Should().Contain("httpContext.ResolveCountedClientAddress().Address",
             "per client address, like the sign-in policy, or one caller would spend everyone's budget");
     }
 

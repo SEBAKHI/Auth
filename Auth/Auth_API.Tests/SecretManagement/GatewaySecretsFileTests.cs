@@ -109,11 +109,12 @@ public sealed class GatewaySecretsFileTests
     {
         var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
 
-        var check = program.IndexOf(
-            "GatewaySecretGuard.EnsureNoneInPlaintext(builder.Configuration, builder.Environment.IsProduction());",
-            StringComparison.Ordinal);
-        check.Should().BePositive();
-        check.Should().BeLessThan(program.IndexOf("AddDpapiSecrets(", StringComparison.Ordinal),
+        // In its own startup step since OI-332 PR 2, so a refusal is one Fatal line.
+        var check = System.Text.RegularExpressions.Regex.Match(program,
+            @"StartupStep\.Run\(\s*""production plaintext-secret check"",\s*" +
+            @"\(\) => GatewaySecretGuard\.EnsureNoneInPlaintext\(builder\.Configuration, builder\.Environment\.IsProduction\(\)\)\);");
+        check.Success.Should().BeTrue();
+        check.Index.Should().BeLessThan(program.IndexOf("AddDpapiSecrets(", StringComparison.Ordinal),
             "the file supplies the same keys decrypted, which the check must not see");
     }
 

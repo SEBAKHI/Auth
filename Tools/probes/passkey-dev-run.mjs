@@ -40,6 +40,8 @@
  *   PROBE_OTHER_PORT                the port of the probe's own page (origin scenario)
  *   PROBE_APP_PORT                  the port of the probe's own application (app-return)
  *   DEV_HTTPS_CERT, DEV_HTTPS_KEY   the certificate, for those two
+ *   PROBE_FORWARDING_KEY            the API's Gateway:ForwardingKey, for the stranger's address in
+ *                                   the lock scenario (OI-332: the API believes no other proof)
  *
  * Scenarios (positional argument). Each makes its own fresh accounts, so a rerun on
  * the same database needs nothing reset. While passkeys run, the sign-in page asks for the
@@ -168,6 +170,8 @@ import https from "node:https"
 import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
+
+import { forwardedAs, MISSING_KEY } from "./forwarded-for-proof.mjs"
 
 // The one Playwright of this repository, the UI workspace's: Tools/ has no node_modules.
 const { chromium } = createRequire(new URL("../../Auth_UI/package.json", import.meta.url))("@playwright/test")
@@ -1128,11 +1132,14 @@ async function locks() {
     const unlocked = await call("POST", `/api/v1/users/${account.id}/unlock`, { token })
     if (unlocked.status !== 204) throw new Inconclusive(`cannot unlock: ${unlocked.status}`)
 
-    // Wrong passwords from a stranger's address: the timed lock of X12.
+    // Wrong passwords from a stranger's address: the timed lock of X12. The address is the
+    // gateway's to prove (OI-332), so the probe signs it as the gateway would.
+    const stranger = forwardedAs("203.0.113.77")
+    if (!stranger) throw new Inconclusive(MISSING_KEY)
     for (let attempt = 0; attempt < 5; attempt++) {
       await call("POST", "/api/v1/auth/login", {
         body: { email: account.email, password: "not the password" },
-        headers: { "X-Forwarded-For": "203.0.113.77" },
+        headers: stranger,
       })
     }
     const before = rowOf(account.id)

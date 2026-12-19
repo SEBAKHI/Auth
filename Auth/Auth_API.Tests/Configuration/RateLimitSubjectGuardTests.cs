@@ -142,8 +142,8 @@ public sealed class RateLimitSubjectGuardTests
     public void TheApisCaller_IsTheSharedSubject_OnTheResolvedNetwork()
     {
         ApiProgram().Should().MatchRegex(
-            @"RateLimitSubject Caller\(HttpContext httpContext\) =>\s*RateLimitSubject\.Caller\(httpContext, RateLimitAddress\.Parse\(httpContext\.ResolveClientAddress\(\)\.Address\)\);",
-            "the address is the resolver's, parsed; the person only where the endpoint requires one");
+            @"RateLimitSubject Caller\(HttpContext httpContext\) =>\s*RateLimitSubject\.Caller\(httpContext, RateLimitAddress\.Parse\(httpContext\.ResolveCountedClientAddress\(\)\.Address\)\);",
+            "the address is the resolver's, parsed, and counted for clientip.socket-share (OI-332 PR 2); the person only where the endpoint requires one");
     }
 
     /// <summary>S3: no key is built from an address as it was written.</summary>
@@ -155,13 +155,13 @@ public sealed class RateLimitSubjectGuardTests
         // The two process-wide concurrency ceilings (image-upload, public-surface) key on no address.
         limiter.Should().NotContain("RateLimitPartition.GetFixedWindowLimiter(");
         limiter.Should().NotContain("?? \"unknown\"");
-        Regex.Matches(limiter, @"httpContext\.ResolveClientAddress\(\)\.Address").Count
-            .Should().Be(Regex.Matches(limiter, @"RateLimitAddress\.Parse\(httpContext\.ResolveClientAddress\(\)\.Address\)").Count)
+        Regex.Matches(limiter, @"httpContext\.Resolve(?:Counted)?ClientAddress\(\)\.Address").Count
+            .Should().Be(Regex.Matches(limiter, @"RateLimitAddress\.Parse\(httpContext\.Resolve(?:Counted)?ClientAddress\(\)\.Address\)").Count)
             .And.BeGreaterThan(0, "every address read for a key is parsed first");
     }
 
     [Theory]
-    [InlineData("token", @"TokenRequestClass\.Of\(httpContext\)\.Partition\(\s*settingsVersion\(\),\s*RateLimitAddress\.Parse\(httpContext\.ResolveClientAddress\(\)\.Address\),\s*wide,\s*""token"",")]
+    [InlineData("token", @"TokenRequestClass\.Of\(httpContext\)\.Partition\(\s*settingsVersion\(\),\s*RateLimitAddress\.Parse\(httpContext\.ResolveCountedClientAddress\(\)\.Address\),\s*wide,\s*""token"",")]
     [InlineData("app-read", @"ApplicationReadClassificationMiddleware\.Partition\(\s*httpContext,\s*settingsVersion\(\),\s*wide,\s*""app-read"",")]
     [InlineData("apikey-validate", @"ApplicationReadClassificationMiddleware\.Partition\(\s*httpContext,\s*settingsVersion\(\),\s*wide,\s*""apikey-validate"",")]
     public void TheSelfClassifyingPolicies_KeepTheirLogic_OnTheNetwork_UnderTheirOwnScope(string policy, string call)

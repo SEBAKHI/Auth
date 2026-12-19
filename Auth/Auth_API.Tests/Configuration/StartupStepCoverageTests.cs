@@ -6,7 +6,8 @@ namespace Auth_API.Tests.Configuration;
 /// X03: every startup step that can stop the boot runs inside <c>StartupStep.Run</c>, which logs
 /// the reason at Fatal and flushes before rethrowing. Outside it, a refusal dies before Serilog
 /// writes it, and under IIS the operator sees a bare 500.30 with an empty log. Nothing in a unit
-/// test resolves Program.cs, so this reads its source.
+/// test resolves Program.cs, so this reads its source. The API Gateway's steps before its host is
+/// built are held the same way (OI-332 PR 2, T2-1); deliberate break: one of them outside its step, red.
 /// </summary>
 public class StartupStepCoverageTests
 {
@@ -35,6 +36,50 @@ public class StartupStepCoverageTests
         { "password pepper provisioning", "KeyMaterialGenerator.GeneratePepperBase64()" },
         { "signing key load", "new JwtTokenService(" },
     };
+
+    /// <summary>The API Gateway's steps before its host is built, and the calls that must sit inside each.</summary>
+    public static TheoryData<string, string> GatewayStepsAndTheirCalls => new()
+    {
+        { "data protection settings", "AuthDataProtectionExtensions.ResolveKeyRingPath(" },
+        { "data protection settings", ".Get<DataProtectionCertificateSettings>()" },
+        { "storage mode resolution", "AuthDataProtectionExtensions.ParseStorageMode(" },
+        { "storage mode resolution", "AuthDataProtectionExtensions.ResolveStorageMode(" },
+        { "data protection key ring setup", "builder.Services.AddDataProtection()" },
+        { "production plaintext-secret check", "GatewaySecretGuard.EnsureNoneInPlaintext(" },
+        { "forwarded-headers switch check", "ForwardedHeadersGuard.EnsureFrameworkForwardingIsOff(" },
+        { "secrets file load", "builder.Configuration.AddDpapiSecrets(" },
+        { "secrets file load", "tempServices.AddDataProtection()" },
+        { "forwarding-key check", "ForwardedForProof.FromKey(" },
+        { "required-secrets check", "RequiredSecretsRegistry.FindMissing(" },
+        { "edge trust", "EdgeTrustSettings.Read(" },
+    };
+
+    [Theory]
+    [MemberData(nameof(GatewayStepsAndTheirCalls))]
+    public void Gateway_EveryCallThatCanStopTheBoot_RunsInsideItsNamedStep(string step, string call)
+    {
+        var program = ProgramSource.Read("API_Gateway");
+
+        var occurrences = program.Occurrences(call);
+        occurrences.Should().NotBeEmpty($"the gateway's Program.cs makes the call {call}");
+        foreach (var index in occurrences)
+        {
+            program.StepAround(index).Should().Be(step, $"{call} at offset {index} must run inside \"{step}\"");
+        }
+    }
+
+    [Fact]
+    public void Gateway_NothingBeforeTheHostIsBuilt_ThrowsOutsideAStep()
+    {
+        // A refusal written as a throw of its own, beside the calls above, is held too.
+        var program = ProgramSource.Read("API_Gateway");
+        var build = program.Occurrences("var app = builder.Build();").Should().ContainSingle().Which;
+
+        var throws = program.Occurrences("throw ").Where(index => index < build).ToList();
+        throws.Should().NotBeEmpty("the gateway refuses to start on a missing secret, before its host is built");
+        throws.Should().OnlyContain(index => program.StepAround(index) != null,
+            "every refusal before the host is built is one Fatal line");
+    }
 
     [Theory]
     [MemberData(nameof(StepsAndTheirCalls))]
@@ -160,8 +205,8 @@ public class StartupStepCoverageTests
         /// <summary><paramref name="text"/> without any whitespace, so line breaks never decide a comparison.</summary>
         public static string Squeezed(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
 
-        public static ProgramSource Read() =>
-            new(File.ReadAllText(Path.Combine(SolutionDirectory(), "Auth_API", "Program.cs")));
+        public static ProgramSource Read(string host = "Auth_API") =>
+            new(File.ReadAllText(Path.Combine(SolutionDirectory(), host, "Program.cs")));
 
         public List<int> Occurrences(string token)
         {

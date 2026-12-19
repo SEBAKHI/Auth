@@ -31,5 +31,11 @@ public enum SecretOperation : byte
     ImportHmacKey = 5,
 
     /// <summary>Replace the gateway token with a caller-supplied value.</summary>
-    ImportGatewayToken = 6
+    ImportGatewayToken = 6,
+
+    /// <summary>
+    /// Regenerate the key the API Gateway signs each request's client address with (OI-332). The value is
+    /// written to the secrets file and never shown: both hosts read it at startup.
+    /// </summary>
+    GenerateForwardingKey = 7
 }

@@ -171,8 +171,9 @@ This is the exact order in the API host, after the application is built. Each st
 request or rejects it.
 
 1. **`UseHsts`** — sends the HTTP Strict Transport Security (HSTS) header. **Skipped in Development.**
-2. **`UseForwardedHeaders`** — reads `X-Forwarded-For` and `X-Forwarded-Proto`. No trusted-proxy list is
-   configured, so these headers are accepted from any caller that can reach the API directly.
+2. **`UseForwardedHeaders`** — reads `X-Forwarded-Proto` only, the scheme the gateway saw. The client
+   address is read only by `IClientAddressResolver`, which takes `X-Forwarded-For` with the gateway's
+   proof alone (OI-332).
 3. **`SecurityHeadersMiddleware`** — writes the response security headers listed in section 3.
 4. **`UseSerilogRequestLogging`** — one structured log line per request.
 5. **`UseAuthLocalization`** — picks the response language.
@@ -848,7 +849,7 @@ one list is the single most common misunderstanding of this system.
 
 The API defines named policies and **no global limiter, by design** — a general policy was
 removed because no endpoint used it. The three below are the ones the sign-in and token endpoints spend;
-all three partition on the client IP address resolved from `X-Forwarded-For`, falling back to the socket address,
+all three partition on the client IP address `IClientAddressResolver` resolves (the gateway's proven `X-Forwarded-For`, otherwise the socket address),
 except the `token` requests whose client assertion verifies, which partition on their application (OI-178):
 only such a request counts there, each assertion once, and a copy or an assertion that does not verify counts
 on its address.

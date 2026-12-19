@@ -161,6 +161,81 @@ public class SocketAddressReadGuardTests
                 "every limit reads an address as the resolver does");
     }
 
+    /// <summary>
+    /// What counts as reading a forwarding header in the API Gateway: its name, or an identifier that names one
+    /// (OI-332 PR 2, T2-9). The gateway reads the connection's address by design; a header naming a client is
+    /// read where EdgeTrust decides whether to believe it, and written or removed by the forwarding transforms.
+    /// </summary>
+    private static readonly (string Name, Regex Pattern)[] GatewayHeaderReads =
+    [
+        ("X-Forwarded-For", new Regex("X-Forwarded-For", RegexOptions.IgnoreCase)),
+        ("X-Real-IP", new Regex("X-Real-IP", RegexOptions.IgnoreCase)),
+        ("CF-Connecting-IP", new Regex("CF-Connecting-IP", RegexOptions.IgnoreCase)),
+        ("True-Client-IP", new Regex("True-Client-IP", RegexOptions.IgnoreCase)),
+        ("\"Forwarded\"", new Regex("\"Forwarded\"", RegexOptions.IgnoreCase)),
+        ("X-Forwarded-Prefix", new Regex("X-Forwarded-Prefix", RegexOptions.IgnoreCase)),
+        ("CF-Ray", new Regex("CF-Ray", RegexOptions.IgnoreCase)),
+        ("\"Via\"", new Regex("\"Via\"", RegexOptions.IgnoreCase)),
+        ("XForwardedFor", new Regex("XForwardedFor")),
+        ("CoveredHeaderName", new Regex(@"\bCoveredHeaderName\b")),
+        ("UseForwardedHeaders", new Regex(@"\bUseForwardedHeaders\b")),
+        ("ForwardedHeadersOptions", new Regex(@"\bForwardedHeadersOptions\b")),
+    ];
+
+    private static readonly Dictionary<string, int> AllowedGatewayHeaderReads = new()
+    {
+        // EdgeTrust: the header a believed proxy names the client in, and the setting that chooses it.
+        ["API_Gateway/Forwarding/EdgeTrustSettings.cs CF-Connecting-IP"] = 1,
+        ["API_Gateway/Forwarding/EdgeTrustSettings.cs CoveredHeaderName"] = 1,
+        ["API_Gateway/Forwarding/EdgeTrustSettings.cs XForwardedFor"] = 3,
+        // E17: the headers a proxy adds, counted and never believed.
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs CoveredHeaderName"] = 1,
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs CF-Connecting-IP"] = 1,
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs CF-Ray"] = 1,
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs \"Via\""] = 1,
+        // The transforms: the forwarded-for header set to the client, and the five others removed.
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs XForwardedFor"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs X-Real-IP"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs CF-Connecting-IP"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs True-Client-IP"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs \"Forwarded\""] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs X-Forwarded-Prefix"] = 1,
+        // The proof's stamp, over the one value the transforms set.
+        ["API_Gateway/Forwarding/ForwardedForProofStamp.cs CoveredHeaderName"] = 1,
+    };
+
+    [Fact]
+    public void TheGateway_ReadsAForwardingHeader_OnlyInEdgeTrustAndItsTransforms()
+    {
+        // Deliberate break: Program.cs reads CF-Connecting-IP for its request log; red.
+        var root = ApiSourceScan.SolutionDirectory();
+        var reads = new Dictionary<string, int>();
+        var scanned = 0;
+        foreach (var (file, source) in ApiSourceScan.ProductionSources())
+        {
+            var path = Path.GetRelativePath(root, file).Replace('\\', '/');
+            if (!path.StartsWith("API_Gateway/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            scanned++;
+            var code = WithoutComments(source);
+            foreach (var (name, pattern) in GatewayHeaderReads)
+            {
+                var count = pattern.Matches(code).Count;
+                if (count > 0)
+                {
+                    reads[$"{path} {name}"] = count;
+                }
+            }
+        }
+
+        scanned.Should().BeGreaterThan(10, "the gateway's files must really be read");
+        reads.Should().BeEquivalentTo(AllowedGatewayHeaderReads,
+            "only EdgeTrust believes a header that names a client, and only from a known proxy");
+    }
+
     [Fact]
     public void TheScan_LeavesOutTestProjects_ByTheirDirectory_NotByAWordInAPath()
     {

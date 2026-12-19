@@ -237,10 +237,11 @@ public static class SystemSettingsRegistry
             Fields:
             [
                 new SettingFieldDefinition("ValidationEnabled", SettingKind.Bool, DefaultValue: true),
+                // The list the options fall back to when configuration gives none (OI-332 PR 2), held in one place.
                 new SettingFieldDefinition(
                     "ExemptPaths",
                     SettingKind.StringArray,
-                    DefaultValue: new[] { "/.well-known/", "/health", "/ready" }),
+                    DefaultValue: GatewaySettings.DefaultExemptPaths.ToArray()),
                 // The gateway process hardcodes the header name on its side;
                 // changing it here alone would lock the API away.
                 new SettingFieldDefinition("TokenHeaderName", SettingKind.String, ReadOnly: true, DefaultValue: "X-Gateway-Token"),

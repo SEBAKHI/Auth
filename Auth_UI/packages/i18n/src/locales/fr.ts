@@ -1775,6 +1775,8 @@ export const fr: TranslationResources = {
         "Calcule l'empreinte des jetons de rafraîchissement, des sessions, des liens, des codes et des clés webhook. Faites-la tourner dans le panneau du trousseau HMAC ci-dessous.",
       gatewayToken:
         "Partagé avec la passerelle API. Les deux processus doivent porter la même valeur.",
+      gatewayForwardingKey:
+        "Partagée avec la passerelle API, qui signe avec elle l'adresse du client de chaque requête. Générée, jamais importée ni affichée : renouvelez-la ici, puis redémarrez l'API et la passerelle juste après.",
       accountDeletionIdentifierHmacKey:
         "Permanente. La changer orpheline chaque enregistrement de compte supprimé ; elle n'est donc jamais remplacée ici.",
       passwordPepper:
@@ -1791,6 +1793,7 @@ export const fr: TranslationResources = {
     machine: "Machine",
     schemaVersion: "Version du schéma",
     replace: "Remplacer",
+    rotate: "Renouveler",
     generateRsa: "Générer une clé RSA",
     generateHmac: "Générer une clé HMAC",
     generateGatewayToken: "Générer un jeton de passerelle",
@@ -1842,6 +1845,14 @@ export const fr: TranslationResources = {
     deleteCustomBody: "Ceci retire le secret personnalisé « {{key}} ».",
     rotateWarning:
       "Régénérer les clés de signature invalide tous les jetons existants. Procédez avec prudence.",
+    forwardingKey: {
+      warning:
+        "Personne n'est déconnecté, et la nouvelle clé n'est jamais affichée. Redémarrez l'API, puis la passerelle API juste après ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets.",
+      impact:
+        "Personne n'est déconnecté : aucune connexion, session, lien ou code ne dépend de cette clé.",
+      impactGateway:
+        "Redémarrez la passerelle API juste après l'API. Tant qu'elle ne porte pas la nouvelle clé, chaque requête est comptée sur l'adresse de la passerelle au lieu de celle de son émetteur ; certaines peuvent donc être refusées pendant ces quelques secondes.",
+    },
     operation: {
       generateRsaKey: "Régénérer la clé de signature RSA",
       generateHmacKey: "Régénérer la clé HMAC des jetons de rafraîchissement",
@@ -1849,6 +1860,7 @@ export const fr: TranslationResources = {
       importRsaKey: "Importer la clé de signature RSA",
       importHmacKey: "Importer la clé HMAC",
       importGatewayToken: "Importer le jeton de passerelle",
+      generateForwardingKey: "Renouveler la clé de transfert de la passerelle",
     },
     confirmTitle: "Ceci modifie une clé dont dépend toute la plateforme",
     confirmBody:

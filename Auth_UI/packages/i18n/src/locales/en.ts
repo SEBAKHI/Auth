@@ -1764,6 +1764,8 @@ export const en = {
         "Fingerprints refresh tokens, sign-in sessions, links, codes and webhook keys. Rotate it in the HMAC keyring panel below.",
       gatewayToken:
         "Shared with the API Gateway. Both processes must carry the same value.",
+      gatewayForwardingKey:
+        "Shared with the API Gateway, which signs each request's client address with it. Generated, never imported or shown: rotate it here, then restart the API and the gateway right after it.",
       accountDeletionIdentifierHmacKey:
         "Permanent. Changing it orphans every deleted-account record, so it is never replaced from here.",
       passwordPepper:
@@ -1780,6 +1782,7 @@ export const en = {
     machine: "Machine",
     schemaVersion: "Schema version",
     replace: "Replace",
+    rotate: "Rotate",
     generateRsa: "Generate RSA key",
     generateHmac: "Generate HMAC key",
     generateGatewayToken: "Generate gateway token",
@@ -1830,6 +1833,14 @@ export const en = {
     deleteCustomBody: "This removes the custom secret '{{key}}'.",
     rotateWarning:
       "Regenerating signing keys invalidates all existing tokens. Proceed with care.",
+    forwardingKey: {
+      warning:
+        "Nobody is signed out, and the new key is never shown. Restart the API, then the API Gateway right after it; where the gateway runs on its own server, give it the new secrets file first.",
+      impact:
+        "Nobody is signed out: no sign-in, session, link or code depends on this key.",
+      impactGateway:
+        "Restart the API Gateway right after the API. Until it carries the new key, every request is counted on the gateway's own address instead of its sender's, so some may be refused for those seconds.",
+    },
     operation: {
       generateRsaKey: "Regenerate RSA signing key",
       generateHmacKey: "Regenerate refresh-token HMAC key",
@@ -1837,6 +1848,7 @@ export const en = {
       importRsaKey: "Import RSA signing key",
       importHmacKey: "Import HMAC key",
       importGatewayToken: "Import gateway token",
+      generateForwardingKey: "Rotate the gateway forwarding key",
     },
     confirmTitle: "This changes a key the whole platform runs on",
     confirmBody:

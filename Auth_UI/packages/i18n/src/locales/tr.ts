@@ -1748,6 +1748,8 @@ export const tr: TranslationResources = {
         "Yenileme jetonlarının, oturumların, bağlantıların, kodların ve webhook anahtarlarının parmak izini alır. Aşağıdaki HMAC anahtarlığı panelinden döndürün.",
       gatewayToken:
         "API Ağ Geçidi ile paylaşılır. Her iki süreç de aynı değeri taşımalıdır.",
+      gatewayForwardingKey:
+        "API Ağ Geçidi ile paylaşılır; ağ geçidi her isteğin istemci adresini bununla imzalar. Oluşturulur, hiçbir zaman içe aktarılmaz veya gösterilmez: burada yenileyin, ardından API'yi ve hemen sonra ağ geçidini yeniden başlatın.",
       accountDeletionIdentifierHmacKey:
         "Kalıcıdır. Değiştirilmesi silinmiş hesap kayıtlarını sahipsiz bırakır, bu yüzden buradan değiştirilmez.",
       passwordPepper:
@@ -1764,6 +1766,7 @@ export const tr: TranslationResources = {
     machine: "Makine",
     schemaVersion: "Şema sürümü",
     replace: "Değiştir",
+    rotate: "Yenile",
     generateRsa: "RSA anahtarı oluştur",
     generateHmac: "HMAC anahtarı oluştur",
     generateGatewayToken: "Ağ geçidi jetonu oluştur",
@@ -1815,6 +1818,14 @@ export const tr: TranslationResources = {
     deleteCustomBody: "Bu işlem '{{key}}' özel gizli anahtarını kaldırır.",
     rotateWarning:
       "İmzalama anahtarlarını yeniden oluşturmak mevcut tüm jetonları geçersiz kılar. Dikkatli ilerleyin.",
+    forwardingKey: {
+      warning:
+        "Kimsenin oturumu kapatılmaz ve yeni anahtar hiçbir zaman gösterilmez. API'yi, ardından hemen API Ağ Geçidini yeniden başlatın; ağ geçidi kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin.",
+      impact:
+        "Kimsenin oturumu kapatılmaz: hiçbir oturum açma, oturum, bağlantı veya kod bu anahtara bağlı değildir.",
+      impactGateway:
+        "API'den hemen sonra API Ağ Geçidini yeniden başlatın. Yeni anahtarı taşıyana kadar her istek, gönderenin adresi yerine ağ geçidinin kendi adresine sayılır; bu nedenle o birkaç saniye içinde bazı istekler reddedilebilir.",
+    },
     operation: {
       generateRsaKey: "RSA imzalama anahtarını yeniden oluştur",
       generateHmacKey: "Yenileme jetonu HMAC anahtarını yeniden oluştur",
@@ -1822,6 +1833,7 @@ export const tr: TranslationResources = {
       importRsaKey: "RSA imzalama anahtarını içe aktar",
       importHmacKey: "HMAC anahtarını içe aktar",
       importGatewayToken: "Ağ geçidi jetonunu içe aktar",
+      generateForwardingKey: "Ağ geçidi yönlendirme anahtarını yenile",
     },
     confirmTitle:
       "Bu işlem, tüm platformun üzerinde çalıştığı bir anahtarı değiştirir",

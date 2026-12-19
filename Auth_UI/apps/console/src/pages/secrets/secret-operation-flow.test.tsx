@@ -255,6 +255,82 @@ describe("SecretOperationFlow", () => {
   })
 })
 
+/**
+ * OI-332 PR 2: the rotation of the API Gateway's forwarding key. It posts no
+ * value and gets none back, and says what it costs in its own words: the shared
+ * texts would say every token dies, that nobody is signed in, and that every
+ * request through the gateway is refused, and none of that is true here. An
+ * operation the console does not know is refused, never posted to another
+ * operation's endpoint. Deliberate break: `default:` posting to the gateway
+ * token's import, as it did; red.
+ */
+describe("SecretOperationFlow for the forwarding key", () => {
+  beforeEach(() => {
+    post.mockReset().mockImplementation((path: string) => {
+      if (path === "/api/v1/admin/Secrets/challenges") {
+        return Promise.resolve({ data: challenge })
+      }
+      if (path.includes("/verify")) {
+        return Promise.resolve({
+          data: { ...impact, affectedUsers: "0", details: [] },
+        })
+      }
+      return Promise.resolve({ data: undefined })
+    })
+    toastSuccess.mockReset()
+    toastError.mockReset()
+  })
+
+  it("posts the rotation with no value, and says what it costs in its own words", async () => {
+    const callbacks = renderFlow({ operation: "GenerateForwardingKey" })
+
+    expect(
+      screen.getByText(
+        /^Nobody is signed out, and the new key is never shown\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Regenerating signing keys/)).toBeNull()
+
+    await completeApproval()
+
+    await waitFor(() =>
+      expect(callbacks.onExecuted).toHaveBeenCalledWith({ multiline: false })
+    )
+    expect(post).toHaveBeenCalledWith("/api/v1/admin/Secrets/challenges", {
+      body: { operation: "GenerateForwardingKey", value: undefined },
+    })
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/admin/Secrets/generate/forwarding-key",
+      { body: { challengeId: "challenge-1" } }
+    )
+    expect(
+      screen.getByText(
+        "Nobody is signed out: no sign-in, session, link or code depends on this key."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/^Restart the API Gateway right after the API\./)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Nobody is signed in right now/)).toBeNull()
+    expect(screen.queryByText(/reconfigured with the same token/)).toBeNull()
+  }, 10_000)
+
+  it("refuses an operation it does not know, and posts it nowhere", async () => {
+    const callbacks = renderFlow({
+      operation: "GenerateSomethingNew" as SecretOperationName,
+    })
+
+    await completeApproval()
+
+    await waitFor(() => expect(toastError).toHaveBeenCalled())
+    expect(callbacks.onExecuted).not.toHaveBeenCalled()
+    expect(post.mock.calls.map(([path]) => path)).toEqual([
+      "/api/v1/admin/Secrets/challenges",
+      "/api/v1/admin/Secrets/challenges/{challengeId}/verify",
+    ])
+  }, 10_000)
+})
+
 type KeyringCase = {
   pending: PendingSecretOperation
   endpoint: string

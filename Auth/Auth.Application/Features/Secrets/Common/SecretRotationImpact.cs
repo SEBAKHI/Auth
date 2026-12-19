@@ -17,7 +17,8 @@ namespace Auth.Application.Features.Secrets.Common;
 /// link, code and sign-in in flight, because all of them are fingerprinted under it;
 /// since the keyring (S11), a scheduled rotation of that key breaks almost nothing.
 /// Rotating the gateway token invalidates no user credential whatsoever; it takes
-/// the whole API offline until both processes carry the new value.
+/// the whole API offline until both processes carry the new value. Rotating the
+/// gateway's forwarding key (OI-332) takes nothing offline and signs nobody out.
 /// </remarks>
 public static class SecretRotationImpact
 {
@@ -207,10 +208,23 @@ public static class SecretRotationImpact
             SecretOperation.GenerateRsaKey or SecretOperation.ImportRsaKey =>
                 SigningKeyReplaced(operation, snapshot, approvalExpiresAt, requiresApiRestart: true),
 
+            // The gateway's forwarding key (OI-332): no credential is invalidated and no request is
+            // refused for it. Between the API's restart and the gateway's, the gateway's proofs do not
+            // verify, so every request is counted on the gateway's own address: restart it right after.
+            SecretOperation.GenerateForwardingKey => new SecretRotationImpactDto
+            {
+                Operation = operation,
+                ApprovalExpiresAt = approvalExpiresAt,
+                AffectedUsers = 0,
+                Details = [],
+                RequiresApiRestart = true,
+                RequiresGatewayReconfiguration = true
+            },
+
             // Gateway token: no user credential is invalidated, but the API stops
             // accepting proxied traffic until the gateway carries the same value,
             // so everyone with a live session is locked out meanwhile.
-            _ => new SecretRotationImpactDto
+            SecretOperation.GenerateGatewayToken or SecretOperation.ImportGatewayToken => new SecretRotationImpactDto
             {
                 Operation = operation,
                 ApprovalExpiresAt = approvalExpiresAt,
@@ -223,6 +237,10 @@ public static class SecretRotationImpact
                 ],
                 RequiresApiRestart = true,
                 RequiresGatewayReconfiguration = true
-            }
+            },
+
+            // An operation with no case of its own never borrows another's blast radius (OI-332 PR 2).
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(operation), operation, "No rotation impact is defined for this secret operation.")
         };
 }

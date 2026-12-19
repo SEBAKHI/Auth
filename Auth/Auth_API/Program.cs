@@ -1069,6 +1069,10 @@ builder.Services.AddSingleton<ISecurityPostureContributor, GoogleSignInPostureCo
 builder.Services.AddSingleton<ISecurityPostureContributor, BotDefensePostureContributor>();
 // S25: the IP data behind the sign-in comparison: the loaded pair, or why none is usable.
 builder.Services.AddSingleton<ISecurityPostureContributor, RiskPostureContributor>();
+// OI-332 PR 2 (IP8): the gateway check, the exempt paths, the forwarded-for trust, and the share of the limits'
+// addresses that came from the connection, which the policies feed as they read them.
+builder.Services.AddSingleton<ClientAddressProvenanceCounter>();
+builder.Services.AddSingleton<ISecurityPostureContributor, ClientIpPostureContributor>();
 builder.Services.AddHostedService<SecurityPostureCheck>();
 
 // External Authentication
@@ -1476,7 +1480,7 @@ builder.Services.AddRateLimiter(options =>
     // endpoint requires one, the network otherwise (RateLimitSubject.Caller). A signed-in action
     // that mails another person's address carries [RateLimitByNetwork] and counts on the network.
     RateLimitSubject Caller(HttpContext httpContext) =>
-        RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address));
+        RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveCountedClientAddress().Address));
 
     // Interactive auth endpoints (login, external-login, verify-email,
     // forgot-password, 2FA, invitation accept) and the signed-in actions that prove a
@@ -1550,7 +1554,7 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("token", httpContext =>
         TokenRequestClass.Of(httpContext).Partition(
             settingsVersion(),
-            RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address),
+            RateLimitAddress.Parse(httpContext.ResolveCountedClientAddress().Address),
             wide,
             "token",
             perAddress: () => new FixedWindowBudget(

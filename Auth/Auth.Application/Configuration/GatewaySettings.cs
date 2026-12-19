@@ -29,6 +29,9 @@ public class GatewaySettings
     /// initializer, because the configuration binder APPENDS configured entries to
     /// whatever array the property already holds, which would make these three
     /// permanently unremovable from any layer (see SettingsArrayNormalizer).
+    /// The system-settings registry shows this list as the default (OI-332 PR 2). The API's
+    /// appsettings.json ships six, these three among them; making the six the one default would
+    /// change the list a configuration without entries runs with, which waits for a decision.
     /// </summary>
     public static readonly string[] DefaultExemptPaths =
     [
@@ -36,6 +39,20 @@ public class GatewaySettings
         "/health",
         "/ready"
     ];
+
+    /// <summary>
+    /// Whether an exempt-path entry exempts a path under <c>/api/</c> from the gateway check, matched as the
+    /// check matches (OI-332 PR 2, TS5): ignoring case, and an entry without a trailing slash also exempting
+    /// every path under it, so <c>/api</c>, <c>/API/v1</c> and <c>/api/</c> each do. A console save refuses
+    /// such an entry; the security posture names one in the effective list from any layer.
+    /// </summary>
+    public static bool ExemptsApiPaths(string entry)
+    {
+        var value = entry.Trim();
+        return value.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("/api", StringComparison.OrdinalIgnoreCase)
+            || (value.EndsWith('/') && "/api/".StartsWith(value, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
     /// Gets or sets paths that are exempt from gateway token validation.

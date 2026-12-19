@@ -32,7 +32,7 @@ import { Input } from "@authsystem/ui/input"
 import { Spinner } from "@authsystem/ui/spinner"
 
 /**
- * The six destructive secret operations, by their server-side enum names.
+ * The seven destructive secret operations, by their server-side enum names.
  *
  * The generated schema types `SecretOperation` as `number` because the OpenAPI
  * document describes the CLR enum, but the API is configured with
@@ -47,6 +47,7 @@ export type SecretOperationName =
   | "ImportRsaKey"
   | "ImportHmacKey"
   | "ImportGatewayToken"
+  | "GenerateForwardingKey"
 
 /**
  * A change of a keyring, by the server's enum names, sent the same way as
@@ -251,13 +252,28 @@ async function executeOperation(
       )
       return { multiline: false }
     }
-    default: {
+    case "ImportGatewayToken": {
       await unwrap(
         api.POST("/api/v1/admin/Secrets/import/gateway-token", {
           body: { value, challengeId },
         })
       )
       return { multiline: false }
+    }
+    case "GenerateForwardingKey": {
+      // The new key is written to the secrets file and never sent back (OI-332).
+      await unwrap(
+        api.POST("/api/v1/admin/Secrets/generate/forwarding-key", {
+          body: { challengeId },
+        })
+      )
+      return { multiline: false }
+    }
+    default: {
+      // An operation this console does not know is refused, never sent to
+      // another operation's endpoint (OI-332 PR 2).
+      const unknown: never = operation
+      throw new Error(`Unknown secret operation: ${String(unknown)}`)
     }
   }
 }
@@ -322,6 +338,23 @@ export function SecretOperationFlow({
     ImportRsaKey: t("secrets.operation.importRsaKey"),
     ImportHmacKey: t("secrets.operation.importHmacKey"),
     ImportGatewayToken: t("secrets.operation.importGatewayToken"),
+    GenerateForwardingKey: t("secrets.operation.generateForwardingKey"),
+  }
+
+  // Literal keys, as above. An operation whose consequences the shared texts
+  // would misstate carries its own: the forwarding key signs nobody out and
+  // refuses no request, and the gateway token's sentence says both (OI-332 PR 2).
+  const operationTexts: Partial<
+    Record<
+      SecretOperationName,
+      { warning: string; impact: string; gateway: string }
+    >
+  > = {
+    GenerateForwardingKey: {
+      warning: t("secrets.forwardingKey.warning"),
+      impact: t("secrets.forwardingKey.impact"),
+      gateway: t("secrets.forwardingKey.impactGateway"),
+    },
   }
 
   // Literal keys so the i18n parity test can see them; unknown codes fall back
@@ -387,9 +420,12 @@ export function SecretOperationFlow({
   const operationLabel = pending.keyringAction
     ? (signing ? signingLabels : keyringLabels)[pending.keyringAction]
     : operationLabels[pending.operation]
+  const ownTexts = pending.keyringAction
+    ? undefined
+    : operationTexts[pending.operation]
   const warning = pending.keyringAction
     ? (signing ? signingWarnings : keyringWarnings)[pending.keyringAction]
-    : t("secrets.rotateWarning")
+    : (ownTexts?.warning ?? t("secrets.rotateWarning"))
 
   const requestMutation = useMutation({
     mutationFn: () =>
@@ -605,9 +641,10 @@ export function SecretOperationFlow({
               description rather than the one-line AlertTitle slot. */}
           <AlertDescription>
             <p>
-              {affectedUsers > 0
-                ? t("secrets.impactAffected", { count: affectedUsers })
-                : t("secrets.impactNobody")}
+              {ownTexts?.impact ??
+                (affectedUsers > 0
+                  ? t("secrets.impactAffected", { count: affectedUsers })
+                  : t("secrets.impactNobody"))}
             </p>
             <p>
               {pending.keyringAction
@@ -642,7 +679,7 @@ export function SecretOperationFlow({
 
         {impact?.requiresGatewayReconfiguration ? (
           <p className="text-sm text-muted-foreground">
-            {t("secrets.impactGateway")}
+            {ownTexts?.gateway ?? t("secrets.impactGateway")}
           </p>
         ) : null}
 

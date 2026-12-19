@@ -1721,6 +1721,8 @@ export const ar: TranslationResources = {
       refreshTokenHmacKey:
         "يبصم رموز التحديث وجلسات الدخول والروابط والرموز ومفاتيح webhook. دوِّره من لوحة حلقة مفاتيح HMAC أدناه.",
       gatewayToken: "مشترك مع بوابة API. يجب أن تحمل العمليتان القيمة نفسها.",
+      gatewayForwardingKey:
+        "مشترك مع بوابة API، التي توقّع به عنوان العميل في كل طلب. يُولَّد ولا يُستورد ولا يُعرض: دوّره من هنا، ثم أعد تشغيل واجهة API ثم البوابة بعدها مباشرةً.",
       accountDeletionIdentifierHmacKey:
         "دائم. تغييره يُيتّم كل سجلّ حساب محذوف، فلا يُستبدل من هنا.",
       passwordPepper:
@@ -1735,6 +1737,7 @@ export const ar: TranslationResources = {
     machine: "الجهاز",
     schemaVersion: "إصدار المخطط",
     replace: "استبدال",
+    rotate: "تدوير",
     generateRsa: "توليد مفتاح RSA",
     generateHmac: "توليد مفتاح HMAC",
     generateGatewayToken: "توليد رمز البوابة",
@@ -1785,6 +1788,14 @@ export const ar: TranslationResources = {
     deleteCustomBody: "سيؤدي هذا إلى إزالة السر المخصص '{{key}}'.",
     rotateWarning:
       "إعادة توليد مفاتيح التوقيع تُبطل كل الرموز الحالية. تعامل بحذر.",
+    forwardingKey: {
+      warning:
+        "لن يُسجَّل خروج أحد، ولن يُعرض المفتاح الجديد. أعد تشغيل واجهة API، ثم بوابة API بعدها مباشرةً؛ وإن كانت البوابة على خادمٍ مستقل فانسخ إليها ملف الأسرار الجديد أولًا.",
+      impact:
+        "لن يُسجَّل خروج أحد: لا يعتمد على هذا المفتاح أي تسجيل دخول أو جلسة أو رابط أو رمز.",
+      impactGateway:
+        "أعد تشغيل بوابة API بعد واجهة API مباشرةً. وإلى أن تحمل المفتاح الجديد، يُحتسب كل طلب على عنوان البوابة نفسها بدل عنوان مُرسله، فقد يُرفض بعضها في تلك الثواني.",
+    },
     operation: {
       generateRsaKey: "إعادة توليد مفتاح توقيع RSA",
       generateHmacKey: "إعادة توليد مفتاح HMAC لرموز التجديد",
@@ -1792,6 +1803,7 @@ export const ar: TranslationResources = {
       importRsaKey: "استيراد مفتاح توقيع RSA",
       importHmacKey: "استيراد مفتاح HMAC",
       importGatewayToken: "استيراد رمز البوابة",
+      generateForwardingKey: "تدوير مفتاح التمرير في البوابة",
     },
     confirmTitle: "هذا يغيّر مفتاحًا تقوم عليه المنصة بأكملها",
     confirmBody:

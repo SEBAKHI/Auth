@@ -54,7 +54,7 @@ public sealed class AuthorizationRequestLimits(
     {
         var context = Request();
         var partition = BrowserRequestBarrier.PartitionPrefix(string.Empty, context);
-        var source = RateLimitSubject.Address(RateLimitAddress.Parse(context.ResolveClientAddress().Address));
+        var source = RateLimitSubject.Address(RateLimitAddress.Parse(context.ResolveCountedClientAddress().Address));
         var permits = ceiling().PermitLimit;
         var pending = new PendingRequestCeiling(
             source.Key(partition), source.WideKey(partition), permits, RateLimitWideLayer.PermitsFor(permits));

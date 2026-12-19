@@ -202,6 +202,42 @@ public class UpdateSystemSettingsCommandHandlerTests
         result.IsError.Should().BeFalse("only the catch-all entry is refused, not ordinary prefixes");
     }
 
+    /// <summary>
+    /// OI-332 PR 2 (TS5, T2-7): an entry that exempts a path under /api/ is the same bypass for the API's own
+    /// endpoints, matched as the check matches: ignoring case, with or without a trailing slash.
+    /// </summary>
+    [Theory]
+    [InlineData("/api/")]
+    [InlineData("/api")]
+    [InlineData("/API/v1")]
+    public async Task Handle_ExemptPathUnderApi_ReturnsInvalidFieldValue(string entry)
+    {
+        var result = await _handler.Handle(
+            Command("Gateway", $$"""{"ExemptPaths":["/health","{{entry}}"]}"""), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Code.Should().Be("SystemSettings.InvalidFieldValue");
+        result.FirstError.Description.Should().Contain("/api/");
+        VerifyNothingWritten();
+    }
+
+    [Fact]
+    public async Task Handle_TheSixShippedExemptPaths_AreAccepted()
+    {
+        _settingsRepoMock
+            .Setup(r => r.GetAsync("Gateway", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((SystemSettingsOverride?)null);
+        _settingsRepoMock
+            .Setup(r => r.UpsertAsync(It.IsAny<SystemSettingsOverride>(), It.IsAny<byte[]?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SystemSettingsUpsertResult(true, [1, 2, 3, 4, 5, 6, 7, 8], 1));
+
+        var result = await _handler.Handle(
+            Command("Gateway", """{"ExemptPaths":["/.well-known/","/health","/ready","/swagger","/openapi","/uploads/"]}"""),
+            CancellationToken.None);
+
+        result.IsError.Should().BeFalse("the shipped list exempts nothing under /api/");
+    }
+
     [Fact]
     public async Task Handle_EmptyAccountsBaseUrl_ReturnsInvalidFieldValue()
     {

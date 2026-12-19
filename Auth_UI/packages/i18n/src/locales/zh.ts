@@ -1677,6 +1677,8 @@ export const zh: TranslationResources = {
       refreshTokenHmacKey:
         "为刷新令牌、登录会话、链接、验证码和 webhook 密钥生成指纹。请在下方的 HMAC 密钥环面板中轮换。",
       gatewayToken: "与 API 网关共享。两个进程必须持有相同的值。",
+      gatewayForwardingKey:
+        "与 API 网关共享，网关用它为每个请求的客户端地址签名。只会生成，从不导入或显示：在此轮换后，先重启 API，紧接着重启网关。",
       accountDeletionIdentifierHmacKey:
         "永久性。更改会使每条已删除账户记录失去关联，因此不会在此替换。",
       passwordPepper:
@@ -1691,6 +1693,7 @@ export const zh: TranslationResources = {
     machine: "主机",
     schemaVersion: "架构版本",
     replace: "替换",
+    rotate: "轮换",
     generateRsa: "生成 RSA 密钥",
     generateHmac: "生成 HMAC 密钥",
     generateGatewayToken: "生成网关令牌",
@@ -1740,6 +1743,14 @@ export const zh: TranslationResources = {
     deleteCustomTitle: "删除自定义机密",
     deleteCustomBody: "这将移除自定义机密 '{{key}}'。",
     rotateWarning: "重新生成签名密钥将使所有现有令牌失效。请谨慎操作。",
+    forwardingKey: {
+      warning:
+        "不会让任何人退出登录，新密钥也永远不会显示。请先重启 API，紧接着重启 API 网关；如果网关运行在单独的服务器上，请先把新的机密文件交给它。",
+      impact:
+        "不会让任何人退出登录：没有任何登录、会话、链接或验证码依赖此密钥。",
+      impactGateway:
+        "请在 API 之后立即重启 API 网关。在网关持有新密钥之前，每个请求都会按网关自身的地址计数，而不是按发送者的地址，因此在这几秒内部分请求可能被拒绝。",
+    },
     operation: {
       generateRsaKey: "重新生成 RSA 签名密钥",
       generateHmacKey: "重新生成刷新令牌 HMAC 密钥",
@@ -1747,6 +1758,7 @@ export const zh: TranslationResources = {
       importRsaKey: "导入 RSA 签名密钥",
       importHmacKey: "导入 HMAC 密钥",
       importGatewayToken: "导入网关令牌",
+      generateForwardingKey: "轮换网关转发密钥",
     },
     confirmTitle: "此操作将更改整个平台赖以运行的密钥",
     confirmBody:

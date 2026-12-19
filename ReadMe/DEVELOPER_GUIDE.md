@@ -1509,8 +1509,8 @@ Request
   │                                  Security (HSTS) header telling browsers to use https for
   │                                  365 days, including sub-domains
   ▼
- 2. UseForwardedHeaders            — reads X-Forwarded-For and X-Forwarded-Proto so the request
-  │                                  looks like it came from the real client, not the proxy
+ 2. UseForwardedHeaders            — reads X-Forwarded-Proto only, the scheme the gateway saw;
+  │                                  the client address is IClientAddressResolver's (OI-332)
   ▼
  3. SecurityHeadersMiddleware      — adds the OWASP response headers, removes the Server header
   │
@@ -3668,8 +3668,8 @@ The same recovery, for an account that has no password because it signs in throu
 
 **Every recovery entry: the account keeps its state** (owner decision D-151-1 (b)). A recovery whose proof is right is accepted whatever the account's state: the deletion is cancelled, the account is restored, and its owner is emailed as for every recovery. A deactivated account, one not yet activated, and one an administrator locked keep that state and get no session: **403 `User.DeletionCancelledAccountInactive`**, **`User.DeletionCancelledAccountPending`** or **`User.DeletionCancelledAccountLocked`**, whose sentence says both that the account will not be deleted and why it cannot sign in. Nothing is signed in, no lock is lifted and no sign-in row is written; the page shows the sentence and no longer offers the recovery. A lock raised by wrong passwords is lifted by the password entry, which proved the password, and left in place by the other entries. The same holds at `email-code/recover` and `passkeys/assertion/recover`. An administrator who deactivates an account while its recovery is in flight can still let that recovery mint one session, as a sign-in in flight can: the state is read after the restore and before the session, and renewal refuses the account, so the session lasts one access-token lifetime at most.
 
-**One caveat about these two recovery endpoints.** They read the caller's IP address straight from the network connection rather than from the `X-Forwarded-For` header, unlike every other action in this controller. Behind a reverse proxy that address is the proxy's, not the user's, so the audit entry and the location shown for these two recoveries will be wrong. It is a known defect, recorded here rather than hidden.
-*In code:* `Auth/Auth_API/Modules/Authentication/Controllers/AuthController.cs:839` and `:871`.
+**These two recovery endpoints read the caller's address as every other action does.** `GetClientIpAddress()` asks `IClientAddressResolver`: behind the gateway, the client its proof names; reached directly, the connection's address (OI-332). So the audit entry and the location shown for these recoveries are the user's.
+*In code:* `GetClientIpAddress()` in `Auth/Auth_API/Common/ApiController.cs`, called by `RecoverAccount` and `RecoverAccountExternal` in `Auth/Auth_API/Modules/Authentication/Controllers/AuthController.cs`.
 
 ---
 
@@ -8906,8 +8906,8 @@ This section is a plain inventory of what protects an account here, with the val
 - **Security headers are written on every response:** `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `X-XSS-Protection: 1; mode=block`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(), microphone=(), camera=()`, and a Content Security Policy (CSP) of `default-src 'self'; frame-ancestors 'none'`. The `Server` and `X-Powered-By` headers are stripped.
 - **The CSP is the one exception to "always overwritten": it is written only if the response does not already carry one.** That is what lets an endpoint returning HTML set its own stricter policy. Every other header in the list above is set unconditionally.
 
-**One assumption deserves stating bluntly: the API trusts the `X-Forwarded-For` header from whoever sends it.** It takes the first entry of that header as the client address, and the forwarded-headers middleware is configured with no list of known proxies or networks. So any caller who can reach the API directly can choose which rate-limit bucket they land in, and can write any address they like into the audit log. Since September 2026 the lockout rules key on that same address too: a direct caller could present a lock-out victim's usual address to pass an automatic lock, or spend another address's allowance of wrong passwords. **This is safe only when the API is unreachable except through the gateway**, which overwrites the header (`AddXForwardedFor(Set)`) and refuses direct callers without the gateway token. If the API is directly reachable on your network, treat every per-address protection here as advisory.
-*In code:* `Auth/Auth_API/Common/ClientIpResolver.cs` and the forwarded-headers registration in `Auth/Auth_API/Program.cs`.
+**The API believes a forwarded client address only with the gateway's proof (OI-332).** The gateway sets `X-Forwarded-For` to the client it saw and signs that value with the forwarding key, an HMAC in `X-Gateway-Forwarded-For-Proof`. The API's one reader of the address, `IClientAddressResolver`, takes the header only when the proof verifies, and otherwise the connection's address. So a caller who reaches the API directly, with or without the gateway token, is counted and recorded on its own address: it cannot choose a rate-limit bucket, write another address into the audit log, or present a lock-out victim's usual address. The framework's forwarded-headers middleware reads the scheme only, and both hosts refuse to start when `ForwardedHeaders_Enabled` turns it on. `Gateway:ForwardedForTrust` set to `Legacy` brings back the old reading, the first entry from any caller, until SUNSET(S15), with a posture Warning.
+*In code:* `Auth/Auth_API/Common/ClientAddressResolver.cs`, `Auth/Auth.Shared/Http/ForwardedForProof.cs`, `Auth/API_Gateway/Forwarding/ForwardedForProofStamp.cs` and `Auth/Auth.Shared/Configuration/ForwardedHeadersGuard.cs`.
 
 ### Authorization
 

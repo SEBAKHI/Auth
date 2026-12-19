@@ -109,6 +109,14 @@ public interface IDpapiSecretService
     Task<string> GenerateGatewayTokenAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Replaces the API Gateway's forwarding key (OI-332) with a new random one, in the secrets file. The
+    /// value is never returned: the API and the gateway each read it at startup, so restart the API, then the
+    /// gateway right after it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task GenerateForwardingKeyAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Generates all missing cryptographic keys (RSA, HMAC, Gateway token).
     /// Only generates keys that are not already configured.
     /// </summary>

@@ -1,0 +1,254 @@
+using System.Globalization;
+using System.Reflection;
+using System.Security.Claims;
+using System.Text.RegularExpressions;
+using Auth.Application.Configuration;
+using Auth.Application.DTOs;
+using Auth.Application.Features.Secrets.Common;
+using Auth.Application.Features.Secrets.GenerateForwardingKey;
+using Auth.Application.Features.Secrets.RequestSecretOperationChallenge;
+using Auth.Application.Interfaces;
+using Auth.Domain.Constants;
+using Auth.Domain.Enums;
+using Auth.Domain.Events;
+using Auth.Domain.ReadModels.Secrets;
+using Auth.Infrastructure.Security;
+using Auth_API.Authorization;
+using Auth.Shared.Http;
+using Auth_API.Modules.Administration.Contracts;
+using Auth_API.Modules.Administration.Controllers;
+using Auth_API.Tests.Infrastructure;
+using ErrorOr;
+using MediatR;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Auth_API.Tests.SecretManagement;
+
+/// <summary>
+/// T2-8 of OI-332 PR 2: the console's rotation of the API Gateway's forwarding key. Behind the step-up
+/// (challenge, then code), the secrets file gets a new key, the answer carries none, the existing
+/// <c>secrets.operation.executed</c> records it, the table's constraint accepts the operation, the status
+/// says whether the key is there without its value, and the impact signs nobody out and asks for the API's
+/// restart, then the gateway's. Deliberate break: the constraint without the operation; red.
+/// </summary>
+public sealed class ForwardingKeyRotationTests : IDisposable
+{
+    private static readonly DateTime ApprovalExpiry = new(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
+
+    private readonly KeyringTestHarness _harness = new();
+
+    public void Dispose() => _harness.Dispose();
+
+    private GenerateForwardingKeyCommandHandler Handler() => new(
+        _harness.Secrets,
+        _harness.Challenges.Service,
+        _harness.Publisher.Object,
+        NullLogger<GenerateForwardingKeyCommandHandler>.Instance);
+
+    private async Task<string?> KeyInTheFileAsync() =>
+        (await _harness.Secrets.LoadSecretsAsync(CancellationToken.None)).GatewayForwardingKey;
+
+    [Fact]
+    public async Task WithApproval_TheFileHoldsANewKey_TheAnswerHasNone_AndTheOperationIsAudited()
+    {
+        var before = await KeyInTheFileAsync();
+        before.Should().NotBeNullOrWhiteSpace("the harness's file was generated with every key");
+        var challengeId = Guid.NewGuid();
+        _harness.Challenges.WithApproval(challengeId, SecretOperation.GenerateForwardingKey, _harness.Admin);
+        // A live token: the audit must not take the caller's, which a client that has gone cancels.
+        using var request = new CancellationTokenSource();
+
+        var result = await Handler().Handle(
+            new GenerateForwardingKeyCommand(challengeId, _harness.Admin), request.Token);
+
+        result.IsError.Should().BeFalse(string.Join("; ", result.ErrorsOrEmptyList.Select(e => e.Code)));
+        result.Value.Should().Be(Result.Success, "the command answers with no key");
+        var after = await KeyInTheFileAsync();
+        after.Should().NotBeNullOrWhiteSpace().And.NotBe(before);
+        ForwardedForProof.FromKey(after).Should().NotBeNull("the new key starts both hosts");
+        _harness.Publisher.Verify(
+            p => p.Publish(
+                It.Is<SecretOperationExecutedEvent>(e =>
+                    e.ChallengeId == challengeId
+                    && e.Operation == SecretOperation.GenerateForwardingKey
+                    && e.ExecutedBy == _harness.Admin
+                    && e.Action == null),
+                CancellationToken.None),
+            Times.Once,
+            "secrets.operation.executed records it, even if the caller has gone once the file is written");
+    }
+
+    [Fact]
+    public async Task WithoutApproval_TheKeyStays_AndNothingIsAudited()
+    {
+        var before = await KeyInTheFileAsync();
+
+        var result = await Handler().Handle(
+            new GenerateForwardingKeyCommand(Guid.NewGuid(), _harness.Admin), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Code.Should().Be("Secret.ChallengeNotApproved");
+        (await KeyInTheFileAsync()).Should().Be(before);
+        _harness.Publisher.Verify(
+            p => p.Publish(It.IsAny<SecretOperationExecutedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AnApprovalForTheGatewayToken_CannotRotateTheForwardingKey()
+    {
+        var before = await KeyInTheFileAsync();
+        var challengeId = Guid.NewGuid();
+        _harness.Challenges.WithApproval(challengeId, SecretOperation.GenerateGatewayToken, _harness.Admin);
+
+        var result = await Handler().Handle(
+            new GenerateForwardingKeyCommand(challengeId, _harness.Admin), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Code.Should().Be("Secret.ChallengeNotApproved");
+        (await KeyInTheFileAsync()).Should().Be(before);
+    }
+
+    [Fact]
+    public void AChallenge_ForTheRotation_NeedsNoValue_AndTakesNoKeyringAction()
+    {
+        var validator = new RequestSecretOperationChallengeCommandValidator();
+
+        validator.Validate(new RequestSecretOperationChallengeCommand(
+                SecretOperation.GenerateForwardingKey, Value: null, _harness.Admin, IpAddress: null))
+            .IsValid.Should().BeTrue();
+        validator.Validate(new RequestSecretOperationChallengeCommand(
+                SecretOperation.GenerateForwardingKey, Value: null, _harness.Admin, IpAddress: null,
+                Action: KeyringAction.Promote))
+            .IsValid.Should().BeFalse("a keyring action is confirmed by its own ring's operation only");
+    }
+
+    [Fact]
+    public void TheEndpoint_AnswersNoContent_BehindSecretsManage()
+    {
+        var sender = new Mock<ISender>();
+        var admin = Guid.NewGuid();
+        var challengeId = Guid.NewGuid();
+        sender
+            .Setup(s => s.Send(
+                It.Is<GenerateForwardingKeyCommand>(c => c.ChallengeId == challengeId && c.RequestedBy == admin),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<Success>)Result.Success);
+        var controller = new SecretsController(sender.Object)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", admin.ToString())], "test"))
+                }
+            }
+        };
+
+        var answer = controller.GenerateForwardingKey(
+            new ConfirmedSecretOperationRequest { ChallengeId = challengeId }, CancellationToken.None).GetAwaiter().GetResult();
+
+        answer.Should().BeOfType<NoContentResult>("the key is never sent back");
+        var method = typeof(SecretsController).GetMethod(nameof(SecretsController.GenerateForwardingKey))!;
+        method.GetCustomAttribute<RequirePermissionAttribute>()!.Permission.Should().Be(PermissionCodes.Secrets.Manage);
+        method.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>()
+            .Should().ContainSingle(attribute => attribute.HttpMethods.Contains("POST") && attribute.Template == "generate/forwarding-key");
+    }
+
+    [Fact]
+    public async Task TheStatus_SaysWhetherTheKeyIsThere_AndNeverItsValue()
+    {
+        var withFile = await _harness.Secrets.GetStatusAsync(CancellationToken.None);
+        using var directory = new TemporaryDirectory();
+        var withoutFile = await new DpapiSecretService(
+                new EphemeralDataProtectionProvider(),
+                Options.Create(new SecretManagementSettings { SecretFilePath = Path.Combine(directory.Path, "none.dpapi") }),
+                NullLogger<DpapiSecretService>.Instance)
+            .GetStatusAsync(CancellationToken.None);
+
+        withFile.Secrets["GatewayForwardingKey"].Should().Be(SecretStatus.Configured);
+        withoutFile.Secrets["GatewayForwardingKey"].Should().Be(SecretStatus.NotConfigured);
+        (await _harness.Secrets.GetSecretAsync("GatewayForwardingKey", CancellationToken.None))
+            .Should().BeNull("the key is not readable through the secret reader");
+    }
+
+    [Fact]
+    public void TheImpact_SignsNobodyOut_AndAsksForTheApiThenTheGateway()
+    {
+        var impact = SecretRotationImpact.Build(SecretOperation.GenerateForwardingKey, BusySnapshot, ApprovalExpiry);
+
+        impact.Operation.Should().Be(SecretOperation.GenerateForwardingKey);
+        impact.AffectedUsers.Should().Be(0, "no credential is computed under the forwarding key");
+        impact.Details.Should().BeEmpty();
+        impact.RequiresApiRestart.Should().BeTrue("the API reads the key at startup");
+        impact.RequiresGatewayReconfiguration.Should().BeTrue("the gateway reads it at startup too");
+    }
+
+    [Fact]
+    public void EveryOperation_HasAnImpactOfItsOwn_AndTheGatewayTokensIsUnchanged()
+    {
+        foreach (var operation in Enum.GetValues<SecretOperation>())
+        {
+            var build = () => SecretRotationImpact.Build(operation, BusySnapshot, ApprovalExpiry);
+            build.Should().NotThrow($"{operation} needs its own case, never another operation's");
+        }
+
+        foreach (var operation in new[] { SecretOperation.GenerateGatewayToken, SecretOperation.ImportGatewayToken })
+        {
+            var impact = SecretRotationImpact.Build(operation, BusySnapshot, ApprovalExpiry);
+            impact.AffectedUsers.Should().Be(BusySnapshot.UsersWithActiveSessions);
+            impact.RequiresGatewayReconfiguration.Should().BeTrue();
+        }
+
+        var unknown = () => SecretRotationImpact.Build((SecretOperation)200, BusySnapshot, ApprovalExpiry);
+        unknown.Should().Throw<ArgumentOutOfRangeException>("an operation without a case never borrows the gateway token's");
+    }
+
+    [Fact]
+    public void TheTablesConstraint_AcceptsExactlyTheEnumsOperations()
+    {
+        var table = File.ReadAllText(Path.Combine(
+            ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Tables", "Security", "SecretOperationChallenges.sql"));
+        var check = Regex.Match(
+            table, @"CONSTRAINT \[CK_SecretOperationChallenges_Operation\] CHECK \(\[Operation\] IN \(([^)]*)\)\)");
+
+        check.Success.Should().BeTrue("the constraint is written as one IN list");
+        check.Groups[1].Value.Split(',').Select(value => byte.Parse(value.Trim(), CultureInfo.InvariantCulture)).Order()
+            .Should().Equal(Enum.GetValues<SecretOperation>().Select(operation => (byte)operation).Order(),
+                "a member the table refuses fails at the first challenge, with a 500");
+    }
+
+    private static readonly SecretRotationImpactSnapshot BusySnapshot = new()
+    {
+        UsersWithLiveAccessTokens = 11,
+        UsersWithActiveSessions = 42,
+        UsersWithActiveRefreshTokens = 37,
+        UsersWithActiveIdpSessions = 9,
+        PendingPasswordResets = 4,
+        PendingTwoFactorChallenges = 2,
+        ActiveWebhookKeys = 6
+    };
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public TemporaryDirectory() => Directory.CreateDirectory(Path);
+
+        public string Path { get; } = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(), "authsystem-forwarding-rotation", Guid.NewGuid().ToString("N"));
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A leaked temp directory must never fail a test run.
+            }
+        }
+    }
+}

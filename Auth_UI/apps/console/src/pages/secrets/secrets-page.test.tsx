@@ -64,8 +64,8 @@ function renderPage() {
 }
 
 /**
- * The status payload the console renders the badge list from. Carries all eight
- * first-class secrets because the row's action is chosen per key: a payload with
+ * The status payload the console renders the badge list from. Carries every
+ * first-class secret because the row's action is chosen per key: a payload with
  * only three of them would leave five governance branches unexercised.
  */
 function statusPayload() {
@@ -80,6 +80,7 @@ function statusPayload() {
         JwtPublicKeyPem: "Configured",
         RefreshTokenHmacKey: "Configured",
         GatewayToken: "Configured",
+        GatewayForwardingKey: "Configured",
         AccountDeletionIdentifierHmacKey: "Configured",
         PasswordPepper: "Configured",
         SmtpPassword: "NotConfigured",
@@ -258,6 +259,13 @@ describe("SecretsPage — storing the credential secrets", () => {
       ).toBeInTheDocument()
     }
 
+    // Generated and never imported (OI-332): one Rotate button, no Replace menu.
+    expect(
+      within(rowFor("GatewayForwardingKey"))
+        .getAllByRole("button")
+        .map((button) => button.textContent)
+    ).toEqual(["Rotate"])
+
     // Derived, permanent, not a single value, or rotated in the keyring panel
     // (the HMAC key, S11): nothing to offer on the row itself.
     for (const key of [
@@ -363,6 +371,33 @@ describe("SecretsPage — storing the credential secrets", () => {
     )
 
     await screen.findByText("This changes a key the whole platform runs on")
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  /**
+   * OI-332 PR 2: the forwarding key is generated and never imported, so its row
+   * opens the confirmation flow from one Rotate button, with the key's own
+   * warning: the signing key's would say every token dies, and none does.
+   * Deliberate break: the row given the gateway token's material; red.
+   */
+  it("rotates the forwarding key through the confirmation flow, with its own warning", async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText("GatewayForwardingKey")
+    await user.click(
+      within(rowFor("GatewayForwardingKey")).getByRole("button", {
+        name: "Rotate",
+      })
+    )
+
+    await screen.findByText("This changes a key the whole platform runs on")
+    expect(
+      screen.getByText(
+        /^Nobody is signed out, and the new key is never shown\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Regenerating signing keys/)).toBeNull()
     expect(put).not.toHaveBeenCalled()
   })
 

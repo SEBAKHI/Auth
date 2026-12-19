@@ -12,9 +12,10 @@
  * (Email off, the dev default: the probe reads one-time codes and the reset link
  * from the API's Serilog file. Since registration/start refuses while email is
  * off, OI-215, each account is a confirmed row with no password written here,
- * given its first password through "forgot password" and the reset.) Addresses are simulated with X-Forwarded-For,
- * which the API trusts before S15: each address has its own rate window and its
- * own per-address ceiling.
+ * given its first password through "forgot password" and the reset.) Addresses are simulated as
+ * the API Gateway sends them: X-Forwarded-For with the gateway's proof, signed with the
+ * development forwarding key (PROBE_FORWARDING_KEY, OI-332; never printed). Each address has its
+ * own rate window and its own per-address ceiling.
  *
  * Scenarios (positional argument):
  *   cadence   RecordFailedLoginCadence + SuccessRepair on SQL Server, from a
@@ -84,7 +85,8 @@
  * Auth/Auth_API/Logs), PROBE_SQLCMD_SRV (default localhost\SQLEXPRESS01), PROBE_SQLCMD_DB
  * (default AuthSystem), PROBE_ADMIN_EMAIL / PROBE_ADMIN_PASSWORD (exits only),
  * PROBE_LOCK_MINUTES (default 1: the API's Password:LockoutDurationMinutes),
- * PROBE_HARD (default 10) and PROBE_MAX (default 5): the API's limits.
+ * PROBE_HARD (default 10) and PROBE_MAX (default 5): the API's limits, PROBE_FORWARDING_KEY (the
+ * development API's Gateway:ForwardingKey: without it a probe cannot present another address).
  *
  * Usage: node Tools/probes/account-lock.mjs <cadence|exits|pending-deletion|second-factor-cap|all>
  * Exit:  0 all PASS · 1 a FAIL · 4 an INCONCLUSIVE (no FAIL) · 3 setup aborted · 2 refused
@@ -96,6 +98,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { confirmedAccountSql } from "../lib/dev-accounts.mjs";
+import { forwardedAs, MISSING_KEY } from "./forwarded-for-proof.mjs";
 
 const execFileAsync = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -139,7 +142,8 @@ const verdicts = [];
 async function call(path, { method = "GET", body, token, from } = {}) {
   const headers = { "content-type": "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
-  if (from) headers["x-forwarded-for"] = from;
+  // The address the API counts this request on, as the gateway would prove it (OI-332).
+  if (from) Object.assign(headers, forwardedAs(from) ?? (() => { throw new SetupError(MISSING_KEY); })());
   const response = await fetch(`${API}${path}`, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
   });

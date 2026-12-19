@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { KeyRound, Lock, Pencil, RefreshCw, Trash2, TriangleAlert } from "lucide-react"
+import {
+  KeyRound,
+  Lock,
+  Pencil,
+  RefreshCw,
+  RotateCw,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -282,7 +290,9 @@ function isClearableKnownSecret(key: string): key is ClearableSecretKey {
  *  - The system owns it, so it can be minted — and replacing it does not make
  *    the old value "wrong", it makes it *gone*, along with everything ever
  *    derived from it. Those rows carry `material`, and both generating and
- *    importing run the three-gate confirmation in `SecretOperationFlow`.
+ *    importing run the three-gate confirmation in `SecretOperationFlow`. A
+ *    key that is generated and never imported carries `rotate` instead: one
+ *    button, the same confirmation, and no import item (OI-332).
  *  - Neither: the value is derived, permanent, or not a single value at all.
  *    Those rows carry a description and no action.
  *
@@ -296,7 +306,11 @@ function isClearableKnownSecret(key: string): key is ClearableSecretKey {
  */
 const SECRET_GOVERNANCE: Record<
   string,
-  { descriptionKey: string; material?: ImportKind }
+  {
+    descriptionKey: string
+    material?: ImportKind
+    rotate?: SecretOperationName
+  }
 > = {
   JwtPrivateKeyPem: {
     descriptionKey: "secrets.about.jwtPrivateKeyPem",
@@ -311,6 +325,11 @@ const SECRET_GOVERNANCE: Record<
   GatewayToken: {
     descriptionKey: "secrets.about.gatewayToken",
     material: "gateway",
+  },
+  // Generated, never imported: the key never passes through a browser (OI-332).
+  GatewayForwardingKey: {
+    descriptionKey: "secrets.about.gatewayForwardingKey",
+    rotate: "GenerateForwardingKey",
   },
   AccountDeletionIdentifierHmacKey: {
     descriptionKey: "secrets.about.accountDeletionIdentifierHmacKey",
@@ -724,6 +743,7 @@ export function SecretsPage() {
                 const material = governance?.material
                   ? KEY_MATERIAL[governance.material]
                   : undefined
+                const rotate = governance?.rotate
                 return (
                   <li
                     key={key}
@@ -802,6 +822,19 @@ export function SecretsPage() {
                             </DropdownMenuGroup>
                           </DropdownMenuContent>
                         </DropdownMenu>
+                      ) : null}
+                      {rotate ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={Boolean(pendingOperation)}
+                          onClick={() =>
+                            setPendingOperation({ operation: rotate })
+                          }
+                        >
+                          <RotateCw data-icon="inline-start" />
+                          {t("secrets.rotate")}
+                        </Button>
                       ) : null}
                       {/* `secretStatusMeta` returns one of four fixed keys, all
                           under `secrets.status`. */}
