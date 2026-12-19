@@ -1847,18 +1847,27 @@ export const tr: TranslationResources = {
     },
     edgeSecret: {
       warning:
-        "Kimsenin oturumu kapatılmaz. Yeni gizli değer bir kez gösterilir: onu API Ağ Geçidinin önündeki proxy'nin kuralına yazın, ardından ağ geçidini yeniden başlatın; ağ geçidi onu yalnızca başlarken okur. Kural ve ağ geçidi ikisi de onu taşıyana kadar proxy'nin arkasındaki her ziyaretçi proxy'nin adresleriyle sayılır.",
+        "Kimsenin oturumu kapatılmaz. Yeni gizli değer bir kez gösterilir: onu API Ağ Geçidinin önündeki proxy'nin kuralına yazın, ardından ağ geçidini yeniden başlatın; ağ geçidi onu yalnızca başlarken okur. Ağ geçidi kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin. Kural ve ağ geçidi ikisi de onu taşıyana kadar proxy'nin arkasındaki her ziyaretçi proxy'nin adresleriyle sayılır.",
       impact:
         "Kimsenin oturumu kapatılmaz: hiçbir oturum açma, oturum, bağlantı veya kod bu gizli değere bağlı değildir.",
       impactGateway:
-        "Yeni değeri proxy'nin kuralına yazın, ardından API Ağ Geçidini yeniden başlatın. İkisi de onu taşıyana kadar proxy'nin arkasındaki her ziyaretçi proxy'nin adresleriyle sayılır: hepsi tek bir kotayı paylaşır, yük altında birçok istek reddedilir ve oturum açmalar proxy'nin adresiyle kaydedilir.",
-      done: "Yeni gizli değeri şimdi proxy'nin kuralına yazın, ardından API Ağ Geçidini yeniden başlatın: ikisi de onu taşıyana kadar proxy'nin arkasındaki her ziyaretçi proxy'nin adresleriyle sayılır.",
+        "Yeni değeri proxy'nin kuralına yazın, ardından API Ağ Geçidini yeniden başlatın; kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin. İkisi de onu taşıyana kadar proxy'nin arkasındaki her ziyaretçi proxy'nin adresleriyle sayılır: hepsi tek bir kotayı paylaşır, yük altında birçok istek reddedilir ve oturum açmalar proxy'nin adresiyle kaydedilir.",
+      done: "Yeni gizli değeri şimdi proxy'nin kuralına yazın, ardından API Ağ Geçidini yeniden başlatın (kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin): ikisi de onu taşıyana kadar proxy'nin arkasındaki her ziyaretçi proxy'nin adresleriyle sayılır.",
       plainText:
         "Burada kullanılamaz: PlainText depolamada API Ağ Geçidi bu gizli değeri bir gizli anahtar dosyasından değil, kendi ayarlarından okur. Ayarlamak için en az 32 karakterlik tek bir yeni değeri ağ geçidinin ayarlarındaki Gateway:EdgeSecret'e ve proxy'nin kuralına yazın, ardından ağ geçidini yeniden başlatın.",
       revealTitle: "Ağ geçidinin uç gizli değeri",
       revealBody:
-        "Yalnızca bu kez gösterilir. Onu API Ağ Geçidinin önündeki proxy'nin kuralına X-Edge-Proof başlığının değeri olarak yazın, ardından ağ geçidini yeniden başlatın. Ona sahip olan herkes ağ geçidinin kendi seçtiği bir ziyaretçi adresine güvenmesini sağlayabilir; bu yüzden onu başka hiçbir yerde saklamayın.",
+        "Yalnızca bu kez gösterilir. Onu API Ağ Geçidinin önündeki proxy'nin kuralına X-Edge-Proof başlığının değeri olarak yazın, ardından ağ geçidini yeniden başlatın; kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin. Ona sahip olan herkes ağ geçidinin kendi seçtiği bir ziyaretçi adresine güvenmesini sağlayabilir; bu yüzden onu başka hiçbir yerde saklamayın.",
     },
+    gatewayToken: {
+      revealTitle: "Ağ geçidi jetonu",
+      revealBody:
+        "Yalnızca bu kez gösterilir. API ve API Ağ Geçidi onu gizli anahtar dosyasından yalnızca başlarken okur: API'yi, ardından ağ geçidini yeniden başlatın; ağ geçidi kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin. İkisi de onu taşıyana kadar ağ geçidinden geçen her istek reddedilir. Ona sahip olan, API'nin ağ geçidi denetimini geçer; bu yüzden onu başka hiçbir yerde saklamayın.",
+    },
+    generateRefusedInPlainText:
+      "Oluşturma burada kullanılamaz: PlainText depolamada anahtarlar bir gizli anahtar dosyasında değil, programların kendi ayarlarında bulunur. Yeni bir anahtar kullanmak için onu bu ayarlara yazın, ardından onu okuyan programları yeniden başlatın.",
+    setRefusedInPlainText:
+      "Burada kullanılamaz: PlainText depolamada bu değer bir gizli anahtar dosyasında değil, API'nin kendi ayarlarında bulunur. Değiştirmek için oraya yazın, ardından API'yi yeniden başlatın.",
     operation: {
       generateRsaKey: "RSA imzalama anahtarını yeniden oluştur",
       generateHmacKey: "Yenileme jetonu HMAC anahtarını yeniden oluştur",

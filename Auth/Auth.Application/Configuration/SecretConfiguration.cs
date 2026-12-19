@@ -106,7 +106,8 @@ public class SecretConfiguration
     /// The API Gateway's edge secret (OI-332 PR 2, R2-23): the value this deployment's proxy or CDN adds to every
     /// request as <c>X-Edge-Proof</c>, which the gateway requires before it believes the client the proxy names.
     /// Generated in the console only, never at a start, and needed only where a proxy stands in front of the
-    /// gateway. Held by the gateway alone. Mapped to configuration as <c>Gateway:EdgeSecret</c>.
+    /// gateway. Only the gateway uses it: the Auth API writes it here when the console generates it, and loads it with
+    /// the rest of the file, but never checks a proof with it. Mapped to configuration as <c>Gateway:EdgeSecret</c>.
     /// </summary>
     public string? GatewayEdgeSecret { get; set; }
 

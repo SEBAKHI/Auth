@@ -359,6 +359,25 @@ const SECRET_GOVERNANCE: Record<
 }
 
 /**
+ * What the reveal says of each value it shows (review of #234): its title, and
+ * where the value goes. A value with no entry is a public key, the RSA key's.
+ * The gateway token and the edge secret are secrets: named as such, never as a
+ * public key an administrator might paste anywhere.
+ */
+const REVEAL_TEXTS: Partial<
+  Record<SecretOperationName, { titleKey: string; bodyKey: string }>
+> = {
+  GenerateGatewayToken: {
+    titleKey: "secrets.gatewayToken.revealTitle",
+    bodyKey: "secrets.gatewayToken.revealBody",
+  },
+  GenerateEdgeSecret: {
+    titleKey: "secrets.edgeSecret.revealTitle",
+    bodyKey: "secrets.edgeSecret.revealBody",
+  },
+}
+
+/**
  * Stores one of the two credential secrets in the encrypted file.
  *
  * The connection string is probed before it is stored. An unreachable server is
@@ -595,6 +614,7 @@ export function SecretsPage() {
     multiline: boolean
     operation: SecretOperationName
   }>()
+  const revealTexts = reveal ? REVEAL_TEXTS[reveal.operation] : undefined
 
   const statusQuery = useQuery({
     // Language-scoped, because the failure branch renders the server's own
@@ -782,6 +802,16 @@ export function SecretsPage() {
                 const importRefused =
                   Boolean(material) && status?.plainTextInForce === true
                 const importRefusedId = `secret-${key}-import-refused`
+                // And the generations: the gateway token's handler refuses, and
+                // the signing key's stage has no keyring there (review of #234).
+                const generateRefused = importRefused
+                const generateRefusedId = `secret-${key}-generate-refused`
+                // The values an external party issues are stored in the secrets
+                // file too: refused alike, Edit and Remove (review of #234).
+                const setRefused =
+                  (isSettableKnownSecret(key) || isClearableKnownSecret(key)) &&
+                  status?.plainTextInForce === true
+                const setRefusedId = `secret-${key}-set-refused`
                 return (
                   <li
                     key={key}
@@ -814,6 +844,22 @@ export function SecretsPage() {
                           {t("secrets.importRefusedInPlainText")}
                         </span>
                       ) : null}
+                      {generateRefused ? (
+                        <span
+                          id={generateRefusedId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t("secrets.generateRefusedInPlainText")}
+                        </span>
+                      ) : null}
+                      {setRefused ? (
+                        <span
+                          id={setRefusedId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t("secrets.setRefusedInPlainText")}
+                        </span>
+                      ) : null}
                     </div>
                     {/* Action first, badge last, so the badges stay on one
                         column the eye can scan down regardless of which rows
@@ -824,6 +870,10 @@ export function SecretsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={setRefused}
+                          aria-describedby={
+                            setRefused ? setRefusedId : undefined
+                          }
                           onClick={() => setKnownSecretKey(key)}
                         >
                           <Pencil data-icon="inline-start" />
@@ -834,6 +884,10 @@ export function SecretsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={setRefused}
+                          aria-describedby={
+                            setRefused ? setRefusedId : undefined
+                          }
                           onClick={() => {
                             setClearKey(key)
                             setClearOpen(true)
@@ -858,7 +912,13 @@ export function SecretsPage() {
                           <DropdownMenuContent align="end">
                             <DropdownMenuGroup>
                               <DropdownMenuItem
-                                onClick={() =>
+                                disabled={generateRefused}
+                                aria-describedby={
+                                  generateRefused
+                                    ? generateRefusedId
+                                    : undefined
+                                }
+                                onSelect={() =>
                                   setPendingOperation({
                                     operation: material.generate,
                                     keyringAction: material.generateAction,
@@ -872,7 +932,7 @@ export function SecretsPage() {
                                 aria-describedby={
                                   importRefused ? importRefusedId : undefined
                                 }
-                                onClick={() =>
+                                onSelect={() =>
                                   setImportKind(governance?.material)
                                 }
                               >
@@ -1026,21 +1086,13 @@ export function SecretsPage() {
         onConfirm={() => clearKey && clearMutation.mutate(clearKey)}
       />
 
+      {/* What the dialog says comes from the operation that minted the value. */}
       <SecretRevealDialog
         open={Boolean(reveal)}
         onOpenChange={(open) => !open && setReveal(undefined)}
-        // The edge secret says what it is and where it goes: it is a secret,
-        // never a public key (OI-332 PR 2).
-        title={
-          reveal?.operation === "GenerateEdgeSecret"
-            ? t("secrets.edgeSecret.revealTitle")
-            : t("secrets.publicKey")
-        }
-        description={
-          reveal?.operation === "GenerateEdgeSecret"
-            ? t("secrets.edgeSecret.revealBody")
-            : undefined
-        }
+        // Each value says what it is and where it goes (review of #234).
+        title={revealTexts ? t(revealTexts.titleKey) : t("secrets.publicKey")}
+        description={revealTexts ? t(revealTexts.bodyKey) : undefined}
         value={reveal?.value ?? ""}
         multiline={reveal?.multiline ?? false}
       />

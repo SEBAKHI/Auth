@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Auth.Application.SystemSettings;
 using Auth.Shared.Configuration;
 using Auth_API.Common;
 using Auth_API.Tests.Infrastructure;
@@ -93,6 +94,19 @@ public sealed class GatewaySecretsFileTests
 
         api.Should().NotThrow();
         gateway.Should().NotThrow();
+    }
+
+    /// <summary>
+    /// Review of #234 (R2-36): every secret the gateway loads from the secrets file, and every one the guard refuses in
+    /// plaintext, belongs to the secret layer, so no system-settings row can sit above the file and replace it.
+    /// Deliberate break: Gateway:EdgeSecret removed from SecretOwnedKeys; red.
+    /// </summary>
+    [Fact]
+    public void EveryGatewaySecret_IsOwnedByTheSecretLayer()
+    {
+        DpapiSecretFilters.Gateway.Concat(GatewaySecretGuard.PlaintextRefusedKeys).Distinct()
+            .Should().NotBeEmpty()
+            .And.OnlyContain(key => SecretOwnedKeys.IsSecretOwned(key), "a settings row must never replace a gateway secret");
     }
 
     [Fact]

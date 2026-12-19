@@ -560,6 +560,9 @@ public class SecretsController : ApiController
         var result = await _sender.Send(
             new GenerateGatewayTokenCommand(request.ChallengeId, userId), cancellationToken);
 
+        // The answer holds the token: no cache may keep it, as for an API key (OI-128 PR B, review of #234).
+        Response.Headers.CacheControl = "no-store";
+
         return result.Match(
             token => Ok(new GatewayTokenGenerationResponse
             {
@@ -628,6 +631,9 @@ public class SecretsController : ApiController
     {
         var result = await _sender.Send(
             new GenerateEdgeSecretCommand(request.ChallengeId, GetUserId()), cancellationToken);
+
+        // The answer holds the secret: no cache may keep it (review of #234).
+        Response.Headers.CacheControl = "no-store";
 
         return result.Match<IActionResult>(
             secret => Ok(new EdgeSecretGenerationResponse { Secret = secret }),

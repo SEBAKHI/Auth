@@ -1918,7 +1918,7 @@ Logout
 |---|---|
 | ‏24 مساراً، كلها تمرّر إلى عنقود واحد اسمه `auth-cluster` | ‏**التوجيه** |
 | ‏أربع سياسات — انظر أدناه | ‏**تحديد المعدل** |
-| ‏تضيف `X-Gateway-Token`؛ وتضبط `X-Forwarded-For` و`X-Forwarded-Host` و`X-Forwarded-Proto` على ما حدّدته، وتضيف `X-Gateway-Forwarded-For-Proof` إثباتًا لذلك الـ`X-Forwarded-For`؛ وتحذف `X-Real-IP` و`CF-Connecting-IP` و`True-Client-IP` و`Forwarded` و`X-Forwarded-Prefix` أيًّا كان ما أرسله المنادي؛ وتضيف `X-Correlation-ID` تولّده هي حين لا يرسله المنادي (`Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs`) | ‏**حقن الرؤوس** |
+| ‏تضيف `X-Gateway-Token`؛ وتضبط `X-Forwarded-For` و`X-Forwarded-Host` و`X-Forwarded-Proto` على ما حدّدته، وتضيف `X-Gateway-Forwarded-For-Proof` إثباتًا لذلك الـ`X-Forwarded-For`؛ وتحذف `X-Real-IP` و`CF-Connecting-IP` و`True-Client-IP` و`Forwarded` و`X-Forwarded-Prefix` أيًّا كان ما أرسله المنادي، و`X-Edge-Proof`، الإثبات الذي يضيفه وسيطٌ أمامها، تحت الوضعين؛ وتضيف `X-Correlation-ID` تولّده هي حين لا يرسله المنادي (`Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs`) | ‏**حقن الرؤوس** |
 | ‏تسبر الواجهة البرمجية كل 30 ثانية، وتُخرج الوجهة من الدوران بعد إخفاقات متتالية | ‏**مراقبة الصحة** |
 | ‏رؤوس استجابة OWASP نفسها التي ترسلها الواجهة البرمجية | ‏**رؤوس الأمان** |
 

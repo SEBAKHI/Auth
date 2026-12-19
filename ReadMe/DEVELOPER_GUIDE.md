@@ -1668,7 +1668,7 @@ The gateway is a separate program that sits in front of the API and forwards req
 |---|---|
 | **Routing** | 24 routes, all forwarding to one cluster named `auth-cluster` |
 | **Rate limiting** | Four policies — see below |
-| **Header injection** | Adds `X-Gateway-Token`; sets `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` to what it determined, and adds `X-Gateway-Forwarded-For-Proof`, the proof of that `X-Forwarded-For`; removes `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Forwarded` and `X-Forwarded-Prefix` whatever the caller sent; and adds an `X-Correlation-ID` it generates when the caller did not send one (`Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs`) |
+| **Header injection** | Adds `X-Gateway-Token`; sets `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` to what it determined, and adds `X-Gateway-Forwarded-For-Proof`, the proof of that `X-Forwarded-For`; removes `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Forwarded` and `X-Forwarded-Prefix` whatever the caller sent, and `X-Edge-Proof`, the proof a proxy in front adds, under both modes; and adds an `X-Correlation-ID` it generates when the caller did not send one (`Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs`) |
 | **Health monitoring** | Probes the API every 30 seconds and takes a destination out of rotation after consecutive failures |
 | **Security headers** | The same OWASP response headers as the API |
 

@@ -84,8 +84,9 @@ public sealed class ClientAddressResolver : IClientAddressResolver
             "each was counted and recorded on the address of its connection. One of three causes: the gateway and " +
             "this API hold different forwarding keys (the key changed between the two restarts, or the gateway " +
             "reads another secrets file: restart both on the same file); something between the gateway and this " +
-            "API appends to X-Forwarded-For, to the gateway's line or as a line of its own; or a caller " +
-            "that reaches this API directly sends the header, since the gateway removes every copy a client sends.",
+            "API appends to X-Forwarded-For, to the gateway's line or as a line of its own; or a caller that holds " +
+            "the gateway token and reaches this API directly sends the header, since the gateway removes every copy a " +
+            "client sends.",
             count));
     }
 
@@ -117,7 +118,8 @@ public sealed class ClientAddressResolver : IClientAddressResolver
 
             // Once per request, since Resolve computes once: the share of proofs that do not verify. Only on a
             // request the gateway check verified as the gateway's (R2-24), so a direct caller's proof never counts.
-            if (context.Features.Get<GatewayTokenVerified>() is not null)
+            var fromTheGateway = context.Features.Get<GatewayTokenVerified>() is not null;
+            if (fromTheGateway)
             {
                 _proofCounts.CountProof(verified);
             }
@@ -132,7 +134,12 @@ public sealed class ClientAddressResolver : IClientAddressResolver
                 return SocketAddress(context);
             }
 
-            _failedProofs.Count();
+            // The warning blames the two hosts' keys: like the share, it hears only the gateway's requests, so a
+            // caller on an exempt path cannot raise it (review of #234).
+            if (fromTheGateway)
+            {
+                _failedProofs.Count();
+            }
         }
 
         return _trust == ForwardedForTrust.Legacy ? FirstStatedAddress(context) : SocketAddress(context);

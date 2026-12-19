@@ -4,7 +4,6 @@ using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Secrets.SetSmtpPassword;
 
@@ -29,18 +28,18 @@ public class SetSmtpPasswordCommandHandler : IRequestHandler<SetSmtpPasswordComm
     private const string SecretKey = "SmtpPassword";
 
     private readonly IDpapiSecretService _secretService;
-    private readonly SecretManagementSettings _settings;
+    private readonly ResolvedSecretStorageMode _storageMode;
     private readonly IPublisher _publisher;
     private readonly ILogger<SetSmtpPasswordCommandHandler> _logger;
 
     public SetSmtpPasswordCommandHandler(
         IDpapiSecretService secretService,
-        IOptions<SecretManagementSettings> settings,
+        ResolvedSecretStorageMode storageMode,
         IPublisher publisher,
         ILogger<SetSmtpPasswordCommandHandler> logger)
     {
         _secretService = secretService;
-        _settings = settings.Value;
+        _storageMode = storageMode;
         _publisher = publisher;
         _logger = logger;
     }
@@ -49,7 +48,9 @@ public class SetSmtpPasswordCommandHandler : IRequestHandler<SetSmtpPasswordComm
         SetSmtpPasswordCommand request,
         CancellationToken cancellationToken)
     {
-        if (_settings.IsPlainTextMode)
+        // The mode in force, not the configured one: Development without a certificate runs in PlainText whatever
+        // the file configures, and nothing reads a value written to the secrets file then (review of #234).
+        if (_storageMode.IsPlainText)
         {
             return SecretErrors.SetNotSupportedInPlainText;
         }

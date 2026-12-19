@@ -10,7 +10,8 @@ public sealed record EdgePeer(IPAddress Address);
 /// <summary>
 /// Under <see cref="EdgeTrustMode.TrustedProxies"/>, puts the client a known proxy names in the request's
 /// connection address, before anything reads it (OI-332 PR 2, IP6), and counts every request from the proxy's
-/// networks whose client it did not believe (<see cref="EdgeProxyClientUnread"/>, R2-23).
+/// networks whose client it did not believe (<see cref="EdgeProxyClientUnread"/>, R2-23), and every request with the
+/// valid proof from outside them (review of #234).
 /// </summary>
 /// <remarks>
 /// Everything in the gateway reads the client from the connection: every rate limit, the browser request barrier,
@@ -24,7 +25,11 @@ public sealed class EdgeClientMiddleware(RequestDelegate next, EdgeClientResolve
     public Task InvokeAsync(HttpContext context)
     {
         var reading = resolver.Read(context);
-        if (reading.Proxy is { } proxy)
+        if (reading.ProvenFromOutside is { } network)
+        {
+            unread.CountProvenFromOutside(network);
+        }
+        else if (reading.Proxy is { } proxy)
         {
             unread.Count(reading.Unread);
             if (reading.Client is { } client)

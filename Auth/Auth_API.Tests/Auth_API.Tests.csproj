@@ -60,6 +60,10 @@
     <!-- R2-23: the belief moved out of the settings, and the count of the clients it did not believe. -->
     <Compile Include="..\API_Gateway\Forwarding\EdgeClientResolver.cs" Link="Gateway\Linked\EdgeClientResolver.cs" />
     <Compile Include="..\API_Gateway\Forwarding\EdgeProxyClientUnread.cs" Link="Gateway\Linked\EdgeProxyClientUnread.cs" />
+    <!-- Review of #234: one list of the IPv4-carrying ranges, the edge step by mode, and the request-log line. -->
+    <Compile Include="..\API_Gateway\Forwarding\IPv4CarryingRanges.cs" Link="Gateway\Linked\IPv4CarryingRanges.cs" />
+    <Compile Include="..\API_Gateway\Forwarding\EdgeTrustPipeline.cs" Link="Gateway\Linked\EdgeTrustPipeline.cs" />
+    <Compile Include="..\API_Gateway\GatewayRequestLog.cs" Link="Gateway\Linked\GatewayRequestLog.cs" />
     <Compile Include="..\API_Gateway\Forwarding\ForwardedHeadersSeen.cs" Link="Gateway\Linked\ForwardedHeadersSeen.cs" />
     <!-- Review of #234: the header names those files share, and the gateway's own startup step with its Fatal line. -->
     <Compile Include="..\API_Gateway\Forwarding\ClientHeaderNames.cs" Link="Gateway\Linked\ClientHeaderNames.cs" />

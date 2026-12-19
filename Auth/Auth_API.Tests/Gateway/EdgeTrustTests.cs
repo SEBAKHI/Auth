@@ -3,8 +3,10 @@ using System.Text.RegularExpressions;
 using API_Gateway.Forwarding;
 using Auth.Shared.Http;
 using Auth_API.Tests.Infrastructure;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Auth_API.Tests.Gateway;
 
@@ -137,7 +139,7 @@ public sealed class EdgeTrustTests
     [Fact]
     public void TrustedProxies_AnUnknownConnection_KeepsItsOwnAddress_AndIsNotCounted()
     {
-        Reading(Trusting(), Arriving("192.0.2.10", ForwardedForProof.CoveredHeaderName, Client)).Should().Be(
+        Reading(Trusting(), ArrivingWithProofs("192.0.2.10", [], ForwardedForProof.CoveredHeaderName, Client)).Should().Be(
             default(EdgeClientReading), "a caller outside the proxy's networks is the client, whatever it writes");
     }
 
@@ -246,6 +248,33 @@ public sealed class EdgeTrustTests
             .Should().Be(new EdgeClientReading(IPAddress.Parse(Proxy), null, EdgeClientUnread.ClientReserved));
     }
 
+    /// <summary>
+    /// Review of #234 (R2-27): an IPv6 form whose address only stands for an IPv4 one names no visitor: SIIT, the
+    /// IPv4-compatible form and NAT64, from the one list the known networks are checked against too. Deliberate break:
+    /// the list not consulted for clients; red.
+    /// </summary>
+    [Theory]
+    [InlineData("::ffff:0:127.0.0.1")]
+    [InlineData("::127.0.0.1")]
+    [InlineData("64:ff9b::7f00:1")]
+    [InlineData("64:ff9b:1::7f00:1")]
+    [InlineData("::ffff:0:198.51.100.7")]
+    public void TrustedProxies_AClientInAnIPv4CarryingForm_IsNotBelieved(string client)
+    {
+        Reading(Trusting(), Arriving(Proxy, ForwardedForProof.CoveredHeaderName, client))
+            .Should().Be(new EdgeClientReading(IPAddress.Parse(Proxy), null, EdgeClientUnread.ClientReserved));
+    }
+
+    /// <summary>6to4 and Teredo addresses are clients' own, built from their IPv4 addresses: still believed.</summary>
+    [Theory]
+    [InlineData("2002:cb00:7107::1")]
+    [InlineData("2001:0:c000:201:0:ffff:34ff:8ef8")]
+    public void TrustedProxies_ASixToFourOrTeredoClient_IsBelieved(string client)
+    {
+        Reading(Trusting(), Arriving(Proxy, ForwardedForProof.CoveredHeaderName, client)).Client
+            .Should().Be(IPAddress.Parse(client));
+    }
+
     [Theory]
     [InlineData("198.51.100.77")]
     [InlineData("::ffff:198.51.100.77")]
@@ -254,6 +283,86 @@ public sealed class EdgeTrustTests
         Reading(Trusting(), Arriving(Proxy, ForwardedForProof.CoveredHeaderName, client))
             .Should().Be(new EdgeClientReading(IPAddress.Parse(Proxy), null, EdgeClientUnread.ClientInsideKnownNetworks),
                 "the proxy names a visitor, never one of its own addresses");
+    }
+
+    /// <summary>
+    /// Review of #234 (R2-25): only a holder of the secret sends the valid proof, so one from outside the known networks
+    /// means a range the list misses or a leaked secret. It is never believed, and it names its network (/24 or /48);
+    /// a missing or wrong proof from outside is an ordinary client, and nothing. Deliberate break: that reason never
+    /// counted; red.
+    /// </summary>
+    [Theory]
+    [InlineData("192.0.2.200", "192.0.2.0/24")]
+    [InlineData("2001:db8:1:2::5", "2001:db8:1::/48")]
+    [InlineData("::ffff:192.0.2.200", "192.0.2.0/24")]
+    public void TrustedProxies_TheValidProofFromOutsideTheNetworks_IsNotBelieved_AndNamesItsNetwork(string socket, string network)
+    {
+        Reading(Trusting(), Arriving(socket, ForwardedForProof.CoveredHeaderName, Client))
+            .Should().Be(new EdgeClientReading(null, null, null, IPNetwork.Parse(network)));
+    }
+
+    public static TheoryData<string[]> ProofsFromOutsideThatAreNotTheSecret => new()
+    {
+        Array.Empty<string>(),
+        new[] { "not the secret" },
+        new[] { Secret, Secret },
+    };
+
+    [Theory]
+    [MemberData(nameof(ProofsFromOutsideThatAreNotTheSecret))]
+    public void TrustedProxies_AMissingOrWrongProofFromOutside_IsAnOrdinaryClient(string[] proofs)
+    {
+        Reading(Trusting(), ArrivingWithProofs("192.0.2.200", proofs, ForwardedForProof.CoveredHeaderName, Client))
+            .Should().Be(default(EdgeClientReading));
+    }
+
+    [Fact]
+    public async Task TheValidProofFromOutside_IsCountedApartFromTheShare_WithTheFirstFiveNetworks()
+    {
+        var unread = new EdgeProxyClientUnread();
+        var middleware = Middleware(Trusting(), unread);
+        foreach (var socket in new[]
+                 {
+                     "192.0.2.200", "192.0.2.201", "203.0.113.20", "2001:db8:1:2::5", "2001:db8:2::5",
+                     "2001:db8:3::5", "2001:db8:4::5",
+                 })
+        {
+            var arriving = Arriving(socket, ForwardedForProof.CoveredHeaderName, Client);
+            await middleware.InvokeAsync(arriving);
+            arriving.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse(socket), "never believed");
+            arriving.Features.Get<EdgePeer>().Should().BeNull();
+        }
+
+        var counts = unread.TakeCounts();
+
+        counts.Total.Should().Be(0, "the share speaks for the proxy's own requests");
+        counts.ProvenFromOutside.Should().Be(7);
+        counts.OutsideNetworks.Select(network => network.ToString()).Should().Equal(
+            "192.0.2.0/24", "203.0.113.0/24", "2001:db8:1::/48", "2001:db8:2::/48", "2001:db8:3::/48");
+        EdgeProxyClientUnread.LevelOf(counts).Should().Be(Microsoft.Extensions.Logging.LogLevel.Warning);
+    }
+
+    /// <summary>Review of #234 (R2-36): a secret written with surrounding spaces verifies the proof sent without them.</summary>
+    [Fact]
+    public void ASecretConfiguredWithSurroundingSpaces_VerifiesTheProofSentWithoutThem()
+    {
+        var spaced = EdgeTrustSettings.Read(Configuration(
+            "  " + Secret + "  ", ("Mode", "TrustedProxies"), ("KnownNetworks:0", "198.51.100.0/24")));
+
+        Reading(spaced, Arriving(Proxy, ForwardedForProof.CoveredHeaderName, Client)).Client
+            .Should().Be(IPAddress.Parse(Client));
+    }
+
+    /// <summary>Review of #234 (R2-36): the floor at its edge: 31 characters stop the start, 32 start.</summary>
+    [Fact]
+    public void TheSecretsFloor_Is32Characters()
+    {
+        EdgeTrustSettings Start(int length) => EdgeTrustSettings.Read(Configuration(
+            new string('s', length), ("Mode", "TrustedProxies"), ("KnownNetworks:0", "198.51.100.0/24")));
+
+        ((Action)(() => Start(31))).Should().Throw<InvalidOperationException>()
+            .WithMessage("Refusing to start: Gateway:EdgeSecret holds fewer than 32 characters*");
+        Start(32).Proof.Should().NotBeNull();
     }
 
     // No documentation range is wider than /24, so the widths use the benchmarking range (RFC 2544).
@@ -285,8 +394,9 @@ public sealed class EdgeTrustTests
         { "local NAT64", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "64:ff9b:1::/64")], "*overlaps 64:ff9b:1::/48*" },
         { "Teredo", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "2001::/32")], "*overlaps 2001::/32*" },
         { "inside 6to4", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "2002:c633:6400::/40")], "*overlaps 2002::/16*" },
-        { "SIIT", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::ffff:0:0:0/96")], "*overlaps ::ffff:0:0:0/96*" },
-        { "inside SIIT", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::ffff:0:c633:6400/120")], "*overlaps ::ffff:0:0:0/96*" },
+        // Review of #234: the refusal names the range it overlaps.
+        { "SIIT", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::ffff:0:0:0/96")], "*overlaps ::ffff:0:0:0/96 (SIIT)*" },
+        { "inside SIIT", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::ffff:0:c633:6400/120")], "*overlaps ::ffff:0:0:0/96 (SIIT)*" },
         { "the IPv4-mapped form", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::ffff:0:0/96")], "*written in the IPv4-mapped form*" },
         { "an IPv4 network in the IPv4-mapped form", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::ffff:198.51.100.0/120")], "*written in the IPv4-mapped form*" },
         { "the IPv4-compatible form", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::/96")], "*overlaps ::/96*" },
@@ -371,16 +481,54 @@ public sealed class EdgeTrustTests
         outgoing.Headers.Contains(EdgeProof.HeaderName).Should().BeFalse("the secret never reaches the Auth API");
     }
 
+    /// <summary>
+    /// The edge step of each mode, as the gateway registers it (<see cref="EdgeTrustPipeline"/>), then the forwarding.
+    /// </summary>
+    private static RequestDelegate EdgePipeline(EdgeTrustSettings settings, RequestDelegate forward)
+    {
+        var services = new ServiceCollection()
+            .AddSingleton(settings)
+            .AddSingleton<EdgeClientResolver>()
+            .AddSingleton<EdgeProxyClientUnread>()
+            .AddSingleton<ForwardedHeadersSeen>()
+            .BuildServiceProvider();
+        var app = new ApplicationBuilder(services);
+        app.UseEdgeTrust(settings);
+        app.Run(forward);
+        return app.Build();
+    }
+
+    /// <summary>
+    /// Review of #234 (R2-36): the pipeline as registered under None, no EdgeClientMiddleware in it, still removes a
+    /// caller's proof: the transforms alone stand between a caller and the Auth API. Deliberate break: the strip moved
+    /// into the TrustedProxies branch; red.
+    /// </summary>
     [Fact]
     public async Task UnderNone_AClientsOwnEdgeProof_IsRemovedToo_ThroughYarp()
     {
-        // No EdgeClientMiddleware under None: the transforms alone stand between a caller and the Auth API.
+        HttpRequestMessage? outgoing = null;
+        var pipeline = EdgePipeline(
+            Read(("Mode", "None")), async context => outgoing = await GatewayForwarding.ForwardThroughTheGatewayAsync(context));
         var arriving = Arriving("192.0.2.10", ForwardedForProof.CoveredHeaderName, Client);
 
-        var outgoing = await GatewayForwarding.ForwardThroughTheGatewayAsync(arriving);
+        await pipeline(arriving);
 
-        outgoing.Headers.Contains(EdgeProof.HeaderName).Should().BeFalse();
+        outgoing.Should().NotBeNull();
+        outgoing!.Headers.Contains(EdgeProof.HeaderName).Should().BeFalse();
         outgoing.Headers.GetValues(ForwardedForProof.CoveredHeaderName).Should().Equal(["192.0.2.10"]);
+    }
+
+    [Fact]
+    public async Task TheEdgeStep_IsTheModesOwn()
+    {
+        var trusted = Arriving(Proxy, ForwardedForProof.CoveredHeaderName, Client);
+        var none = Arriving(Proxy, ForwardedForProof.CoveredHeaderName, Client);
+
+        await EdgePipeline(Trusting(), _ => Task.CompletedTask)(trusted);
+        await EdgePipeline(Read(("Mode", "None")), _ => Task.CompletedTask)(none);
+
+        trusted.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse(Client), "TrustedProxies believes the known proxy");
+        none.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse(Proxy), "None believes no proxy");
     }
 
     [Fact]
@@ -431,10 +579,11 @@ public sealed class EdgeTrustTests
             await middleware.InvokeAsync(arriving);
         }
 
-        var (total, reasons) = unread.TakeCounts();
+        var counts = unread.TakeCounts();
 
-        total.Should().Be(7, "the request from outside the proxy's networks is no request through the proxy");
-        reasons.Should().BeEquivalentTo(new Dictionary<EdgeClientUnread, long>
+        counts.Total.Should().Be(7, "the request from outside the proxy's networks is no request through the proxy");
+        counts.ProvenFromOutside.Should().Be(1, "the valid proof from outside the networks is counted apart from the share");
+        counts.Unread.Should().BeEquivalentTo(new Dictionary<EdgeClientUnread, long>
         {
             [EdgeClientUnread.ProofMissing] = 1,
             [EdgeClientUnread.ProofWrong] = 1,
@@ -453,20 +602,17 @@ public sealed class EdgeTrustTests
         Regex.Matches(program, @"EdgeTrustSettings\.Read\(").Count.Should().Be(1, "read once, in its startup step");
         program.Should().MatchRegex(
             @"var app = builder\.Build\(\);\s*app\.Lifetime\.ApplicationStopped\.Register\(rateLimitWideLayer\.Dispose\);(?:\s*//[^\n]*)*\s*" +
-            @"if \(edgeTrust\.Mode == EdgeTrustMode\.TrustedProxies\)\s*\{\s*app\.UseMiddleware<EdgeClientMiddleware>\(\);\s*\}\s*" +
-            @"else\s*\{\s*app\.UseMiddleware<ForwardedHeadersSeenMiddleware>\(\);\s*\}",
+            @"app\.UseEdgeTrust\(edgeTrust\);",
             "first in the pipeline, before the request log, the barrier, the limiter and the proxy read the connection");
     }
 
-    /// <summary>Review of #234: the request log keeps the proxy's own address beside the client it named.</summary>
+    /// <summary>Review of #234: the request log runs with the line that names the client and the proxy (GatewayRequestLogTests).</summary>
     [Fact]
-    public void TheRequestLog_NamesTheProxy_ABelievedClientCameThrough()
+    public void TheRequestLog_RunsWithTheGatewaysLine()
     {
         var program = ProgramText.WithoutComments("API_Gateway");
 
-        program.Should().MatchRegex(
-            @"diagnosticContext\.Set\(""ClientIP"", httpContext\.Connection\.RemoteIpAddress\?\.ToString\(\)\);\s*" +
-            @"if \(httpContext\.Features\.Get<EdgePeer>\(\) is \{ \} edgePeer\)\s*\{\s*" +
-            @"diagnosticContext\.Set\(""EdgePeer"", edgePeer\.Address\.ToString\(\)\);\s*\}");
+        Regex.Matches(program, @"UseSerilogRequestLogging\(").Count.Should().Be(1);
+        program.Should().Contain("app.UseSerilogRequestLogging(GatewayRequestLog.Configure);");
     }
 }

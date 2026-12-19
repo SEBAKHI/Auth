@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Extensions.Primitives;
 
 namespace Auth.Shared.Http;
@@ -52,12 +50,9 @@ public sealed class EdgeProof
                 "could be guessed. Generate it in the console (Secret keys, GatewayEdgeSecret).");
         }
 
-        return new EdgeProof(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+        return new EdgeProof(PresentedSecret.DigestOf(value));
     }
 
-    /// <summary>Whether <paramref name="presented"/> is the header once, holding the secret.</summary>
-    public bool IsCarriedBy(StringValues presented) =>
-        presented.Count == 1
-        && presented[0] is { } value
-        && CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(value)), _digest);
+    /// <summary>Whether <paramref name="presented"/> is the header once, holding the secret (<see cref="PresentedSecret"/>).</summary>
+    public bool IsCarriedBy(StringValues presented) => PresentedSecret.Matches(presented, _digest);
 }

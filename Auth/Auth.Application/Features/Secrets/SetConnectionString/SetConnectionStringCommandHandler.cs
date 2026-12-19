@@ -4,7 +4,6 @@ using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Secrets.SetConnectionString;
 
@@ -33,20 +32,20 @@ public class SetConnectionStringCommandHandler : IRequestHandler<SetConnectionSt
 
     private readonly IDpapiSecretService _secretService;
     private readonly IConnectionStringProbe _probe;
-    private readonly SecretManagementSettings _settings;
+    private readonly ResolvedSecretStorageMode _storageMode;
     private readonly IPublisher _publisher;
     private readonly ILogger<SetConnectionStringCommandHandler> _logger;
 
     public SetConnectionStringCommandHandler(
         IDpapiSecretService secretService,
         IConnectionStringProbe probe,
-        IOptions<SecretManagementSettings> settings,
+        ResolvedSecretStorageMode storageMode,
         IPublisher publisher,
         ILogger<SetConnectionStringCommandHandler> logger)
     {
         _secretService = secretService;
         _probe = probe;
-        _settings = settings.Value;
+        _storageMode = storageMode;
         _publisher = publisher;
         _logger = logger;
     }
@@ -55,7 +54,9 @@ public class SetConnectionStringCommandHandler : IRequestHandler<SetConnectionSt
         SetConnectionStringCommand request,
         CancellationToken cancellationToken)
     {
-        if (_settings.IsPlainTextMode)
+        // The mode in force, not the configured one: Development without a certificate runs in PlainText whatever
+        // the file configures, and nothing reads a value written to the secrets file then (review of #234).
+        if (_storageMode.IsPlainText)
         {
             return SecretErrors.SetNotSupportedInPlainText;
         }

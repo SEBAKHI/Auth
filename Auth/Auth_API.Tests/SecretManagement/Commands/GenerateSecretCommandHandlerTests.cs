@@ -1,3 +1,4 @@
+using Auth.Application.Configuration;
 using Auth.Application.Features.Secrets.GenerateGatewayToken;
 using Auth.Application.Features.Secrets.GenerateHmacKey;
 using Auth.Application.Features.Secrets.GenerateRsaKey;
@@ -43,10 +44,11 @@ public sealed class GenerateSecretCommandHandlerTests : IDisposable
         _keyring.Service,
         new Auth.Infrastructure.Security.SharedKeyMaterialGenerator());
 
-    private GenerateGatewayTokenCommandHandler GatewayHandler() => new(
+    private GenerateGatewayTokenCommandHandler GatewayHandler(bool plainText = false) => new(
         _secretServiceMock.Object,
         _challenges.Service,
         _publisherMock.Object,
+        new ResolvedSecretStorageMode(plainText ? "PlainText" : "Certificate", IsPlainText: plainText),
         new Mock<ILogger<GenerateGatewayTokenCommandHandler>>().Object);
 
     [Fact]

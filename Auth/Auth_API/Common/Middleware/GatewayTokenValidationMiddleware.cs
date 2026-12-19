@@ -1,7 +1,6 @@
-using System.Security.Cryptography;
-using System.Text;
 using Auth.Application.Configuration;
 using Auth.Domain.Errors;
+using Auth.Shared.Http;
 using Auth_API.Common.Errors;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
@@ -79,15 +78,6 @@ public class GatewayTokenValidationMiddleware
     /// address (see <see cref="ClientAddressResolver"/>). The one comparison of the gateway token: the
     /// gateway's settings pull uses it too.
     /// </summary>
-    internal static bool IsExpectedToken(StringValues presented, string? expected)
-    {
-        if (presented.Count != 1 || string.IsNullOrEmpty(presented[0]) || string.IsNullOrEmpty(expected))
-        {
-            return false;
-        }
-
-        return CryptographicOperations.FixedTimeEquals(
-            SHA256.HashData(Encoding.UTF8.GetBytes(presented[0]!)),
-            SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
-    }
+    internal static bool IsExpectedToken(StringValues presented, string? expected) =>
+        !string.IsNullOrEmpty(expected) && PresentedSecret.Matches(presented, PresentedSecret.DigestOf(expected));
 }

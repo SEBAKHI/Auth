@@ -307,7 +307,10 @@ describe("SecretOperationFlow for the edge secret", () => {
   it("generates the secret behind the confirmation, and says what waits in its own words", async () => {
     const callbacks = renderFlow({ operation: "GenerateEdgeSecret" })
 
-    expect(screen.getByText(en.secrets.edgeSecret.warning)).toBeInTheDocument()
+    // Review of #234 (R2-30): the copy a gateway on its own server needs first.
+    expect(screen.getByText(en.secrets.edgeSecret.warning)).toHaveTextContent(
+      "where the gateway runs on its own server, copy the new secrets file there first"
+    )
     expect(screen.queryByText(/Regenerating signing keys/)).toBeNull()
 
     await completeApproval()

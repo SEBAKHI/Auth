@@ -36,9 +36,16 @@ public sealed class ClientAddressResolverTests
         Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes("oi-332:xff:" + forwardedFor)))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static DefaultHttpContext Request(string[]? forwardedFor = null, string[]? proofs = null, string? socket = Socket)
+    /// <summary>A request; by default one the gateway check verified as the gateway's (R2-24).</summary>
+    private static DefaultHttpContext Request(
+        string[]? forwardedFor = null, string[]? proofs = null, string? socket = Socket, bool fromTheGateway = true)
     {
         var context = new DefaultHttpContext();
+        if (fromTheGateway)
+        {
+            context.Features.Set(GatewayTokenVerified.Instance);
+        }
+
         if (socket is not null)
         {
             context.Connection.RemoteIpAddress = IPAddress.Parse(socket);
@@ -204,6 +211,23 @@ public sealed class ClientAddressResolverTests
             .And.Contain("gateway signs the value it sends")
             .And.Contain("must set the one address it observed")
             .And.NotContainEquivalentOf("rewrite");
+    }
+
+    /// <summary>
+    /// Review of #234 (R2-34): the warning blames the two hosts' keys, so like the share it hears only the requests the
+    /// gateway check verified: a junk proof sent directly to an exempt path writes nothing, and a failing one on a
+    /// verified request writes the warning. Deliberate break: the warning counted without the mark; red.
+    /// </summary>
+    [Fact]
+    public void AFailingProof_IsWarnedAbout_OnlyOnARequestTheGatewayCheckVerified()
+    {
+        var resolver = Resolver();
+
+        resolver.Resolve(Request([Client], ["a caller's own proof"], fromTheGateway: false));
+        Warnings.Should().BeEmpty("a caller on an exempt path cannot raise the warning about the hosts' keys");
+
+        resolver.Resolve(Request([Client], ["not the gateway's proof"]));
+        Warnings.Should().ContainSingle().Which.Message.Should().Contain("does not verify");
     }
 
     [Fact]

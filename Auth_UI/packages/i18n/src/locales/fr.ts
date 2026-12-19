@@ -1874,18 +1874,27 @@ export const fr: TranslationResources = {
     },
     edgeSecret: {
       warning:
-        "Personne n'est déconnecté. Le nouveau secret n'est affiché qu'une fois : placez-le dans la règle du proxy qui se tient devant la passerelle API, puis redémarrez la passerelle, qui ne le lit qu'à son démarrage. Tant que la règle et la passerelle ne le portent pas toutes les deux, chaque visiteur derrière le proxy est compté sur les adresses du proxy.",
+        "Personne n'est déconnecté. Le nouveau secret n'est affiché qu'une fois : placez-le dans la règle du proxy qui se tient devant la passerelle API, puis redémarrez la passerelle, qui ne le lit qu'à son démarrage ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Tant que la règle et la passerelle ne le portent pas toutes les deux, chaque visiteur derrière le proxy est compté sur les adresses du proxy.",
       impact:
         "Personne n'est déconnecté : aucune connexion, session, lien ou code ne dépend de ce secret.",
       impactGateway:
-        "Placez la nouvelle valeur dans la règle du proxy, puis redémarrez la passerelle API. Tant que les deux ne la portent pas, chaque visiteur derrière le proxy est compté sur les adresses du proxy : ils partagent une seule allocation, de nombreuses requêtes sont refusées sous charge, et les connexions sont enregistrées à l'adresse du proxy.",
-      done: "Placez maintenant le nouveau secret dans la règle du proxy, puis redémarrez la passerelle API : tant que les deux ne le portent pas, chaque visiteur derrière le proxy est compté sur les adresses du proxy.",
+        "Placez la nouvelle valeur dans la règle du proxy, puis redémarrez la passerelle API ; si elle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Tant que les deux ne la portent pas, chaque visiteur derrière le proxy est compté sur les adresses du proxy : ils partagent une seule allocation, de nombreuses requêtes sont refusées sous charge, et les connexions sont enregistrées à l'adresse du proxy.",
+      done: "Placez maintenant le nouveau secret dans la règle du proxy, puis redémarrez la passerelle API (si elle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets) : tant que les deux ne le portent pas, chaque visiteur derrière le proxy est compté sur les adresses du proxy.",
       plainText:
         "Indisponible ici : en stockage PlainText, la passerelle API lit ce secret dans ses propres paramètres, et non dans un fichier de secrets. Pour le définir, mettez une même nouvelle valeur d'au moins 32 caractères dans Gateway:EdgeSecret des paramètres de la passerelle et dans la règle du proxy, puis redémarrez la passerelle.",
       revealTitle: "Le secret d'entrée de la passerelle",
       revealBody:
-        "Affiché cette seule fois. Placez-le dans la règle du proxy qui se tient devant la passerelle API, comme valeur de l'en-tête X-Edge-Proof, puis redémarrez la passerelle. Quiconque le détient peut faire croire à la passerelle une adresse de visiteur de son choix : ne le gardez nulle part ailleurs.",
+        "Affiché cette seule fois. Placez-le dans la règle du proxy qui se tient devant la passerelle API, comme valeur de l'en-tête X-Edge-Proof, puis redémarrez la passerelle ; si elle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Quiconque le détient peut faire croire à la passerelle une adresse de visiteur de son choix : ne le gardez nulle part ailleurs.",
     },
+    gatewayToken: {
+      revealTitle: "Le jeton de la passerelle",
+      revealBody:
+        "Affiché cette seule fois. L'API et la passerelle API ne le lisent dans le fichier de secrets qu'à leur démarrage : redémarrez l'API, puis la passerelle ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Tant que les deux ne le portent pas, toute requête passant par la passerelle est refusée. Quiconque le détient franchit le contrôle de passerelle de l'API : ne le gardez nulle part ailleurs.",
+    },
+    generateRefusedInPlainText:
+      "La génération n'est pas disponible ici : en stockage PlainText, les clés se trouvent dans les paramètres des programmes eux-mêmes, et non dans un fichier de secrets. Pour utiliser une nouvelle clé, placez-la dans ces paramètres, puis redémarrez les programmes qui la lisent.",
+    setRefusedInPlainText:
+      "Indisponible ici : en stockage PlainText, cette valeur se trouve dans les paramètres de l'API elle-même, et non dans un fichier de secrets. Pour la changer, placez-la là, puis redémarrez l'API.",
     operation: {
       generateRsaKey: "Régénérer la clé de signature RSA",
       generateHmacKey: "Régénérer la clé HMAC des jetons de rafraîchissement",

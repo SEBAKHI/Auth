@@ -302,6 +302,7 @@ reachable only by addressing that process directly. They are not reachable throu
 | `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` | Set to what this gateway determined, replacing whatever the caller sent |
 | `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Forwarded`, `X-Forwarded-Prefix` | Removed, whatever the caller sent: the API reads a client only from the proven `X-Forwarded-For` |
 | `X-Gateway-Forwarded-For-Proof` | The proof of the `X-Forwarded-For` value, signed with the forwarding key: removed whatever the caller sent, then added only when the key is set |
+| `X-Edge-Proof` | The proof a proxy in front of the gateway adds, holding the edge secret: read by the edge check, then removed under both modes, so the secret never reaches the API |
 | `X-Correlation-ID` | Removed, then re-added: the caller's value if present, otherwise a new GUID |
 
 *In code:* `Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs` (the transforms, in the order they run) and

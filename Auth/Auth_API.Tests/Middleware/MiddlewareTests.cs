@@ -264,18 +264,23 @@ public class GatewayTokenValidationMiddlewareTests
     /// <summary>
     /// OI-332 T8: the token is compared as two SHA-256 digests in constant time, so the time taken tells
     /// nothing of its length. Read from the source, because a comparison that checks the length first
-    /// gives the same answers. Deliberate break: compare the lengths first (B10); red.
+    /// gives the same answers. Since review of #234 (R2-35) the one rule both secret headers are read by,
+    /// PresentedSecret, holds the comparison, and the middleware delegates to it. Deliberate break:
+    /// compare the lengths first (B10); red.
     /// </summary>
     [Fact]
     public void TheTokenComparison_IsOnDigests_WithNoLengthCheck()
     {
-        var source = File.ReadAllText(Path.Combine(
-            Auth_API.Tests.Infrastructure.ApiSourceScan.SolutionDirectory(),
-            "Auth_API", "Common", "Middleware", "GatewayTokenValidationMiddleware.cs"));
+        var root = Auth_API.Tests.Infrastructure.ApiSourceScan.SolutionDirectory();
+        var source = File.ReadAllText(Path.Combine(root, "Auth_API", "Common", "Middleware", "GatewayTokenValidationMiddleware.cs"));
+        var rule = File.ReadAllText(Path.Combine(root, "Auth.Shared", "Http", "PresentedSecret.cs"));
 
-        source.Should().Contain("CryptographicOperations.FixedTimeEquals(\n            SHA256.HashData(Encoding.UTF8.GetBytes(presented[0]!)),\n            SHA256.HashData(Encoding.UTF8.GetBytes(expected)));"
-            .Replace("\n", source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"));
+        source.Should().Contain("PresentedSecret.Matches(presented, PresentedSecret.DigestOf(expected))")
+            .And.NotContain("FixedTimeEquals");
         source.Should().NotContain(".Length ==").And.NotContain(".Length !=");
+        rule.Should().Contain("CryptographicOperations.FixedTimeEquals(DigestOf(presented[0]!), expectedDigest)")
+            .And.Contain("SHA256.HashData(Encoding.UTF8.GetBytes(value))");
+        rule.Should().NotContain(".Length ==").And.NotContain(".Length !=");
 
         // The gateway's settings pull checks the same token, through the same comparison.
         var settingsPull = File.ReadAllText(Path.Combine(

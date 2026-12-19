@@ -1862,18 +1862,27 @@ export const en = {
     },
     edgeSecret: {
       warning:
-        "Nobody is signed out. The new secret is shown once: put it in the rule of the proxy in front of the API Gateway, then restart the gateway, which reads it only when it starts. Until the rule and the gateway both carry it, every visitor behind the proxy is counted on the proxy's addresses.",
+        "Nobody is signed out. The new secret is shown once: put it in the rule of the proxy in front of the API Gateway, then restart the gateway, which reads it only when it starts; where the gateway runs on its own server, copy the new secrets file there first. Until the rule and the gateway both carry it, every visitor behind the proxy is counted on the proxy's addresses.",
       impact:
         "Nobody is signed out: no sign-in, session, link or code depends on this secret.",
       impactGateway:
-        "Put the new value in the proxy's rule, then restart the API Gateway. Until both carry it, every visitor behind the proxy is counted on the proxy's addresses: they share one allowance, many requests are refused under load, and sign-ins are recorded on the proxy's address.",
-      done: "Put the new secret in the proxy's rule now, then restart the API Gateway: until both carry it, every visitor behind the proxy is counted on the proxy's addresses.",
+        "Put the new value in the proxy's rule, then restart the API Gateway; where it runs on its own server, copy the new secrets file there first. Until both carry it, every visitor behind the proxy is counted on the proxy's addresses: they share one allowance, many requests are refused under load, and sign-ins are recorded on the proxy's address.",
+      done: "Put the new secret in the proxy's rule now, then restart the API Gateway (where it runs on its own server, copy the new secrets file there first): until both carry it, every visitor behind the proxy is counted on the proxy's addresses.",
       plainText:
         "Not available here: in PlainText storage the API Gateway reads this secret from its own settings, not from a secrets file. To set it, put one new value of at least 32 characters in Gateway:EdgeSecret in the gateway's settings and in the proxy's rule, then restart the gateway.",
       revealTitle: "The gateway's edge secret",
       revealBody:
-        "Shown this once. Put it in the rule of the proxy in front of the API Gateway, as the value of the X-Edge-Proof header, then restart the gateway. Whoever holds it can make the gateway believe a visitor address of their choosing, so keep it nowhere else.",
+        "Shown this once. Put it in the rule of the proxy in front of the API Gateway, as the value of the X-Edge-Proof header, then restart the gateway; where it runs on its own server, copy the new secrets file there first. Whoever holds it can make the gateway believe a visitor address of their choosing, so keep it nowhere else.",
     },
+    gatewayToken: {
+      revealTitle: "The gateway token",
+      revealBody:
+        "Shown this once. The API and the API Gateway read it from the secrets file only when they start: restart the API, then the gateway; where the gateway runs on its own server, copy the new secrets file there first. Until both carry it, every request through the gateway is refused. Whoever holds it passes the API's gateway check, so keep it nowhere else.",
+    },
+    generateRefusedInPlainText:
+      "Generating is not available here: in PlainText storage the keys live in the programs' own settings, not in a secrets file. To use a new key, set it in those settings, then restart the programs that read it.",
+    setRefusedInPlainText:
+      "Not available here: in PlainText storage this value lives in the API's own settings, not in a secrets file. To change it, set it there, then restart the API.",
     operation: {
       generateRsaKey: "Regenerate RSA signing key",
       generateHmacKey: "Regenerate refresh-token HMAC key",

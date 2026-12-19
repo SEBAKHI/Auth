@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Auth.Application.Configuration;
 using Auth.Application.Features.Secrets.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
@@ -12,24 +13,28 @@ namespace Auth.Application.Features.Secrets.GenerateGatewayToken;
 /// <summary>
 /// Handler for regenerating the gateway token. Spends the step-up confirmation
 /// first: nothing touches the secret store until the approval is proven and
-/// consumed.
+/// consumed. Refused in PlainText, where both hosts read the token from their own settings and a token written
+/// to the secrets file would change nothing while the answer showed it (review of #234).
 /// </summary>
 public class GenerateGatewayTokenCommandHandler : IRequestHandler<GenerateGatewayTokenCommand, ErrorOr<string>>
 {
     private readonly IDpapiSecretService _secretService;
     private readonly SecretOperationChallengeService _challengeService;
     private readonly IPublisher _publisher;
+    private readonly ResolvedSecretStorageMode _storageMode;
     private readonly ILogger<GenerateGatewayTokenCommandHandler> _logger;
 
     public GenerateGatewayTokenCommandHandler(
         IDpapiSecretService secretService,
         SecretOperationChallengeService challengeService,
         IPublisher publisher,
+        ResolvedSecretStorageMode storageMode,
         ILogger<GenerateGatewayTokenCommandHandler> logger)
     {
         _secretService = secretService;
         _challengeService = challengeService;
         _publisher = publisher;
+        _storageMode = storageMode;
         _logger = logger;
     }
 
@@ -37,6 +42,12 @@ public class GenerateGatewayTokenCommandHandler : IRequestHandler<GenerateGatewa
         GenerateGatewayTokenCommand request,
         CancellationToken cancellationToken)
     {
+        // The mode in force, before the approval is spent: in PlainText nothing loads the file this would write.
+        if (_storageMode.IsPlainText)
+        {
+            return SecretErrors.SetNotSupportedInPlainText;
+        }
+
         var approval = await _challengeService.ConsumeAsync(
             request.ChallengeId,
             SecretOperation.GenerateGatewayToken,

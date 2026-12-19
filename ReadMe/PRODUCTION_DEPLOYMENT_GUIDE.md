@@ -2453,8 +2453,9 @@ Needed only where a content delivery network or another proxy stands in front of
 proxy adds it to every request as `X-Edge-Proof`, and the Gateway believes the visitor address the
 proxy names only with it. On the `GatewayEdgeSecret` row of **Secret keys**, **Generate** (then
 **Rotate**, once it is there) runs the confirmation every key operation asks for, and shows the
-secret once, for the proxy's rule. Nobody is signed out and the API never restarts for it. The
-order of the steps, and what happens until the proxy's rule and the Gateway both carry a new value,
+secret once, for the proxy's rule. Nobody is signed out and the API never restarts for it; where the
+Gateway runs on its own server, copy the new secrets file there before you restart it. The order of
+the steps, and what happens until the proxy's rule and the Gateway both carry a new value,
 are in [Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what). In PlainText
 storage mode the generation is refused, and the console shows the button disabled with the reason.
 *In code:* `Auth/Auth.Application/Features/Secrets/GenerateEdgeSecret/`; `generate/edge-secret` in
@@ -2686,29 +2687,47 @@ the secret never reaches the API. Set it up in this order:
    with **Set static**, header name `X-Edge-Proof`, and the secret as its value. Other networks call
    this a "custom origin header". Use the action that sets (replaces) the header, never one that adds
    a value: a visitor's own `X-Edge-Proof` would then arrive twice, and the Gateway believes the proof
-   only once.
+   only once. The proxy must reach the Gateway over HTTPS with the Gateway's certificate validated (on
+   Cloudflare: **SSL/TLS** mode **Full (strict)**); otherwise the secret crosses the network readable.
 3. **Set `EdgeTrust`** in the Gateway's settings file, as above.
 4. **Restart the Gateway.** At startup it logs the networks as it parsed them: check them there.
 
 **Cloudflare's Pseudo IPv4 must be off, or in its "Add header" form.** In its "Overwrite headers" form
 it writes an address from `240.0.0.0/4` in place of an IPv6 visitor's own. The Gateway never believes
 a client named in a range no client has (`0.0.0.0/8`, `127.0.0.0/8`, `224.0.0.0/4`, `240.0.0.0/4`,
-`::`, `::1`, `ff00::/8`), nor one inside the proxy's own networks: such a request keeps the proxy's
-address.
+`::`, `::1`, `ff00::/8`), nor in an IPv6 form whose addresses only stand for an IPv4 one (SIIT
+`::ffff:0:0:0/96`, the IPv4-compatible `::/96`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`; 6to4 and
+Teredo addresses are clients' own and are believed), nor one inside the proxy's own networks: such a
+request keeps the proxy's address.
 
 **Every five minutes, under `TrustedProxies`, the Gateway writes `edge.proxy-client-unread`:** how
 many requests from the proxy's networks kept their connection's address, by reason (the proof missing
 or wrong, the header missing or unreadable, the client inside the proxy's networks, the client in a
-reserved range), at Warning when that is at least half of at least 20 requests. Near zero is
-expected. A missing or wrong proof means the proxy's rule does not carry the secret, or another
-customer of the network calls the Gateway directly. The secret itself is never logged, and each
-request the line counts carries the proxy's address in the request log as `ClientIP`; a believed one
-carries the proxy's address as `EdgePeer` beside its client.
+reserved range), and how many requests carried the valid proof from a network `KnownNetworks` does
+not name, with the first five such networks (/24 or /48). Near zero is expected, and the level says
+what to do:
+
+* **A valid proof from an unnamed network** is a Warning from the first one. Only a holder of the
+  secret sends it, so either the proxy connects from a range the list misses (check the network the
+  line names against the ranges the proxy publishes, and add it), or the secret has leaked (rotate
+  it). Such a request is never believed, and these are kept out of the share below.
+* **A header missing or unreadable, or a client in a reserved range,** is a Warning from the first
+  one: each comes only after the valid proof, so the proxy itself sent it. `ClientIpHeader` names a
+  header the proxy does not send, or the proxy writes an address no client has (Pseudo IPv4 in its
+  overwrite form).
+* **The other reasons** are a Warning when they are at least half of at least 20 requests. A missing
+  or wrong proof means the proxy's rule does not carry the secret, or another customer of the
+  network calls the Gateway directly.
+
+The secret itself is never logged. The request log's line for each request names the client it was
+counted on (`ClientIP`); for a believed one it adds the proxy it came through (`EdgePeer`), as in
+`HTTP GET /api/v1/health responded 200 in 2.1 ms for 203.0.113.7 through the proxy 198.51.100.10`.
 
 **Every month, review the networks against the ranges the network publishes:** it changes them, and a
 range it gave up can be another customer's later. **Rotate the secret** when you suspect it has leaked,
 or when someone who held it no longer should: the same row, **Rotate**, then put the new value in the
-proxy's rule, then restart the Gateway. Until both carry it, every visitor behind the proxy is counted
+proxy's rule, then restart the Gateway; where the Gateway runs on its own server, copy the new
+secrets file there first, with its key-ring folder and the `.pfx`. Until both carry it, every visitor behind the proxy is counted
 on the proxy's addresses and shares one allowance, so do the two back to back. In PlainText storage
 mode the console refuses to generate it: put one new value of at least 32 characters in
 `Gateway:EdgeSecret` in the Gateway's settings and in the proxy's rule, then restart the Gateway. In
@@ -2720,8 +2739,8 @@ client read from that header; every other keeps its connection's address. The pr
 the client it saw to `X-Forwarded-For`, or set `CF-Connecting-IP`. A proxy that passes a client's own
 `X-Forwarded-For` through unchanged lets that client choose the last entry. A setting the Gateway does not know stops its
 start with one Fatal line that names it. Whatever arrives, the Gateway removes `X-Real-IP`,
-`CF-Connecting-IP`, `True-Client-IP`, `Forwarded` and `X-Forwarded-Prefix` before it forwards, and
-sets `X-Forwarded-For` itself, to the one client it resolved.
+`CF-Connecting-IP`, `True-Client-IP`, `Forwarded`, `X-Forwarded-Prefix` and `X-Edge-Proof` before
+it forwards, and sets `X-Forwarded-For` itself, to the one client it resolved.
 
 In Layout A there is no Gateway and no `EdgeTrust`: the API counts each client on its connection's
 address, so a proxy in front of the API collapses its clients into one bucket there. Put the Gateway

@@ -166,8 +166,9 @@ StartupStep.Run(
         }
     });
 
-// The proxy or CDN this gateway believes about the client, if any (OI-332 PR 2, IP6): its own settings
-// file alone, read once; without the section, none. See EdgeTrustSettings.
+// The proxy or CDN this gateway believes about the client, if any (OI-332 PR 2, IP6): read once from the gateway's
+// own configuration, never from the console or the database, and the edge secret from the secrets file; without the
+// section, none. See EdgeTrustSettings.
 var edgeTrust = EdgeTrustSettings.Default;
 StartupStep.Run(
     "edge trust",
@@ -523,35 +524,10 @@ app.Lifetime.ApplicationStopped.Register(rateLimitWideLayer.Dispose);
 
 // First, before anything reads the connection's address (OI-332 PR 2): under TrustedProxies the client
 // a known proxy names replaces it; otherwise every request is counted for edge.forwarded-headers-seen.
-if (edgeTrust.Mode == EdgeTrustMode.TrustedProxies)
-{
-    app.UseMiddleware<EdgeClientMiddleware>();
-}
-else
-{
-    app.UseMiddleware<ForwardedHeadersSeenMiddleware>();
-}
+app.UseEdgeTrust(edgeTrust);
 
-// Request logging
-app.UseSerilogRequestLogging(options =>
-{
-    options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
-    {
-        diagnosticContext.Set("ClientIP", httpContext.Connection.RemoteIpAddress?.ToString());
-        // The proxy a believed client came through (review of #234).
-        if (httpContext.Features.Get<EdgePeer>() is { } edgePeer)
-        {
-            diagnosticContext.Set("EdgePeer", edgePeer.Address.ToString());
-        }
-
-        diagnosticContext.Set("UserAgent", httpContext.Request.Headers.UserAgent.ToString());
-
-        if (httpContext.Request.Headers.TryGetValue("X-Correlation-ID", out var correlationId))
-        {
-            diagnosticContext.Set("CorrelationId", correlationId.ToString());
-        }
-    };
-});
+// Request logging: the line names the client, and the proxy a believed client came through (review of #234).
+app.UseSerilogRequestLogging(GatewayRequestLog.Configure);
 
 // Localization middleware
 app.UseAuthLocalization();

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.RegularExpressions;
 using API_Gateway.Forwarding;
 using Auth_API.Tests.Helpers;
@@ -35,14 +36,68 @@ public sealed class EdgeProxyClientUnreadTests
         }
 
         counts.Count(null);
+        counts.CountProvenFromOutside(IPNetwork.Parse("192.0.2.0/24"));
 
-        var (total, unread) = counts.TakeCounts();
-        total.Should().Be(7);
-        unread.Should().HaveCount(6).And.OnlyContain(pair => pair.Value == 1);
+        var taken = counts.TakeCounts();
+        taken.Total.Should().Be(7, "the valid proof from outside is kept out of the total");
+        taken.Unread.Should().HaveCount(6).And.OnlyContain(pair => pair.Value == 1);
+        taken.ProvenFromOutside.Should().Be(1);
+        taken.OutsideNetworks.Should().Equal(IPNetwork.Parse("192.0.2.0/24"));
 
-        var (again, none) = counts.TakeCounts();
-        again.Should().Be(0);
-        none.Values.Should().OnlyContain(count => count == 0);
+        var again = counts.TakeCounts();
+        again.Total.Should().Be(0);
+        again.Unread.Values.Should().OnlyContain(count => count == 0);
+        again.ProvenFromOutside.Should().Be(0);
+        again.OutsideNetworks.Should().BeEmpty();
+    }
+
+    private static EdgeProxyClientCounts Counts(long total, EdgeClientUnread? reason = null, long times = 0, long outside = 0) =>
+        new(
+            total,
+            Enum.GetValues<EdgeClientUnread>().ToDictionary(each => each, each => each == reason ? times : 0L),
+            outside,
+            outside > 0 ? [IPNetwork.Parse("192.0.2.0/24")] : []);
+
+    /// <summary>
+    /// Review of #234 (R2-25, R2-26): what only the proxy, or a holder of the secret, sends is a Warning from the first
+    /// one: a header missing or unreadable, a client in a reserved range, the valid proof from outside the networks.
+    /// The other reasons keep the share's rule. Deliberate break: a client in a reserved range left out; red.
+    /// </summary>
+    [Theory]
+    [InlineData(EdgeClientUnread.ClientReserved, 1, LogLevel.Warning)]
+    [InlineData(EdgeClientUnread.HeaderMissing, 1, LogLevel.Warning)]
+    [InlineData(EdgeClientUnread.HeaderUnreadable, 1, LogLevel.Warning)]
+    [InlineData(EdgeClientUnread.ProofMissing, 10, LogLevel.Information)]
+    [InlineData(EdgeClientUnread.ProofWrong, 10, LogLevel.Information)]
+    [InlineData(EdgeClientUnread.ClientInsideKnownNetworks, 10, LogLevel.Information)]
+    [InlineData(EdgeClientUnread.ProofMissing, 50, LogLevel.Warning)]
+    public void TheLevel_IsAWarningFromTheFirstOfWhatOnlyTheProxySends(EdgeClientUnread reason, long times, LogLevel level)
+    {
+        EdgeProxyClientUnread.LevelOf(Counts(total: 100, reason, times)).Should().Be(level, $"{times} {reason} of 100");
+    }
+
+    [Fact]
+    public void TheValidProofFromOutside_IsAWarningFromTheFirstOne()
+    {
+        EdgeProxyClientUnread.LevelOf(Counts(total: 100, outside: 1)).Should().Be(LogLevel.Warning);
+        EdgeProxyClientUnread.LevelOf(Counts(total: 100)).Should().Be(LogLevel.Information);
+    }
+
+    [Fact]
+    public void TheReport_NamesTheNetworks_AValidProofCameFromOutside_AndWhatToDo()
+    {
+        var counts = new EdgeProxyClientUnread();
+        counts.Count(null);
+        counts.CountProvenFromOutside(IPNetwork.Parse("192.0.2.0/24"));
+        counts.CountProvenFromOutside(IPNetwork.Parse("2001:db8:1::/48"));
+        var log = new CapturingLogger<EdgeProxyClientUnreadReporter>();
+
+        new EdgeProxyClientUnreadReporter(counts, TimeProvider.System, log).Report();
+
+        var line = log.Entries.Should().ContainSingle().Which;
+        line.Level.Should().Be(LogLevel.Warning, "only a holder of the secret sends the valid proof");
+        line.Message.Should().Contain("2 requests with the valid proof came from networks EdgeTrust:KnownNetworks does not name (192.0.2.0/24, 2001:db8:1::/48)")
+            .And.Contain("add it").And.Contain("rotate it");
     }
 
     [Fact]

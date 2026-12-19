@@ -222,7 +222,7 @@ public static class SecretRotationImpact
             },
 
             // The gateway's edge secret (OI-332 PR 2): no credential is computed under it, no request is refused for
-            // it, and the API never reads it. Until the proxy's rule and the gateway both carry the new value, every
+            // it, and the API, which writes it and loads it with the secrets file, never uses it. Until the proxy's rule and the gateway both carry the new value, every
             // visitor behind the proxy is counted on the proxy's addresses: put it in the rule, then restart the gateway.
             SecretOperation.GenerateEdgeSecret => new SecretRotationImpactDto
             {

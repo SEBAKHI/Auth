@@ -5,7 +5,6 @@ using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Secrets.TurnstileSecret;
 
@@ -33,20 +32,20 @@ public class TurnstileSecretCommandHandler :
     public const string SecretKey = "TurnstileSecretKey";
 
     private readonly IDpapiSecretService _secretService;
-    private readonly SecretManagementSettings _settings;
+    private readonly ResolvedSecretStorageMode _storageMode;
     private readonly IEnvironmentInfo _environment;
     private readonly IPublisher _publisher;
     private readonly ILogger<TurnstileSecretCommandHandler> _logger;
 
     public TurnstileSecretCommandHandler(
         IDpapiSecretService secretService,
-        IOptions<SecretManagementSettings> settings,
+        ResolvedSecretStorageMode storageMode,
         IEnvironmentInfo environment,
         IPublisher publisher,
         ILogger<TurnstileSecretCommandHandler> logger)
     {
         _secretService = secretService;
-        _settings = settings.Value;
+        _storageMode = storageMode;
         _environment = environment;
         _publisher = publisher;
         _logger = logger;
@@ -57,7 +56,7 @@ public class TurnstileSecretCommandHandler :
         // Trimmed: a key pasted with a stray space or line break would be refused by Cloudflare
         // only after the restart.
         var value = request.Value.Trim();
-        if (!_settings.IsPlainTextMode && _environment.IsProduction && TurnstileTestingKeys.IsTestingKey(value))
+        if (!_storageMode.IsPlainText && _environment.IsProduction && TurnstileTestingKeys.IsTestingKey(value))
         {
             // PlainText storage answers first (in WriteAsync): there is no file to judge a value for.
             return Task.FromResult<ErrorOr<Success>>(BotDefenseErrors.TestingKeyInProduction);
@@ -75,7 +74,9 @@ public class TurnstileSecretCommandHandler :
         string verb,
         CancellationToken cancellationToken)
     {
-        if (_settings.IsPlainTextMode)
+        // The mode in force, not the configured one: Development without a certificate runs in PlainText whatever
+        // the file configures, and nothing reads a value written to the secrets file then (review of #234).
+        if (_storageMode.IsPlainText)
         {
             return SecretErrors.SetNotSupportedInPlainText;
         }

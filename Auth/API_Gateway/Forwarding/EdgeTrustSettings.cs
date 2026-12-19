@@ -59,21 +59,6 @@ public sealed class EdgeTrustSettings
     // The settings that hold one value; any of them written as a section refuses the start (review of #234).
     private static readonly string[] ScalarSettings = ["Mode", "ClientIpHeader", "ForwardLimit"];
 
-    // IPv6 ranges that carry the IPv4 internet (NAT64, Teredo, 6to4, SIIT, the IPv4-compatible form): a network
-    // that overlaps one would believe IPv4 clients by the million as a proxy (review of #234). The IPv4-mapped form
-    // is refused on its own, before these: on .NET 10.0.15 an IPv6 network answers true for ::ffff:0:0, the base of
-    // the mapped range (2001:db8::/32 contains it), while other mapped addresses, such as ::ffff:198.51.100.20, are
-    // not contained, so an overlap test against ::ffff:0:0/96 would refuse ordinary IPv6 networks.
-    private static readonly IPNetwork[] IPv4CarryingRanges =
-    [
-        IPNetwork.Parse("64:ff9b::/96"),
-        IPNetwork.Parse("64:ff9b:1::/48"),
-        IPNetwork.Parse("2001::/32"),
-        IPNetwork.Parse("2002::/16"),
-        IPNetwork.Parse("::ffff:0:0:0/96"),
-        IPNetwork.Parse("::/96"),
-    ];
-
     private EdgeTrustSettings(
         EdgeTrustMode mode, IReadOnlyList<IPNetwork> knownNetworks, EdgeClientIpHeader clientIpHeader, EdgeProof? proof)
     {
@@ -222,13 +207,14 @@ public sealed class EdgeTrustSettings
                           "proxy's own networks.");
         }
 
-        foreach (var range in IPv4CarryingRanges)
+        // A network that overlaps a range carrying IPv4 addresses would believe IPv4 clients by the million as a
+        // proxy (review of #234).
+        foreach (var range in IPv4CarryingRanges.All)
         {
-            if (range.Contains(network.BaseAddress) || network.Contains(range.BaseAddress))
+            if (range.Network.Contains(network.BaseAddress) || network.Contains(range.Network.BaseAddress))
             {
-                throw Refusal($"{where} overlaps {range}, a range that carries IPv4 addresses (NAT64, Teredo, 6to4, or " +
-                              "the IPv4-compatible form), which would believe IPv4 clients as a proxy. Name the " +
-                              "proxy's own networks.");
+                throw Refusal($"{where} overlaps {range.Network} ({range.Name}), a range that carries IPv4 addresses, " +
+                              "which would believe IPv4 clients as a proxy. Name the proxy's own networks.");
             }
         }
 

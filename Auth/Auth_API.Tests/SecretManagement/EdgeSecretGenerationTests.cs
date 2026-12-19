@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Auth.Application.Configuration;
 using Auth.Application.Features.Secrets.Common;
 using Auth.Application.Features.Secrets.GenerateEdgeSecret;
+using Auth.Application.Features.Secrets.GenerateGatewayToken;
 using Auth.Application.Features.Secrets.RequestSecretOperationChallenge;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
@@ -22,6 +23,7 @@ using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -210,6 +212,43 @@ public sealed class EdgeSecretGenerationTests : IDisposable
             .Should().ContainSingle(attribute => attribute.HttpMethods.Contains("POST") && attribute.Template == "generate/edge-secret");
         method.GetCustomAttributes<ProducesResponseTypeAttribute>().Select(attribute => attribute.StatusCode)
             .Should().Contain(StatusCodes.Status409Conflict, "the refusal in PlainText is declared, so the console's types carry it");
+    }
+
+    private static SecretsController ControllerOver(Mock<ISender> sender) => new(sender.Object)
+    {
+        ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                // The gateway token's answer carries a localized message: no localizer, its fallback.
+                RequestServices = new ServiceCollection().BuildServiceProvider(),
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"))
+            }
+        }
+    };
+
+    /// <summary>
+    /// Review of #234 (R2-28): an answer that carries a secret tells every cache not to keep it, as an API key's does
+    /// (OI-128 PR B): the edge secret's and the gateway token's. Deliberate break: one header removed; red.
+    /// </summary>
+    [Fact]
+    public async Task BothAnswersThatCarryASecret_TellEveryCacheNotToKeepThem()
+    {
+        var sender = new Mock<ISender>();
+        sender
+            .Setup(s => s.Send(It.IsAny<GenerateEdgeSecretCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<string>)"the-generated-edge-secret");
+        sender
+            .Setup(s => s.Send(It.IsAny<GenerateGatewayTokenCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<string>)"the-generated-gateway-token");
+        var edge = ControllerOver(sender);
+        var token = ControllerOver(sender);
+
+        await edge.GenerateEdgeSecret(new ConfirmedSecretOperationRequest { ChallengeId = Guid.NewGuid() }, CancellationToken.None);
+        await token.GenerateGatewayToken(new ConfirmedSecretOperationRequest { ChallengeId = Guid.NewGuid() }, CancellationToken.None);
+
+        edge.Response.Headers.CacheControl.ToString().Should().Be("no-store");
+        token.Response.Headers.CacheControl.ToString().Should().Be("no-store");
     }
 
     [Fact]
