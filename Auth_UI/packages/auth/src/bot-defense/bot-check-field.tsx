@@ -127,7 +127,10 @@ export function BotCheckField({
             : null
   // Nothing to show while the check runs unseen: the field then takes no place in
   // the form (out of the flow, so the group's gap is not spent on it), but the
-  // widget stays in the page, where Cloudflare can still run its check.
+  // widget stays in the page, where Cloudflare can still run its check. `w-px` with
+  // `sr-only`: the Field's own `w-full` comes later in the stylesheet and won, and an
+  // absolute box with no positioned ancestor is then as wide as the window, so the
+  // page scrolled sideways (and, its scrollbar taking 15px, down as well).
   const visible = problem !== null || state.kind === "interactive" || state.kind === "incomplete"
 
   return (
@@ -138,7 +141,7 @@ export function BotCheckField({
       data-testid="bot-check"
       data-state={state.kind}
       data-invalid={state.kind === "incomplete" || undefined}
-      className={cn(!visible && "sr-only")}
+      className={cn(!visible && "sr-only w-px")}
     >
       <div ref={containerRef} data-testid="bot-check-widget" />
       {state.kind === "incomplete" ? <FieldError>{t("botCheck.completeTheCheck")}</FieldError> : null}
