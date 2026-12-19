@@ -1208,6 +1208,8 @@ builder.Services.AddSingleton<IClientAddressResolver>(sp => new ClientAddressRes
     forwardedForTrust,
     sp.GetRequiredService<ILogger<ClientAddressResolver>>(),
     sp.GetRequiredService<TimeProvider>()));
+// The trust the resolver runs with, for the posture that reports it (OI-332 PR 2): not the file's, which reloads.
+builder.Services.AddSingleton(new ForwardedForTrustInForce(forwardedForTrust));
 // S25 (AD2): the request's client address and where it was learned, for the sign-in comparison.
 builder.Services.AddScoped<IRequestClientAddress, RequestClientAddress>();
 builder.Services.AddScoped<IAccountLockout, AccountLockout>();

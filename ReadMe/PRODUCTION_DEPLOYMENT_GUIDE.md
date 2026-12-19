@@ -2418,12 +2418,15 @@ application, SDK, console page or log ever sees it. Rotate it when you suspect i
 2. Restart the API, then the Gateway **right after it**. Where the Gateway runs on its own server,
    copy the new `secrets.dpapi` there first, with its key-ring folder and the `.pfx`.
 3. Between the two restarts the Gateway's proofs do not verify, so the API counts every request on
-   the Gateway's own address, and under load some may be refused (429) for those seconds. The API
-   says so: a Warning about an `X-Gateway-Forwarded-For-Proof` that does not verify, and, if it
-   lasts, `clientip.socket-share`.
+   the Gateway's own address: all clients behind the Gateway share one allowance, and under load many
+   requests are refused (429) until the Gateway restarts. The same happens when one of the two
+   restarts on its own before then (an application-pool recycle, for example), until the other
+   one restarts: restart both together. The API says so: a Warning about an
+   `X-Gateway-Forwarded-For-Proof` that does not verify, and, if it lasts, `clientip.socket-share`.
 
 No earlier key is accepted meanwhile, and there is no import: the key never passes through a
-browser.
+browser. In PlainText storage mode the rotation is refused, since both hosts then read the key from
+their own settings.
 *In code:* `Auth/Auth.Application/Features/Secrets/GenerateForwardingKey/`; `generate/forwarding-key`
 in `Auth/Auth_API/Modules/Administration/Controllers/SecretsController.cs`.
 
@@ -2600,6 +2603,8 @@ bucket**, because the Gateway sees only the proxy's address. The first burst of 
 then rate-limits everybody. The Gateway notices: every five minutes it writes
 `edge.forwarded-headers-seen` with how many requests carried a header a proxy adds (`X-Forwarded-For`,
 `CF-Connecting-IP`, `CF-Ray`, `Via`), at Warning when that is at least half of at least 20 requests.
+Any caller can send those headers, so before naming networks, confirm that a proxy really stands in
+front, and take its ranges from its operator, never from the requests the line counts.
 
 To put one proxy in front, name it in the `EdgeTrust` section of the Gateway's settings file. It is
 read once, at startup, and from that file only:
@@ -2614,15 +2619,20 @@ read once, at startup, and from that file only:
 ```
 
 * **`KnownNetworks`** — the proxy's own address ranges, in CIDR form. None may be wider than /16 for
-  IPv4 or /32 for IPv6, and an entry with host bits set (`198.51.100.10/24`) is refused, so a typo
-  cannot trust the whole internet. A content delivery network publishes its ranges and changes them:
-  review the list every month.
+  IPv4 or /32 for IPv6. An entry with host bits set (`198.51.100.10/24`) is refused, and so is an
+  IPv4 address written other than in plain dotted decimal (a zero-padded octet such as
+  `198.051.100.0` would otherwise be read as octal, another network) and any IPv6 range that carries
+  IPv4 addresses (NAT64, Teredo, 6to4, the IPv4-mapped form), so a typo cannot trust the whole
+  internet. At startup the Gateway logs the networks as it parsed them: check them there. A content
+  delivery network publishes its ranges and changes them: review the list every month.
 * **`ClientIpHeader`** — `XForwardedFor` (the last entry the proxy wrote) or `CfConnectingIp`
   (`CF-Connecting-IP`).
 * **`ForwardLimit`** — `1`, the only value accepted: one proxy in front, no chain.
 
 Only a request whose connection comes from one of those networks has its client read from that
-header; every other keeps its connection's address. A setting the Gateway does not know stops its
+header; every other keeps its connection's address. The proxy must write that header itself: append
+the client it saw to `X-Forwarded-For`, or set `CF-Connecting-IP`. A proxy that passes a client's own
+`X-Forwarded-For` through unchanged lets that client choose the last entry. A setting the Gateway does not know stops its
 start with one Fatal line that names it. Whatever arrives, the Gateway removes `X-Real-IP`,
 `CF-Connecting-IP`, `True-Client-IP`, `Forwarded` and `X-Forwarded-Prefix` before it forwards, and
 sets `X-Forwarded-For` itself, to the one client it resolved.
@@ -2645,8 +2655,11 @@ state changes:
   exempts a path under `/api/`.
 * **`clientip.legacy-trust`** (Warning) — `Gateway:ForwardedForTrust` is `Legacy`.
 * **`clientip.socket-share`** (Warning) — of at least 20 addresses the limits counted in the last ten
-  minutes, more than a fifth came from the connection rather than a Gateway proof. Behind the Gateway,
-  the two processes hold different forwarding keys, or callers reach the API directly.
+  minutes, more than a fifth came from the connection rather than a Gateway proof. Servers that call
+  the API directly with the gateway token are counted on their own address, so with such servers the
+  line can stay on; the Warning about a proof that does not verify is the one that names different
+  keys. Otherwise, behind the Gateway, the two processes hold different forwarding keys, or callers
+  reach the API directly.
 
 *In code:* `Auth/Auth.Infrastructure/Security/ClientIpPostureContributor.cs`,
 `Auth/Auth.Infrastructure/Security/ClientAddressProvenanceCounter.cs`.

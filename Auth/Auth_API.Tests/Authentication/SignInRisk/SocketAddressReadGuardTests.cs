@@ -176,6 +176,8 @@ public class SocketAddressReadGuardTests
         ("X-Forwarded-Prefix", new Regex("X-Forwarded-Prefix", RegexOptions.IgnoreCase)),
         ("CF-Ray", new Regex("CF-Ray", RegexOptions.IgnoreCase)),
         ("\"Via\"", new Regex("\"Via\"", RegexOptions.IgnoreCase)),
+        // The typed accessors of the same headers (review of #234).
+        ("Headers.Via", new Regex(@"\b(?:Headers|HeaderNames)\.Via\b")),
         ("XForwardedFor", new Regex("XForwardedFor")),
         ("CoveredHeaderName", new Regex(@"\bCoveredHeaderName\b")),
         ("UseForwardedHeaders", new Regex(@"\bUseForwardedHeaders\b")),

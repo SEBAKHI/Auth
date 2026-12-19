@@ -178,6 +178,14 @@ if (edgeTrust.Mode == EdgeTrustMode.None)
     builder.Services.AddSingleton<ForwardedHeadersSeen>();
     builder.Services.AddHostedService<ForwardedHeadersSeenReporter>();
 }
+else
+{
+    // The networks as parsed, so a mistake in one is seen at the start (review of #234).
+    Log.Information(
+        "Edge trust: the client is read from {ClientIpHeader} on a connection from {KnownNetworks}",
+        edgeTrust.ClientIpHeaderName,
+        string.Join(", ", edgeTrust.KnownNetworks));
+}
 
 // YARP Reverse Proxy
 builder.Services.AddReverseProxy()
@@ -582,7 +590,12 @@ app.UseRateLimiter();
 // Health endpoints (detailed JSON breakdown per check).
 // Exception messages are included only in Development, or when HealthChecks:ExposeErrorDetails is
 // explicitly enabled, because these endpoints are publicly reachable and could leak internal info.
-var gatewayRuntimeSettings = app.Services.GetRequiredService<GatewayRuntimeSettingsProvider>();
+// Reading the runtime settings and loading the proxy's routes can fail on a malformed value: each is a named
+// step, so the failure is one Fatal line (review of #234), not an empty log.
+GatewayRuntimeSettingsProvider gatewayRuntimeSettings = null!;
+StartupStep.Run(
+    "runtime settings",
+    () => gatewayRuntimeSettings = app.Services.GetRequiredService<GatewayRuntimeSettingsProvider>());
 var isDevelopment = app.Environment.IsDevelopment();
 
 Task WriteHealthResponse(HttpContext httpContext, HealthReport report)
@@ -616,7 +629,10 @@ app.MapGet("/", () => new
 }).ExcludeFromDescription();
 
 // YARP reverse proxy
-app.MapReverseProxy();
+StartupStep.Run("reverse proxy routes", () =>
+{
+    app.MapReverseProxy();
+});
 
 try
 {

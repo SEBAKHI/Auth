@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Auth.Application.Configuration;
 using Auth.Application.Features.Secrets.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
@@ -12,24 +13,28 @@ namespace Auth.Application.Features.Secrets.GenerateForwardingKey;
 /// <summary>
 /// Handler for regenerating the API Gateway's forwarding key (OI-332). Spends the step-up confirmation first:
 /// nothing touches the secrets file until the approval is proven and consumed. The key never passes through
-/// here: the secret service writes it and returns nothing.
+/// here: the secret service writes it and returns nothing. Refused in PlainText, where both hosts read the key from
+/// their own settings and a key written to the secrets file would change nothing.
 /// </summary>
 public class GenerateForwardingKeyCommandHandler : IRequestHandler<GenerateForwardingKeyCommand, ErrorOr<Success>>
 {
     private readonly IDpapiSecretService _secretService;
     private readonly SecretOperationChallengeService _challengeService;
     private readonly IPublisher _publisher;
+    private readonly ResolvedSecretStorageMode _storageMode;
     private readonly ILogger<GenerateForwardingKeyCommandHandler> _logger;
 
     public GenerateForwardingKeyCommandHandler(
         IDpapiSecretService secretService,
         SecretOperationChallengeService challengeService,
         IPublisher publisher,
+        ResolvedSecretStorageMode storageMode,
         ILogger<GenerateForwardingKeyCommandHandler> logger)
     {
         _secretService = secretService;
         _challengeService = challengeService;
         _publisher = publisher;
+        _storageMode = storageMode;
         _logger = logger;
     }
 
@@ -37,6 +42,12 @@ public class GenerateForwardingKeyCommandHandler : IRequestHandler<GenerateForwa
         GenerateForwardingKeyCommand request,
         CancellationToken cancellationToken)
     {
+        // The mode in force, before the approval is spent: in PlainText nothing loads the file this would write.
+        if (_storageMode.IsPlainText)
+        {
+            return SecretErrors.SetNotSupportedInPlainText;
+        }
+
         var approval = await _challengeService.ConsumeAsync(
             request.ChallengeId,
             SecretOperation.GenerateForwardingKey,

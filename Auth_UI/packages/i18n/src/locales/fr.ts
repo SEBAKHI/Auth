@@ -1851,7 +1851,9 @@ export const fr: TranslationResources = {
       impact:
         "Personne n'est déconnecté : aucune connexion, session, lien ou code ne dépend de cette clé.",
       impactGateway:
-        "Redémarrez la passerelle API juste après l'API. Tant qu'elle ne porte pas la nouvelle clé, chaque requête est comptée sur l'adresse de la passerelle au lieu de celle de son émetteur ; certaines peuvent donc être refusées pendant ces quelques secondes.",
+        "Redémarrez la passerelle API juste après l'API. Tant qu'elle ne porte pas la nouvelle clé, chaque requête est comptée sur l'adresse de la passerelle au lieu de celle de son émetteur : tous les clients derrière la passerelle partagent une seule allocation, et sous charge de nombreuses requêtes sont refusées jusqu'à son redémarrage.",
+      restartNow:
+        "La nouvelle clé est dans le fichier de secrets. Redémarrez l'API, puis la passerelle API juste après : tant que la passerelle ne porte pas la nouvelle clé, tous les clients derrière elle partagent une seule allocation auprès de l'API.",
     },
     operation: {
       generateRsaKey: "Régénérer la clé de signature RSA",

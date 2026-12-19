@@ -187,12 +187,20 @@ public static class ClientAddressHttpContextExtensions
     /// <summary>
     /// The request's client address for a limit that counts on it, counted for <c>clientip.socket-share</c>
     /// (<see cref="ClientAddressProvenanceCounter"/>, OI-332 PR 2): where a policy reads the address it counts on,
-    /// never in the resolver, so a request no limit counts, such as the API Gateway's settings poll, is not.
+    /// never in the resolver, so a request no limit counts, such as the API Gateway's settings poll, is not. A
+    /// request is counted once, however many of its limits read the address.
     /// </summary>
     public static ClientAddress ResolveCountedClientAddress(this HttpContext context)
     {
         var address = context.ResolveClientAddress();
-        context.RequestServices.GetRequiredService<ClientAddressProvenanceCounter>().Count(address.Provenance);
+        if (context.Items.TryAdd(CountedItemKey, true))
+        {
+            context.RequestServices.GetRequiredService<ClientAddressProvenanceCounter>().Count(address.Provenance);
+        }
+
         return address;
     }
+
+    // Marks a request whose address was counted for clientip.socket-share.
+    private static readonly object CountedItemKey = new();
 }

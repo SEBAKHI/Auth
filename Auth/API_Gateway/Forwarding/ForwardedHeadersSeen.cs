@@ -91,7 +91,8 @@ public sealed class ForwardedHeadersSeenReporter(
             "header a proxy adds, while EdgeTrust:Mode is None: each was counted on its connection's address, and no " +
             "such header was believed. Near zero is expected where this gateway is the edge. A large share means a " +
             "proxy or CDN stands in front of it, and every client behind it shares that proxy's address: name its " +
-            "networks under EdgeTrust with Mode TrustedProxies.",
+            "networks under EdgeTrust with Mode TrustedProxies. Any caller can send these headers, so first confirm " +
+            "that a proxy really stands in front, and take its networks from its operator, never from these requests.",
             seen,
             total,
             ratio);

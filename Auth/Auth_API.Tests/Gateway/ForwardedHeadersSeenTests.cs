@@ -65,7 +65,8 @@ public sealed class ForwardedHeadersSeenTests
 
         var line = log.Entries.Should().ContainSingle().Which;
         line.Level.Should().Be(LogLevel.Warning);
-        line.Message.Should().StartWith("edge.forwarded-headers-seen: 10 of 20 requests").And.Contain("EdgeTrust");
+        line.Message.Should().StartWith("edge.forwarded-headers-seen: 10 of 20 requests").And.Contain("EdgeTrust")
+            .And.Contain("never from these requests", "any caller can send the headers, so the line never asks to trust their sources");
         line.Values.Should().Contain(["10", "20"]);
     }
 }

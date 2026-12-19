@@ -56,6 +56,19 @@ public sealed class EdgeTrustSettings
 
     private static readonly string[] Settings = ["Mode", "KnownNetworks", "ClientIpHeader", "ForwardLimit"];
 
+    // IPv6 ranges that carry the IPv4 internet (NAT64, Teredo, 6to4, the IPv4-compatible form): a network that
+    // overlaps one would believe IPv4 clients by the million as a proxy (review of #234). The IPv4-mapped form is
+    // refused on its own, before these: IPNetwork.Contains answers true for an IPv4-mapped address on .NET 10
+    // whatever the IPv6 network, so it is never asked about one (a peer is matched as IPv4).
+    private static readonly IPNetwork[] IPv4CarryingRanges =
+    [
+        IPNetwork.Parse("64:ff9b::/96"),
+        IPNetwork.Parse("64:ff9b:1::/48"),
+        IPNetwork.Parse("2001::/32"),
+        IPNetwork.Parse("2002::/16"),
+        IPNetwork.Parse("::/96"),
+    ];
+
     private EdgeTrustSettings(EdgeTrustMode mode, IReadOnlyList<IPNetwork> knownNetworks, EdgeClientIpHeader clientIpHeader)
     {
         Mode = mode;
@@ -87,6 +100,11 @@ public sealed class EdgeTrustSettings
     public static EdgeTrustSettings Read(IConfiguration configuration)
     {
         var section = configuration.GetSection(SectionName);
+        if (!string.IsNullOrEmpty(section.Value))
+        {
+            throw Refusal($"{SectionName} is a section of settings ({string.Join(", ", Settings)}), not a value.");
+        }
+
         foreach (var setting in section.GetChildren())
         {
             if (!setting.Key.StartsWith('_') && !Settings.Contains(setting.Key, StringComparer.OrdinalIgnoreCase))
@@ -164,13 +182,24 @@ public sealed class EdgeTrustSettings
         var where = $"{SectionName}:KnownNetworks:{entry.Key}";
         var text = entry.Value?.Trim() ?? string.Empty;
         var slash = text.IndexOf('/');
+        var writtenAddress = slash > 0 ? text[..slash].Trim() : string.Empty;
 
-        // The parser masks an address written inside a network (198.51.100.10/24 reads as 198.51.100.0/24):
-        // such an entry is more likely a mistake than a range, so the written address must be the network's own.
+        // The parser masks an address written inside a network (198.51.100.10/24 reads as 198.51.100.0/24), and
+        // it reads an IPv4 address in its legacy forms too, where a zero-padded octet is octal (198.051.100.0 is
+        // read as another network). Either is more likely a mistake than a range: the written address must be the
+        // network's own, and an IPv4 one in dotted decimal (review of #234).
+        if (slash > 0 && IPNetwork.TryParse(text, out var mappedForm) && mappedForm.BaseAddress.IsIPv4MappedToIPv6)
+        {
+            throw Refusal($"{where} is written in the IPv4-mapped form (::ffff:0:0/96), which carries IPv4 addresses: " +
+                          "name an IPv4 proxy's network in dotted decimal, such as 203.0.113.0/24.");
+        }
+
         if (slash <= 0
             || !IPNetwork.TryParse(text, out var network)
-            || !ClientAddressText.TryReadCanonical(text[..slash], out var written)
-            || !written.Equals(network.BaseAddress))
+            || !ClientAddressText.TryReadCanonical(writtenAddress, out var written)
+            || !written.Equals(network.BaseAddress)
+            || (network.BaseAddress.AddressFamily == AddressFamily.InterNetwork
+                && writtenAddress != network.BaseAddress.ToString()))
         {
             throw Refusal($"{where} is not a network in CIDR notation, such as 203.0.113.0/24: the network's first " +
                           "address, then its prefix length.");
@@ -181,6 +210,16 @@ public sealed class EdgeTrustSettings
         {
             throw Refusal($"{where} is wider than /{shortest}, which would believe most addresses as a proxy. Name the " +
                           "proxy's own networks.");
+        }
+
+        foreach (var range in IPv4CarryingRanges)
+        {
+            if (range.Contains(network.BaseAddress) || network.Contains(range.BaseAddress))
+            {
+                throw Refusal($"{where} overlaps {range}, a range that carries IPv4 addresses (NAT64, Teredo, 6to4, or " +
+                              "the IPv4-compatible form), which would believe IPv4 clients as a proxy. Name the " +
+                              "proxy's own networks.");
+            }
         }
 
         return network;

@@ -115,7 +115,7 @@ public sealed class ApplicationReadClassificationMiddleware
         Func<FixedWindowBudget> perApplication,
         Func<FixedWindowBudget> perAddress)
     {
-        var address = RateLimitSubject.Address(RateLimitAddress.Parse(context.ResolveClientAddress().Address));
+        var address = RateLimitSubject.Address(RateLimitAddress.Parse(context.ResolveCountedClientAddress().Address));
         return context.Items.TryGetValue(ItemKey, out var marked) && marked is ApplicationReadBudget budget
             // "|", never ":": an address key is "v{version}:" followed by a parsed network, so no
             // address can spell an application's key. The tag and the

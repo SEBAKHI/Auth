@@ -2489,7 +2489,7 @@
 									"host": ["{{baseUrl}}"],
 									"path": ["api", "v1", "admin", "secrets", "challenges"]
 								},
-								"description": "Step 1 of every destructive key operation. Emails a one-time code to the calling administrator and returns { challengeId, expiresAt, maskedEmail }. Nothing is rotated here. operation is one of GenerateRsaKey, GenerateHmacKey, GenerateGatewayToken, ImportRsaKey, ImportHmacKey, ImportGatewayToken. For the import operations also send \"value\" with the key material: the confirmation is bound to a digest of it, so the approved bytes are the only bytes that can be installed. For an HMAC keyring change also send \"keyringAction\" (Stage, StageImport, Promote, PromoteEmergency, DiscardNext, Reinstate, Retire; operation ImportHmacKey for StageImport, GenerateHmacKey otherwise) and, for Reinstate and Retire, \"keyId\": the approval is bound to the action and to the key the secrets file names for it."
+								"description": "Step 1 of every destructive key operation. Emails a one-time code to the calling administrator and returns { challengeId, expiresAt, maskedEmail }. Nothing is rotated here. operation is one of GenerateRsaKey, GenerateHmacKey, GenerateGatewayToken, ImportRsaKey, ImportHmacKey, ImportGatewayToken, GenerateForwardingKey. For the import operations also send \"value\" with the key material: the confirmation is bound to a digest of it, so the approved bytes are the only bytes that can be installed. For an HMAC keyring change also send \"keyringAction\" (Stage, StageImport, Promote, PromoteEmergency, DiscardNext, Reinstate, Retire; operation ImportHmacKey for StageImport, GenerateHmacKey otherwise) and, for Reinstate and Retire, \"keyId\": the approval is bound to the action and to the key the secrets file names for it."
 							}
 						},
 						{
@@ -2541,6 +2541,23 @@
 									"path": ["api", "v1", "admin", "secrets", "generate", "gateway-token"]
 								},
 								"description": "Step 3. Generates a new gateway authentication token. Requires a verified confirmation raised for this exact operation. Invalidates no user credential, but the API rejects all proxied traffic until the gateway carries the same value."
+							}
+						},
+						{
+							"name": "Generate Gateway Forwarding Key",
+							"request": {
+								"method": "POST",
+								"header": [{ "key": "Content-Type", "value": "application/json" }],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"challengeId\": \"{{secretChallengeId}}\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/admin/secrets/generate/forwarding-key",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "admin", "secrets", "generate", "forwarding-key"]
+								},
+								"description": "Step 3. Replaces the key the API Gateway signs each client address with, in the secrets file, and answers 204 with no value. Requires a verified confirmation raised for GenerateForwardingKey. Nobody is signed out: restart the API, then the gateway right after it; until the gateway carries the new key, every request is counted on the gateway's own address. Refused in PlainText storage mode."
 							}
 						},
 						{

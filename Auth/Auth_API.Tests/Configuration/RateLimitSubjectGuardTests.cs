@@ -185,7 +185,7 @@ public sealed class RateLimitSubjectGuardTests
             "a token request counted on the person its rate-limit identity names counts in the barrier's partition too, at the address's numbers (OI-326 PR D)");
 
         var applicationRead = ReadSource("Auth_API", "Common", "Middleware", "ApplicationReadClassificationMiddleware.cs");
-        applicationRead.Should().Contain("RateLimitSubject.Address(RateLimitAddress.Parse(context.ResolveClientAddress().Address))");
+        applicationRead.Should().Contain("RateLimitSubject.Address(RateLimitAddress.Parse(context.ResolveCountedClientAddress().Address))");
         applicationRead.Should().NotContain("ResolveClientAddress().Address ?? ");
         applicationRead.Should().NotContain("RateLimitPartition.GetFixedWindowLimiter(", "both partitions are the network's, with its /48");
         Regex.Matches(applicationRead, @"address\.FixedWindow\(\s*\$""v\{settingsVersion\}[^""]*"", wide, scope,").Count
@@ -204,7 +204,7 @@ public sealed class RateLimitSubjectGuardTests
     public void TheTokenFailureAllowance_IsChargedOnTheParsedNetwork()
     {
         var middleware = ReadSource("Auth_API", "Common", "Middleware", "TokenClientClassificationMiddleware.cs");
-        middleware.Should().Contain("var address = context.ResolveClientAddress().Address;");
+        middleware.Should().Contain("var address = context.ResolveCountedClientAddress().Address;");
         middleware.Should().Contain("var network = RateLimitAddress.Parse(address);");
         middleware.Should().Contain("_failures.TryReserve(network, claimedKeyId)");
         middleware.Should().Contain("_failures.Verified(network, claimedKeyId)");

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const post = vi.fn()
 const toastSuccess = vi.fn()
 const toastError = vi.fn()
+const toastWarning = vi.fn()
 
 vi.mock("@authsystem/api/client", () => ({
   api: { POST: (...args: unknown[]) => post(...args) },
@@ -52,6 +53,8 @@ vi.mock("sonner", () => ({
   toast: {
     success: (...args: unknown[]) => toastSuccess(...args),
     error: (...args: unknown[]) => toastError(...args),
+    warning: (...args: unknown[]) => toastWarning(...args),
+    info: vi.fn(),
   },
 }))
 
@@ -279,6 +282,7 @@ describe("SecretOperationFlow for the forwarding key", () => {
     })
     toastSuccess.mockReset()
     toastError.mockReset()
+    toastWarning.mockReset()
   })
 
   it("posts the rotation with no value, and says what it costs in its own words", async () => {
@@ -313,6 +317,12 @@ describe("SecretOperationFlow for the forwarding key", () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/Nobody is signed in right now/)).toBeNull()
     expect(screen.queryByText(/reconfigured with the same token/)).toBeNull()
+    // Once it ran, what still waits: the two restarts (review of #234).
+    expect(toastWarning).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^The new key is in the secrets file\. Restart the API/
+      )
+    )
   }, 10_000)
 
   it("refuses an operation it does not know, and posts it nowhere", async () => {

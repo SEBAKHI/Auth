@@ -102,7 +102,7 @@ public sealed class TokenClientClassificationMiddleware
         // that key verified from this /64 within an access token's life (D4 (b)). The
         // authenticator is resolved here alone, for a request it verifies next in this scope:
         // no other request builds it.
-        var address = context.ResolveClientAddress().Address;
+        var address = context.ResolveCountedClientAddress().Address;
         var network = RateLimitAddress.Parse(address);
         var claimedKeyId = context.RequestServices.GetRequiredService<IClientAuthenticator>().ClaimedKeyId(
             new ClientAssertionRequest(assertionType, assertion, Field("client_id"), address));

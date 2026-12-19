@@ -54,6 +54,13 @@ public class RequestSecretOperationChallengeCommandHandler
             return SecretErrors.ImportNotSupportedInPlainText;
         }
 
+        // In PlainText the hosts read the forwarding key from their own settings, never from the secrets file the
+        // rotation writes (OI-332 PR 2, review of #234); the rotation handler refuses on the mode in force too.
+        if (request.Operation == SecretOperation.GenerateForwardingKey && _settings.IsPlainTextMode)
+        {
+            return SecretErrors.SetNotSupportedInPlainText;
+        }
+
         if (isImport)
         {
             var material = ValidateMaterial(request.Operation, request.Value ?? string.Empty);

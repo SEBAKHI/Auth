@@ -17,7 +17,8 @@ namespace Auth.Infrastructure.Security;
 /// not as an attack.</item>
 /// <item><c>clientip.exempt-path-overlap</c>, Critical: the effective exempt-path list, from any layer, exempts
 /// a path under <c>/api/</c> (<see cref="GatewaySettings.ExemptsApiPaths"/>).</item>
-/// <item><c>clientip.legacy-trust</c>, Warning: the forwarded-for trust is Legacy.</item>
+/// <item><c>clientip.legacy-trust</c>, Warning: the forwarded-for trust this process runs with is Legacy
+/// (<see cref="ForwardedForTrustInForce"/>, read at startup, not the file's value after a reload).</item>
 /// <item><c>clientip.socket-share</c>, Warning: more than a fifth of the addresses the limits counted in the
 /// last ten minutes came from the connection, not from a gateway proof (<see cref="ClientAddressProvenanceCounter"/>).</item>
 /// </list>
@@ -42,15 +43,18 @@ public sealed class ClientIpPostureContributor : ISecurityPostureContributor
         "the gateway. Exempt only paths outside /api/, such as /health";
 
     private const string LegacyTrustTemplate =
-        "Security posture clientip.legacy-trust: Gateway:ForwardedForTrust is Legacy, so a request without a valid " +
-        "API Gateway proof is counted and recorded on the first address its forwarded-for header states, which any " +
-        "caller can forge. Set it back to GatewayProof; SUNSET(S15) removes Legacy";
+        "Security posture clientip.legacy-trust: this process runs with Gateway:ForwardedForTrust Legacy, read at its " +
+        "start, so a request without a valid API Gateway proof is counted and recorded on the first address its " +
+        "forwarded-for header states, which any caller can forge. Set it back to GatewayProof and restart; " +
+        "SUNSET(S15) removes Legacy";
 
     private const string SocketShareTemplate =
         "Security posture clientip.socket-share: {Socket} of {Total} client addresses the limits counted in the last " +
-        "ten minutes came from the connection, not from an API Gateway proof. Behind the gateway that means its proof " +
-        "does not arrive: the two hosts hold different forwarding keys, or callers reach this API directly. Where no " +
-        "gateway stands in front (Layout A), every address comes from the connection";
+        "ten minutes came from the connection, not from an API Gateway proof. Servers that call this API directly " +
+        "with the gateway token are counted on their own address, which is expected. Beyond them, behind the gateway " +
+        "its proof does not arrive: the two hosts hold different forwarding keys (then the Warning about a proof that " +
+        "does not verify appears too), or callers reach this API directly. Where no gateway stands in front " +
+        "(Layout A), every address comes from the connection";
 
     private const string OkTemplate =
         "Security posture clientip: no finding (the gateway check, the exempt paths, the forwarded-for trust and the " +
@@ -59,13 +63,18 @@ public sealed class ClientIpPostureContributor : ISecurityPostureContributor
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IEnvironmentInfo _environment;
     private readonly ClientAddressProvenanceCounter _provenance;
+    private readonly ForwardedForTrustInForce _trust;
 
     public ClientIpPostureContributor(
-        IServiceScopeFactory scopeFactory, IEnvironmentInfo environment, ClientAddressProvenanceCounter provenance)
+        IServiceScopeFactory scopeFactory,
+        IEnvironmentInfo environment,
+        ClientAddressProvenanceCounter provenance,
+        ForwardedForTrustInForce trust)
     {
         _scopeFactory = scopeFactory;
         _environment = environment;
         _provenance = provenance;
+        _trust = trust;
     }
 
     /// <inheritdoc />
@@ -99,7 +108,7 @@ public sealed class ClientIpPostureContributor : ISecurityPostureContributor
             state.Add("exempt-path-overlap:" + string.Join(",", overlapping));
         }
 
-        if (gateway.ForwardedForTrust == ForwardedForTrust.Legacy)
+        if (_trust.Trust == ForwardedForTrust.Legacy)
         {
             reasons.Add("clientip.legacy-trust");
             lines.Add(new SecurityPostureLine(LogLevel.Warning, LegacyTrustTemplate, []));

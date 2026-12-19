@@ -344,16 +344,18 @@ export function SecretOperationFlow({
   // Literal keys, as above. An operation whose consequences the shared texts
   // would misstate carries its own: the forwarding key signs nobody out and
   // refuses no request, and the gateway token's sentence says both (OI-332 PR 2).
+  // `done` is what still waits once it ran (review of #234).
   const operationTexts: Partial<
     Record<
       SecretOperationName,
-      { warning: string; impact: string; gateway: string }
+      { warning: string; impact: string; gateway: string; done: string }
     >
   > = {
     GenerateForwardingKey: {
       warning: t("secrets.forwardingKey.warning"),
       impact: t("secrets.forwardingKey.impact"),
       gateway: t("secrets.forwardingKey.impactGateway"),
+      done: t("secrets.forwardingKey.restartNow"),
     },
   }
 
@@ -504,6 +506,9 @@ export function SecretOperationFlow({
         toast.warning(t("secrets.signingKeyring.closesAtRestart"))
       } else if (result.restartNeeded === "toLoad") {
         toast.info(t("secrets.signingKeyring.loadsAtRestart"))
+      }
+      if (ownTexts?.done) {
+        toast.warning(ownTexts.done)
       }
       onExecuted(result)
       onClose()

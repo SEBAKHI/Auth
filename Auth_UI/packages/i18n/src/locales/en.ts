@@ -1839,7 +1839,9 @@ export const en = {
       impact:
         "Nobody is signed out: no sign-in, session, link or code depends on this key.",
       impactGateway:
-        "Restart the API Gateway right after the API. Until it carries the new key, every request is counted on the gateway's own address instead of its sender's, so some may be refused for those seconds.",
+        "Restart the API Gateway right after the API. Until it carries the new key, every request is counted on the gateway's own address instead of its sender's: all clients behind the gateway share one allowance, and under load many requests are refused until the gateway restarts.",
+      restartNow:
+        "The new key is in the secrets file. Restart the API, then the API Gateway right after it: until the gateway carries the new key, every client behind it shares one allowance at the API.",
     },
     operation: {
       generateRsaKey: "Regenerate RSA signing key",

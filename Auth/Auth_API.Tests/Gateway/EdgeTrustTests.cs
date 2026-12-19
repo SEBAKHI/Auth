@@ -132,6 +132,18 @@ public sealed class EdgeTrustTests
         { "no network at all", [("Mode", "TrustedProxies")], "*TrustedProxies, but EdgeTrust:KnownNetworks names no network*" },
         { "a network that is not one", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "proxy.example.com")], "*KnownNetworks:0 is not a network in CIDR notation*" },
         { "an address inside a network", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "198.51.100.10/24")], "*not a network in CIDR notation*" },
+        // Review of #234: a zero-padded octet is octal to the parser, so this would be read as another network.
+        { "a zero-padded octet", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "198.051.100.0/24")], "*not a network in CIDR notation*" },
+        { "an IPv4 network in a legacy form", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "198.51.25600/24")], "*not a network in CIDR notation*" },
+        // Review of #234: IPv6 ranges that carry the IPv4 internet, narrow as they look.
+        { "NAT64", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "64:ff9b::/96")], "*overlaps 64:ff9b::/96*" },
+        { "local NAT64", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "64:ff9b:1::/64")], "*overlaps 64:ff9b:1::/48*" },
+        { "Teredo", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "2001::/32")], "*overlaps 2001::/32*" },
+        { "inside 6to4", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "2002:c633:6400::/40")], "*overlaps 2002::/16*" },
+        { "the IPv4-mapped form", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::ffff:0:0/96")], "*written in the IPv4-mapped form*" },
+        { "an IPv4 network in the IPv4-mapped form", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::ffff:198.51.100.0/120")], "*written in the IPv4-mapped form*" },
+        { "the IPv4-compatible form", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "::/96")], "*overlaps ::/96*" },
+        { "a network that holds NAT64", [("Mode", "TrustedProxies"), ("KnownNetworks:0", "64:ff9b::/64")], "*overlaps 64:ff9b::/96*" },
         { "a network checked under None too", [("Mode", "None"), ("KnownNetworks:0", "0.0.0.0/0")], "*wider than /16*" },
         { "a single network instead of a list", [("Mode", "TrustedProxies"), ("KnownNetworks", "198.51.100.0/24")], "*KnownNetworks is a list of networks*" },
         { "another client header", [("ClientIpHeader", "X-Real-IP")], "*ClientIpHeader must be XForwardedFor or CfConnectingIp*" },
@@ -146,6 +158,17 @@ public sealed class EdgeTrustTests
         var start = () => Read(settings);
 
         start.Should().Throw<InvalidOperationException>(kind).WithMessage("Refusing to start: " + message);
+    }
+
+    /// <summary>Review of #234: the section written as one value would otherwise read as no section, so None.</summary>
+    [Fact]
+    public void TheSectionWrittenAsAValue_RefusesTheStart()
+    {
+        var start = () => EdgeTrustSettings.Read(new ConfigurationBuilder()
+            .AddInMemoryCollection([new KeyValuePair<string, string?>(EdgeTrustSettings.SectionName, "TrustedProxies")])
+            .Build());
+
+        start.Should().Throw<InvalidOperationException>().WithMessage("Refusing to start: EdgeTrust is a section of settings*not a value*");
     }
 
     [Fact]

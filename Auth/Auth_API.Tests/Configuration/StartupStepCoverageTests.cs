@@ -37,7 +37,7 @@ public class StartupStepCoverageTests
         { "signing key load", "new JwtTokenService(" },
     };
 
-    /// <summary>The API Gateway's steps before its host is built, and the calls that must sit inside each.</summary>
+    /// <summary>The API Gateway's steps, and the calls that must sit inside each.</summary>
     public static TheoryData<string, string> GatewayStepsAndTheirCalls => new()
     {
         { "data protection settings", "AuthDataProtectionExtensions.ResolveKeyRingPath(" },
@@ -52,6 +52,9 @@ public class StartupStepCoverageTests
         { "forwarding-key check", "ForwardedForProof.FromKey(" },
         { "required-secrets check", "RequiredSecretsRegistry.FindMissing(" },
         { "edge trust", "EdgeTrustSettings.Read(" },
+        // After the host is built (review of #234): the settings it reads per request, and the proxy's routes.
+        { "runtime settings", "app.Services.GetRequiredService<GatewayRuntimeSettingsProvider>()" },
+        { "reverse proxy routes", "app.MapReverseProxy(" },
     };
 
     [Theory]

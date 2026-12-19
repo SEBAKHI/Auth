@@ -10,6 +10,7 @@ using Auth.Application.Features.Secrets.RequestSecretOperationChallenge;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
 using Auth.Domain.Enums;
+using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using Auth.Domain.ReadModels.Secrets;
 using Auth.Infrastructure.Security;
@@ -17,6 +18,7 @@ using Auth_API.Authorization;
 using Auth.Shared.Http;
 using Auth_API.Modules.Administration.Contracts;
 using Auth_API.Modules.Administration.Controllers;
+using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
@@ -43,11 +45,14 @@ public sealed class ForwardingKeyRotationTests : IDisposable
 
     public void Dispose() => _harness.Dispose();
 
-    private GenerateForwardingKeyCommandHandler Handler() => new(
-        _harness.Secrets,
-        _harness.Challenges.Service,
-        _harness.Publisher.Object,
+    private static GenerateForwardingKeyCommandHandler HandlerOver(KeyringTestHarness harness) => new(
+        harness.Secrets,
+        harness.Challenges.Service,
+        harness.Publisher.Object,
+        harness.StorageMode,
         NullLogger<GenerateForwardingKeyCommandHandler>.Instance);
+
+    private GenerateForwardingKeyCommandHandler Handler() => HandlerOver(_harness);
 
     private async Task<string?> KeyInTheFileAsync() =>
         (await _harness.Secrets.LoadSecretsAsync(CancellationToken.None)).GatewayForwardingKey;
@@ -110,6 +115,41 @@ public sealed class ForwardingKeyRotationTests : IDisposable
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be("Secret.ChallengeNotApproved");
         (await KeyInTheFileAsync()).Should().Be(before);
+    }
+
+    /// <summary>
+    /// Review of #234: in PlainText both hosts read the key from their own settings, so a key written to the secrets
+    /// file would change nothing while the audit said it was executed. Refused on the mode in force, before the
+    /// approval is spent, and already when the confirmation is asked for. Deliberate break: the handler's refusal
+    /// removed; red.
+    /// </summary>
+    [Fact]
+    public async Task InPlainText_TheRotationIsRefused_AndTheFileIsLeftAsItWas()
+    {
+        using var plain = new KeyringTestHarness(plainText: true);
+        var before = (await plain.Secrets.LoadSecretsAsync(CancellationToken.None)).GatewayForwardingKey;
+        var challengeId = Guid.NewGuid();
+        plain.Challenges.WithApproval(challengeId, SecretOperation.GenerateForwardingKey, plain.Admin);
+
+        var result = await HandlerOver(plain).Handle(
+            new GenerateForwardingKeyCommand(challengeId, plain.Admin), CancellationToken.None);
+        var asked = await new RequestSecretOperationChallengeCommandHandler(
+                plain.Challenges.Service,
+                plain.Approvals,
+                TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "PlainText" }),
+                plain.Publisher.Object,
+                NullLogger<RequestSecretOperationChallengeCommandHandler>.Instance)
+            .Handle(
+                new RequestSecretOperationChallengeCommand(SecretOperation.GenerateForwardingKey, null, plain.Admin, null),
+                CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Code.Should().Be(SecretErrors.SetNotSupportedInPlainText.Code);
+        (await plain.Secrets.LoadSecretsAsync(CancellationToken.None)).GatewayForwardingKey.Should().Be(before);
+        plain.Publisher.Verify(
+            p => p.Publish(It.IsAny<SecretOperationExecutedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        asked.IsError.Should().BeTrue();
+        asked.FirstError.Code.Should().Be(SecretErrors.SetNotSupportedInPlainText.Code, "no code is mailed for an operation that cannot run");
     }
 
     [Fact]

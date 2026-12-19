@@ -1824,7 +1824,9 @@ export const tr: TranslationResources = {
       impact:
         "Kimsenin oturumu kapatılmaz: hiçbir oturum açma, oturum, bağlantı veya kod bu anahtara bağlı değildir.",
       impactGateway:
-        "API'den hemen sonra API Ağ Geçidini yeniden başlatın. Yeni anahtarı taşıyana kadar her istek, gönderenin adresi yerine ağ geçidinin kendi adresine sayılır; bu nedenle o birkaç saniye içinde bazı istekler reddedilebilir.",
+        "API'den hemen sonra API Ağ Geçidini yeniden başlatın. Yeni anahtarı taşıyana kadar her istek, gönderenin adresi yerine ağ geçidinin kendi adresine sayılır: ağ geçidinin arkasındaki tüm istemciler tek bir kotayı paylaşır ve yük altında ağ geçidi yeniden başlatılana kadar birçok istek reddedilir.",
+      restartNow:
+        "Yeni anahtar gizli anahtar dosyasında. API'yi, ardından hemen API Ağ Geçidini yeniden başlatın: ağ geçidi yeni anahtarı taşıyana kadar arkasındaki tüm istemciler API'de tek bir kotayı paylaşır.",
     },
     operation: {
       generateRsaKey: "RSA imzalama anahtarını yeniden oluştur",

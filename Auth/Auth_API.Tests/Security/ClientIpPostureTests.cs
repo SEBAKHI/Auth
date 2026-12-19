@@ -29,7 +29,10 @@ public sealed class ClientIpPostureTests
 
     public ClientIpPostureTests() => _counter = new ClientAddressProvenanceCounter(_clock);
 
-    private ClientIpPostureContributor Contributor(Action<GatewaySettings>? configure = null, bool development = false)
+    private ClientIpPostureContributor Contributor(
+        Action<GatewaySettings>? configure = null,
+        bool development = false,
+        ForwardedForTrust inForce = ForwardedForTrust.GatewayProof)
     {
         var services = new ServiceCollection();
         services.Configure<GatewaySettings>(settings =>
@@ -40,7 +43,8 @@ public sealed class ClientIpPostureTests
         return new ClientIpPostureContributor(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new FakeEnvironment(production: !development, development: development),
-            _counter);
+            _counter,
+            new ForwardedForTrustInForce(inForce));
     }
 
     private static SecurityPostureLine? Line(SecurityPosture posture, string identifier) =>
@@ -101,13 +105,22 @@ public sealed class ClientIpPostureTests
         posture.State.Should().Contain(entry);
     }
 
+    /// <summary>
+    /// The trust this process runs with, read at its start as the resolver reads it, not the file's value after a
+    /// reload (review of #234). Deliberate break: the line read from the options again; red.
+    /// </summary>
     [Fact]
-    public async Task LegacyTrust_IsAWarning()
+    public async Task LegacyTrust_IsAWarning_AsTheProcessRunsWithIt_WhateverTheFileSaysSince()
     {
-        var posture = await Contributor(settings => settings.ForwardedForTrust = ForwardedForTrust.Legacy)
+        var editedBack = await Contributor(
+                settings => settings.ForwardedForTrust = ForwardedForTrust.GatewayProof, inForce: ForwardedForTrust.Legacy)
+            .EvaluateAsync(CancellationToken.None);
+        var editedTo = await Contributor(
+                settings => settings.ForwardedForTrust = ForwardedForTrust.Legacy, inForce: ForwardedForTrust.GatewayProof)
             .EvaluateAsync(CancellationToken.None);
 
-        Line(posture, "clientip.legacy-trust")!.Level.Should().Be(LogLevel.Warning);
+        Line(editedBack, "clientip.legacy-trust")!.Level.Should().Be(LogLevel.Warning, "the process still believes what Legacy believes");
+        Line(editedTo, "clientip.legacy-trust").Should().BeNull("the process does not run with Legacy until it restarts");
     }
 
     [Theory]
@@ -160,6 +173,10 @@ public sealed class ClientIpPostureTests
         limited.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.20");
         limited.ResolveCountedClientAddress();
         counter.LastTenMinutes().Should().Be((1, 1));
+
+        // A request is counted once, however many of its limits read the address (review of #234).
+        limited.ResolveCountedClientAddress();
+        counter.LastTenMinutes().Should().Be((1, 1));
     }
 
     [Fact]
@@ -177,6 +194,12 @@ public sealed class ClientIpPostureTests
             ["Auth_API/Program.cs"] = 2,
             // R1, the authorization requests' ceiling (OI-326 PR E).
             ["Auth_API/Common/RateLimiting/AuthorizationRequestLimits.cs"] = 1,
+            // The anonymous sign-in allowance and the passkey lookup's, the app-read and apikey-validate
+            // partitions, and the token endpoint's failure allowance (review of #234).
+            ["Auth_API/Common/Middleware/SignInAllowanceMiddleware.cs"] = 1,
+            ["Auth_API/Common/Middleware/PasskeyLookupAllowanceMiddleware.cs"] = 1,
+            ["Auth_API/Common/Middleware/ApplicationReadClassificationMiddleware.cs"] = 1,
+            ["Auth_API/Common/Middleware/TokenClientClassificationMiddleware.cs"] = 1,
         });
     }
 
@@ -190,5 +213,8 @@ public sealed class ClientIpPostureTests
             @"builder\.Services\.AddSingleton<ISecurityPostureContributor, ClientIpPostureContributor>\(\);\s*" +
             @"builder\.Services\.AddHostedService<SecurityPostureCheck>\(\);",
             "one counter for the process, read by the posture that the posture check runs");
+        program.Should().MatchRegex(
+            @"builder\.Services\.AddSingleton\(new ForwardedForTrustInForce\(forwardedForTrust\)\);",
+            "the posture reports the trust the resolver was built with");
     }
 }
