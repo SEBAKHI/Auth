@@ -6,8 +6,8 @@ namespace API_Gateway.Forwarding;
 
 /// <summary>
 /// The request transforms of every proxied route, in the order they run: the gateway token, the forwarded
-/// headers set to what this process observed, the proof of the client address over the value set (OI-332), and
-/// the correlation id.
+/// headers set to what this process observed, every other header that names a client removed, the proof of the
+/// client address over the value set (OI-332), and the correlation id.
 /// </summary>
 /// <remarks>
 /// One method, called by Program.cs, so the tests run these same transforms through YARP's own builder: the
@@ -16,6 +16,20 @@ namespace API_Gateway.Forwarding;
 /// </remarks>
 public static class GatewayRequestTransforms
 {
+    /// <summary>
+    /// The other headers a client or a proxy can name a client in (OI-332 PR 2, IP5), removed from every forwarded
+    /// request whatever the caller sent. Under EdgeTrust the gateway has already read its own header from the
+    /// incoming request, and the Auth API reads a client only from the proven X-Forwarded-For.
+    /// </summary>
+    public static readonly IReadOnlyList<string> RemovedClientHeaders =
+    [
+        ClientHeaderNames.RealIp,
+        ClientHeaderNames.CfConnectingIp,
+        ClientHeaderNames.TrueClientIp,
+        ClientHeaderNames.Forwarded,
+        ClientHeaderNames.ForwardedPrefix,
+    ];
+
     /// <summary>Adds the transforms to a route's builder.</summary>
     /// <param name="builderContext">The route's transform builder.</param>
     /// <param name="gatewayToken">The token the Auth API expects; none is sent without one.</param>
@@ -58,6 +72,19 @@ public static class GatewayRequestTransforms
         builderContext.AddXForwardedFor(action: ForwardedTransformActions.Set);
         builderContext.AddXForwardedHost(action: ForwardedTransformActions.Set);
         builderContext.AddXForwardedProto(action: ForwardedTransformActions.Set);
+
+        // And no other header that names a client leaves this process: the explicit calls above turn off
+        // the library defaults that would have removed Forwarded and reset X-Forwarded-Prefix, and nothing
+        // else would remove the rest (OI-332 PR 2, IP5).
+        builderContext.AddRequestTransform(context =>
+        {
+            foreach (var header in RemovedClientHeaders)
+            {
+                context.ProxyRequest.Headers.Remove(header);
+            }
+
+            return ValueTask.CompletedTask;
+        });
 
         // The proof of that address (OI-332): after the Set above, so it signs the value
         // as sent, and on every request. Any copy a client sent is removed first, always,

@@ -1764,6 +1764,8 @@ export const en = {
         "Fingerprints refresh tokens, sign-in sessions, links, codes and webhook keys. Rotate it in the HMAC keyring panel below.",
       gatewayToken:
         "Shared with the API Gateway. Both processes must carry the same value.",
+      gatewayForwardingKey:
+        "Shared with the API Gateway, which signs each request's client address with it. Generated, never imported or shown: rotate it here, then restart the API and the gateway right after it.",
       accountDeletionIdentifierHmacKey:
         "Permanent. Changing it orphans every deleted-account record, so it is never replaced from here.",
       passwordPepper:
@@ -1780,6 +1782,7 @@ export const en = {
     machine: "Machine",
     schemaVersion: "Schema version",
     replace: "Replace",
+    rotate: "Rotate",
     generateRsa: "Generate RSA key",
     generateHmac: "Generate HMAC key",
     generateGatewayToken: "Generate gateway token",
@@ -1830,6 +1833,28 @@ export const en = {
     deleteCustomBody: "This removes the custom secret '{{key}}'.",
     rotateWarning:
       "Regenerating signing keys invalidates all existing tokens. Proceed with care.",
+    forwardingKey: {
+      warning:
+        "Nobody is signed out, and the new key is never shown. The API and the API Gateway read this key only when they start, so after the rotation restart the API, then the gateway right after it; where the gateway runs on its own server, give it the new secrets file first.",
+      impact:
+        "Nobody is signed out: no sign-in, session, link or code depends on this key.",
+      impactGateway:
+        "Both programs read this key only when they start: restart the API, then the API Gateway right after it. Until the gateway restarts too, its proofs do not verify: every client behind it shares one allowance at the API, many requests are refused under load, and sign-ins are recorded on the gateway's address.",
+      restartNow:
+        "The new key is in the secrets file. Restart the API, then the API Gateway right after it: until the gateway carries the new key, every client behind it shares one allowance at the API.",
+      plainText:
+        "Not available here: in PlainText storage the API and the API Gateway read this key from their own settings, not from a secrets file. To change it, put one new value in Gateway:ForwardingKey on both, then restart the API and the gateway right after it.",
+      pendingApi: {
+        title: "Restart the API",
+        body:
+          "The secrets file holds a new forwarding key, and this API still runs with the one it read when it started: it reads the key only then, so until it restarts the old key still works. Restart the API, then the API Gateway right after it. After that, this page follows the gateway from the requests that come through it, and shows nothing while none has come in ten minutes. If this notice stays after a restart, the API reads the key from another setting, such as an environment variable, which wins over the secrets file.",
+      },
+      pendingGateway: {
+        title: "Restart the API Gateway",
+        body:
+          "In the last ten minutes, requests from the API Gateway carried proofs that do not verify: the gateway still runs with another forwarding key, and it reads the key only when it starts. Until it restarts, every client behind it shares one allowance at the API, many requests are refused under load, and sign-ins are recorded on the gateway's address. Where it runs on its own server, give it this secrets file first. This notice goes away ten minutes after the last proof that did not verify.",
+      },
+    },
     operation: {
       generateRsaKey: "Regenerate RSA signing key",
       generateHmacKey: "Regenerate refresh-token HMAC key",
@@ -1837,6 +1862,7 @@ export const en = {
       importRsaKey: "Import RSA signing key",
       importHmacKey: "Import HMAC key",
       importGatewayToken: "Import gateway token",
+      generateForwardingKey: "Rotate the gateway forwarding key",
     },
     confirmTitle: "This changes a key the whole platform runs on",
     confirmBody:

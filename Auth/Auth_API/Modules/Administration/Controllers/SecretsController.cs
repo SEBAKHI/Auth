@@ -9,6 +9,7 @@ using Auth.Application.Interfaces;
 using Auth.Application.Features.Secrets.DeleteCustomSecret;
 using Auth.Application.Features.Secrets.DiscardStagedHmacKey;
 using Auth.Application.Features.Secrets.DiscardStagedSigningKey;
+using Auth.Application.Features.Secrets.GenerateForwardingKey;
 using Auth.Application.Features.Secrets.GenerateGatewayToken;
 using Auth.Application.Features.Secrets.GenerateHmacKey;
 using Auth.Application.Features.Secrets.GenerateRsaKey;
@@ -567,6 +568,37 @@ public class SecretsController : ApiController
                     "Gateway token regenerated successfully. Update API Gateway configuration with the new token."),
                 Token = token
             }),
+            errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Regenerates the key the API Gateway signs each request's client address with (OI-332), in the secrets
+    /// file. The value is never returned. Nobody is signed out: restart the API, then the gateway right after
+    /// it (where the gateway runs on its own server, give it the new secrets file first). Until the gateway
+    /// carries the new key, its proofs do not verify, and every request is counted on the gateway's address.
+    /// Requires a verified confirmation raised for this exact operation.
+    /// </summary>
+    /// <param name="request">The verified confirmation authorizing the rotation.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="204">The new key is in the secrets file; restart the API, then the gateway</response>
+    /// <response code="401">Unauthorized - not authenticated</response>
+    /// <response code="403">Forbidden - insufficient permissions, admin API disabled, or unconfirmed operation</response>
+    /// <response code="409">Storage mode in force is PlainText, where the hosts read the key from their own settings</response>
+    [HttpPost("generate/forwarding-key")]
+    [RequirePermission(PermissionCodes.Secrets.Manage)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> GenerateForwardingKey(
+        [FromBody] ConfirmedSecretOperationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new GenerateForwardingKeyCommand(request.ChallengeId, GetUserId()), cancellationToken);
+
+        return result.Match<IActionResult>(
+            _ => NoContent(),
             errors => Problem(errors));
     }
 

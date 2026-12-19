@@ -38,7 +38,7 @@ public class GatewayTokenValidationMiddleware
 
         // Check if path is exempt
         var path = context.Request.Path.Value ?? string.Empty;
-        if (IsExemptPath(path, gatewaySettings.ExemptPaths))
+        if (gatewaySettings.ExemptPaths.Any(entry => GatewaySettings.ExemptPathMatches(entry, path)))
         {
             await _next(context);
             return;
@@ -87,35 +87,5 @@ public class GatewayTokenValidationMiddleware
         return CryptographicOperations.FixedTimeEquals(
             SHA256.HashData(Encoding.UTF8.GetBytes(presented[0]!)),
             SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
-    }
-
-    private static bool IsExemptPath(string path, string[] exemptPaths)
-    {
-        foreach (var exempt in exemptPaths)
-        {
-            // An empty entry would prefix-match every path and exempt the
-            // whole API; the database layer also pads shrunk arrays with
-            // empty tombstones that must be ignored here.
-            if (string.IsNullOrWhiteSpace(exempt))
-            {
-                continue;
-            }
-
-            if (exempt.EndsWith('/'))
-            {
-                // Prefix match for paths ending with /
-                if (path.StartsWith(exempt, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            else
-            {
-                // Exact match or prefix match
-                if (path.Equals(exempt, StringComparison.OrdinalIgnoreCase) ||
-                    path.StartsWith(exempt + "/", StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-        }
-
-        return false;
     }
 }

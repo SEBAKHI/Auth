@@ -129,6 +129,7 @@ public sealed class KeyringCommandHandlerTests : IDisposable
             plain.Challenges.Service,
             plain.Approvals,
             TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }),
+            new ResolvedSecretStorageMode("Certificate", IsPlainText: false),
             plain.Publisher.Object,
             new Mock<ILogger<RequestSecretOperationChallengeCommandHandler>>().Object);
 
@@ -718,6 +719,7 @@ public sealed class KeyringCommandHandlerTests : IDisposable
         _keyring.Challenges.Service,
         _keyring.Approvals,
         TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }),
+        new ResolvedSecretStorageMode("Certificate", IsPlainText: false),
         _keyring.Publisher.Object,
         new Mock<ILogger<RequestSecretOperationChallengeCommandHandler>>().Object);
 
@@ -814,6 +816,7 @@ public sealed class KeyringCommandHandlerTests : IDisposable
         public Task SetSecretAsync(string key, string value, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> RemoveSecretAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<string> GenerateGatewayTokenAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task GenerateForwardingKeyAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<KeyGenerationResult> GenerateMissingKeysAsync(CancellationToken cancellationToken, Action<KeyGenerationResult>? beforeSave = null) => throw new NotSupportedException();
         public Task ImportGatewayTokenAsync(string token, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<SecretStatusResult> GetStatusAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -852,6 +855,7 @@ public sealed class KeyringCommandHandlerTests : IDisposable
         public Task SetSecretAsync(string key, string value, CancellationToken cancellationToken) => inner.SetSecretAsync(key, value, cancellationToken);
         public Task<bool> RemoveSecretAsync(string key, CancellationToken cancellationToken) => inner.RemoveSecretAsync(key, cancellationToken);
         public Task<string> GenerateGatewayTokenAsync(CancellationToken cancellationToken) => inner.GenerateGatewayTokenAsync(cancellationToken);
+        public Task GenerateForwardingKeyAsync(CancellationToken cancellationToken) => inner.GenerateForwardingKeyAsync(cancellationToken);
         public Task<KeyGenerationResult> GenerateMissingKeysAsync(CancellationToken cancellationToken, Action<KeyGenerationResult>? beforeSave = null) => inner.GenerateMissingKeysAsync(cancellationToken, beforeSave);
         public Task ImportGatewayTokenAsync(string token, CancellationToken cancellationToken) => inner.ImportGatewayTokenAsync(token, cancellationToken);
         public Task<SecretStatusResult> GetStatusAsync(CancellationToken cancellationToken) => inner.GetStatusAsync(cancellationToken);

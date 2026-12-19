@@ -1,10 +1,11 @@
+using Auth.Shared.Diagnostics;
 using Serilog;
 
 namespace Auth_API.Common;
 
 /// <summary>
-/// Runs a startup step that is allowed to abort the process, and makes sure the
-/// reason reaches the log file before it does.
+/// Runs a startup step of the Auth API that is allowed to abort the process, and makes sure the reason
+/// reaches the log file before it does (<see cref="StartupSteps"/>).
 ///
 /// <para>
 /// The host's own try/catch only wraps <c>app.Run()</c>, so anything thrown
@@ -19,22 +20,16 @@ namespace Auth_API.Common;
 /// A guard whose entire purpose is to explain what is missing is worthless if
 /// its explanation is unreachable. This wrapper logs at Fatal and flushes
 /// before rethrowing, so the message lands in the same file the operator is
-/// already reading.
+/// already reading. The API Gateway has its own wrapper over the same mechanism.
 /// </para>
 /// </summary>
 public static class StartupStep
 {
-    public static void Run(string description, Action step)
+    public static void Run(string description, Action step) => StartupSteps.Run(description, step, WriteFatal);
+
+    private static void WriteFatal(Exception exception, string step)
     {
-        try
-        {
-            step();
-        }
-        catch (Exception ex)
-        {
-            Log.Fatal(ex, "Startup aborted during: {Step}", description);
-            Log.CloseAndFlush();
-            throw;
-        }
+        Log.Fatal(exception, "Startup aborted during: {Step}", step);
+        Log.CloseAndFlush();
     }
 }

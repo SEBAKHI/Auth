@@ -109,6 +109,14 @@ public interface IDpapiSecretService
     Task<string> GenerateGatewayTokenAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Replaces the API Gateway's forwarding key (OI-332) with a new random one, in the secrets file. The
+    /// value is never returned: the API and the gateway each read it at startup, so restart the API, then the
+    /// gateway right after it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task GenerateForwardingKeyAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Generates all missing cryptographic keys (RSA, HMAC, Gateway token).
     /// Only generates keys that are not already configured.
     /// </summary>
@@ -224,6 +232,35 @@ public class SecretStatusResult
     /// Status of each individual secret.
     /// </summary>
     public Dictionary<string, SecretStatus> Secrets { get; set; } = new();
+
+    /// <summary>
+    /// Whether this process runs with its secrets in plain settings files: the storage mode in force, which
+    /// Development without a certificate falls back to whatever the file configures. The operations refused
+    /// there, such as the forwarding key's rotation, are offered disabled, with the reason (review of #234).
+    /// </summary>
+    public bool PlainTextInForce { get; set; }
+
+    /// <summary>
+    /// Which restart a rotated forwarding key still waits for, from this process's state (OI-332 PR 2, R2-17): the
+    /// Secret keys page keeps a notice up while it is not <see cref="ForwardingKeyRestart.None"/>.
+    /// </summary>
+    public ForwardingKeyRestart ForwardingKeyRestart { get; set; }
+}
+
+/// <summary>
+/// The restart a rotated forwarding key still waits for. Both programs read the key only when they start, the API
+/// first and the API Gateway right after it.
+/// </summary>
+public enum ForwardingKeyRestart
+{
+    /// <summary>Nothing waits, as far as this process sees: with no gateway request in ten minutes, it cannot see the gateway.</summary>
+    None,
+
+    /// <summary>The key in the secrets file is not the key this API runs with: restart the API.</summary>
+    Api,
+
+    /// <summary>In the last ten minutes, a gateway proof did not verify: restart the API Gateway.</summary>
+    Gateway
 }
 
 /// <summary>

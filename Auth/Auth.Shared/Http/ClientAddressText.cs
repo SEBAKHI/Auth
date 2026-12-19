@@ -87,14 +87,24 @@ public static class ClientAddressText
     /// <summary>The canonical text of the one address <paramref name="text"/> states, or false when it states none.</summary>
     public static bool TryCanonicalize(string? text, [NotNullWhen(true)] out string? canonical)
     {
-        canonical = null;
+        canonical = TryReadCanonical(text, out var address) ? address.ToString() : null;
+        return canonical is not null;
+    }
+
+    /// <summary>
+    /// The one address <paramref name="text"/> states, by the rules of <see cref="TryCanonicalize"/>: what its
+    /// canonical text is written from, for a reader that needs the address itself (the API Gateway's EdgeTrust).
+    /// </summary>
+    public static bool TryReadCanonical(string? text, [NotNullWhen(true)] out IPAddress? address)
+    {
+        address = null;
         var value = text?.Trim();
         if (value is null || value.Length > MaxInputLength || value.Contains(','))
         {
             return false;
         }
 
-        if (!TryParse(value, out var address))
+        if (!TryParse(value, out address))
         {
             return false;
         }
@@ -104,7 +114,6 @@ public static class ClientAddressText
             address = address.MapToIPv4();
         }
 
-        canonical = address.ToString();
         return true;
     }
 

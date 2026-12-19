@@ -171,8 +171,9 @@ This is the exact order in the API host, after the application is built. Each st
 request or rejects it.
 
 1. **`UseHsts`** — sends the HTTP Strict Transport Security (HSTS) header. **Skipped in Development.**
-2. **`UseForwardedHeaders`** — reads `X-Forwarded-For` and `X-Forwarded-Proto`. No trusted-proxy list is
-   configured, so these headers are accepted from any caller that can reach the API directly.
+2. **`UseForwardedHeaders`** — reads `X-Forwarded-Proto` only, the scheme the gateway saw. The client
+   address is read only by `IClientAddressResolver`, which takes `X-Forwarded-For` with the gateway's
+   proof alone (OI-332).
 3. **`SecurityHeadersMiddleware`** — writes the response security headers listed in section 3.
 4. **`UseSerilogRequestLogging`** — one structured log line per request.
 5. **`UseAuthLocalization`** — picks the response language.
@@ -298,10 +299,13 @@ reachable only by addressing that process directly. They are not reachable throu
 | Header | Behaviour |
 |---|---|
 | `X-Gateway-Token` | Added on every proxied request, but only when `Gateway:Token` is non-empty |
-| `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` | Standard forwarded-header transforms |
+| `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` | Set to what this gateway determined, replacing whatever the caller sent |
+| `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Forwarded`, `X-Forwarded-Prefix` | Removed, whatever the caller sent: the API reads a client only from the proven `X-Forwarded-For` |
+| `X-Gateway-Forwarded-For-Proof` | The proof of the `X-Forwarded-For` value, signed with the forwarding key: removed whatever the caller sent, then added only when the key is set |
 | `X-Correlation-ID` | Removed, then re-added: the caller's value if present, otherwise a new GUID |
 
-*In code:* `Auth/API_Gateway/Program.cs` lines 112-140.
+*In code:* `Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs` (the transforms, in the order they run) and
+`Auth/API_Gateway/Forwarding/ClientHeaderNames.cs` (the header names).
 
 ### The token handshake
 
@@ -848,7 +852,7 @@ one list is the single most common misunderstanding of this system.
 
 The API defines named policies and **no global limiter, by design** — a general policy was
 removed because no endpoint used it. The three below are the ones the sign-in and token endpoints spend;
-all three partition on the client IP address resolved from `X-Forwarded-For`, falling back to the socket address,
+all three partition on the client IP address `IClientAddressResolver` resolves (the gateway's proven `X-Forwarded-For`, otherwise the socket address),
 except the `token` requests whose client assertion verifies, which partition on their application (OI-178):
 only such a request counts there, each assertion once, and a copy or an assertion that does not verify counts
 on its address.

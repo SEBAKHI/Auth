@@ -1,6 +1,7 @@
 using Auth.Application.Configuration;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
+using Auth.Infrastructure.Security;
 using Auth.Shared.Http;
 
 namespace Auth_API.Common;
@@ -35,9 +36,11 @@ public interface IClientAddressResolver
 /// canonical. Its <c>X-Forwarded-For</c> is ignored, so no caller chooses the address it is counted on: not
 /// a client where no gateway stands in front, not a server that holds the gateway token.</item>
 /// </list>
-/// The API's <c>UseForwardedHeaders</c> takes <c>X-Forwarded-Proto</c> alone, so the connection's address
-/// is the socket's peer. Each warning is written at most once per <see cref="WarningInterval"/>: its first
-/// occurrence at once, and the occurrences after it summed into the line written with the first occurrence
+/// Each request that carries a proof is counted once in <see cref="GatewayProofCounter"/>, verified or not, for
+/// <c>clientip.socket-share</c> and the Secret keys page's restart notice; a request without one never is (OI-332
+/// PR 2, decided 2026-12-19). The API's <c>UseForwardedHeaders</c> takes <c>X-Forwarded-Proto</c> alone, so the
+/// connection's address is the socket's peer. Each warning is written at most once per
+/// <see cref="WarningInterval"/>: its first occurrence at once, and the occurrences after it summed into the line written with the first occurrence
 /// once the interval has passed. A burst followed by silence therefore writes its first request alone: a line
 /// says the condition happens, and how often since the last line, never a tally of the last five minutes.
 /// Neither warning ever writes a header value, the key or a proof.
@@ -49,6 +52,7 @@ public sealed class ClientAddressResolver : IClientAddressResolver
 
     private readonly ForwardedForProof? _proof;
     private readonly ForwardedForTrust _trust;
+    private readonly GatewayProofCounter _proofCounts;
     private readonly IntervalCounter _unreadableAddresses;
     private readonly IntervalCounter _failedProofs;
 
@@ -56,14 +60,17 @@ public sealed class ClientAddressResolver : IClientAddressResolver
     /// <param name="trust">Read once at startup (<c>Gateway:ForwardedForTrust</c>).</param>
     /// <param name="logger">Receives the two warnings.</param>
     /// <param name="timeProvider">Spaces the warnings.</param>
+    /// <param name="proofCounts">Counts each request that carries a proof, and whether it verified.</param>
     public ClientAddressResolver(
         ForwardedForProof? proof,
         ForwardedForTrust trust,
         ILogger<ClientAddressResolver> logger,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        GatewayProofCounter proofCounts)
     {
         _proof = proof;
         _trust = trust;
+        _proofCounts = proofCounts;
         // A valid proof means the value arrived as the gateway signed it, so the gateway itself sent a value
         // that is not one address: something changed in what its forwarding transform writes.
         _unreadableAddresses = new IntervalCounter(timeProvider, count => logger.LogWarning(
@@ -102,11 +109,15 @@ public sealed class ClientAddressResolver : IClientAddressResolver
         if (proofs.Count > 0)
         {
             var forwardedFor = headers[ForwardedForProof.CoveredHeaderName];
-            if (_proof is not null
+            var stated = forwardedFor.Count == 1 ? forwardedFor[0] : null;
+            var verified = _proof is not null
                 && proofs.Count == 1
-                && forwardedFor.Count == 1
-                && forwardedFor[0] is { } stated
-                && _proof.Verifies(stated, proofs[0]))
+                && stated is not null
+                && _proof.Verifies(stated, proofs[0]);
+
+            // Once per request, since Resolve computes once: the share of proofs that do not verify.
+            _proofCounts.CountProof(verified);
+            if (verified)
             {
                 if (ClientAddressText.TryCanonicalize(stated, out var address))
                 {

@@ -1748,6 +1748,8 @@ export const tr: TranslationResources = {
         "Yenileme jetonlarının, oturumların, bağlantıların, kodların ve webhook anahtarlarının parmak izini alır. Aşağıdaki HMAC anahtarlığı panelinden döndürün.",
       gatewayToken:
         "API Ağ Geçidi ile paylaşılır. Her iki süreç de aynı değeri taşımalıdır.",
+      gatewayForwardingKey:
+        "API Ağ Geçidi ile paylaşılır; ağ geçidi her isteğin istemci adresini bununla imzalar. Oluşturulur, hiçbir zaman içe aktarılmaz veya gösterilmez: burada döndürün, ardından API'yi ve hemen sonra ağ geçidini yeniden başlatın.",
       accountDeletionIdentifierHmacKey:
         "Kalıcıdır. Değiştirilmesi silinmiş hesap kayıtlarını sahipsiz bırakır, bu yüzden buradan değiştirilmez.",
       passwordPepper:
@@ -1764,6 +1766,7 @@ export const tr: TranslationResources = {
     machine: "Makine",
     schemaVersion: "Şema sürümü",
     replace: "Değiştir",
+    rotate: "Döndür",
     generateRsa: "RSA anahtarı oluştur",
     generateHmac: "HMAC anahtarı oluştur",
     generateGatewayToken: "Ağ geçidi jetonu oluştur",
@@ -1815,6 +1818,28 @@ export const tr: TranslationResources = {
     deleteCustomBody: "Bu işlem '{{key}}' özel gizli anahtarını kaldırır.",
     rotateWarning:
       "İmzalama anahtarlarını yeniden oluşturmak mevcut tüm jetonları geçersiz kılar. Dikkatli ilerleyin.",
+    forwardingKey: {
+      warning:
+        "Kimsenin oturumu kapatılmaz ve yeni anahtar hiçbir zaman gösterilmez. API ve API Ağ Geçidi bu anahtarı yalnızca başlarken okur; bu yüzden döndürmeden sonra API'yi, ardından hemen ağ geçidini yeniden başlatın; ağ geçidi kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin.",
+      impact:
+        "Kimsenin oturumu kapatılmaz: hiçbir oturum açma, oturum, bağlantı veya kod bu anahtara bağlı değildir.",
+      impactGateway:
+        "İki program da bu anahtarı yalnızca başlarken okur: API'yi, ardından hemen API Ağ Geçidini yeniden başlatın. Ağ geçidi de yeniden başlayana kadar kanıtları doğrulanmaz: arkasındaki tüm istemciler API'de tek bir kotayı paylaşır, yük altında birçok istek reddedilir ve oturum açmalar ağ geçidinin adresiyle kaydedilir.",
+      restartNow:
+        "Yeni anahtar gizli anahtar dosyasında. API'yi, ardından hemen API Ağ Geçidini yeniden başlatın: ağ geçidi yeni anahtarı taşıyana kadar arkasındaki tüm istemciler API'de tek bir kotayı paylaşır.",
+      plainText:
+        "Burada kullanılamaz: PlainText depolamada API ve API Ağ Geçidi bu anahtarı bir gizli anahtar dosyasından değil, kendi ayarlarından okur. Değiştirmek için ikisinde de Gateway:ForwardingKey ayarına aynı yeni değeri yazın, ardından API'yi ve hemen sonra ağ geçidini yeniden başlatın.",
+      pendingApi: {
+        title: "API'yi yeniden başlatın",
+        body:
+          "Gizli anahtar dosyasında yeni bir iletme anahtarı var ve bu API hâlâ başlarken okuduğu anahtarla çalışıyor: anahtarı yalnızca o anda okur, bu yüzden yeniden başlayana kadar eski anahtar geçerli kalır. API'yi, ardından hemen API Ağ Geçidini yeniden başlatın. Bundan sonra bu sayfa ağ geçidini içinden geçen isteklerden izler; on dakika içinde hiç istek geçmediyse hiçbir şey göstermez. Bu uyarı yeniden başlatmadan sonra da kalırsa, API anahtarı gizli anahtar dosyasının önüne geçen başka bir ayardan, örneğin bir ortam değişkeninden okuyordur.",
+      },
+      pendingGateway: {
+        title: "API Ağ Geçidini yeniden başlatın",
+        body:
+          "Son on dakikada API Ağ Geçidinden gelen istekler doğrulanmayan kanıtlar taşıdı: ağ geçidi hâlâ başka bir iletme anahtarıyla çalışıyor ve anahtarı yalnızca başlarken okur. Yeniden başlayana kadar arkasındaki tüm istemciler API'de tek bir kotayı paylaşır, yük altında birçok istek reddedilir ve oturum açmalar ağ geçidinin adresiyle kaydedilir. Kendi sunucusunda çalışıyorsa önce bu gizli anahtar dosyasını ona verin. Bu uyarı, doğrulanmayan son kanıttan on dakika sonra kaybolur.",
+      },
+    },
     operation: {
       generateRsaKey: "RSA imzalama anahtarını yeniden oluştur",
       generateHmacKey: "Yenileme jetonu HMAC anahtarını yeniden oluştur",
@@ -1822,6 +1847,7 @@ export const tr: TranslationResources = {
       importRsaKey: "RSA imzalama anahtarını içe aktar",
       importHmacKey: "HMAC anahtarını içe aktar",
       importGatewayToken: "Ağ geçidi jetonunu içe aktar",
+      generateForwardingKey: "Ağ geçidi iletme anahtarını döndür",
     },
     confirmTitle:
       "Bu işlem, tüm platformun üzerinde çalıştığı bir anahtarı değiştirir",

@@ -21,6 +21,7 @@ public class RequestSecretOperationChallengeCommandHandler
     private readonly SecretOperationChallengeService _challengeService;
     private readonly KeyringApprovals _keyrings;
     private readonly SecretManagementSettings _settings;
+    private readonly ResolvedSecretStorageMode _storageMode;
     private readonly IPublisher _publisher;
     private readonly ILogger<RequestSecretOperationChallengeCommandHandler> _logger;
 
@@ -28,12 +29,14 @@ public class RequestSecretOperationChallengeCommandHandler
         SecretOperationChallengeService challengeService,
         KeyringApprovals keyrings,
         IOptions<SecretManagementSettings> settings,
+        ResolvedSecretStorageMode storageMode,
         IPublisher publisher,
         ILogger<RequestSecretOperationChallengeCommandHandler> logger)
     {
         _challengeService = challengeService;
         _keyrings = keyrings;
         _settings = settings.Value;
+        _storageMode = storageMode;
         _publisher = publisher;
         _logger = logger;
     }
@@ -52,6 +55,14 @@ public class RequestSecretOperationChallengeCommandHandler
         if (isImport && _settings.IsPlainTextMode)
         {
             return SecretErrors.ImportNotSupportedInPlainText;
+        }
+
+        // In PlainText the hosts read the forwarding key from their own settings, never from the secrets file the
+        // rotation writes (OI-332 PR 2, review of #234). Refused on the mode in force, as the rotation handler
+        // refuses: Development without a certificate runs in PlainText whatever the file configures.
+        if (request.Operation == SecretOperation.GenerateForwardingKey && _storageMode.IsPlainText)
+        {
+            return SecretErrors.SetNotSupportedInPlainText;
         }
 
         if (isImport)

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const post = vi.fn()
 const toastSuccess = vi.fn()
 const toastError = vi.fn()
+const toastWarning = vi.fn()
 
 vi.mock("@authsystem/api/client", () => ({
   api: { POST: (...args: unknown[]) => post(...args) },
@@ -52,6 +53,8 @@ vi.mock("sonner", () => ({
   toast: {
     success: (...args: unknown[]) => toastSuccess(...args),
     error: (...args: unknown[]) => toastError(...args),
+    warning: (...args: unknown[]) => toastWarning(...args),
+    info: vi.fn(),
   },
 }))
 
@@ -253,6 +256,98 @@ describe("SecretOperationFlow", () => {
     expect(callbacks.onExecuted).not.toHaveBeenCalled()
     expect(toastError).toHaveBeenCalled()
   })
+})
+
+/**
+ * OI-332 PR 2: the rotation of the API Gateway's forwarding key. It posts no
+ * value and gets none back, and says what it costs in its own words: the shared
+ * texts would say every token dies, that nobody is signed in, and that every
+ * request through the gateway is refused, and none of that is true here. An
+ * operation the console does not know is refused, never posted to another
+ * operation's endpoint. Deliberate break: `default:` posting to the gateway
+ * token's import, as it did; red.
+ */
+describe("SecretOperationFlow for the forwarding key", () => {
+  beforeEach(() => {
+    post.mockReset().mockImplementation((path: string) => {
+      if (path === "/api/v1/admin/Secrets/challenges") {
+        return Promise.resolve({ data: challenge })
+      }
+      if (path.includes("/verify")) {
+        return Promise.resolve({
+          data: { ...impact, affectedUsers: "0", details: [] },
+        })
+      }
+      return Promise.resolve({ data: undefined })
+    })
+    toastSuccess.mockReset()
+    toastError.mockReset()
+    toastWarning.mockReset()
+  })
+
+  it("posts the rotation with no value, and says what it costs in its own words", async () => {
+    const callbacks = renderFlow({ operation: "GenerateForwardingKey" })
+
+    // R2-17: before anything runs, why the restarts are needed and in what order.
+    expect(
+      screen.getByText(
+        /^Nobody is signed out, and the new key is never shown\. The API and the API Gateway read this key only when they start, so after the rotation restart the API, then the gateway right after it;/
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Regenerating signing keys/)).toBeNull()
+
+    await completeApproval()
+
+    await waitFor(() =>
+      expect(callbacks.onExecuted).toHaveBeenCalledWith({ multiline: false })
+    )
+    expect(post).toHaveBeenCalledWith("/api/v1/admin/Secrets/challenges", {
+      body: { operation: "GenerateForwardingKey", value: undefined },
+    })
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/admin/Secrets/generate/forwarding-key",
+      { body: { challengeId: "challenge-1" } }
+    )
+    expect(
+      screen.getByText(
+        "Nobody is signed out: no sign-in, session, link or code depends on this key."
+      )
+    ).toBeInTheDocument()
+    // And on the last screen, what happens until both have restarted.
+    const untilThen = screen.getByText(
+      /^Both programs read this key only when they start: restart the API, then the API Gateway right after it\./
+    )
+    expect(untilThen).toHaveTextContent(
+      "every client behind it shares one allowance at the API"
+    )
+    expect(untilThen).toHaveTextContent("many requests are refused under load")
+    expect(untilThen).toHaveTextContent(
+      "sign-ins are recorded on the gateway's address"
+    )
+    expect(screen.queryByText(/Nobody is signed in right now/)).toBeNull()
+    expect(screen.queryByText(/reconfigured with the same token/)).toBeNull()
+    // Once it ran, what still waits: the two restarts (review of #234).
+    expect(toastWarning).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^The new key is in the secrets file\. Restart the API/
+      )
+    )
+  }, 10_000)
+
+  it("refuses an operation it does not know, and posts it nowhere", async () => {
+    const callbacks = renderFlow({
+      operation: "GenerateSomethingNew" as SecretOperationName,
+    })
+
+    await completeApproval()
+
+    await waitFor(() => expect(toastError).toHaveBeenCalled())
+    expect(callbacks.onExecuted).not.toHaveBeenCalled()
+    expect(post.mock.calls.map(([path]) => path)).toEqual([
+      "/api/v1/admin/Secrets/challenges",
+      "/api/v1/admin/Secrets/challenges/{challengeId}/verify",
+    ])
+  }, 10_000)
 })
 
 type KeyringCase = {

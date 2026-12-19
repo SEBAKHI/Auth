@@ -89,9 +89,11 @@ public sealed class ForwardingKeyTests : IDisposable
     [Fact]
     public void TheGateway_WithoutTheKey_RefusesToStartOutsideDevelopment_NamingIt()
     {
-        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
+        var program = ProgramText.WithoutComments("API_Gateway");
 
+        // Since OI-332 PR 2 the check runs in its own startup step, so the refusal is also one Fatal line.
         program.Should().MatchRegex(
+            @"StartupStep\.Run\(\s*""required-secrets check"",\s*\(\) =>\s*\{\s*" +
             @"var missingGatewaySecrets = RequiredSecretsRegistry\.FindMissing\(\s*key => builder\.Configuration\[key\], RequiredSecretsRegistry\.Gateway\);\s*" +
             @"if \(missingGatewaySecrets\.Count > 0 && !builder\.Environment\.IsDevelopment\(\)\)\s*\{\s*throw new InvalidOperationException\(\s*" +
             @"\$""Refusing to start: missing required secret\(s\) \[\{string\.Join\("", "", missingGatewaySecrets\.Select\(s => s\.ConfigurationKey\)\)\}\]",
@@ -240,13 +242,14 @@ public sealed class ForwardingKeyTests : IDisposable
     public void TheGateway_ReadsTheKeyThroughTheCheck_BeforeItBuildsItsHost()
     {
         // The API reads it in its "forwarding-key check" step (StartupStepCoverageTests holds that).
-        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
+        var program = ProgramText.WithoutComments("API_Gateway");
 
-        var read = program.IndexOf(
-            "var forwardedForProof = ForwardedForProof.FromKey(builder.Configuration[ForwardedForProof.KeyConfigurationKey]);",
-            StringComparison.Ordinal);
-        read.Should().BePositive();
-        read.Should().BeLessThan(program.IndexOf("var app = builder.Build();", StringComparison.Ordinal));
+        // Inside its own startup step since OI-332 PR 2, so a refusal is one Fatal line.
+        var read = Regex.Match(program,
+            @"StartupStep\.Run\(\s*""forwarding-key check"",\s*" +
+            @"\(\) => forwardedForProof = ForwardedForProof\.FromKey\(builder\.Configuration\[ForwardedForProof\.KeyConfigurationKey\]\)\);");
+        read.Success.Should().BeTrue();
+        read.Index.Should().BeLessThan(program.IndexOf("var app = builder.Build();", StringComparison.Ordinal));
         Regex.Matches(program, @"ForwardedForProof\.FromKey\(").Count.Should().Be(1);
     }
 

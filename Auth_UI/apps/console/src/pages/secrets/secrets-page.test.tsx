@@ -64,8 +64,8 @@ function renderPage() {
 }
 
 /**
- * The status payload the console renders the badge list from. Carries all eight
- * first-class secrets because the row's action is chosen per key: a payload with
+ * The status payload the console renders the badge list from. Carries every
+ * first-class secret because the row's action is chosen per key: a payload with
  * only three of them would leave five governance branches unexercised.
  */
 function statusPayload() {
@@ -75,11 +75,14 @@ function statusPayload() {
       secretFilePath: "C:/secrets/secrets.dpapi",
       machineName: "TESTHOST",
       schemaVersion: 1,
+      plainTextInForce: false,
+      forwardingKeyRestart: "None",
       secrets: {
         JwtPrivateKeyPem: "Configured",
         JwtPublicKeyPem: "Configured",
         RefreshTokenHmacKey: "Configured",
         GatewayToken: "Configured",
+        GatewayForwardingKey: "Configured",
         AccountDeletionIdentifierHmacKey: "Configured",
         PasswordPepper: "Configured",
         SmtpPassword: "NotConfigured",
@@ -258,6 +261,13 @@ describe("SecretsPage — storing the credential secrets", () => {
       ).toBeInTheDocument()
     }
 
+    // Generated and never imported (OI-332): one Rotate button, no Replace menu.
+    expect(
+      within(rowFor("GatewayForwardingKey"))
+        .getAllByRole("button")
+        .map((button) => button.textContent)
+    ).toEqual(["Rotate"])
+
     // Derived, permanent, not a single value, or rotated in the keyring panel
     // (the HMAC key, S11): nothing to offer on the row itself.
     for (const key of [
@@ -364,6 +374,106 @@ describe("SecretsPage — storing the credential secrets", () => {
 
     await screen.findByText("This changes a key the whole platform runs on")
     expect(put).not.toHaveBeenCalled()
+  })
+
+  /**
+   * OI-332 PR 2: the forwarding key is generated and never imported, so its row
+   * opens the confirmation flow from one Rotate button, with the key's own
+   * warning: the signing key's would say every token dies, and none does.
+   * Deliberate break: the row given the gateway token's material; red.
+   */
+  it("rotates the forwarding key through the confirmation flow, with its own warning", async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText("GatewayForwardingKey")
+    await user.click(
+      within(rowFor("GatewayForwardingKey")).getByRole("button", {
+        name: "Rotate",
+      })
+    )
+
+    await screen.findByText("This changes a key the whole platform runs on")
+    expect(
+      screen.getByText(
+        /^Nobody is signed out, and the new key is never shown\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Regenerating signing keys/)).toBeNull()
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  /**
+   * Review of #234 (R2-10): where PlainText is in force the hosts read the key
+   * from their own settings, so the server refuses the rotation. The button stays,
+   * disabled, and the row says why: hidden, it would read as a missing button;
+   * enabled, it would mail a code for an operation that cannot run. The test is
+   * the mode in force the status carries, the one the server refuses on: a
+   * secrets file can exist while this process never reads it. Deliberate break:
+   * the button left enabled in PlainText; red.
+   */
+  it("offers Rotate disabled where PlainText is in force, and says why", async () => {
+    get.mockReset().mockImplementation((path: string) => {
+      if (path === "/api/v1/admin/Secrets/keyring") {
+        return Promise.resolve(keyringPayload())
+      }
+      const status = statusPayload()
+      return Promise.resolve({
+        data: { ...status.data, plainTextInForce: true },
+      })
+    })
+    renderPage()
+
+    await screen.findByText("GatewayForwardingKey")
+    const row = rowFor("GatewayForwardingKey")
+    const rotate = within(row).getByRole("button", { name: "Rotate" })
+    const reason = within(row).getByText(en.secrets.forwardingKey.plainText)
+
+    expect(rotate).toBeDisabled()
+    expect(rotate).toHaveAttribute("aria-describedby", reason.id)
+  })
+
+  /**
+   * R2-17 (the condition on one key, decided 2026-12-19): after a rotation the
+   * page keeps a notice up while a restart is pending, from the server's state:
+   * the API's first, then the gateway's, each with its reason and its effect,
+   * and none once both are done. Deliberate breaks: the notice of either state
+   * not shown; red.
+   */
+  it.each([
+    ["Api", en.secrets.forwardingKey.pendingApi],
+    ["Gateway", en.secrets.forwardingKey.pendingGateway],
+  ])(
+    "keeps a notice up while the %s still has to restart",
+    async (restart, notice) => {
+      get.mockReset().mockImplementation((path: string) => {
+        if (path === "/api/v1/admin/Secrets/keyring") {
+          return Promise.resolve(keyringPayload())
+        }
+        const status = statusPayload()
+        return Promise.resolve({
+          data: { ...status.data, forwardingKeyRestart: restart },
+        })
+      })
+      renderPage()
+
+      const title = await screen.findByText(notice.title)
+      const alert = title.closest("[role=alert]")
+      expect(alert).not.toBeNull()
+      expect(alert).toHaveTextContent(notice.body)
+    }
+  )
+
+  it("shows no restart notice once both restarts are done", async () => {
+    renderPage()
+
+    await screen.findByText("GatewayForwardingKey")
+    expect(
+      screen.queryByText(en.secrets.forwardingKey.pendingApi.title)
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(en.secrets.forwardingKey.pendingGateway.title)
+    ).not.toBeInTheDocument()
   })
 
   /**

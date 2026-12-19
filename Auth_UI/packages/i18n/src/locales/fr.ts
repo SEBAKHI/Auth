@@ -1775,6 +1775,8 @@ export const fr: TranslationResources = {
         "Calcule l'empreinte des jetons de rafraîchissement, des sessions, des liens, des codes et des clés webhook. Faites-la tourner dans le panneau du trousseau HMAC ci-dessous.",
       gatewayToken:
         "Partagé avec la passerelle API. Les deux processus doivent porter la même valeur.",
+      gatewayForwardingKey:
+        "Partagée avec la passerelle API, qui signe avec elle l'adresse du client de chaque requête. Générée, jamais importée ni affichée : renouvelez-la ici, puis redémarrez l'API et la passerelle juste après.",
       accountDeletionIdentifierHmacKey:
         "Permanente. La changer orpheline chaque enregistrement de compte supprimé ; elle n'est donc jamais remplacée ici.",
       passwordPepper:
@@ -1791,6 +1793,7 @@ export const fr: TranslationResources = {
     machine: "Machine",
     schemaVersion: "Version du schéma",
     replace: "Remplacer",
+    rotate: "Renouveler",
     generateRsa: "Générer une clé RSA",
     generateHmac: "Générer une clé HMAC",
     generateGatewayToken: "Générer un jeton de passerelle",
@@ -1842,6 +1845,28 @@ export const fr: TranslationResources = {
     deleteCustomBody: "Ceci retire le secret personnalisé « {{key}} ».",
     rotateWarning:
       "Régénérer les clés de signature invalide tous les jetons existants. Procédez avec prudence.",
+    forwardingKey: {
+      warning:
+        "Personne n'est déconnecté, et la nouvelle clé n'est jamais affichée. L'API et la passerelle API ne lisent cette clé qu'à leur démarrage : après le renouvellement, redémarrez l'API, puis la passerelle juste après ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets.",
+      impact:
+        "Personne n'est déconnecté : aucune connexion, session, lien ou code ne dépend de cette clé.",
+      impactGateway:
+        "Les deux programmes ne lisent cette clé qu'à leur démarrage : redémarrez l'API, puis la passerelle API juste après. Tant que la passerelle n'a pas redémarré elle aussi, ses preuves ne sont pas valides : tous les clients derrière elle partagent une seule allocation auprès de l'API, de nombreuses requêtes sont refusées sous charge, et les connexions sont enregistrées à l'adresse de la passerelle.",
+      restartNow:
+        "La nouvelle clé est dans le fichier de secrets. Redémarrez l'API, puis la passerelle API juste après : tant que la passerelle ne porte pas la nouvelle clé, tous les clients derrière elle partagent une seule allocation auprès de l'API.",
+      plainText:
+        "Indisponible ici : en stockage PlainText, l'API et la passerelle API lisent cette clé dans leurs propres paramètres, et non dans un fichier de secrets. Pour la changer, mettez une même nouvelle valeur dans Gateway:ForwardingKey des deux côtés, puis redémarrez l'API et la passerelle juste après.",
+      pendingApi: {
+        title: "Redémarrez l'API",
+        body:
+          "Le fichier de secrets contient une nouvelle clé de transmission, et cette API fonctionne encore avec celle qu'elle a lue à son démarrage : elle ne la lit qu'à ce moment, donc tant qu'elle n'a pas redémarré, l'ancienne clé reste valide. Redémarrez l'API, puis la passerelle API juste après. Ensuite, cette page suit la passerelle d'après les requêtes qui la traversent, et n'affiche rien tant qu'aucune n'est passée en dix minutes. Si cet avis reste après un redémarrage, l'API lit la clé dans un autre paramètre, une variable d'environnement par exemple, qui l'emporte sur le fichier de secrets.",
+      },
+      pendingGateway: {
+        title: "Redémarrez la passerelle API",
+        body:
+          "Au cours des dix dernières minutes, des requêtes de la passerelle API portaient des preuves non valides : la passerelle fonctionne encore avec une autre clé de transmission, et elle ne lit la clé qu'à son démarrage. Tant qu'elle n'a pas redémarré, tous les clients derrière elle partagent une seule allocation auprès de l'API, de nombreuses requêtes sont refusées sous charge, et les connexions sont enregistrées à l'adresse de la passerelle. Si elle tourne sur son propre serveur, donnez-lui d'abord ce fichier de secrets. Cet avis disparaît dix minutes après la dernière preuve non valide.",
+      },
+    },
     operation: {
       generateRsaKey: "Régénérer la clé de signature RSA",
       generateHmacKey: "Régénérer la clé HMAC des jetons de rafraîchissement",
@@ -1849,6 +1874,8 @@ export const fr: TranslationResources = {
       importRsaKey: "Importer la clé de signature RSA",
       importHmacKey: "Importer la clé HMAC",
       importGatewayToken: "Importer le jeton de passerelle",
+      generateForwardingKey:
+        "Renouveler la clé de transmission de la passerelle",
     },
     confirmTitle: "Ceci modifie une clé dont dépend toute la plateforme",
     confirmBody:

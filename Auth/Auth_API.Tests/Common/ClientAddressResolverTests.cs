@@ -4,6 +4,7 @@ using System.Text;
 using Auth.Application.Configuration;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
+using Auth.Infrastructure.Security;
 using Auth.Shared.Http;
 using Auth_API.Common;
 using Auth_API.Tests.Helpers;
@@ -28,7 +29,7 @@ public sealed class ClientAddressResolverTests
     private readonly AdjustableTimeProvider _clock = new();
 
     private ClientAddressResolver Resolver(ForwardedForTrust trust = ForwardedForTrust.GatewayProof, string? key = Key) =>
-        new(ForwardedForProof.FromKey(key), trust, _log, _clock);
+        new(ForwardedForProof.FromKey(key), trust, _log, _clock, new GatewayProofCounter(_clock));
 
     /// <summary>The proof as the wire format defines it, computed here without the production helper.</summary>
     private static string KnownAnswerProof(string forwardedFor, string key = Key) =>
@@ -66,6 +67,18 @@ public sealed class ClientAddressResolverTests
     {
         ForwardedForProof.FromKey(Key)!.Sign(Client).Should().Be(KnownAnswerProof(Client),
             "the gateway and the API are deployed apart: the proof is HMAC-SHA256 over \"oi-332:xff:\" and the value, base64url");
+    }
+
+    /// <summary>
+    /// OI-332 PR 2: the development probes sign an address as the gateway does
+    /// (<c>Tools/probes/forwarded-for-proof.mjs</c>); this vector is pinned in their test too, so a change of the
+    /// wire format on either side is red. The key is a test key, the bytes 0 to 31.
+    /// </summary>
+    [Fact]
+    public void Sign_MatchesTheVectorTheProbesArePinnedTo()
+    {
+        ForwardedForProof.FromKey("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")!.Sign("198.51.100.20")
+            .Should().Be("2tdLlrE_y80DaEpgTdbHg3r46hukIdD3Xiv7Id95g6Y");
     }
 
     [Fact]

@@ -24,18 +24,60 @@ public class GatewaySettings
     public bool ValidationEnabled { get; set; } = true;
 
     /// <summary>
-    /// The exempt paths used when configuration supplies none at all. Applied by
-    /// <see cref="SettingsArrayNormalizer"/> AFTER binding — never as the property
-    /// initializer, because the configuration binder APPENDS configured entries to
-    /// whatever array the property already holds, which would make these three
-    /// permanently unremovable from any layer (see SettingsArrayNormalizer).
+    /// The exempt paths used when configuration supplies none at all: the six the API's appsettings.json ships, so
+    /// the default the system-settings registry shows, a list emptied in the console and the shipped file all hold
+    /// one list (OI-332 PR 2, decided 2026-12-19). Applied by <see cref="SettingsArrayNormalizer"/> AFTER binding —
+    /// never as the property initializer, because the configuration binder APPENDS configured entries to whatever
+    /// array the property already holds, which would make these six permanently unremovable from any layer (see
+    /// SettingsArrayNormalizer).
     /// </summary>
     public static readonly string[] DefaultExemptPaths =
     [
         "/.well-known/",
         "/health",
-        "/ready"
+        "/ready",
+        "/swagger",
+        "/openapi",
+        "/uploads/"
     ];
+
+    private const string ApiPathPrefix = "/api/";
+
+    /// <summary>
+    /// Whether the exempt-path entry <paramref name="entry"/> exempts <paramref name="path"/> from the gateway
+    /// check: the one rule the check applies, and the one the posture and the console save state theirs over
+    /// (review of #234). Ignoring case, an entry that ends in <c>/</c> exempts every path that starts with it, and
+    /// any other entry the path itself and every path under it. A blank entry exempts nothing: an empty one would
+    /// prefix-match every path, and the database layer pads a shrunk list with empty tombstones.
+    /// </summary>
+    public static bool ExemptPathMatches(string entry, string path)
+    {
+        if (string.IsNullOrWhiteSpace(entry))
+        {
+            return false;
+        }
+
+        return entry.EndsWith('/')
+            ? path.StartsWith(entry, StringComparison.OrdinalIgnoreCase)
+            : path.Equals(entry, StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(entry + "/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether an exempt-path entry exempts some path under <c>/api/</c> from the gateway check, by
+    /// <see cref="ExemptPathMatches"/> (OI-332 PR 2, TS5): <c>/</c>, <c>/api</c>, <c>/api/</c> and <c>/API/v1</c>
+    /// each do. Trimmed first, as the bound list is (<see cref="SettingsArrayNormalizer"/>). A console save refuses
+    /// such an entry; the security posture names one in the effective list from any layer.
+    /// </summary>
+    public static bool ExemptsApiPaths(string entry)
+    {
+        var value = entry.Trim();
+
+        // Some path under /api/ is exempt exactly when /api/ itself is, or when the entry names a path under
+        // /api/, which it always exempts.
+        return ExemptPathMatches(value, ApiPathPrefix)
+            || (value.StartsWith(ApiPathPrefix, StringComparison.OrdinalIgnoreCase) && ExemptPathMatches(value, value));
+    }
 
     /// <summary>
     /// Gets or sets paths that are exempt from gateway token validation.

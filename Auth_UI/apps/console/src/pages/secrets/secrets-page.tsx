@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { KeyRound, Lock, Pencil, RefreshCw, Trash2, TriangleAlert } from "lucide-react"
+import {
+  KeyRound,
+  Lock,
+  Pencil,
+  RefreshCw,
+  RotateCw,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -53,6 +61,7 @@ import {
 import { formatDateTime, secretStatusMeta } from "@authsystem/ui/format"
 import { Spinner } from "@authsystem/ui/spinner"
 
+import { forwardingKeyRestartNotice } from "./forwarding-key-restart"
 import { KeyringPanel } from "./keyring-panel"
 import { SigningKeyringPanel } from "./signing-keyring-panel"
 import {
@@ -282,7 +291,11 @@ function isClearableKnownSecret(key: string): key is ClearableSecretKey {
  *  - The system owns it, so it can be minted — and replacing it does not make
  *    the old value "wrong", it makes it *gone*, along with everything ever
  *    derived from it. Those rows carry `material`, and both generating and
- *    importing run the three-gate confirmation in `SecretOperationFlow`.
+ *    importing run the three-gate confirmation in `SecretOperationFlow`. A
+ *    key that is generated and never imported carries `rotate` instead: one
+ *    button, the same confirmation, and no import item (OI-332). Where the
+ *    server refuses that operation while PlainText is in force, the row names
+ *    why in `rotateRefusedInPlainTextKey` and the button stays, disabled.
  *  - Neither: the value is derived, permanent, or not a single value at all.
  *    Those rows carry a description and no action.
  *
@@ -296,7 +309,12 @@ function isClearableKnownSecret(key: string): key is ClearableSecretKey {
  */
 const SECRET_GOVERNANCE: Record<
   string,
-  { descriptionKey: string; material?: ImportKind }
+  {
+    descriptionKey: string
+    material?: ImportKind
+    rotate?: SecretOperationName
+    rotateRefusedInPlainTextKey?: string
+  }
 > = {
   JwtPrivateKeyPem: {
     descriptionKey: "secrets.about.jwtPrivateKeyPem",
@@ -311,6 +329,14 @@ const SECRET_GOVERNANCE: Record<
   GatewayToken: {
     descriptionKey: "secrets.about.gatewayToken",
     material: "gateway",
+  },
+  // Generated, never imported: the key never passes through a browser (OI-332).
+  // Refused where PlainText is in force: both hosts then read it from their own
+  // settings, never from the secrets file the rotation writes.
+  GatewayForwardingKey: {
+    descriptionKey: "secrets.about.gatewayForwardingKey",
+    rotate: "GenerateForwardingKey",
+    rotateRefusedInPlainTextKey: "secrets.forwardingKey.plainText",
   },
   AccountDeletionIdentifierHmacKey: {
     descriptionKey: "secrets.about.accountDeletionIdentifierHmacKey",
@@ -658,6 +684,7 @@ export function SecretsPage() {
 
   const status = statusQuery.data
   const secrets = Object.entries(status?.secrets ?? {})
+  const restartNotice = forwardingKeyRestartNotice(status?.forwardingKeyRestart)
 
   return (
     <div className="flex flex-col gap-6">
@@ -669,6 +696,17 @@ export function SecretsPage() {
         title={t("secrets.title")}
         description={t("secrets.subtitle")}
       />
+
+      {/* A rotated forwarding key waits for two restarts. The server says
+          which, from the key this API runs with and the gateway's proofs, so
+          the notice stays until both are done, where a toast would vanish. */}
+      {restartNotice ? (
+        <Alert>
+          <TriangleAlert />
+          <AlertTitle>{t(restartNotice.titleKey)}</AlertTitle>
+          <AlertDescription>{t(restartNotice.bodyKey)}</AlertDescription>
+        </Alert>
+      ) : null}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
@@ -724,6 +762,13 @@ export function SecretsPage() {
                 const material = governance?.material
                   ? KEY_MATERIAL[governance.material]
                   : undefined
+                const rotate = governance?.rotate
+                // The storage mode in force, the one the server refuses on:
+                // a secrets file can exist while this process never reads it.
+                const rotateRefusedKey = status?.plainTextInForce
+                  ? governance?.rotateRefusedInPlainTextKey
+                  : undefined
+                const rotateRefusedId = `secret-${key}-rotate-refused`
                 return (
                   <li
                     key={key}
@@ -737,6 +782,15 @@ export function SecretsPage() {
                       {governance ? (
                         <span className="text-xs text-muted-foreground">
                           {t(governance.descriptionKey)}
+                        </span>
+                      ) : null}
+                      {/* A disabled button says why, or it reads as a fault. */}
+                      {rotateRefusedKey ? (
+                        <span
+                          id={rotateRefusedId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t(rotateRefusedKey)}
                         </span>
                       ) : null}
                     </div>
@@ -802,6 +856,25 @@ export function SecretsPage() {
                             </DropdownMenuGroup>
                           </DropdownMenuContent>
                         </DropdownMenu>
+                      ) : null}
+                      {rotate ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={
+                            Boolean(pendingOperation) ||
+                            Boolean(rotateRefusedKey)
+                          }
+                          aria-describedby={
+                            rotateRefusedKey ? rotateRefusedId : undefined
+                          }
+                          onClick={() =>
+                            setPendingOperation({ operation: rotate })
+                          }
+                        >
+                          <RotateCw data-icon="inline-start" />
+                          {t("secrets.rotate")}
+                        </Button>
                       ) : null}
                       {/* `secretStatusMeta` returns one of four fixed keys, all
                           under `secrets.status`. */}

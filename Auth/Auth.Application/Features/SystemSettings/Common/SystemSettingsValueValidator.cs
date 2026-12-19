@@ -160,8 +160,15 @@ internal static class SystemSettingsValueValidator
                     // bare "/" matches every request path and exempts the whole
                     // API from gateway-token validation — an authentication
                     // bypass disguised as one keystroke.
-                    return entry.Trim() == "/"
-                        ? "'/' would exempt every path from gateway validation; list the specific prefixes instead."
+                    if (entry.Trim() == "/")
+                    {
+                        return "'/' would exempt every path from gateway validation; list the specific prefixes instead.";
+                    }
+
+                    // The same bypass for the API's own endpoints (OI-332 PR 2, TS5), matched as the
+                    // middleware matches: ignoring case, and with or without a trailing slash.
+                    return GatewaySettings.ExemptsApiPaths(entry)
+                        ? $"'{entry}' would exempt paths under /api/ from gateway validation; exempt only paths outside /api/, such as /health."
                         : null;
                 });
                 break;
