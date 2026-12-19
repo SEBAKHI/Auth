@@ -98,7 +98,7 @@ public class SetConnectionStringCommandHandler : IRequestHandler<SetConnectionSt
                     request.RequestedBy);
             }
 
-            await PublishAuditAsync(request.RequestedBy, cancellationToken);
+            await PublishAuditAsync(request.RequestedBy);
 
             return Result.Success;
         }
@@ -132,12 +132,14 @@ public class SetConnectionStringCommandHandler : IRequestHandler<SetConnectionSt
     /// no database row can be written.
     /// </para>
     /// </remarks>
-    private async Task PublishAuditAsync(Guid requestedBy, CancellationToken cancellationToken)
+    private async Task PublishAuditAsync(Guid requestedBy)
     {
         try
         {
+            // The file holds the new value: the audit row is written even if the caller has gone, as for every
+            // secret write (review of #234).
             await _publisher.Publish(
-                new SecretValueChangedEvent(SecretKey, requestedBy), cancellationToken);
+                new SecretValueChangedEvent(SecretKey, requestedBy), CancellationToken.None);
         }
         catch (Exception ex)
         {

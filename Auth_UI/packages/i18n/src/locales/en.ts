@@ -1877,7 +1877,7 @@ export const en = {
     gatewayToken: {
       revealTitle: "The gateway token",
       revealBody:
-        "Shown this once. The API and the API Gateway read it from the secrets file only when they start: restart the API, then the gateway; where the gateway runs on its own server, copy the new secrets file there first. Until both carry it, every request through the gateway is refused. Whoever holds it passes the API's gateway check, so keep it nowhere else.",
+        "Shown this once. Nothing changes until the API and the API Gateway restart: each keeps the token it started with. Restart the API, then the gateway right after it; where the gateway runs on its own server, copy the new secrets file there first. Between the API's restart and the gateway's, every request through the gateway is refused. Whoever holds it passes the API's gateway check, so keep it nowhere else.",
     },
     generateRefusedInPlainText:
       "Generating is not available here: in PlainText storage the keys live in the programs' own settings, not in a secrets file. To use a new key, set it in those settings, then restart the programs that read it.",

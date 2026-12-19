@@ -64,7 +64,7 @@ public class SetSmtpPasswordCommandHandler : IRequestHandler<SetSmtpPasswordComm
                 "It takes effect on the next API restart.",
                 request.RequestedBy);
 
-            await PublishAuditAsync(request.RequestedBy, cancellationToken);
+            await PublishAuditAsync(request.RequestedBy);
 
             return Result.Success;
         }
@@ -90,12 +90,14 @@ public class SetSmtpPasswordCommandHandler : IRequestHandler<SetSmtpPasswordComm
     /// opposite of what happened. The failure is logged at Error with the key
     /// name instead, which reaches the durable Serilog file either way.
     /// </remarks>
-    private async Task PublishAuditAsync(Guid requestedBy, CancellationToken cancellationToken)
+    private async Task PublishAuditAsync(Guid requestedBy)
     {
         try
         {
+            // The file holds the new value: the audit row is written even if the caller has gone, as for every
+            // secret write (review of #234).
             await _publisher.Publish(
-                new SecretValueChangedEvent(SecretKey, requestedBy), cancellationToken);
+                new SecretValueChangedEvent(SecretKey, requestedBy), CancellationToken.None);
         }
         catch (Exception ex)
         {

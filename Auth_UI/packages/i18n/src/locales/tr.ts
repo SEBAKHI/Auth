@@ -1862,7 +1862,7 @@ export const tr: TranslationResources = {
     gatewayToken: {
       revealTitle: "Ağ geçidi jetonu",
       revealBody:
-        "Yalnızca bu kez gösterilir. API ve API Ağ Geçidi onu gizli anahtar dosyasından yalnızca başlarken okur: API'yi, ardından ağ geçidini yeniden başlatın; ağ geçidi kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin. İkisi de onu taşıyana kadar ağ geçidinden geçen her istek reddedilir. Ona sahip olan, API'nin ağ geçidi denetimini geçer; bu yüzden onu başka hiçbir yerde saklamayın.",
+        "Yalnızca bu kez gösterilir. API ve API Ağ Geçidi yeniden başlayana kadar hiçbir şey değişmez: her biri başlarken aldığı jetonla çalışır. API'yi, ardından hemen ağ geçidini yeniden başlatın; ağ geçidi kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin. API'nin yeniden başlamasıyla ağ geçidininki arasında, ağ geçidinden geçen her istek reddedilir. Ona sahip olan, API'nin ağ geçidi denetimini geçer; bu yüzden onu başka hiçbir yerde saklamayın.",
     },
     generateRefusedInPlainText:
       "Oluşturma burada kullanılamaz: PlainText depolamada anahtarlar bir gizli anahtar dosyasında değil, programların kendi ayarlarında bulunur. Yeni bir anahtar kullanmak için onu bu ayarlara yazın, ardından onu okuyan programları yeniden başlatın.",

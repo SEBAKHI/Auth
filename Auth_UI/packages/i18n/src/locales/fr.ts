@@ -1889,7 +1889,7 @@ export const fr: TranslationResources = {
     gatewayToken: {
       revealTitle: "Le jeton de la passerelle",
       revealBody:
-        "Affiché cette seule fois. L'API et la passerelle API ne le lisent dans le fichier de secrets qu'à leur démarrage : redémarrez l'API, puis la passerelle ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Tant que les deux ne le portent pas, toute requête passant par la passerelle est refusée. Quiconque le détient franchit le contrôle de passerelle de l'API : ne le gardez nulle part ailleurs.",
+        "Affiché cette seule fois. Rien ne change tant que l'API et la passerelle API n'ont pas redémarré : chacune garde le jeton avec lequel elle a démarré. Redémarrez l'API, puis la passerelle juste après ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Entre le redémarrage de l'API et celui de la passerelle, toute requête passant par la passerelle est refusée. Quiconque le détient franchit le contrôle de passerelle de l'API : ne le gardez nulle part ailleurs.",
     },
     generateRefusedInPlainText:
       "La génération n'est pas disponible ici : en stockage PlainText, les clés se trouvent dans les paramètres des programmes eux-mêmes, et non dans un fichier de secrets. Pour utiliser une nouvelle clé, placez-la dans ces paramètres, puis redémarrez les programmes qui la lisent.",

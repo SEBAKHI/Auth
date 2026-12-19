@@ -799,6 +799,17 @@ describe("SecretsPage — storing the credential secrets", () => {
       name: en.secrets.gatewayToken.revealTitle,
     })
     expect(dialog).toHaveTextContent(en.secrets.gatewayToken.revealBody)
+    // Review of #234 (R2-39): the two phases apart, as the forwarding key's
+    // texts say them: nothing changes until the restarts, and the gap between.
+    expect(dialog).toHaveTextContent(
+      "Nothing changes until the API and the API Gateway restart"
+    )
+    expect(dialog).toHaveTextContent(
+      "Between the API's restart and the gateway's, every request through the gateway is refused"
+    )
+    expect(dialog).toHaveTextContent(
+      "where the gateway runs on its own server, copy the new secrets file there first"
+    )
     expect(
       within(dialog).getByDisplayValue("gateway-token-value")
     ).toBeInTheDocument()

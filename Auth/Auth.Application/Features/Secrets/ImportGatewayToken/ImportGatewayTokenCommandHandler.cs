@@ -70,13 +70,6 @@ public class ImportGatewayTokenCommandHandler : IRequestHandler<ImportGatewayTok
                 request.RequestedBy);
 
             await _secretService.ImportGatewayTokenAsync(request.Token, cancellationToken);
-
-            await _publisher.Publish(
-                new SecretOperationExecutedEvent(
-                    request.ChallengeId, SecretOperation.ImportGatewayToken, request.RequestedBy),
-                cancellationToken);
-
-            return Result.Success;
         }
         catch (SecretDecryptionException ex)
         {
@@ -88,5 +81,14 @@ public class ImportGatewayTokenCommandHandler : IRequestHandler<ImportGatewayTok
             _logger.LogError(ex, "Failed to save secret file during gateway token import");
             return SecretErrors.FileAccessFailed;
         }
+
+        // The file holds the imported token: the audit record is written even if the caller has gone (review of
+        // #234).
+        await _publisher.Publish(
+            new SecretOperationExecutedEvent(
+                request.ChallengeId, SecretOperation.ImportGatewayToken, request.RequestedBy),
+            CancellationToken.None);
+
+        return Result.Success;
     }
 }

@@ -60,20 +60,14 @@ public class GenerateGatewayTokenCommandHandler : IRequestHandler<GenerateGatewa
             return approval.Errors;
         }
 
+        string token;
         try
         {
             _logger.LogWarning(
                 "Gateway token regeneration requested by user {UserId}",
                 request.RequestedBy);
 
-            var token = await _secretService.GenerateGatewayTokenAsync(cancellationToken);
-
-            await _publisher.Publish(
-                new SecretOperationExecutedEvent(
-                    request.ChallengeId, SecretOperation.GenerateGatewayToken, request.RequestedBy),
-                cancellationToken);
-
-            return token;
+            token = await _secretService.GenerateGatewayTokenAsync(cancellationToken);
         }
         catch (CryptographicException ex)
         {
@@ -90,5 +84,13 @@ public class GenerateGatewayTokenCommandHandler : IRequestHandler<GenerateGatewa
             _logger.LogError(ex, "Failed to save secret file during gateway token generation");
             return SecretErrors.FileAccessFailed;
         }
+
+        // The file holds the new token: the audit record is written even if the caller has gone (review of #234).
+        await _publisher.Publish(
+            new SecretOperationExecutedEvent(
+                request.ChallengeId, SecretOperation.GenerateGatewayToken, request.RequestedBy),
+            CancellationToken.None);
+
+        return token;
     }
 }
