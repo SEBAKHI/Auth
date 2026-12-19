@@ -15,12 +15,16 @@ namespace Auth.Shared.Configuration;
 /// </remarks>
 public static class GatewaySecretGuard
 {
-    /// <summary><c>Gateway:Token</c> (the gateway's), <c>Gateway:ExpectedToken</c> (the API's) and <c>Gateway:ForwardingKey</c> (both).</summary>
+    /// <summary>
+    /// <c>Gateway:Token</c> (the gateway's), <c>Gateway:ExpectedToken</c> (the API's), <c>Gateway:ForwardingKey</c>
+    /// (both) and <c>Gateway:EdgeSecret</c> (the gateway's, R2-23).
+    /// </summary>
     public static readonly IReadOnlyList<string> PlaintextRefusedKeys =
     [
         "Gateway:Token",
         "Gateway:ExpectedToken",
-        ForwardedForProof.KeyConfigurationKey
+        ForwardedForProof.KeyConfigurationKey,
+        EdgeProof.SecretConfigurationKey
     ];
 
     /// <summary>The keys of <see cref="PlaintextRefusedKeys"/> that hold a value.</summary>

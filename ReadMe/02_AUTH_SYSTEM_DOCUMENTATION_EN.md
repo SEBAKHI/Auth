@@ -329,7 +329,7 @@ Rate limiting happens in **two separate processes with two separate sets of numb
 
 **When a limit is exceeded, the two processes answer the same way.** Both return HTTP 429 (Too Many Requests) with the same standard problem document, whose `code` is `Http.RateLimited`, and both set the `Retry-After` response header in whole seconds. There is no `retryAfter` field in the body, so a client reads the wait from the header, whichever process it talks to. The error format is recorded in [ADR 0001](../docs/adr/0001-error-contract.md).
 
-The gateway partitions its limits by the network address it actually sees. The API partitions by the first entry in the `X-Forwarded-For` header, falling back to the connection address. That is the correct choice for a process sitting behind a proxy, and it depends on the API not being directly reachable from the internet.
+The gateway partitions its limits by the network address it actually sees. The API partitions by the client address the gateway proves: it takes the gateway's `X-Forwarded-For` only with the gateway's signed proof, and otherwise the connection address. So a caller that reaches the API directly is counted on its own address and cannot choose another.
 
 ### Security Headers
 

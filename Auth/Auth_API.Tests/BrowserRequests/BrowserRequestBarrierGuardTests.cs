@@ -71,7 +71,10 @@ public sealed class BrowserRequestBarrierGuardTests
         "UseHsts", "UseForwardedHeaders", "UseMiddleware<SecurityHeadersMiddleware>", "UseSerilogRequestLogging",
         "UseAuthLocalization", "UseErrorContract", "UseMiddleware<GatewayTokenValidationMiddleware>", "UseHttpsRedirection",
         "UseStaticFiles", "UseCors")]
+    // OI-332 PR 2: the gateway's EdgeTrust first, by its mode, before anything reads the connection's address:
+    // UseEdgeTrust adds EdgeClientMiddleware or ForwardedHeadersSeenMiddleware (EdgeTrustTests.TheEdgeStep_IsTheModesOwn).
     [InlineData("API_Gateway",
+        "UseEdgeTrust",
         "UseSerilogRequestLogging", "UseAuthLocalization", "UseErrorContract", "UseMiddleware<SecurityHeadersMiddleware>",
         "UseHttpsRedirection", "UseCors")]
     public void EachHost_RunsOnlyItsPinnedMiddleware_BeforeItsBarrier(string host, params string[] pinned)

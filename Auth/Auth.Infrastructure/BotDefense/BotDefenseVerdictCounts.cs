@@ -1,5 +1,6 @@
 using Auth.Application.Common.BotDefense;
 using Auth.Application.Configuration;
+using Auth.Infrastructure.Security;
 
 namespace Auth.Infrastructure.BotDefense;
 
@@ -11,28 +12,26 @@ namespace Auth.Infrastructure.BotDefense;
 /// which sees every process and every day and counts the same way.
 /// </summary>
 /// <remarks>
-/// The window is ten one-minute buckets, so its size does not grow with the request rate: a
-/// flood costs a few additions under the lock, never a longer queue to walk.
+/// The window is <see cref="TenMinuteCounts"/>, ten one-minute buckets, so its size does not grow
+/// with the request rate: a flood costs a few additions under the lock, never a longer queue to walk.
 /// </remarks>
 public sealed class BotDefenseVerdictCounts
 {
     /// <summary>The window the token-missing share is read over.</summary>
-    public static readonly TimeSpan SpikeWindow = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan SpikeWindow = TenMinuteCounts.Window;
 
     /// <summary>Fewer submissions than this in the window say nothing (NODATA).</summary>
     public const int SpikeMinimumSubmissions = 20;
 
-    private const int BucketCount = 10;
-
-    private readonly TimeProvider _timeProvider;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (long Submissions, long Passed, long Junk)> _byOrigin = new(StringComparer.Ordinal);
-    private readonly (long Minute, int Submissions, int Missing, int LocalRejected)[] _enforced =
-        new (long, int, int, int)[BucketCount];
+
+    // Three counts per minute: the submissions, those without a token, and those refused for the setup.
+    private readonly TenMinuteCounts _enforced;
 
     public BotDefenseVerdictCounts(TimeProvider timeProvider)
     {
-        _timeProvider = timeProvider;
+        _enforced = new TenMinuteCounts(timeProvider, width: 3);
     }
 
     /// <summary>
@@ -50,7 +49,6 @@ public sealed class BotDefenseVerdictCounts
             return;
         }
 
-        var minute = Minute(_timeProvider.GetUtcNow());
         lock (_gate)
         {
             var (submissions, passed, junk) = _byOrigin.GetValueOrDefault(origin);
@@ -61,25 +59,14 @@ public sealed class BotDefenseVerdictCounts
             }
 
             _byOrigin[origin] = (submissions + 1, passed + (kind == BotDefenseVerdictKind.Passed ? 1 : 0), junk);
+        }
 
-            // The listed apps only (REVIEW 167 F2): a request from no listed app (no Origin, or
-            // another) is what the check exists to refuse, and counted it would raise the spike
-            // that sends the owner back to Monitor.
-            if (mode == BotDefenseMode.Enforce && origin != BotDefenseOrigins.Other)
-            {
-                var index = (int)(minute % BucketCount);
-                var bucket = _enforced[index];
-                if (bucket.Minute != minute)
-                {
-                    bucket = (minute, 0, 0, 0);
-                }
-
-                _enforced[index] = (
-                    minute,
-                    bucket.Submissions + 1,
-                    bucket.Missing + (kind == BotDefenseVerdictKind.Missing ? 1 : 0),
-                    bucket.LocalRejected + (localRejection ? 1 : 0));
-            }
+        // The listed apps only (REVIEW 167 F2): a request from no listed app (no Origin, or
+        // another) is what the check exists to refuse, and counted it would raise the spike
+        // that sends the owner back to Monitor.
+        if (mode == BotDefenseMode.Enforce && origin != BotDefenseOrigins.Other)
+        {
+            _enforced.Add(1, kind == BotDefenseVerdictKind.Missing ? 1 : 0, localRejection ? 1 : 0);
         }
     }
 
@@ -99,23 +86,7 @@ public sealed class BotDefenseVerdictCounts
     /// </summary>
     public (int Submissions, int Missing, int LocalRejected) EnforcedWindow()
     {
-        var oldest = Minute(_timeProvider.GetUtcNow()) - (BucketCount - 1);
-        lock (_gate)
-        {
-            var (submissions, missing, localRejected) = (0, 0, 0);
-            foreach (var bucket in _enforced)
-            {
-                if (bucket.Submissions > 0 && bucket.Minute >= oldest)
-                {
-                    submissions += bucket.Submissions;
-                    missing += bucket.Missing;
-                    localRejected += bucket.LocalRejected;
-                }
-            }
-
-            return (submissions, missing, localRejected);
-        }
+        var sums = _enforced.Sum();
+        return (sums[0], sums[1], sums[2]);
     }
-
-    private static long Minute(DateTimeOffset at) => at.ToUnixTimeSeconds() / 60;
 }

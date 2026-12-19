@@ -16,13 +16,15 @@ CREATE TABLE [dbo].[SecretOperationChallenges]
     CONSTRAINT [PK_SecretOperationChallenges] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [FK_SecretOperationChallenges_Users] FOREIGN KEY ([RequestedBy])
         REFERENCES [dbo].[Users]([Id]),
-    CONSTRAINT [CK_SecretOperationChallenges_Operation] CHECK ([Operation] IN (1, 2, 3, 4, 5, 6))
+    CONSTRAINT [CK_SecretOperationChallenges_Operation] CHECK ([Operation] IN (1, 2, 3, 4, 5, 6, 7, 8))
 );
 GO
 
 -- Step-up re-authentication for destructive secret operations: regenerating or
 -- importing the RSA signing key, the refresh-token HMAC key, or the gateway
--- token. A code is emailed to the requesting administrator and must be entered
+-- token, regenerating the gateway's forwarding key (7, OI-332), and generating
+-- its edge secret (8, OI-332 PR 2). A code is
+-- emailed to the requesting administrator and must be entered
 -- before the operation is costed or executed. Mirrors OwnershipTransferCodes
 -- semantics (Argon2id hash, short expiry, max 5 attempts).
 --

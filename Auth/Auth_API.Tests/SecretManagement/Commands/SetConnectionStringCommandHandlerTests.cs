@@ -43,7 +43,7 @@ public class SetConnectionStringCommandHandlerTests
         new(
             _secretServiceMock.Object,
             _probeMock.Object,
-            TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = storageMode }),
+            new ResolvedSecretStorageMode(storageMode, IsPlainText: storageMode == "PlainText"),
             _publisherMock.Object,
             _loggerMock.Object);
 

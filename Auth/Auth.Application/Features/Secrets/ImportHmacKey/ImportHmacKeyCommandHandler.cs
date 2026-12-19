@@ -4,7 +4,6 @@ using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Secrets.ImportHmacKey;
 
@@ -18,21 +17,22 @@ namespace Auth.Application.Features.Secrets.ImportHmacKey;
 public class ImportHmacKeyCommandHandler : IRequestHandler<ImportHmacKeyCommand, ErrorOr<Success>>
 {
     private readonly HmacKeyringChangeService _keyring;
-    private readonly SecretManagementSettings _settings;
+    private readonly ResolvedSecretStorageMode _storageMode;
 
     public ImportHmacKeyCommandHandler(
         HmacKeyringChangeService keyring,
-        IOptions<SecretManagementSettings> settings)
+        ResolvedSecretStorageMode storageMode)
     {
         _keyring = keyring;
-        _settings = settings.Value;
+        _storageMode = storageMode;
     }
 
     public async Task<ErrorOr<Success>> Handle(
         ImportHmacKeyCommand request,
         CancellationToken cancellationToken)
     {
-        if (_settings.IsPlainTextMode)
+        // On the mode in force, not the configured one (review of #234).
+        if (_storageMode.IsPlainText)
         {
             return SecretErrors.ImportNotSupportedInPlainText;
         }

@@ -137,10 +137,13 @@ switch painlessly later, because switching regenerates the keys and signs everyo
 > There is no key-generation command to run. Be precise about *when*: generation happens only on the
 > run where the secrets file does not exist yet. On every later start the file exists, the keys are
 > loaded, and nothing is re-minted even if a value looks empty. That is deliberate — re-minting would
-> invalidate every issued token and desynchronise the gateway token. The one exception is the
-> account-deletion identifier key, which is topped up once if it is missing, and logs a Warning when
-> it does.
-> *In code:* `Auth/Auth_API/Program.cs` — `if (AutoGenerateKeys && !File.Exists(SecretFilePath))`.
+> invalidate every issued token and desynchronise the gateway token. Two keys are the exception. The
+> account-deletion identifier key is topped up once if it is missing, and logs a Warning when it does.
+> The Gateway's forwarding key is written into an existing file that lacks it at every API start,
+> **whatever `AutoGenerateKeys` says**, with one Warning line that names the key and never its value:
+> nothing stored derives from it, so a new one orphans nothing.
+> *In code:* `Auth/Auth_API/Program.cs` — `if (AutoGenerateKeys && !File.Exists(SecretFilePath))`;
+> `Auth/Auth_API/Common/ForwardingKeyTopUp.cs` (the forwarding key).
 >
 > **A missing secrets file on a system that is already in use is not a first start.** Outside
 > Development, every generation path first asks the database whether it holds data written under the
@@ -608,7 +611,9 @@ Line by line, what each block is for:
 
 * **`Gateway:ValidationEnabled`** — Layout B: leave it `true`, so the API rejects anything that did
   not come through the Gateway. Layout A: set it to `false`, or the API answers **403** to every
-  request.
+  request. While it is `false`, the API logs `clientip.gateway-validation-off` at Critical on every
+  start outside Development: in Layout A that confirms the setting; in Layout B it means anyone who
+  reaches the API directly goes around the Gateway.
 
 * **`HealthChecks:ExposeErrorDetails`** — keep it `false`. `/health` and `/ready` are reachable
   without the gateway token, so error details would be public. Full errors are always in the log.
@@ -1041,9 +1046,11 @@ first-publish versus every-publish-after rules apply** —
 [Reference §E](#e-first-publish-vs-every-publish-after-dont-wipe-your-keys).
 
 Before you go live, read [Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what).
-The Gateway assumes it is the outermost hop, and putting a content delivery network or another
-reverse proxy in front of it collapses every client into a single rate-limit bucket without any
-warning.
+The Gateway assumes it is the outermost hop. A content delivery network or another reverse proxy in
+front of it must be named in the Gateway's `EdgeTrust` section, and must add the Gateway's edge
+secret to every request, or every client collapses into a single rate-limit bucket. The Gateway warns
+about that (`edge.forwarded-headers-seen`, and `edge.proxy-client-unread` once a proxy is named); it
+does not fix it.
 
 ## Phase 6 — Email and notifications
 
@@ -1609,7 +1616,7 @@ very different mornings.
 - [ ] `TwoFactor:EnforceForPlatformAdmins` is a decision, not a default: it ships `false`. **No account gets a platform role or permission in production before it has its own second factor** — while it is off, that manual rule is the only thing standing in for the switch; while it is on, the product refuses such a grant itself (`TwoFactor.RequiredForPlatformGrant`). Switch it on only after the five preconditions — deploy 2, the refresh fix OI-101, a clean inventory and two quiet days, the drill, and your own word that production is stable — in [Reference §K](#k-two-factor-authentication-for-platform-administrators-twofactorenforceforplatformadmins).
 - [ ] `TwoFactor:ReauthenticationMaxAgeMinutes` is the shipped 15 (it accepts 5 to 60) — how recent a sign-in, or a proof of the person inside the session (a small window, with nothing signed out), must be before a session may set up, switch on or switch off two-factor. A longer window lets an older session — one left open on a shared computer, or a stolen token — change the second factor. No value turns the check off.
 - [ ] **The Auth API host is restricted at the firewall or in IIS to the Gateway's address.** The application does not do this for you, and the consequences are in [Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what).
-- [ ] Nothing — no content delivery network, no second reverse proxy — sits in front of the Gateway ([Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what)).
+- [ ] Nothing sits in front of the Gateway that its `EdgeTrust` section does not name: no unnamed content delivery network, no unnamed second reverse proxy. A proxy it names sets `X-Edge-Proof` to the Gateway's edge secret on every request ([Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what)).
 - [ ] **Secrets backed up:** `secrets.dpapi` **and** the key-ring folder **and** the `.pfx`. All three, or the set restores nothing. Losing them invalidates every token, and a Dpapi-mode file cannot be recovered on a different machine at all.
 - [ ] The three persistent folders — secrets, uploaded images, published privacy policies — are outside the publish destination and in the backup schedule.
 - [ ] Database backups are scheduled.
@@ -2049,7 +2056,7 @@ months later. The same reasoning applies to the uploaded-images and privacy-poli
 6. **Gateway:** point its `SecretFilePath`, `DataProtection:KeyPath` and certificate settings at the
    **same** folder the API uses, put `AUTH_DP_CERT_PASSWORD` in **its own** `web.config`, tick
    "Remove extra files in destination", publish. There is nothing to copy by hand — the gateway token
-   comes out of the shared `secrets.dpapi`.
+   and the forwarding key come out of the shared `secrets.dpapi`.
 7. Call `/ready` on both applications, then perform one real sign-in through the Gateway.
 
 **Then immediately:** set `SecretManagement:AutoGenerateKeys` back to `false` and re-publish. If you
@@ -2103,6 +2110,8 @@ All key operations live under `…/api/v1/admin/secrets/` and are gated four way
 | `POST secrets/challenges/{challengeId}/verify` | Answers the confirmation with the code | The blast radius of the pending operation |
 | `POST secrets/generate/rsa` \| `/hmac` \| `/gateway-token` | The system mints a fresh random key | Public key, token, or a message |
 | `POST secrets/import/rsa` \| `/hmac` \| `/gateway-token` | Stores a value **you** supply, encrypted | Derived public key, or a message |
+| `POST secrets/generate/forwarding-key` | Replaces the Gateway's forwarding key with a fresh random one; there is no import | Nothing (204): the key is never shown |
+| `POST secrets/generate/edge-secret` | Generates the Gateway's edge secret, the value a proxy in front of it adds to every request ([Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what)); there is no import | The secret, this once |
 | `GET  secrets/keyring` | The HMAC keyring: each key's state, dates and webhook keys; its `rsa` member is the signing keyring. Never the material. | The keyring |
 | `POST secrets/keyring/hmac/stage` | Adds a new HMAC key, generated or supplied, that verifies and issues nothing | The keyring |
 | `POST secrets/keyring/hmac/promote` | Makes the staged key the one that issues (`emergency: true`: a fresh key at once, every older key refused) | The keyring |
@@ -2398,6 +2407,60 @@ Error which `.bak` to overwrite or delete by hand.
 > (the window); `Auth/Auth.Infrastructure/Authentication/SigningKeyRingConfiguration.cs` (the start);
 > `Auth/Auth.Infrastructure/Security/KeyringPostureContributor.cs` (the posture lines).
 
+### Rotating the Gateway's forwarding key
+
+The forwarding key is what lets the API believe the client address the Gateway forwards (see
+[Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what)). It is generated
+with the other keys, both processes read it from the shared `secrets.dpapi` at startup, and no
+application, SDK, console page or log ever sees it. Rotate it when you suspect it has leaked:
+
+1. In the console, **System Settings › Secret management › Secret keys**, on the
+   `GatewayForwardingKey` row: **Rotate**. The confirmation every key operation asks for follows (an
+   emailed code, then the impact). Nobody is signed out, and the new key is never shown. The
+   confirmation says why the two restarts below are needed: both processes read the key only when
+   they start.
+2. Restart the API, then the Gateway **right after it**. Where the Gateway runs on its own server,
+   copy the new `secrets.dpapi` there first, with its key-ring folder and the `.pfx`.
+3. Between the two restarts the Gateway's proofs do not verify, so the API counts every request on
+   the Gateway's own address: all clients behind the Gateway share one allowance, and under load many
+   requests are refused (429) until the Gateway restarts, and sign-ins are recorded on the Gateway's
+   address. The same happens when one of the two restarts on its own before then (an
+   application-pool recycle, for example), until the other one restarts: restart both together. The
+   API says so: a Warning about an `X-Gateway-Forwarded-For-Proof` that does not verify, and, if it
+   lasts, `clientip.socket-share`.
+4. Until both restarts are done, the **Secret keys** page keeps a notice up, from the API's own state:
+   **Restart the API** while the key in the secrets file is not the one the API runs with (compared by
+   fingerprint), then **Restart the API Gateway** while a Gateway proof did not verify in the last ten
+   minutes. Each says why and what happens until then. With no request through the Gateway in ten
+   minutes the page cannot see it, and shows nothing, so restart it right after the API in any case;
+   the Gateway notice goes away ten minutes after the last proof that did not verify. If **Restart the
+   API** stays after a restart, the API reads the key from another setting, such as an environment
+   variable, which wins over the secrets file. Where the gateway check is off (Layout A), only
+   **Restart the API** can show: a proof there is a caller's, not a Gateway's.
+
+No earlier key is accepted meanwhile, and there is no import: the key never passes through a
+browser. In PlainText storage mode the rotation is refused, and the console shows **Rotate** disabled
+with the reason, since both hosts then read the key from their own settings: put one new value (32
+random bytes in base64) in `Gateway:ForwardingKey` on both, then restart the API and the Gateway right
+after it.
+*In code:* `Auth/Auth.Application/Features/Secrets/GenerateForwardingKey/`; `generate/forwarding-key`
+in `Auth/Auth_API/Modules/Administration/Controllers/SecretsController.cs`; the notice's state in
+`Auth/Auth.Application/Features/Secrets/GetSecretStatus/GetSecretStatusQueryHandler.cs`.
+
+### The Gateway's edge secret
+
+Needed only where a content delivery network or another proxy stands in front of the Gateway: the
+proxy adds it to every request as `X-Edge-Proof`, and the Gateway believes the visitor address the
+proxy names only with it. On the `GatewayEdgeSecret` row of **Secret keys**, **Generate** (then
+**Rotate**, once it is there) runs the confirmation every key operation asks for, and shows the
+secret once, for the proxy's rule. Nobody is signed out and the API never restarts for it; where the
+Gateway runs on its own server, copy the new secrets file there before you restart it. The order of
+the steps, and what happens until the proxy's rule and the Gateway both carry a new value,
+are in [Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what). In PlainText
+storage mode the generation is refused, and the console shows the button disabled with the reason.
+*In code:* `Auth/Auth.Application/Features/Secrets/GenerateEdgeSecret/`; `generate/edge-secret` in
+`Auth/Auth_API/Modules/Administration/Controllers/SecretsController.cs`.
+
 ### Generate the material yourself — the formats the system expects
 
 | Secret | Format | Generate it |
@@ -2405,6 +2468,7 @@ Error which `.bak` to overwrite or delete by hand.
 | RSA private key | PKCS#8 or PKCS#1 PEM, **2048 bits or more** | `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem` |
 | HMAC key | Base64 of **32 bytes or more** | `openssl rand -base64 32` |
 | Gateway token | Any string of **16 characters or more**; Base64 of 32 bytes is a good default | `openssl rand -base64 32` |
+| Gateway edge secret (PlainText storage only) | Any string of **32 characters or more**, one a header can carry; the console writes 32 random bytes in base64url | `openssl rand -hex 32` |
 
 You supply only the **private** RSA key. The server derives the matching public key, stores it, and
 returns it — that is the value you publish to anything validating tokens. On a machine without
@@ -2519,7 +2583,8 @@ identical. The gateway token must match on both the API and the Gateway, exactly
 
 ## G. Network topology — what must and must not sit in front of what
 
-Two rules, both structural, both invisible until they bite.
+Two rules, both structural. The application reports when either is broken (the last subsection
+below), but it cannot fix either.
 
 ### The Auth API host must be restricted to the Gateway
 
@@ -2527,20 +2592,31 @@ Giving the Auth API its own public hostname is convenient and, on its own, unsaf
 hostname at the firewall or in IIS so only the Gateway's address can reach it.** The application does
 not do this for you, and two specific things go wrong if you skip it.
 
-**Anyone who can reach the API directly can forge the client IP address it records.** For audit
-logging and for per-IP rate-limit buckets, the API takes the first entry of the `X-Forwarded-For`
-header unconditionally — because behind the Gateway that entry is the real client. Reached directly,
-that header is whatever the caller typed. Audit rows then name an address of the attacker's choosing,
-and per-IP buckets can be sidestepped by rotating the header.
-*In code:* `Auth/Auth_API/Common/ClientIpResolver.cs`; `UseForwardedHeaders` is configured in
-`Auth/Auth_API/Program.cs` with no known-proxy list.
+**The API believes a forwarded client address only with the Gateway's proof.** For audit logging and
+for per-IP rate-limit buckets the API needs the real client's address, which behind the Gateway is
+the `X-Forwarded-For` value the Gateway sets. The Gateway signs that value with the forwarding key (an
+HMAC in `X-Gateway-Forwarded-For-Proof`), and the API takes the header only when the proof verifies.
+Any other request is counted and recorded on its connection's address: a caller that reaches the API
+directly, with or without the gateway token, cannot choose the address its requests are counted on.
+The framework's forwarded-headers middleware reads the scheme only, and both hosts refuse to start
+when `ForwardedHeaders_Enabled` (or the `ASPNETCORE_FORWARDEDHEADERS_ENABLED` environment variable)
+turns it on. `Gateway:ForwardedForTrust` set to `Legacy` brings back the old reading, the first entry
+from any caller, until SUNSET(S15) removes it; it is read once at startup, and the console never saves it.
+*In code:* `Auth/Auth_API/Common/ClientAddressResolver.cs`; `Auth/Auth.Shared/Http/ForwardedForProof.cs`
+(the proof); `Auth/API_Gateway/Forwarding/ForwardedForProofStamp.cs` (the Gateway's stamp);
+`Auth/Auth.Shared/Configuration/ForwardedHeadersGuard.cs` (the startup refusal).
 
 **Six path prefixes bypass gateway-token validation entirely**, by design, and are therefore
 reachable on the API host without the shared header: `/.well-known/`, `/health`, `/ready`,
 `/swagger`, `/openapi`, and `/uploads/`. That exposes the health surface and the public signing keys.
+The same six are the default the console shows, and the list the API falls back to when the setting
+holds no entry, for example after an administrator empties it.
 Keeping `HealthChecks:ExposeErrorDetails` at `false` limits what the health endpoints reveal, but the
-real control is network-level.
-*In code:* `Auth/Auth_API/appsettings.json`, `Gateway:ExemptPaths`.
+real control is network-level. An entry that would exempt a path under `/api/` (`/api/`, `/api`,
+`/API/v1`) is refused when an administrator saves the list, and one that arrives from any other layer
+is reported at Critical (`clientip.exempt-path-overlap`).
+*In code:* `Auth/Auth_API/appsettings.json`, `Gateway:ExemptPaths`; `GatewaySettings.ExemptsApiPaths` in
+`Auth/Auth.Application/Configuration/GatewaySettings.cs`.
 
 Two of those six serve nothing in production, so do not go looking for them. `/swagger` is a leftover
 entry — no such endpoint exists in this application, in any environment. And the API document at
@@ -2548,18 +2624,156 @@ entry — no such endpoint exists in this application, in any environment. And t
 returns 404 as well.
 *In code:* `MapOpenApi()` is wrapped in an `IsDevelopment()` check in `Auth/Auth_API/Program.cs`.
 
-### Nothing may sit in front of the Gateway
+### Nothing may sit in front of the Gateway that it does not name
 
-The Gateway is designed to be the outermost hop. Its rate limiter partitions clients by the actual
-connection address and **deliberately ignores `X-Forwarded-For`**, because at the edge that header is
-attacker-controlled and would let any caller claim a fresh, empty rate-limit bucket on every request.
+The Gateway is designed to be the outermost hop. By default (`EdgeTrust:Mode` `None`) its rate limiter
+partitions clients by the actual connection address and **ignores every forwarded-for header**,
+because at the edge such a header is attacker-controlled and would let any caller claim a fresh,
+empty rate-limit bucket on every request.
 
 The consequence is the mirror image: **put a content delivery network or a second reverse proxy in
-front of the Gateway and every client in the world collapses into a single bucket**, because the
-Gateway now sees only the proxy's address. The first burst of legitimate traffic then rate-limits
-everybody. Nothing logs a warning; the limits simply stop meaning what you think they mean.
-*In code:* `Auth/API_Gateway/Program.cs`, with the reasoning written out above the partition-key
-definition.
+front of the Gateway without naming it, and every client in the world collapses into a single
+bucket**, because the Gateway sees only the proxy's address. The first burst of legitimate traffic
+then rate-limits everybody. The Gateway notices: every five minutes it writes
+`edge.forwarded-headers-seen` with how many requests carried a header a proxy adds (`X-Forwarded-For`,
+`CF-Connecting-IP`, `CF-Ray`, `Via`, `X-Real-IP`, `True-Client-IP`, `Forwarded`), at Warning when that
+is at least half of at least 20 requests.
+Any caller can send those headers, so before naming networks, confirm that a proxy really stands in
+front, and take its ranges from its operator, never from the requests the line counts.
+
+To put one proxy in front, name it in the `EdgeTrust` section of the Gateway's settings file, and have
+it prove itself with the Gateway's edge secret (below). The section is read once, at startup, from the
+Gateway's own configuration, never from the console or the database:
+
+```json
+"EdgeTrust": {
+  "_comment": "One CDN in front; its ranges reviewed every month",
+  "Mode": "TrustedProxies",
+  "KnownNetworks": [ "198.51.100.0/24", "2001:db8::/48" ],
+  "ClientIpHeader": "XForwardedFor",
+  "ForwardLimit": 1
+}
+```
+
+* **`KnownNetworks`** — the proxy's own address ranges, in CIDR form. None may be wider than /16 for
+  IPv4 or /32 for IPv6. An entry with host bits set (`198.51.100.10/24`) is refused, and so is an
+  IPv4 address written other than in plain dotted decimal (a zero-padded octet such as
+  `198.051.100.0` would otherwise be read as octal, another network) and any IPv6 range that carries
+  IPv4 addresses (NAT64, Teredo, 6to4, SIIT, the IPv4-mapped form), so a typo cannot trust the whole
+  internet. At startup the Gateway logs the networks as it parsed them: check them there. A content
+  delivery network publishes its ranges and changes them: review the list every month.
+* **`ClientIpHeader`** — `XForwardedFor` (the last entry the proxy wrote) or `CfConnectingIp`
+  (`CF-Connecting-IP`).
+* **`ForwardLimit`** — `1`, the only value accepted: one proxy in front, no chain.
+* A key that starts with `_`, such as `_comment`, is a note and is ignored. Any other key the Gateway
+  does not know, and a value written as a section (`"Mode": [ "TrustedProxies" ]`), stops its start
+  with one Fatal line that names it.
+
+**A content delivery network's ranges are shared by all its customers, so the proxy must also prove
+itself.** Anyone can open an account with the same network and reach the Gateway from those ranges,
+naming any client they like. So the Gateway believes the client a known network names only when the
+request carries `X-Edge-Proof` exactly once, holding the Gateway's edge secret (`Gateway:EdgeSecret`,
+compared by SHA-256 digest in constant time). Under `TrustedProxies` the Gateway does not start
+without the secret, and under both modes it removes `X-Edge-Proof` from everything it forwards, so
+the secret never reaches the API. Set it up in this order:
+
+1. **Generate the secret in the console:** **System Settings › Secret management › Secret keys**, on
+   the `GatewayEdgeSecret` row: **Generate**. The confirmation every key operation asks for follows.
+   The secret is shown once: copy it into the next step, and keep it nowhere else. It is written to
+   the shared `secrets.dpapi`; where the Gateway runs on its own server, copy the new file there,
+   with its key-ring folder and the `.pfx`.
+2. **Have the proxy set `X-Edge-Proof` to the secret on every request it sends to the Gateway.** On
+   Cloudflare: **Rules → Create rule → Request Header Transform Rule**, for the Gateway's hostname,
+   with **Set static**, header name `X-Edge-Proof`, and the secret as its value. Other networks call
+   this a "custom origin header". Use the action that sets (replaces) the header, never one that adds
+   a value: a visitor's own `X-Edge-Proof` would then arrive twice, and the Gateway believes the proof
+   only once. The proxy must reach the Gateway over HTTPS with the Gateway's certificate validated (on
+   Cloudflare: **SSL/TLS** mode **Full (strict)**); otherwise the secret crosses the network readable.
+3. **Set `EdgeTrust`** in the Gateway's settings file, as above.
+4. **Restart the Gateway.** At startup it logs the networks as it parsed them: check them there.
+
+**Cloudflare's Pseudo IPv4 must be off, or in its "Add header" form.** In its "Overwrite headers" form
+it writes an address from `240.0.0.0/4` in place of an IPv6 visitor's own. The Gateway never believes
+a client named in a range no client has (`0.0.0.0/8`, `127.0.0.0/8`, `224.0.0.0/4`, `240.0.0.0/4`,
+`::`, `::1`, `ff00::/8`), nor in an IPv6 form whose addresses only stand for an IPv4 one (SIIT
+`::ffff:0:0:0/96`, the IPv4-compatible `::/96`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`; 6to4 and
+Teredo addresses are clients' own and are believed), nor one inside the proxy's own networks: such a
+request keeps the proxy's address.
+
+**Every five minutes, under `TrustedProxies`, the Gateway writes `edge.proxy-client-unread`:** how
+many requests from the proxy's networks kept their connection's address, by reason (the proof missing
+or wrong, the header missing or unreadable, the client inside the proxy's networks, the client in a
+reserved range), and how many requests carried the valid proof from a network `KnownNetworks` does
+not name, with the first five such networks (/24 or /48). Near zero is expected, and the level says
+what to do:
+
+* **A valid proof from an unnamed network** is a Warning from the first one. Only a holder of the
+  secret sends it, so either the proxy connects from a range the list misses (check the network the
+  line names against the ranges the proxy publishes, and add it), or the secret has leaked (rotate
+  it). Such a request is never believed, and these are kept out of the share below.
+* **A header missing or unreadable, or a client in a reserved range,** is a Warning from the first
+  one: each comes only after the valid proof, so the proxy itself sent it. `ClientIpHeader` names a
+  header the proxy does not send, or the proxy writes an address no client has (Pseudo IPv4 in its
+  overwrite form).
+* **The other reasons** are a Warning when they are at least half of at least 20 requests. A missing
+  or wrong proof means the proxy's rule does not carry the secret, or another customer of the
+  network calls the Gateway directly.
+
+The secret itself is never logged. The request log's line for each request names the client it was
+counted on (`ClientIP`); for a believed one it adds the proxy it came through (`EdgePeer`), as in
+`HTTP GET /api/v1/health responded 200 in 2.1 ms for 203.0.113.7 through the proxy 198.51.100.10`.
+
+**Every month, review the networks against the ranges the network publishes:** it changes them, and a
+range it gave up can be another customer's later. **Rotate the secret** when you suspect it has leaked,
+or when someone who held it no longer should: the same row, **Rotate**, then put the new value in the
+proxy's rule, then restart the Gateway; where the Gateway runs on its own server, copy the new
+secrets file there first, with its key-ring folder and the `.pfx`. Until both carry it, every visitor behind the proxy is counted
+on the proxy's addresses and shares one allowance, so do the two back to back. In PlainText storage
+mode the console refuses to generate it: put one new value of at least 32 characters in
+`Gateway:EdgeSecret` in the Gateway's settings and in the proxy's rule, then restart the Gateway. In
+Production the Gateway refuses `Gateway:EdgeSecret` in a plaintext settings file, as it refuses its
+token: it belongs in the secrets file.
+
+Only a request whose connection comes from one of those networks, and that carries the proof, has its
+client read from that header; every other keeps its connection's address. The proxy must write that header itself: append
+the client it saw to `X-Forwarded-For`, or set `CF-Connecting-IP`. A proxy that passes a client's own
+`X-Forwarded-For` through unchanged lets that client choose the last entry. A setting the Gateway does not know stops its
+start with one Fatal line that names it. Whatever arrives, the Gateway removes `X-Real-IP`,
+`CF-Connecting-IP`, `True-Client-IP`, `Forwarded`, `X-Forwarded-Prefix` and `X-Edge-Proof` before
+it forwards, and sets `X-Forwarded-For` itself, to the one client it resolved.
+
+In Layout A there is no Gateway and no `EdgeTrust`: the API counts each client on its connection's
+address, so a proxy in front of the API collapses its clients into one bucket there. Put the Gateway
+in front (Layout B) instead.
+*In code:* `Auth/API_Gateway/Forwarding/EdgeTrustSettings.cs` (the section),
+`Auth/API_Gateway/Forwarding/EdgeClientResolver.cs` (the belief), `Auth/Auth.Shared/Http/EdgeProof.cs`
+(the proof), `Auth/API_Gateway/Forwarding/EdgeClientMiddleware.cs`,
+`Auth/API_Gateway/Forwarding/EdgeProxyClientUnread.cs` (its five-minute line),
+`Auth/API_Gateway/Forwarding/ForwardedHeadersSeen.cs`, `Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs`.
+
+### What the API reports about its client addresses
+
+At every start, and again every minute, the API writes the `clientip` posture lines when their
+state changes:
+
+* **`clientip.gateway-validation-off`** (Critical, outside Development) — `Gateway:ValidationEnabled`
+  is `false`. Expected in Layout A; in Layout B, set it back to `true`.
+* **`clientip.exempt-path-overlap`** (Critical) — the exempt-path list in effect, from any layer,
+  exempts a path under `/api/`.
+* **`clientip.legacy-trust`** (Warning) — `Gateway:ForwardedForTrust` is `Legacy`.
+* **`clientip.socket-share`** (Warning) — of at least 20 requests that carried a Gateway proof in the
+  last ten minutes, more than a fifth carried one that does not verify, so each was counted on the
+  address of its connection, the Gateway's own: every client behind the Gateway shares that allowance.
+  Most often the Gateway and the API hold different forwarding keys, as between the two restarts after
+  a rotation: restart both on the same secrets file. Otherwise something between them appends to
+  `X-Forwarded-For`. A request without a proof is never counted, so servers that call the API with
+  the gateway token leave the line silent, and neither is one whose gateway token the API did not
+  verify, such as a caller that reaches an exempt path directly with a proof of its own. Where the gateway check is off (Layout A) the line is not
+  written at all: no Gateway sends proofs there, so a proof there is a caller's.
+
+*In code:* `Auth/Auth.Infrastructure/Security/ClientIpPostureContributor.cs`,
+`Auth/Auth.Infrastructure/Security/GatewayProofCounter.cs`, fed by
+`Auth/Auth_API/Common/ClientAddressResolver.cs`.
 
 ### The four Gateway limiters and their starting values
 
@@ -5013,6 +5227,47 @@ The delivery log also changes: dead-lettered rows are purged on the same schedul
 
 **Rollback:** redeploy the previous Auth API. Nothing to undo in the database; rows of dead-lettered
 mail already purged stay purged.
+
+## AA. Forwarding headers at start-up, the client-address posture and the forwarding key's rotation
+
+Four things change, for every deployment:
+
+* **Both hosts refuse to start with the framework's forwarded-headers switch on.**
+  `ForwardedHeaders_Enabled` (or `ASPNETCORE_FORWARDEDHEADERS_ENABLED`) set to true in any configuration
+  source of the Auth API or the API Gateway, the application pool's environment included, stops the start
+  with one Fatal line that names the source: the switch makes the framework believe any caller's
+  `X-Forwarded-For`.
+* **The API Gateway removes every other header that names a client** (`X-Real-IP`, `CF-Connecting-IP`,
+  `True-Client-IP`, `Forwarded`, `X-Forwarded-Prefix`) from what it forwards. Where it believes no proxy
+  in front of it (`EdgeTrust:Mode` `None`, the shipped value), it writes `edge.forwarded-headers-seen`
+  every five minutes: how many requests arrived carrying a header a proxy adds (§G).
+* **A proxy in front of the API Gateway proves itself** (`EdgeTrust:Mode` `TrustedProxies`): the Gateway
+  believes the client a named network names only with `X-Edge-Proof` holding its edge secret, which the
+  console generates and shows once (§G), never a client in a range no client has, and it writes
+  `edge.proxy-client-unread` every five minutes. A deployment with nothing in front changes nothing.
+* **The security posture says where the client addresses come from**, in the `clientip.*` lines: the
+  gateway check off, an exempt path under `/api/`, the `Legacy` trust, and more than a fifth of the
+  requests that carry a Gateway proof carrying one that does not verify.
+* **The forwarding key is rotated from the console** («Rotating the Gateway's forwarding key», §F), and
+  the **Secret keys** page says which of the two restarts still waits.
+
+* **Before deploying, read only:** no `ForwardedHeaders_Enabled` and no
+  `ASPNETCORE_FORWARDEDHEADERS_ENABLED` in any configuration source of either host, or in the application
+  pool's environment. Both hosts now refuse to start with it, naming the source.
+* **Order, for each existing deployment: the DACPAC first, then the Auth API, then the API Gateway right
+  after it, then the console.** The DACPAC widens `CK_SecretOperationChallenges_Operation` to the two new
+  operations, the forwarding key's rotation and the edge secret's generation: an Auth API deployed before
+  it answers 500 at the first confirmation of either, because the database refuses the confirmation's
+  row. The console's **Rotate** and **Generate** call endpoints only the new Auth API has.
+* **Check after the start:** no Fatal line on either host; the `clientip.*` posture lines are clean
+  (where no gateway stands in front, `clientip.gateway-validation-off` is expected);
+  `edge.forwarded-headers-seen` stays near zero; the **Secret keys** page shows the
+  `GatewayForwardingKey` row as configured, with a **Rotate** button, disabled with its reason where
+  PlainText storage is in force, and no restart notice; and the `GatewayEdgeSecret` row as not
+  configured, with a **Generate** button, unless a proxy stands in front (then follow §G).
+
+**Rollback:** redeploy the previous Auth API, API Gateway and console. Nothing to undo in the database:
+the widened check accepts every operation the previous Auth API writes.
 
 ---
 

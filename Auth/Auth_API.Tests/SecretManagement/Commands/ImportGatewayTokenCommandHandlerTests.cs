@@ -26,7 +26,7 @@ public class ImportGatewayTokenCommandHandlerTests
         new(
             _secretServiceMock.Object,
             _challenges.Service,
-            TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = storageMode }),
+            new ResolvedSecretStorageMode(storageMode, storageMode == "PlainText"),
             _publisherMock.Object,
             _loggerMock.Object);
 

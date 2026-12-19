@@ -103,6 +103,15 @@ public class SecretConfiguration
     public string? GatewayForwardingKey { get; set; }
 
     /// <summary>
+    /// The API Gateway's edge secret (OI-332 PR 2, R2-23): the value this deployment's proxy or CDN adds to every
+    /// request as <c>X-Edge-Proof</c>, which the gateway requires before it believes the client the proxy names.
+    /// Generated in the console only, never at a start, and needed only where a proxy stands in front of the
+    /// gateway. Only the gateway uses it: the Auth API writes it here when the console generates it, and loads it with
+    /// the rest of the file, but never checks a proof with it. Mapped to configuration as <c>Gateway:EdgeSecret</c>.
+    /// </summary>
+    public string? GatewayEdgeSecret { get; set; }
+
+    /// <summary>
     /// Argon2id password pepper(s) (base64), keyed by key id. The pepper is a server-side secret
     /// mixed into every password hash via <c>Argon2id.KnownSecret</c>. Multiple ids are retained so
     /// that hashes produced with an older pepper still verify until they are transparently rehashed

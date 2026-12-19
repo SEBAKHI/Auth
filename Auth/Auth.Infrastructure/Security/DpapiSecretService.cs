@@ -458,6 +458,39 @@ public class DpapiSecretService : IDpapiSecretService
         return token;
     }
 
+    public async Task GenerateForwardingKeyAsync(CancellationToken cancellationToken)
+    {
+        await UpdateAsync<Success>(
+            secrets =>
+            {
+                secrets.GatewayForwardingKey = Auth.Shared.Configuration.KeyMaterialGenerator.GenerateForwardingKey();
+                return Result.Success;
+            },
+            overwriteBackup: false,
+            cancellationToken);
+
+        _logger.LogWarning(
+            "Generated a new gateway forwarding key: restart the API, then the API Gateway right after it");
+    }
+
+    public async Task<string> GenerateEdgeSecretAsync(CancellationToken cancellationToken)
+    {
+        var secret = Auth.Shared.Configuration.KeyMaterialGenerator.GenerateEdgeSecret();
+
+        await UpdateAsync<Success>(
+            secrets =>
+            {
+                secrets.GatewayEdgeSecret = secret;
+                return Result.Success;
+            },
+            overwriteBackup: false,
+            cancellationToken);
+
+        _logger.LogWarning(
+            "Generated a new gateway edge secret: put it in the proxy's rule, then restart the API Gateway");
+        return secret;
+    }
+
     public async Task<KeyGenerationResult> GenerateMissingKeysAsync(
         CancellationToken cancellationToken,
         Action<KeyGenerationResult>? beforeSave = null)
@@ -792,6 +825,8 @@ public class DpapiSecretService : IDpapiSecretService
                 ["GoogleClientSecret"] = SecretStatus.NotConfigured,
                 ["TurnstileSecretKey"] = SecretStatus.NotConfigured,
                 ["GatewayToken"] = SecretStatus.NotConfigured,
+                ["GatewayForwardingKey"] = SecretStatus.NotConfigured,
+                ["GatewayEdgeSecret"] = SecretStatus.NotConfigured,
                 ["AccountDeletionIdentifierHmacKey"] = SecretStatus.NotConfigured,
                 ["ConnectionStrings.AuthDb"] = SecretStatus.NotConfigured
             };
@@ -812,6 +847,11 @@ public class DpapiSecretService : IDpapiSecretService
             ["GoogleClientSecret"] = GetStatus(secrets.GoogleClientSecret),
             ["TurnstileSecretKey"] = GetStatus(secrets.TurnstileSecretKey),
             ["GatewayToken"] = GetStatus(secrets.GatewayToken),
+            // OI-332: present or missing, never the value; it is not readable through GetSecretValue either.
+            ["GatewayForwardingKey"] = GetStatus(secrets.GatewayForwardingKey),
+            // OI-332 PR 2: likewise present or missing, never the value; needed only where a proxy stands in front of
+            // the gateway.
+            ["GatewayEdgeSecret"] = GetStatus(secrets.GatewayEdgeSecret),
             ["AccountDeletionIdentifierHmacKey"] = GetStatus(secrets.AccountDeletionIdentifierHmacKey),
             ["PasswordPepper"] = secrets.PasswordPeppers.Count > 0 ? SecretStatus.Configured : SecretStatus.NotConfigured,
             ["ConnectionStrings.AuthDb"] = GetStatus(secrets.ConnectionStrings?.AuthDb)

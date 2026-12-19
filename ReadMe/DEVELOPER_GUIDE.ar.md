@@ -1751,8 +1751,8 @@ Request
   │                                  Security (HSTS) header telling browsers to use https for
   │                                  365 days, including sub-domains
   ▼
- 2. UseForwardedHeaders            — reads X-Forwarded-For and X-Forwarded-Proto so the request
-  │                                  looks like it came from the real client, not the proxy
+ 2. UseForwardedHeaders            — reads X-Forwarded-Proto only, the scheme the gateway saw;
+  │                                  the client address is IClientAddressResolver's (OI-332)
   ▼
  3. SecurityHeadersMiddleware      — adds the OWASP response headers, removes the Server header
   │
@@ -1918,7 +1918,7 @@ Logout
 |---|---|
 | ‏24 مساراً، كلها تمرّر إلى عنقود واحد اسمه `auth-cluster` | ‏**التوجيه** |
 | ‏أربع سياسات — انظر أدناه | ‏**تحديد المعدل** |
-| ‏تضيف `X-Gateway-Token` و`X-Forwarded-For` و`X-Forwarded-Host` و`X-Forwarded-Proto`، وتضيف `X-Correlation-ID` تولّده هي حين لا يرسله المنادي | ‏**حقن الرؤوس** |
+| ‏تضيف `X-Gateway-Token`؛ وتضبط `X-Forwarded-For` و`X-Forwarded-Host` و`X-Forwarded-Proto` على ما حدّدته، وتضيف `X-Gateway-Forwarded-For-Proof` إثباتًا لذلك الـ`X-Forwarded-For`؛ وتحذف `X-Real-IP` و`CF-Connecting-IP` و`True-Client-IP` و`Forwarded` و`X-Forwarded-Prefix` أيًّا كان ما أرسله المنادي، و`X-Edge-Proof`، الإثبات الذي يضيفه وسيطٌ أمامها، تحت الوضعين؛ وتضيف `X-Correlation-ID` تولّده هي حين لا يرسله المنادي (`Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs`) | ‏**حقن الرؤوس** |
 | ‏تسبر الواجهة البرمجية كل 30 ثانية، وتُخرج الوجهة من الدوران بعد إخفاقات متتالية | ‏**مراقبة الصحة** |
 | ‏رؤوس استجابة OWASP نفسها التي ترسلها الواجهة البرمجية | ‏**رؤوس الأمان** |
 
@@ -4147,8 +4147,8 @@ token=<the token>&token_type_hint=access_token
 
 **‏كل مداخل الاسترداد: يبقى الحساب على حاله** (قرار المالك D-151-1 (b)). ‏فالاسترداد الذي صحّ إثباته يُقبل أيًّا كانت حال الحساب: يُلغى الحذف، ويُستعاد الحساب، ويُبلَّغ صاحبه بالبريد كما في كل استرداد. ‏أمّا الحساب المعطَّل، والحساب الذي لم يُفعَّل بعد، والحساب الذي قفله مسؤول، فيبقى كلٌّ منها على حاله ولا يأخذ جلسة: **403 `User.DeletionCancelledAccountInactive`** أو **`User.DeletionCancelledAccountPending`** أو **`User.DeletionCancelledAccountLocked`**، وجملته تقول الأمرين معًا: أنّ الحساب لن يُحذف، ولماذا لا يستطيع الدخول. ‏فلا يُسجَّل دخول، ولا يُرفع قفل، ولا يُكتب صفّ محاولة دخول؛ وتعرض الصفحة الجملة ولا تعرض الاسترداد بعدها. ‏والقفل الذي رفعته كلمات مرور خاطئة يرفعه مدخل كلمة المرور، لأنه أثبت كلمة المرور، وتتركه المداخل الأخرى كما هو. ‏والأمر نفسه في `email-code/recover` و`passkeys/assertion/recover`. ‏والمسؤول الذي يعطّل حسابًا واستردادُه جارٍ قد يترك ذلك الاسترداد يُصدر جلسةً واحدة، كما قد يفعل دخولٌ جارٍ: فالحال تُقرأ بعد الاستعادة وقبل الجلسة، والتجديد يرفض الحساب، فلا تدوم الجلسة أكثر من عمر رمز وصول واحد.
 
-**‏وتحفّظ واحد على نقطتَي الاستعادة هاتين.** ‏فهما تقرآن عنوان IP للمنادي من اتصال الشبكة مباشرة، لا من ترويسة `X-Forwarded-For`، بخلاف كل إجراء آخر في هذا المتحكّم. ووراء وكيل عكسي يكون ذلك العنوان عنوان الوكيل لا عنوان المستخدم، فتكون مدخلة التدقيق والموقع المعروض لهاتين الاستعادتين خاطئين. وهو عيب معروف، مسجَّل هنا لا مخبوء.
-*‏في الشيفرة:* ‏الملف `Auth/Auth_API/Modules/Authentication/Controllers/AuthController.cs:839` ‏و`:871`.
+**‏ونقطتا الاستعادة هاتان تقرآن عنوان المنادي كما يقرؤه كل إجراء آخر.** ‏فالدالة `GetClientIpAddress()` تسأل `IClientAddressResolver`: خلف البوابة، العميلَ الذي يسمّيه إثباتها؛ وعند الوصول المباشر، عنوانَ الاتصال (OI-332). ‏فتكون مدخلة التدقيق والموقع المعروض لهاتين الاستعادتين للمستخدم نفسه.
+*‏في الشيفرة:* ‏الدالة `GetClientIpAddress()` في `Auth/Auth_API/Common/ApiController.cs`، ‏ويستدعيها `RecoverAccount` و`RecoverAccountExternal` في `Auth/Auth_API/Modules/Authentication/Controllers/AuthController.cs`.
 
 ---
 
@@ -10098,8 +10098,8 @@ dotnet run --launch-profile https
 - ‏**رؤوس الأمان تُكتب على كل استجابة:** ‏`X-Frame-Options: DENY`، و`X-Content-Type-Options: nosniff`، و`X-XSS-Protection: 1; mode=block`، و`Referrer-Policy: strict-origin-when-cross-origin`، و`Permissions-Policy: geolocation=(), microphone=(), camera=()`، وسياسة أمان محتوى (CSP، أي Content Security Policy) قيمتها `default-src 'self'; frame-ancestors 'none'`. والرأسان `Server` و`X-Powered-By` يُنزعان.
 - ‏**وسياسة أمان المحتوى هي الاستثناء الوحيد من قاعدة «يُكتب دائماً»: فهي تُكتب فقط إن لم تكن الاستجابة تحملها أصلاً.** وهذا ما يتيح لنقطة نهاية تُرجع HTML أن تضع سياستها الأشدّ. أما كل رأس آخر في القائمة أعلاه فيُضبط بلا شرط.
 
-‏**وثمة افتراض يستحق القول بصراحة: الـ API يثق بالرأس `X-Forwarded-For` أياً كان مُرسِله.** فهو يأخذ أول مدخل في ذلك الرأس بوصفه عنوان العميل، والبرمجية الوسيطة للرؤوس المُمرَّرة مهيأة بلا قائمة وسطاء معروفين ولا شبكات معروفة. فأي مُنادٍ يستطيع بلوغ الـ API مباشرةً يستطيع أن يختار دلو تحديد المعدل الذي يقع فيه، وأن يكتب أي عنوان يشاء في سجل التدقيق. ومنذ سبتمبر 2026 تعتمد قواعد القفل على العنوان نفسه أيضاً: فالمُنادي المباشر يستطيع أن يقدّم العنوان المعتاد لضحيةِ قفلٍ ليمرّ من القفل التلقائي، أو أن يستهلك حصة عنوان آخر من كلمات المرور الخاطئة. **وهذا آمن فقط حين يكون الـ API غير قابل للبلوغ إلا عبر البوابة**، التي تستبدل الرأس (`AddXForwardedFor(Set)`) وترفض المُنادين المباشرين الذين لا يحملون رمز البوابة. فإن كان الـ API قابلاً للبلوغ مباشرةً على شبكتك، فعامِل كل حماية قائمة على العنوان هنا بوصفها استئناساً لا أكثر.
-*‏في الكود:* `Auth/Auth_API/Common/ClientIpResolver.cs` ‏وتسجيل الرؤوس المُمرَّرة في `Auth/Auth_API/Program.cs`.
+**‏الـ API لا يصدّق عنوان العميل المُمرَّر إلا بإثبات البوابة (OI-332).** ‏فالبوابة تضبط الرأس `X-Forwarded-For` على العميل الذي رأته، وتوقّع تلك القيمة بمفتاح التمرير: رمز HMAC في الرأس `X-Gateway-Forwarded-For-Proof`. ‏وقارئ العنوان الوحيد في الـ API، أي `IClientAddressResolver`، لا يأخذ الرأس إلا حين يصحّ الإثبات، وإلا أخذ عنوان الاتصال. ‏فالمُنادي الذي يبلغ الـ API مباشرةً، برمز البوابة أو بدونه، يُحسب ويُسجَّل على عنوانه هو: لا يختار دلو تحديد المعدل، ولا يكتب عنواناً آخر في سجل التدقيق، ولا يقدّم العنوان المعتاد لضحيةِ قفل. ‏والبرمجية الوسيطة للرؤوس المُمرَّرة في الإطار لا تقرأ إلا البروتوكول، ويرفض المضيفان الإقلاع حين يشغّلها `ForwardedHeaders_Enabled`. ‏والقيمة `Legacy` في `Gateway:ForwardedForTrust` تعيد القراءة القديمة، أي أول مدخل من أي مُنادٍ، إلى أن يحذفها SUNSET(S15)، مع تحذير في الوضع الأمني.
+*‏في الكود:* `Auth/Auth_API/Common/ClientAddressResolver.cs` ‏و`Auth/Auth.Shared/Http/ForwardedForProof.cs` ‏و`Auth/API_Gateway/Forwarding/ForwardedForProofStamp.cs` ‏و`Auth/Auth.Shared/Configuration/ForwardedHeadersGuard.cs`.
 
 ### ‏التفويض
 

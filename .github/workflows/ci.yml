@@ -171,10 +171,11 @@ jobs:
           # Anything else in these keys is real key material in a tracked file.
           # ClientSecret (Google's, S02 PR D) and TurnstileSecret/TurnstileSecretKey (Cloudflare's,
           # S13) are secrets a vendor issues: in this public repository a filled one is published.
-          # ForwardingKey/GatewayForwardingKey is the gateway's forwarding key (OI-332). The gateway's
+          # ForwardingKey/GatewayForwardingKey is the gateway's forwarding key (OI-332), and
+          # EdgeSecret/GatewayEdgeSecret the secret a proxy in front of it adds (OI-332 PR 2). The gateway's
           # own "Token" is checked by name and section in the step below, not here, where the bare word
           # would refuse every unrelated "Token" in any JSON file.
-          pattern='"(JwtPrivateKeyPem|PrivateKeyPem|PrivateKeyEncrypted|RefreshTokenHmacKeyPlain|IdentifierHmacKeyPlain|ExpectedToken|GatewayToken|ForwardingKey|GatewayForwardingKey|ClientSecret|TurnstileSecret|TurnstileSecretKey)"[[:space:]]*:[[:space:]]*"[^"{]+"'
+          pattern='"(JwtPrivateKeyPem|PrivateKeyPem|PrivateKeyEncrypted|RefreshTokenHmacKeyPlain|IdentifierHmacKeyPlain|ExpectedToken|GatewayToken|ForwardingKey|GatewayForwardingKey|EdgeSecret|GatewayEdgeSecret|ClientSecret|TurnstileSecret|TurnstileSecretKey)"[[:space:]]*:[[:space:]]*"[^"{]+"'
           if git grep -I -n -E -- "$pattern" -- '*.json' ':!.github/workflows/ci.yml'; then
             echo "::error::A crown-jewel secret has a non-empty value in a tracked JSON file. It belongs in the encrypted secrets file, never in configuration."
             exit 1

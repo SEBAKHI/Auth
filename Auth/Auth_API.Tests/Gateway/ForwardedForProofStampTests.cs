@@ -151,6 +151,28 @@ public sealed class ForwardedForProofStampTests
         outgoing.Headers.GetValues("X-Gateway-Token").Should().Equal([gatewayToken], "the caller's token is removed, not appended to");
     }
 
+    /// <summary>
+    /// T2-4 of OI-332 PR 2, through YARP: no other header that names a client reaches the forwarded request, whatever
+    /// the caller sent. Deliberate break: one of the five kept; red.
+    /// </summary>
+    [Fact]
+    public async Task TheGatewaysTransforms_ThroughYarp_RemoveEveryOtherHeaderThatNamesAClient()
+    {
+        var arriving = new DefaultHttpContext();
+        arriving.Connection.RemoteIpAddress = IPAddress.Parse(Client);
+        string[] named = ["X-Real-IP", "CF-Connecting-IP", "True-Client-IP", "Forwarded", "X-Forwarded-Prefix"];
+        foreach (var header in named)
+        {
+            arriving.Request.Headers[header] = header == "Forwarded" ? "for=198.51.100.77" : "198.51.100.77";
+        }
+
+        var outgoing = await GatewayForwarding.ForwardThroughTheGatewayAsync(arriving);
+
+        GatewayRequestTransforms.RemovedClientHeaders.Should().BeEquivalentTo(named);
+        named.Should().OnlyContain(header => !outgoing.Headers.Contains(header), "the caller's values never reach the API");
+        outgoing.Headers.GetValues(ForwardedForProof.CoveredHeaderName).Should().Equal([Client], "the one header that names the client");
+    }
+
     [Fact]
     public void TheGateway_GivesEveryRouteTheseTransforms_AndNoOther()
     {

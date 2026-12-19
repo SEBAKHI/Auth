@@ -5,7 +5,6 @@ using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Secrets.ImportRsaKey;
 
@@ -23,22 +22,23 @@ namespace Auth.Application.Features.Secrets.ImportRsaKey;
 public class ImportRsaKeyCommandHandler : IRequestHandler<ImportRsaKeyCommand, ErrorOr<string>>
 {
     private readonly RsaKeyringChangeService _keyring;
-    private readonly SecretManagementSettings _settings;
+    private readonly ResolvedSecretStorageMode _storageMode;
 
     public ImportRsaKeyCommandHandler(
         RsaKeyringChangeService keyring,
-        IOptions<SecretManagementSettings> settings)
+        ResolvedSecretStorageMode storageMode)
     {
         _keyring = keyring;
-        _settings = settings.Value;
+        _storageMode = storageMode;
     }
 
     public async Task<ErrorOr<string>> Handle(
         ImportRsaKeyCommand request,
         CancellationToken cancellationToken)
     {
-        // The answer a cached console has always had in PlainText mode.
-        if (_settings.IsPlainTextMode)
+        // The answer a cached console has always had in PlainText mode: on the mode in force, not the configured
+        // one, since Development without a certificate runs in PlainText whatever the file says (review of #234).
+        if (_storageMode.IsPlainText)
         {
             return SecretErrors.ImportNotSupportedInPlainText;
         }

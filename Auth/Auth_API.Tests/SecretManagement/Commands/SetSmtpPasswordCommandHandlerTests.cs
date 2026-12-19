@@ -24,7 +24,7 @@ public class SetSmtpPasswordCommandHandlerTests
     private SetSmtpPasswordCommandHandler CreateHandler(string storageMode = "Dpapi") =>
         new(
             _secretServiceMock.Object,
-            TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = storageMode }),
+            new ResolvedSecretStorageMode(storageMode, IsPlainText: storageMode == "PlainText"),
             _publisherMock.Object,
             _loggerMock.Object);
 

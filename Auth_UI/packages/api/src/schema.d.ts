@@ -19102,6 +19102,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/Secrets/generate/forwarding-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConfirmedSecretOperationRequest"];
+                    "text/json": components["schemas"]["ConfirmedSecretOperationRequest"];
+                    "application/*+json": components["schemas"]["ConfirmedSecretOperationRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/Secrets/generate/edge-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConfirmedSecretOperationRequest"];
+                    "text/json": components["schemas"]["ConfirmedSecretOperationRequest"];
+                    "application/*+json": components["schemas"]["ConfirmedSecretOperationRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EdgeSecretGenerationResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/Secrets/import/rsa": {
         parameters: {
             query?: never;
@@ -20898,6 +21034,9 @@ export interface components {
             bodyHtml: string;
             bodyText?: null | string;
         };
+        EdgeSecretGenerationResponse: {
+            secret?: string;
+        };
         EmailCodeConfirmedResponse: {
             recoveryCodes: null | string[];
         };
@@ -20996,6 +21135,7 @@ export interface components {
             expiresAt: string;
             maskedEmail: string;
         };
+        ForwardingKeyRestart: number;
         GatewayRateLimitsResponse: {
             /** Format: int32 */
             globalPermitLimit: number | string;
@@ -22583,6 +22723,8 @@ export interface components {
             secrets?: {
                 [key: string]: components["schemas"]["SecretStatus"];
             };
+            plainTextInForce?: boolean;
+            forwardingKeyRestart?: components["schemas"]["ForwardingKeyRestart"];
         };
         SendEmailVerificationResponse: {
             /** Format: date-time */

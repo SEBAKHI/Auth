@@ -1775,6 +1775,10 @@ export const fr: TranslationResources = {
         "Calcule l'empreinte des jetons de rafraîchissement, des sessions, des liens, des codes et des clés webhook. Faites-la tourner dans le panneau du trousseau HMAC ci-dessous.",
       gatewayToken:
         "Partagé avec la passerelle API. Les deux processus doivent porter la même valeur.",
+      gatewayForwardingKey:
+        "Partagée avec la passerelle API, qui signe avec elle l'adresse du client de chaque requête. Générée, jamais importée ni affichée : renouvelez-la ici, puis redémarrez l'API et la passerelle juste après.",
+      gatewayEdgeSecret:
+        "Nécessaire seulement quand un proxy ou un CDN se tient devant la passerelle API : le proxy l'ajoute à chaque requête, et la passerelle croit alors l'adresse du visiteur que le proxy indique. Généré ici et affiché une seule fois, pour la règle du proxy.",
       accountDeletionIdentifierHmacKey:
         "Permanente. La changer orpheline chaque enregistrement de compte supprimé ; elle n'est donc jamais remplacée ici.",
       passwordPepper:
@@ -1791,6 +1795,8 @@ export const fr: TranslationResources = {
     machine: "Machine",
     schemaVersion: "Version du schéma",
     replace: "Remplacer",
+    rotate: "Renouveler",
+    generate: "Générer",
     generateRsa: "Générer une clé RSA",
     generateHmac: "Générer une clé HMAC",
     generateGatewayToken: "Générer un jeton de passerelle",
@@ -1842,6 +1848,53 @@ export const fr: TranslationResources = {
     deleteCustomBody: "Ceci retire le secret personnalisé « {{key}} ».",
     rotateWarning:
       "Régénérer les clés de signature invalide tous les jetons existants. Procédez avec prudence.",
+    importRefusedInPlainText:
+      "L'import n'est pas disponible ici : en stockage PlainText, les clés se trouvent dans les paramètres des programmes eux-mêmes, et non dans un fichier de secrets. Pour utiliser votre propre clé, placez-la dans ces paramètres, puis redémarrez les programmes qui la lisent.",
+    forwardingKey: {
+      warning:
+        "Personne n'est déconnecté, et la nouvelle clé n'est jamais affichée. L'API et la passerelle API ne lisent cette clé qu'à leur démarrage : après le renouvellement, redémarrez l'API, puis la passerelle juste après ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets.",
+      impact:
+        "Personne n'est déconnecté : aucune connexion, session, lien ou code ne dépend de cette clé.",
+      impactGateway:
+        "Les deux programmes ne lisent cette clé qu'à leur démarrage : redémarrez l'API, puis la passerelle API juste après. Tant que la passerelle n'a pas redémarré elle aussi, ses preuves ne sont pas valides : tous les clients derrière elle partagent une seule allocation auprès de l'API, de nombreuses requêtes sont refusées sous charge, et les connexions sont enregistrées à l'adresse de la passerelle.",
+      restartNow:
+        "La nouvelle clé est dans le fichier de secrets. Redémarrez l'API, puis la passerelle API juste après : tant que la passerelle ne porte pas la nouvelle clé, tous les clients derrière elle partagent une seule allocation auprès de l'API.",
+      plainText:
+        "Indisponible ici : en stockage PlainText, l'API et la passerelle API lisent cette clé dans leurs propres paramètres, et non dans un fichier de secrets. Pour la changer, mettez une même nouvelle valeur dans Gateway:ForwardingKey des deux côtés, puis redémarrez l'API et la passerelle juste après.",
+      pendingApi: {
+        title: "Redémarrez l'API",
+        body:
+          "Le fichier de secrets contient une nouvelle clé de transmission, et cette API fonctionne encore avec celle qu'elle a lue à son démarrage : elle ne la lit qu'à ce moment, donc tant qu'elle n'a pas redémarré, l'ancienne clé reste valide. Redémarrez l'API, puis la passerelle API juste après. Ensuite, cette page suit la passerelle d'après les requêtes qui la traversent, et n'affiche rien tant qu'aucune n'est passée en dix minutes. Si cet avis reste après un redémarrage, l'API lit la clé dans un autre paramètre, une variable d'environnement par exemple, qui l'emporte sur le fichier de secrets.",
+      },
+      pendingGateway: {
+        title: "Redémarrez la passerelle API",
+        body:
+          "Au cours des dix dernières minutes, des requêtes de la passerelle API portaient des preuves non valides : la passerelle fonctionne encore avec une autre clé de transmission, et elle ne lit la clé qu'à son démarrage. Tant qu'elle n'a pas redémarré, tous les clients derrière elle partagent une seule allocation auprès de l'API, de nombreuses requêtes sont refusées sous charge, et les connexions sont enregistrées à l'adresse de la passerelle. Si elle tourne sur son propre serveur, donnez-lui d'abord ce fichier de secrets. Cet avis disparaît dix minutes après la dernière preuve non valide.",
+      },
+    },
+    edgeSecret: {
+      warning:
+        "Personne n'est déconnecté. Le nouveau secret n'est affiché qu'une fois : placez-le dans la règle du proxy qui se tient devant la passerelle API, puis redémarrez la passerelle, qui ne le lit qu'à son démarrage ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Tant que la règle et la passerelle ne le portent pas toutes les deux, chaque visiteur derrière le proxy est compté sur les adresses du proxy.",
+      impact:
+        "Personne n'est déconnecté : aucune connexion, session, lien ou code ne dépend de ce secret.",
+      impactGateway:
+        "Placez la nouvelle valeur dans la règle du proxy, puis redémarrez la passerelle API ; si elle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Tant que les deux ne la portent pas, chaque visiteur derrière le proxy est compté sur les adresses du proxy : ils partagent une seule allocation, de nombreuses requêtes sont refusées sous charge, et les connexions sont enregistrées à l'adresse du proxy.",
+      done: "Placez maintenant le nouveau secret dans la règle du proxy, puis redémarrez la passerelle API (si elle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets) : tant que les deux ne le portent pas, chaque visiteur derrière le proxy est compté sur les adresses du proxy.",
+      plainText:
+        "Indisponible ici : en stockage PlainText, la passerelle API lit ce secret dans ses propres paramètres, et non dans un fichier de secrets. Pour le définir, mettez une même nouvelle valeur d'au moins 32 caractères dans Gateway:EdgeSecret des paramètres de la passerelle et dans la règle du proxy, puis redémarrez la passerelle.",
+      revealTitle: "Le secret d'entrée de la passerelle",
+      revealBody:
+        "Affiché cette seule fois. Placez-le dans la règle du proxy qui se tient devant la passerelle API, comme valeur de l'en-tête X-Edge-Proof, puis redémarrez la passerelle ; si elle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Quiconque le détient peut faire croire à la passerelle une adresse de visiteur de son choix : ne le gardez nulle part ailleurs.",
+    },
+    gatewayToken: {
+      revealTitle: "Le jeton de la passerelle",
+      revealBody:
+        "Affiché cette seule fois. Rien ne change tant que l'API et la passerelle API n'ont pas redémarré : chacune garde le jeton avec lequel elle a démarré. Redémarrez l'API, puis la passerelle juste après ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets. Entre le redémarrage de l'API et celui de la passerelle, toute requête passant par la passerelle est refusée. Quiconque le détient franchit le contrôle de passerelle de l'API : ne le gardez nulle part ailleurs.",
+    },
+    generateRefusedInPlainText:
+      "La génération n'est pas disponible ici : en stockage PlainText, les clés se trouvent dans les paramètres des programmes eux-mêmes, et non dans un fichier de secrets. Pour utiliser une nouvelle clé, placez-la dans ces paramètres, puis redémarrez les programmes qui la lisent.",
+    setRefusedInPlainText:
+      "Indisponible ici : en stockage PlainText, cette valeur se trouve dans les paramètres de l'API elle-même, et non dans un fichier de secrets. Pour la changer, placez-la là, puis redémarrez l'API.",
     operation: {
       generateRsaKey: "Régénérer la clé de signature RSA",
       generateHmacKey: "Régénérer la clé HMAC des jetons de rafraîchissement",
@@ -1849,6 +1902,9 @@ export const fr: TranslationResources = {
       importRsaKey: "Importer la clé de signature RSA",
       importHmacKey: "Importer la clé HMAC",
       importGatewayToken: "Importer le jeton de passerelle",
+      generateForwardingKey:
+        "Renouveler la clé de transmission de la passerelle",
+      generateEdgeSecret: "Générer le secret d'entrée de la passerelle",
     },
     confirmTitle: "Ceci modifie une clé dont dépend toute la plateforme",
     confirmBody:

@@ -1677,6 +1677,10 @@ export const zh: TranslationResources = {
       refreshTokenHmacKey:
         "为刷新令牌、登录会话、链接、验证码和 webhook 密钥生成指纹。请在下方的 HMAC 密钥环面板中轮换。",
       gatewayToken: "与 API 网关共享。两个进程必须持有相同的值。",
+      gatewayForwardingKey:
+        "与 API 网关共享，网关用它为每个请求的客户端地址签名。只会生成，从不导入或显示：在此轮换后，先重启 API，紧接着重启网关。",
+      gatewayEdgeSecret:
+        "仅当 API 网关前面有代理或 CDN 时才需要：代理会把它加到每个请求中，网关因此相信代理所指明的访客地址。在此生成并只显示一次，用于代理的规则。",
       accountDeletionIdentifierHmacKey:
         "永久性。更改会使每条已删除账户记录失去关联，因此不会在此替换。",
       passwordPepper:
@@ -1691,6 +1695,8 @@ export const zh: TranslationResources = {
     machine: "主机",
     schemaVersion: "架构版本",
     replace: "替换",
+    rotate: "轮换",
+    generate: "生成",
     generateRsa: "生成 RSA 密钥",
     generateHmac: "生成 HMAC 密钥",
     generateGatewayToken: "生成网关令牌",
@@ -1740,6 +1746,53 @@ export const zh: TranslationResources = {
     deleteCustomTitle: "删除自定义机密",
     deleteCustomBody: "这将移除自定义机密 '{{key}}'。",
     rotateWarning: "重新生成签名密钥将使所有现有令牌失效。请谨慎操作。",
+    importRefusedInPlainText:
+      "此处不可导入：在 PlainText 存储模式下，密钥位于各程序自己的设置中，而不在机密文件中。要使用你自己的密钥，请把它写入这些设置，然后重启读取它的程序。",
+    forwardingKey: {
+      warning:
+        "不会让任何人退出登录，新密钥也永远不会显示。API 和 API 网关只在启动时读取此密钥，所以轮换后请先重启 API，紧接着重启网关；如果网关运行在单独的服务器上，请先把新的机密文件交给它。",
+      impact:
+        "不会让任何人退出登录：没有任何登录、会话、链接或验证码依赖此密钥。",
+      impactGateway:
+        "这两个程序只在启动时读取此密钥：请先重启 API，紧接着重启 API 网关。在网关也重启之前，它的证明无法通过验证：网关后面的所有客户端在 API 处共享同一份配额，负载下许多请求会被拒绝，登录也会记录在网关的地址上。",
+      restartNow:
+        "新密钥已写入机密文件。请先重启 API，紧接着重启 API 网关：在网关持有新密钥之前，网关后面的所有客户端在 API 处共享同一份配额。",
+      plainText:
+        "此处不可用：在 PlainText 存储模式下，API 和 API 网关从各自的设置读取此密钥，而不是从机密文件读取。要更改它，请在两者的 Gateway:ForwardingKey 中填入同一个新值，然后重启 API，并紧接着重启网关。",
+      pendingApi: {
+        title: "请重启 API",
+        body:
+          "机密文件中有新的转发密钥，而此 API 仍在使用它启动时读取的密钥：它只在启动时读取密钥，所以在重启之前，旧密钥仍然有效。请先重启 API，紧接着重启 API 网关。之后，此页面会根据经过网关的请求来跟踪网关；如果十分钟内没有请求经过，它不会显示任何内容。如果重启后此通知仍然存在，说明 API 是从另一个设置（例如环境变量）读取密钥的，该设置优先于机密文件。",
+      },
+      pendingGateway: {
+        title: "请重启 API 网关",
+        body:
+          "在过去十分钟内，来自 API 网关的请求携带的证明无法通过验证：网关仍在使用另一个转发密钥，并且它只在启动时读取密钥。在它重启之前，网关后面的所有客户端在 API 处共享同一份配额，负载下许多请求会被拒绝，登录也会记录在网关的地址上。如果它运行在单独的服务器上，请先把这个机密文件交给它。最后一个未通过验证的证明出现十分钟后，此通知会消失。",
+      },
+    },
+    edgeSecret: {
+      warning:
+        "不会让任何人退出登录。新的边缘密钥只显示一次：请把它填入 API 网关前面那个代理的规则，然后重启网关，网关只在启动时读取它；如果网关运行在单独的服务器上，请先把新的机密文件交给它。在规则和网关都持有它之前，代理后面的每个访客都会按代理的地址计数。",
+      impact:
+        "不会让任何人退出登录：没有任何登录、会话、链接或验证码依赖此密钥。",
+      impactGateway:
+        "请把新值填入代理的规则，然后重启 API 网关；如果它运行在单独的服务器上，请先把新的机密文件交给它。在两者都持有它之前，代理后面的每个访客都会按代理的地址计数：他们共享同一份配额，负载下许多请求会被拒绝，登录也会记录在代理的地址上。",
+      done: "请现在把新密钥填入代理的规则，然后重启 API 网关（如果它运行在单独的服务器上，请先把新的机密文件交给它）：在两者都持有它之前，代理后面的每个访客都会按代理的地址计数。",
+      plainText:
+        "此处不可用：在 PlainText 存储模式下，API 网关从自己的设置读取此密钥，而不是从机密文件读取。要设置它，请在网关设置的 Gateway:EdgeSecret 和代理的规则中填入同一个至少 32 个字符的新值，然后重启网关。",
+      revealTitle: "网关的边缘密钥",
+      revealBody:
+        "只显示这一次。请把它作为 X-Edge-Proof 请求头的值填入 API 网关前面那个代理的规则，然后重启网关；如果网关运行在单独的服务器上，请先把新的机密文件交给它。持有它的人可以让网关相信其任意指定的访客地址，所以不要把它保存在其他任何地方。",
+    },
+    gatewayToken: {
+      revealTitle: "网关令牌",
+      revealBody:
+        "只显示这一次。在 API 和 API 网关重启之前什么都不会改变：它们各自继续使用启动时的令牌。请先重启 API，紧接着重启网关；如果网关运行在单独的服务器上，请先把新的机密文件交给它。在 API 重启和网关重启之间，经过网关的每个请求都会被拒绝。持有它的人可以通过 API 的网关检查，所以不要把它保存在其他任何地方。",
+    },
+    generateRefusedInPlainText:
+      "此处不可生成：在 PlainText 存储模式下，密钥位于各程序自己的设置中，而不在机密文件中。要使用新的密钥，请把它写入这些设置，然后重启读取它的程序。",
+    setRefusedInPlainText:
+      "此处不可用：在 PlainText 存储模式下，此值位于 API 自己的设置中，而不在机密文件中。要更改它，请写在那里，然后重启 API。",
     operation: {
       generateRsaKey: "重新生成 RSA 签名密钥",
       generateHmacKey: "重新生成刷新令牌 HMAC 密钥",
@@ -1747,6 +1800,8 @@ export const zh: TranslationResources = {
       importRsaKey: "导入 RSA 签名密钥",
       importHmacKey: "导入 HMAC 密钥",
       importGatewayToken: "导入网关令牌",
+      generateForwardingKey: "轮换网关转发密钥",
+      generateEdgeSecret: "生成网关的边缘密钥",
     },
     confirmTitle: "此操作将更改整个平台赖以运行的密钥",
     confirmBody:

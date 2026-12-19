@@ -54,6 +54,20 @@
     <Compile Include="..\API_Gateway\Forwarding\ForwardedForProofStamp.cs" Link="Gateway\Linked\ForwardedForProofStamp.cs" />
     <!-- And the request transforms that stamp it, run through YARP's own builder (review of #232, R2-6). -->
     <Compile Include="..\API_Gateway\Forwarding\GatewayRequestTransforms.cs" Link="Gateway\Linked\GatewayRequestTransforms.cs" />
+    <!-- OI-332 PR 2: the proxy in front the gateway believes (EdgeTrust), and the count of the headers it does not. -->
+    <Compile Include="..\API_Gateway\Forwarding\EdgeTrustSettings.cs" Link="Gateway\Linked\EdgeTrustSettings.cs" />
+    <Compile Include="..\API_Gateway\Forwarding\EdgeClientMiddleware.cs" Link="Gateway\Linked\EdgeClientMiddleware.cs" />
+    <!-- R2-23: the belief moved out of the settings, and the count of the clients it did not believe. -->
+    <Compile Include="..\API_Gateway\Forwarding\EdgeClientResolver.cs" Link="Gateway\Linked\EdgeClientResolver.cs" />
+    <Compile Include="..\API_Gateway\Forwarding\EdgeProxyClientUnread.cs" Link="Gateway\Linked\EdgeProxyClientUnread.cs" />
+    <!-- Review of #234: one list of the IPv4-carrying ranges, the edge step by mode, and the request-log line. -->
+    <Compile Include="..\API_Gateway\Forwarding\IPv4CarryingRanges.cs" Link="Gateway\Linked\IPv4CarryingRanges.cs" />
+    <Compile Include="..\API_Gateway\Forwarding\EdgeTrustPipeline.cs" Link="Gateway\Linked\EdgeTrustPipeline.cs" />
+    <Compile Include="..\API_Gateway\GatewayRequestLog.cs" Link="Gateway\Linked\GatewayRequestLog.cs" />
+    <Compile Include="..\API_Gateway\Forwarding\ForwardedHeadersSeen.cs" Link="Gateway\Linked\ForwardedHeadersSeen.cs" />
+    <!-- Review of #234: the header names those files share, and the gateway's own startup step with its Fatal line. -->
+    <Compile Include="..\API_Gateway\Forwarding\ClientHeaderNames.cs" Link="Gateway\Linked\ClientHeaderNames.cs" />
+    <Compile Include="..\API_Gateway\StartupStep.cs" Link="Gateway\Linked\StartupStep.cs" />
   </ItemGroup>
 
   <ItemGroup>

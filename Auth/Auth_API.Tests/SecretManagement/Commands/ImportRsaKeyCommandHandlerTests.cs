@@ -23,7 +23,7 @@ public sealed class ImportRsaKeyCommandHandlerTests : IDisposable
     private ImportRsaKeyCommandHandler CreateHandler(string storageMode = "Dpapi") =>
         new(
             _keyring.SigningService,
-            TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = storageMode }));
+            new ResolvedSecretStorageMode(storageMode, storageMode == "PlainText"));
 
     private static string CreateRsaPrivateKeyPem(int keySizeBits = 2048)
     {

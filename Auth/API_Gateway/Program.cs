@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using API_Gateway;
 using API_Gateway.Configuration;
 using API_Gateway.Forwarding;
 using API_Gateway.RateLimiting;
@@ -33,28 +34,44 @@ Log.Logger = new LoggerConfiguration()
 
 builder.Host.UseSerilog();
 
+// Every step from here to the host's build runs in StartupStep (OI-332 PR 2): a refusal is one Fatal
+// line in this process's log, naming the step, never a bare 500.30 with an empty log.
+
 // Configure Data Protection (used to decrypt the shared secrets file in Certificate/Dpapi modes).
 // The storage mode must match the Auth API so both apps read the same gateway token.
 // Defaults to %ProgramData%\AuthSystem\Keys (machine-wide so it matches the Auth API's ring);
 // see AuthDataProtectionExtensions.ResolveKeyRingPath for why %LOCALAPPDATA% is unsafe under a
 // service / IIS app-pool identity.
-var dataProtectionPath = AuthDataProtectionExtensions.ResolveKeyRingPath(
-    builder.Configuration["DataProtection:KeyPath"]);
-
-var dpCertificateSettings = builder.Configuration
-    .GetSection(DataProtectionCertificateSettings.SectionName)
-    .Get<DataProtectionCertificateSettings>() ?? new DataProtectionCertificateSettings();
+var dataProtectionPath = string.Empty;
+var dpCertificateSettings = new DataProtectionCertificateSettings();
+StartupStep.Run(
+    "data protection settings",
+    () =>
+    {
+        dataProtectionPath = AuthDataProtectionExtensions.ResolveKeyRingPath(
+            builder.Configuration["DataProtection:KeyPath"]);
+        dpCertificateSettings = builder.Configuration
+            .GetSection(DataProtectionCertificateSettings.SectionName)
+            .Get<DataProtectionCertificateSettings>() ?? new DataProtectionCertificateSettings();
+    });
 
 // Certificate is the shipped default so a real deployment matches the Auth API's default. The
 // Development fallback to PlainText is the SAME rule the Auth API applies, which is what keeps
 // the two in agreement in both cases: with a certificate both run Certificate, without one both
 // run PlainText. Outside Development a missing certificate still fails fast in both apps.
-var configuredStorageMode = AuthDataProtectionExtensions.ParseStorageMode(
-    builder.Configuration["SecretManagement:StorageMode"]);
-var storageMode = AuthDataProtectionExtensions.ResolveStorageMode(
-    builder.Configuration["SecretManagement:StorageMode"],
-    builder.Environment.IsDevelopment(),
-    dpCertificateSettings);
+var configuredStorageMode = default(SecretStorageMode);
+var storageMode = default(SecretStorageMode);
+StartupStep.Run(
+    "storage mode resolution",
+    () =>
+    {
+        configuredStorageMode = AuthDataProtectionExtensions.ParseStorageMode(
+            builder.Configuration["SecretManagement:StorageMode"]);
+        storageMode = AuthDataProtectionExtensions.ResolveStorageMode(
+            builder.Configuration["SecretManagement:StorageMode"],
+            builder.Environment.IsDevelopment(),
+            dpCertificateSettings);
+    });
 
 if (storageMode != configuredStorageMode)
 {
@@ -66,39 +83,55 @@ if (storageMode != configuredStorageMode)
         configuredStorageMode, storageMode);
 }
 
-builder.Services.AddDataProtection()
-    .SetApplicationName("AuthSystem")
-    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionPath))
-    .ConfigureKeyProtection(storageMode, dpCertificateSettings);
+StartupStep.Run(
+    "data protection key ring setup",
+    () => builder.Services.AddDataProtection()
+        .SetApplicationName("AuthSystem")
+        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionPath))
+        .ConfigureKeyProtection(storageMode, dpCertificateSettings));
 
 // The gateway token and the forwarding key are never plaintext in Production (OI-334): checked before
 // the secrets file is layered below, since the file supplies the same keys decrypted.
-GatewaySecretGuard.EnsureNoneInPlaintext(builder.Configuration, builder.Environment.IsProduction());
+StartupStep.Run(
+    "production plaintext-secret check",
+    () => GatewaySecretGuard.EnsureNoneInPlaintext(builder.Configuration, builder.Environment.IsProduction()));
+
+// The framework's own forwarded-headers switch would make the address any caller writes this
+// connection's address, which this process counts, forwards and proves to the Auth API (OI-332).
+// See ForwardedHeadersGuard.
+StartupStep.Run(
+    "forwarded-headers switch check",
+    () => ForwardedHeadersGuard.EnsureFrameworkForwardingIsOff(builder.Configuration));
 
 // In PlainText mode the gateway token and the forwarding key come from this app's own appsettings
 // (Gateway:Token, Gateway:ForwardingKey). In Certificate/Dpapi mode they are read from the shared
 // encrypted secrets file.
 if (storageMode != SecretStorageMode.PlainText)
 {
-    var tempServices = new ServiceCollection();
-    tempServices.AddDataProtection()
-        .SetApplicationName("AuthSystem")
-        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionPath))
-        .ConfigureKeyProtection(storageMode, dpCertificateSettings);
+    StartupStep.Run(
+        "secrets file load",
+        () =>
+        {
+            var tempServices = new ServiceCollection();
+            tempServices.AddDataProtection()
+                .SetApplicationName("AuthSystem")
+                .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionPath))
+                .ConfigureKeyProtection(storageMode, dpCertificateSettings);
 
-    using var tempProvider = tempServices.BuildServiceProvider();
-    var dataProtectionProvider = tempProvider.GetRequiredService<IDataProtectionProvider>();
+            using var tempProvider = tempServices.BuildServiceProvider();
+            var dataProtectionProvider = tempProvider.GetRequiredService<IDataProtectionProvider>();
 
-    // Add encrypted secrets to configuration (overrides appsettings.json values).
-    // Name the same secrets file the Auth API uses. Empty or blank is the default location
-    // (OI-334), which is per process identity: %LOCALAPPDATA% of THIS application pool, not
-    // the API's, so two hosts meet on one file only through an explicit path to the API's.
-    // The gateway keeps only its own token and forwarding key: the file also carries the API's
-    // signing key and HMAC keyring, which this process never uses and must not hold.
-    builder.Configuration.AddDpapiSecrets(
-        dataProtectionProvider,
-        builder.Configuration["SecretManagement:SecretFilePath"],
-        DpapiSecretFilters.Gateway);
+            // Add encrypted secrets to configuration (overrides appsettings.json values).
+            // Name the same secrets file the Auth API uses. Empty or blank is the default location
+            // (OI-334), which is per process identity: %LOCALAPPDATA% of THIS application pool, not
+            // the API's, so two hosts meet on one file only through an explicit path to the API's.
+            // The gateway keeps only its own token and forwarding key: the file also carries the API's
+            // signing key and HMAC keyring, which this process never uses and must not hold.
+            builder.Configuration.AddDpapiSecrets(
+                dataProtectionProvider,
+                builder.Configuration["SecretManagement:SecretFilePath"],
+                DpapiSecretFilters.Gateway);
+        });
 }
 
 // Gateway Configuration
@@ -106,23 +139,59 @@ var gatewayToken = builder.Configuration["Gateway:Token"];
 
 // The proof of the client address this process forwards (OI-332); null without a key, and then
 // no proof is sent. A key too short to keep a proof unguessable refuses the start, as in the Auth API.
-var forwardedForProof = ForwardedForProof.FromKey(builder.Configuration[ForwardedForProof.KeyConfigurationKey]);
+ForwardedForProof? forwardedForProof = null;
+StartupStep.Run(
+    "forwarding-key check",
+    () => forwardedForProof = ForwardedForProof.FromKey(builder.Configuration[ForwardedForProof.KeyConfigurationKey]));
 
 // In production, the gateway token and the forwarding key must be configured (via the secrets file).
 // Driven by the shared RequiredSecretsRegistry so this process and the Auth API
 // declare their secrets in one place: the token the gateway stamps and the one
 // the API expects are the same secret, and drift between them rejects every
 // proxied request while both processes look healthy.
-var missingGatewaySecrets = RequiredSecretsRegistry.FindMissing(
-    key => builder.Configuration[key], RequiredSecretsRegistry.Gateway);
+StartupStep.Run(
+    "required-secrets check",
+    () =>
+    {
+        var missingGatewaySecrets = RequiredSecretsRegistry.FindMissing(
+            key => builder.Configuration[key], RequiredSecretsRegistry.Gateway);
 
-if (missingGatewaySecrets.Count > 0 && !builder.Environment.IsDevelopment())
+        if (missingGatewaySecrets.Count > 0 && !builder.Environment.IsDevelopment())
+        {
+            throw new InvalidOperationException(
+                $"Refusing to start: missing required secret(s) [{string.Join(", ", missingGatewaySecrets.Select(s => s.ConfigurationKey))}]. " +
+                "Ensure this process reads the Auth API's encrypted secrets file, which holds them (the Auth API writes a " +
+                "missing forwarding key at its next start: start it first). File read: " +
+                SecretConfigurationExtensions.ResolveSecretFilePath(builder.Configuration["SecretManagement:SecretFilePath"]));
+        }
+    });
+
+// The proxy or CDN this gateway believes about the client, if any (OI-332 PR 2, IP6): read once from the gateway's
+// own configuration, never from the console or the database, and the edge secret from the secrets file; without the
+// section, none. See EdgeTrustSettings.
+var edgeTrust = EdgeTrustSettings.Default;
+StartupStep.Run(
+    "edge trust",
+    () => edgeTrust = EdgeTrustSettings.Read(builder.Configuration));
+builder.Services.AddSingleton(edgeTrust);
+if (edgeTrust.Mode == EdgeTrustMode.None)
 {
-    throw new InvalidOperationException(
-        $"Refusing to start: missing required secret(s) [{string.Join(", ", missingGatewaySecrets.Select(s => s.ConfigurationKey))}]. " +
-        "Ensure this process reads the Auth API's encrypted secrets file, which holds them (the Auth API writes a " +
-        "missing forwarding key at its next start: start it first). File read: " +
-        SecretConfigurationExtensions.ResolveSecretFilePath(builder.Configuration["SecretManagement:SecretFilePath"]));
+    builder.Services.AddSingleton<ForwardedHeadersSeen>();
+    builder.Services.AddHostedService<ForwardedHeadersSeenReporter>();
+}
+else
+{
+    // The belief, the count of the requests whose client it did not believe, and its five-minute line (R2-23).
+    builder.Services.AddSingleton<EdgeClientResolver>();
+    builder.Services.AddSingleton<EdgeProxyClientUnread>();
+    builder.Services.AddHostedService<EdgeProxyClientUnreadReporter>();
+
+    // The networks as parsed, so a mistake in one is seen at the start (review of #234).
+    Log.Information(
+        "Edge trust: the client is read from {ClientIpHeader} on a connection from {KnownNetworks} that carries {EdgeProofHeader} with the edge secret",
+        edgeTrust.ClientIpHeaderName,
+        string.Join(", ", edgeTrust.KnownNetworks),
+        EdgeProof.HeaderName);
 }
 
 // YARP Reverse Proxy
@@ -177,10 +246,11 @@ builder.Services.AddRateLimiter(options =>
     // every limit below. That is strictly worse than the hazard it looks like
     // it is solving.
     //
-    // If a CDN or another reverse proxy is ever put in front of this process,
-    // every client collapses into one bucket and nothing here will notice.
-    // Handle that by enabling forwarded headers WITH KnownProxies pinned to
-    // that hop — never unconditionally.
+    // If a CDN or another reverse proxy is put in front of this process, every
+    // client collapses into one bucket: edge.forwarded-headers-seen says so
+    // (OI-332 PR 2, E17). Handle it with EdgeTrust, TrustedProxies with that
+    // hop's networks, which puts the client it names into RemoteIpAddress
+    // before this runs; never with UseForwardedHeaders, which trusts any caller.
     //
     // Counted on the client's network, never the address as written (OI-326,
     // OI-149): an IPv4 client as it is, also when the socket states it in IPv6
@@ -452,20 +522,12 @@ builder.Services.AddSingleton<ICorsPolicyProvider, DynamicCorsPolicyProvider>();
 var app = builder.Build();
 app.Lifetime.ApplicationStopped.Register(rateLimitWideLayer.Dispose);
 
-// Request logging
-app.UseSerilogRequestLogging(options =>
-{
-    options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
-    {
-        diagnosticContext.Set("ClientIP", httpContext.Connection.RemoteIpAddress?.ToString());
-        diagnosticContext.Set("UserAgent", httpContext.Request.Headers.UserAgent.ToString());
+// First, before anything reads the connection's address (OI-332 PR 2): under TrustedProxies the client
+// a known proxy names replaces it; otherwise every request is counted for edge.forwarded-headers-seen.
+app.UseEdgeTrust(edgeTrust);
 
-        if (httpContext.Request.Headers.TryGetValue("X-Correlation-ID", out var correlationId))
-        {
-            diagnosticContext.Set("CorrelationId", correlationId.ToString());
-        }
-    };
-});
+// Request logging: the line names the client, and the proxy a believed client came through (review of #234).
+app.UseSerilogRequestLogging(GatewayRequestLog.Configure);
 
 // Localization middleware
 app.UseAuthLocalization();
@@ -516,7 +578,12 @@ app.UseRateLimiter();
 // Health endpoints (detailed JSON breakdown per check).
 // Exception messages are included only in Development, or when HealthChecks:ExposeErrorDetails is
 // explicitly enabled, because these endpoints are publicly reachable and could leak internal info.
-var gatewayRuntimeSettings = app.Services.GetRequiredService<GatewayRuntimeSettingsProvider>();
+// Reading the runtime settings and loading the proxy's routes can fail on a malformed value: each is a named
+// step, so the failure is one Fatal line (review of #234), not an empty log.
+GatewayRuntimeSettingsProvider gatewayRuntimeSettings = null!;
+StartupStep.Run(
+    "runtime settings",
+    () => gatewayRuntimeSettings = app.Services.GetRequiredService<GatewayRuntimeSettingsProvider>());
 var isDevelopment = app.Environment.IsDevelopment();
 
 Task WriteHealthResponse(HttpContext httpContext, HealthReport report)
@@ -550,7 +617,10 @@ app.MapGet("/", () => new
 }).ExcludeFromDescription();
 
 // YARP reverse proxy
-app.MapReverseProxy();
+StartupStep.Run("reverse proxy routes", () =>
+{
+    app.MapReverseProxy();
+});
 
 try
 {

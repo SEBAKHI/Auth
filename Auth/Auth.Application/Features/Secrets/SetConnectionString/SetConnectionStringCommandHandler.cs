@@ -1,10 +1,10 @@
 using Auth.Application.Configuration;
+using Auth.Application.Features.Secrets.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Secrets.SetConnectionString;
 
@@ -33,20 +33,20 @@ public class SetConnectionStringCommandHandler : IRequestHandler<SetConnectionSt
 
     private readonly IDpapiSecretService _secretService;
     private readonly IConnectionStringProbe _probe;
-    private readonly SecretManagementSettings _settings;
+    private readonly ResolvedSecretStorageMode _storageMode;
     private readonly IPublisher _publisher;
     private readonly ILogger<SetConnectionStringCommandHandler> _logger;
 
     public SetConnectionStringCommandHandler(
         IDpapiSecretService secretService,
         IConnectionStringProbe probe,
-        IOptions<SecretManagementSettings> settings,
+        ResolvedSecretStorageMode storageMode,
         IPublisher publisher,
         ILogger<SetConnectionStringCommandHandler> logger)
     {
         _secretService = secretService;
         _probe = probe;
-        _settings = settings.Value;
+        _storageMode = storageMode;
         _publisher = publisher;
         _logger = logger;
     }
@@ -55,7 +55,9 @@ public class SetConnectionStringCommandHandler : IRequestHandler<SetConnectionSt
         SetConnectionStringCommand request,
         CancellationToken cancellationToken)
     {
-        if (_settings.IsPlainTextMode)
+        // The mode in force, not the configured one: Development without a certificate runs in PlainText whatever
+        // the file configures, and nothing reads a value written to the secrets file then (review of #234).
+        if (_storageMode.IsPlainText)
         {
             return SecretErrors.SetNotSupportedInPlainText;
         }
@@ -97,7 +99,8 @@ public class SetConnectionStringCommandHandler : IRequestHandler<SetConnectionSt
                     request.RequestedBy);
             }
 
-            await PublishAuditAsync(request.RequestedBy, cancellationToken);
+            await _publisher.PublishSecretWriteAuditAsync(
+                new SecretValueChangedEvent(SecretKey, request.RequestedBy), _logger, SecretKey, request.RequestedBy);
 
             return Result.Success;
         }
@@ -110,42 +113,6 @@ public class SetConnectionStringCommandHandler : IRequestHandler<SetConnectionSt
         {
             _logger.LogError(ex, "Failed to save secret file while storing the AuthDb connection string");
             return SecretErrors.FileAccessFailed;
-        }
-    }
-
-    /// <summary>
-    /// Writes the audit trail without letting it fail the request.
-    /// </summary>
-    /// <remarks>
-    /// The audit handler inserts a row through the database — the very thing this
-    /// endpoint exists to repair when it is unreachable. On the designed rotation
-    /// path the live credential is already dead, so an unguarded publish throws
-    /// <c>SqlException</c> (neither of the exception types caught above) *after*
-    /// the secret has already been written to disk. The operator would receive a
-    /// 500 for an operation that succeeded, never be told a restart is required,
-    /// and reproduce the same 500 on every retry while the file already held the
-    /// new value.
-    /// <para>
-    /// So the failure is swallowed for the caller but never lost: it is logged at
-    /// Error with the key name, which reaches the durable Serilog file even when
-    /// no database row can be written.
-    /// </para>
-    /// </remarks>
-    private async Task PublishAuditAsync(Guid requestedBy, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await _publisher.Publish(
-                new SecretValueChangedEvent(SecretKey, requestedBy), cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "{SecretKey} was stored successfully by user {UserId} but the audit row could not be " +
-                "written — most likely the database is unreachable, which is the situation this endpoint " +
-                "exists to repair. This log line is the record of that change.",
-                SecretKey, requestedBy);
         }
     }
 }

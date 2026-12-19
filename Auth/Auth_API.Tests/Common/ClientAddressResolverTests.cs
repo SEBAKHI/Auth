@@ -4,6 +4,7 @@ using System.Text;
 using Auth.Application.Configuration;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
+using Auth.Infrastructure.Security;
 using Auth.Shared.Http;
 using Auth_API.Common;
 using Auth_API.Tests.Helpers;
@@ -28,16 +29,23 @@ public sealed class ClientAddressResolverTests
     private readonly AdjustableTimeProvider _clock = new();
 
     private ClientAddressResolver Resolver(ForwardedForTrust trust = ForwardedForTrust.GatewayProof, string? key = Key) =>
-        new(ForwardedForProof.FromKey(key), trust, _log, _clock);
+        new(ForwardedForProof.FromKey(key), trust, _log, _clock, new GatewayProofCounter(_clock));
 
     /// <summary>The proof as the wire format defines it, computed here without the production helper.</summary>
     private static string KnownAnswerProof(string forwardedFor, string key = Key) =>
         Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes("oi-332:xff:" + forwardedFor)))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static DefaultHttpContext Request(string[]? forwardedFor = null, string[]? proofs = null, string? socket = Socket)
+    /// <summary>A request; by default one the gateway check verified as the gateway's (R2-24).</summary>
+    private static DefaultHttpContext Request(
+        string[]? forwardedFor = null, string[]? proofs = null, string? socket = Socket, bool fromTheGateway = true)
     {
         var context = new DefaultHttpContext();
+        if (fromTheGateway)
+        {
+            context.Features.Set(GatewayTokenVerified.Instance);
+        }
+
         if (socket is not null)
         {
             context.Connection.RemoteIpAddress = IPAddress.Parse(socket);
@@ -66,6 +74,18 @@ public sealed class ClientAddressResolverTests
     {
         ForwardedForProof.FromKey(Key)!.Sign(Client).Should().Be(KnownAnswerProof(Client),
             "the gateway and the API are deployed apart: the proof is HMAC-SHA256 over \"oi-332:xff:\" and the value, base64url");
+    }
+
+    /// <summary>
+    /// OI-332 PR 2: the development probes sign an address as the gateway does
+    /// (<c>Tools/probes/forwarded-for-proof.mjs</c>); this vector is pinned in their test too, so a change of the
+    /// wire format on either side is red. The key is a test key, the bytes 0 to 31.
+    /// </summary>
+    [Fact]
+    public void Sign_MatchesTheVectorTheProbesArePinnedTo()
+    {
+        ForwardedForProof.FromKey("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")!.Sign("198.51.100.20")
+            .Should().Be("2tdLlrE_y80DaEpgTdbHg3r46hukIdD3Xiv7Id95g6Y");
     }
 
     [Fact]
@@ -191,6 +211,23 @@ public sealed class ClientAddressResolverTests
             .And.Contain("gateway signs the value it sends")
             .And.Contain("must set the one address it observed")
             .And.NotContainEquivalentOf("rewrite");
+    }
+
+    /// <summary>
+    /// Review of #234 (R2-34): the warning blames the two hosts' keys, so like the share it hears only the requests the
+    /// gateway check verified: a junk proof sent directly to an exempt path writes nothing, and a failing one on a
+    /// verified request writes the warning. Deliberate break: the warning counted without the mark; red.
+    /// </summary>
+    [Fact]
+    public void AFailingProof_IsWarnedAbout_OnlyOnARequestTheGatewayCheckVerified()
+    {
+        var resolver = Resolver();
+
+        resolver.Resolve(Request([Client], ["a caller's own proof"], fromTheGateway: false));
+        Warnings.Should().BeEmpty("a caller on an exempt path cannot raise the warning about the hosts' keys");
+
+        resolver.Resolve(Request([Client], ["not the gateway's proof"]));
+        Warnings.Should().ContainSingle().Which.Message.Should().Contain("does not verify");
     }
 
     [Fact]

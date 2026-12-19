@@ -36,16 +36,17 @@ public class GatewaySecretProviderFilterTests : IDisposable
     }
 
     [Fact]
-    public async Task TheGatewayFilter_TakesTheGatewayTokenAndTheForwardingKey_AndNothingElse()
+    public async Task TheGatewayFilter_TakesTheGatewayTokenTheForwardingKeyAndTheEdgeSecret_AndNothingElse()
     {
         var path = await WriteAFullSecretsFileAsync();
 
         var all = new ConfigurationBuilder().AddDpapiSecrets(_protection, path).Build();
         var gateway = new ConfigurationBuilder().AddDpapiSecrets(_protection, path, DpapiSecretFilters.Gateway).Build();
 
-        Populated(all).Should().Contain(["Jwt:PrivateKeyPem", "Jwt:RefreshTokenHmacKeyPlain", "Keyring:Hmac:Keys:1:Material", "Keyring:Rsa:CurrentKid", "Gateway:Token", "Gateway:ForwardingKey"],
+        Populated(all).Should().Contain(["Jwt:PrivateKeyPem", "Jwt:RefreshTokenHmacKeyPlain", "Keyring:Hmac:Keys:1:Material", "Keyring:Rsa:CurrentKid", "Gateway:Token", "Gateway:ForwardingKey", "Gateway:EdgeSecret"],
             "the unfiltered provider maps the whole file, so the filter below is what keeps the rest out");
-        Populated(gateway).Should().BeEquivalentTo(["Gateway:Token", "Gateway:ForwardingKey"]);
+        Populated(gateway).Should().BeEquivalentTo(["Gateway:Token", "Gateway:ForwardingKey", "Gateway:EdgeSecret"]);
+        gateway["Gateway:EdgeSecret"].Should().Be(all["Gateway:EdgeSecret"], "the gateway checks the proxy's proof with it (R2-23)");
         gateway["Gateway:Token"].Should().Be(all["Gateway:Token"]);
         gateway["Gateway:ForwardingKey"].Should().Be(all["Gateway:ForwardingKey"]).And.NotBeNullOrWhiteSpace(
             "the gateway proves the client address with the key the API verifies it with (OI-332)");
@@ -56,7 +57,7 @@ public class GatewaySecretProviderFilterTests : IDisposable
     {
         RequiredSecretsRegistry.Gateway.Select(secret => secret.ConfigurationKey)
             .Should().HaveCount(2).And.OnlyContain(key => DpapiSecretFilters.Gateway.Contains(key));
-        DpapiSecretFilters.Gateway.Should().BeEquivalentTo(["Gateway:Token", "Gateway:ForwardingKey"]);
+        DpapiSecretFilters.Gateway.Should().BeEquivalentTo(["Gateway:Token", "Gateway:ForwardingKey", "Gateway:EdgeSecret"]);
     }
 
     [Fact]
@@ -67,7 +68,7 @@ public class GatewaySecretProviderFilterTests : IDisposable
 
         calls.Should().NotBeEmpty();
         calls.Should().OnlyContain(call => call.Groups["args"].Value.TrimEnd().EndsWith("DpapiSecretFilters.Gateway", StringComparison.Ordinal),
-            "every load of the secrets file in the gateway keeps only its token and its forwarding key");
+            "every load of the secrets file in the gateway keeps only its token, its forwarding key and its edge secret");
     }
 
     private async Task<string> WriteAFullSecretsFileAsync()
@@ -81,6 +82,8 @@ public class GatewaySecretProviderFilterTests : IDisposable
         await service.GenerateMissingKeysAsync(CancellationToken.None);
         await service.SetSecretAsync("SmtpPassword", "smtp-password", CancellationToken.None);
         await service.SetSecretAsync("ConnectionStrings.AuthDb", "Server=example;Database=Auth", CancellationToken.None);
+        // Generated in the console only, never at a start (R2-23).
+        await service.GenerateEdgeSecretAsync(CancellationToken.None);
         return path;
     }
 

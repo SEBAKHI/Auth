@@ -1,7 +1,6 @@
-using System.Security.Cryptography;
-using System.Text;
 using Auth.Application.Configuration;
 using Auth.Domain.Errors;
+using Auth.Shared.Http;
 using Auth_API.Common.Errors;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
@@ -38,7 +37,7 @@ public class GatewayTokenValidationMiddleware
 
         // Check if path is exempt
         var path = context.Request.Path.Value ?? string.Empty;
-        if (IsExemptPath(path, gatewaySettings.ExemptPaths))
+        if (gatewaySettings.ExemptPaths.Any(entry => GatewaySettings.ExemptPathMatches(entry, path)))
         {
             await _next(context);
             return;
@@ -67,6 +66,8 @@ public class GatewayTokenValidationMiddleware
             return;
         }
 
+        // The gateway sent it: its proofs alone count towards their share (R2-24).
+        context.Features.Set(GatewayTokenVerified.Instance);
         await _next(context);
     }
 
@@ -77,45 +78,6 @@ public class GatewayTokenValidationMiddleware
     /// address (see <see cref="ClientAddressResolver"/>). The one comparison of the gateway token: the
     /// gateway's settings pull uses it too.
     /// </summary>
-    internal static bool IsExpectedToken(StringValues presented, string? expected)
-    {
-        if (presented.Count != 1 || string.IsNullOrEmpty(presented[0]) || string.IsNullOrEmpty(expected))
-        {
-            return false;
-        }
-
-        return CryptographicOperations.FixedTimeEquals(
-            SHA256.HashData(Encoding.UTF8.GetBytes(presented[0]!)),
-            SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
-    }
-
-    private static bool IsExemptPath(string path, string[] exemptPaths)
-    {
-        foreach (var exempt in exemptPaths)
-        {
-            // An empty entry would prefix-match every path and exempt the
-            // whole API; the database layer also pads shrunk arrays with
-            // empty tombstones that must be ignored here.
-            if (string.IsNullOrWhiteSpace(exempt))
-            {
-                continue;
-            }
-
-            if (exempt.EndsWith('/'))
-            {
-                // Prefix match for paths ending with /
-                if (path.StartsWith(exempt, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            else
-            {
-                // Exact match or prefix match
-                if (path.Equals(exempt, StringComparison.OrdinalIgnoreCase) ||
-                    path.StartsWith(exempt + "/", StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-        }
-
-        return false;
-    }
+    internal static bool IsExpectedToken(StringValues presented, string? expected) =>
+        !string.IsNullOrEmpty(expected) && PresentedSecret.Matches(presented, PresentedSecret.DigestOf(expected));
 }

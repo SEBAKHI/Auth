@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { KeyRound, Lock, Pencil, RefreshCw, Trash2, TriangleAlert } from "lucide-react"
+import {
+  KeyRound,
+  Lock,
+  Pencil,
+  RefreshCw,
+  RotateCw,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -53,6 +61,7 @@ import {
 import { formatDateTime, secretStatusMeta } from "@authsystem/ui/format"
 import { Spinner } from "@authsystem/ui/spinner"
 
+import { forwardingKeyRestartNotice } from "./forwarding-key-restart"
 import { KeyringPanel } from "./keyring-panel"
 import { SigningKeyringPanel } from "./signing-keyring-panel"
 import {
@@ -282,7 +291,11 @@ function isClearableKnownSecret(key: string): key is ClearableSecretKey {
  *  - The system owns it, so it can be minted — and replacing it does not make
  *    the old value "wrong", it makes it *gone*, along with everything ever
  *    derived from it. Those rows carry `material`, and both generating and
- *    importing run the three-gate confirmation in `SecretOperationFlow`.
+ *    importing run the three-gate confirmation in `SecretOperationFlow`. A
+ *    key that is generated and never imported carries `rotate` instead: one
+ *    button, the same confirmation, and no import item (OI-332). Where the
+ *    server refuses that operation while PlainText is in force, the row names
+ *    why in `rotateRefusedInPlainTextKey` and the button stays, disabled.
  *  - Neither: the value is derived, permanent, or not a single value at all.
  *    Those rows carry a description and no action.
  *
@@ -296,7 +309,12 @@ function isClearableKnownSecret(key: string): key is ClearableSecretKey {
  */
 const SECRET_GOVERNANCE: Record<
   string,
-  { descriptionKey: string; material?: ImportKind }
+  {
+    descriptionKey: string
+    material?: ImportKind
+    rotate?: SecretOperationName
+    rotateRefusedInPlainTextKey?: string
+  }
 > = {
   JwtPrivateKeyPem: {
     descriptionKey: "secrets.about.jwtPrivateKeyPem",
@@ -312,6 +330,22 @@ const SECRET_GOVERNANCE: Record<
     descriptionKey: "secrets.about.gatewayToken",
     material: "gateway",
   },
+  // Generated, never imported: the key never passes through a browser (OI-332).
+  // Refused where PlainText is in force: both hosts then read it from their own
+  // settings, never from the secrets file the rotation writes.
+  GatewayForwardingKey: {
+    descriptionKey: "secrets.about.gatewayForwardingKey",
+    rotate: "GenerateForwardingKey",
+    rotateRefusedInPlainTextKey: "secrets.forwardingKey.plainText",
+  },
+  // Needed only where a proxy stands in front of the gateway (OI-332 PR 2).
+  // Generated, shown once for the proxy's rule, and refused where PlainText is
+  // in force: the gateway then reads it from its own settings.
+  GatewayEdgeSecret: {
+    descriptionKey: "secrets.about.gatewayEdgeSecret",
+    rotate: "GenerateEdgeSecret",
+    rotateRefusedInPlainTextKey: "secrets.edgeSecret.plainText",
+  },
   AccountDeletionIdentifierHmacKey: {
     descriptionKey: "secrets.about.accountDeletionIdentifierHmacKey",
   },
@@ -321,6 +355,25 @@ const SECRET_GOVERNANCE: Record<
   TurnstileSecretKey: { descriptionKey: "secrets.about.turnstileSecret" },
   "ConnectionStrings.AuthDb": {
     descriptionKey: "secrets.about.connectionString",
+  },
+}
+
+/**
+ * What the reveal says of each value it shows (review of #234): its title, and
+ * where the value goes. A value with no entry is a public key, the RSA key's.
+ * The gateway token and the edge secret are secrets: named as such, never as a
+ * public key an administrator might paste anywhere.
+ */
+const REVEAL_TEXTS: Partial<
+  Record<SecretOperationName, { titleKey: string; bodyKey: string }>
+> = {
+  GenerateGatewayToken: {
+    titleKey: "secrets.gatewayToken.revealTitle",
+    bodyKey: "secrets.gatewayToken.revealBody",
+  },
+  GenerateEdgeSecret: {
+    titleKey: "secrets.edgeSecret.revealTitle",
+    bodyKey: "secrets.edgeSecret.revealBody",
   },
 }
 
@@ -559,7 +612,9 @@ export function SecretsPage() {
   const [reveal, setReveal] = React.useState<{
     value: string
     multiline: boolean
+    operation: SecretOperationName
   }>()
+  const revealTexts = reveal ? REVEAL_TEXTS[reveal.operation] : undefined
 
   const statusQuery = useQuery({
     // Language-scoped, because the failure branch renders the server's own
@@ -658,6 +713,7 @@ export function SecretsPage() {
 
   const status = statusQuery.data
   const secrets = Object.entries(status?.secrets ?? {})
+  const restartNotice = forwardingKeyRestartNotice(status?.forwardingKeyRestart)
 
   return (
     <div className="flex flex-col gap-6">
@@ -669,6 +725,17 @@ export function SecretsPage() {
         title={t("secrets.title")}
         description={t("secrets.subtitle")}
       />
+
+      {/* A rotated forwarding key waits for two restarts. The server says
+          which, from the key this API runs with and the gateway's proofs, so
+          the notice stays until both are done, where a toast would vanish. */}
+      {restartNotice ? (
+        <Alert>
+          <TriangleAlert />
+          <AlertTitle>{t(restartNotice.titleKey)}</AlertTitle>
+          <AlertDescription>{t(restartNotice.bodyKey)}</AlertDescription>
+        </Alert>
+      ) : null}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
@@ -724,6 +791,27 @@ export function SecretsPage() {
                 const material = governance?.material
                   ? KEY_MATERIAL[governance.material]
                   : undefined
+                const rotate = governance?.rotate
+                // The storage mode in force, the one the server refuses on:
+                // a secrets file can exist while this process never reads it.
+                const rotateRefusedKey = status?.plainTextInForce
+                  ? governance?.rotateRefusedInPlainTextKey
+                  : undefined
+                const rotateRefusedId = `secret-${key}-rotate-refused`
+                // The imports the server refuses in PlainText, as Rotate.
+                const importRefused =
+                  Boolean(material) && status?.plainTextInForce === true
+                const importRefusedId = `secret-${key}-import-refused`
+                // And the generations: the gateway token's handler refuses, and
+                // the signing key's stage has no keyring there (review of #234).
+                const generateRefused = importRefused
+                const generateRefusedId = `secret-${key}-generate-refused`
+                // The values an external party issues are stored in the secrets
+                // file too: refused alike, Edit and Remove (review of #234).
+                const setRefused =
+                  (isSettableKnownSecret(key) || isClearableKnownSecret(key)) &&
+                  status?.plainTextInForce === true
+                const setRefusedId = `secret-${key}-set-refused`
                 return (
                   <li
                     key={key}
@@ -739,6 +827,39 @@ export function SecretsPage() {
                           {t(governance.descriptionKey)}
                         </span>
                       ) : null}
+                      {/* A disabled button says why, or it reads as a fault. */}
+                      {rotateRefusedKey ? (
+                        <span
+                          id={rotateRefusedId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t(rotateRefusedKey)}
+                        </span>
+                      ) : null}
+                      {importRefused ? (
+                        <span
+                          id={importRefusedId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t("secrets.importRefusedInPlainText")}
+                        </span>
+                      ) : null}
+                      {generateRefused ? (
+                        <span
+                          id={generateRefusedId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t("secrets.generateRefusedInPlainText")}
+                        </span>
+                      ) : null}
+                      {setRefused ? (
+                        <span
+                          id={setRefusedId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t("secrets.setRefusedInPlainText")}
+                        </span>
+                      ) : null}
                     </div>
                     {/* Action first, badge last, so the badges stay on one
                         column the eye can scan down regardless of which rows
@@ -749,6 +870,10 @@ export function SecretsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={setRefused}
+                          aria-describedby={
+                            setRefused ? setRefusedId : undefined
+                          }
                           onClick={() => setKnownSecretKey(key)}
                         >
                           <Pencil data-icon="inline-start" />
@@ -759,6 +884,10 @@ export function SecretsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={setRefused}
+                          aria-describedby={
+                            setRefused ? setRefusedId : undefined
+                          }
                           onClick={() => {
                             setClearKey(key)
                             setClearOpen(true)
@@ -783,7 +912,13 @@ export function SecretsPage() {
                           <DropdownMenuContent align="end">
                             <DropdownMenuGroup>
                               <DropdownMenuItem
-                                onClick={() =>
+                                disabled={generateRefused}
+                                aria-describedby={
+                                  generateRefused
+                                    ? generateRefusedId
+                                    : undefined
+                                }
+                                onSelect={() =>
                                   setPendingOperation({
                                     operation: material.generate,
                                     keyringAction: material.generateAction,
@@ -793,7 +928,11 @@ export function SecretsPage() {
                                 {t(material.generateLabelKey)}
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={() =>
+                                disabled={importRefused}
+                                aria-describedby={
+                                  importRefused ? importRefusedId : undefined
+                                }
+                                onSelect={() =>
                                   setImportKind(governance?.material)
                                 }
                               >
@@ -802,6 +941,29 @@ export function SecretsPage() {
                             </DropdownMenuGroup>
                           </DropdownMenuContent>
                         </DropdownMenu>
+                      ) : null}
+                      {rotate ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={
+                            Boolean(pendingOperation) ||
+                            Boolean(rotateRefusedKey)
+                          }
+                          aria-describedby={
+                            rotateRefusedKey ? rotateRefusedId : undefined
+                          }
+                          onClick={() =>
+                            setPendingOperation({ operation: rotate })
+                          }
+                        >
+                          <RotateCw data-icon="inline-start" />
+                          {/* A secret that is not there yet is generated, not
+                              rotated (OI-332 PR 2). */}
+                          {meta.key === "configured"
+                            ? t("secrets.rotate")
+                            : t("secrets.generate")}
+                        </Button>
                       ) : null}
                       {/* `secretStatusMeta` returns one of four fixed keys, all
                           under `secrets.status`. */}
@@ -878,7 +1040,11 @@ export function SecretsPage() {
           onClose={() => setPendingOperation(undefined)}
           onExecuted={(result) =>
             result.value
-              ? setReveal({ value: result.value, multiline: result.multiline })
+              ? setReveal({
+                  value: result.value,
+                  multiline: result.multiline,
+                  operation: pendingOperation.operation,
+                })
               : undefined
           }
         />
@@ -920,10 +1086,13 @@ export function SecretsPage() {
         onConfirm={() => clearKey && clearMutation.mutate(clearKey)}
       />
 
+      {/* What the dialog says comes from the operation that minted the value. */}
       <SecretRevealDialog
         open={Boolean(reveal)}
         onOpenChange={(open) => !open && setReveal(undefined)}
-        title={t("secrets.publicKey")}
+        // Each value says what it is and where it goes (review of #234).
+        title={revealTexts ? t(revealTexts.titleKey) : t("secrets.publicKey")}
+        description={revealTexts ? t(revealTexts.bodyKey) : undefined}
         value={reveal?.value ?? ""}
         multiline={reveal?.multiline ?? false}
       />

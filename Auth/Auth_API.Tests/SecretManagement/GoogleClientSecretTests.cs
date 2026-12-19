@@ -84,7 +84,7 @@ public sealed class GoogleClientSecretTests : IDisposable
     private GoogleClientSecretCommandHandler CreateHandler(IDpapiSecretService service, string storageMode = "Dpapi") =>
         new(
             service,
-            TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = storageMode, SecretFilePath = _secretFilePath }),
+            new ResolvedSecretStorageMode(storageMode, IsPlainText: storageMode == "PlainText"),
             _publisher.Object,
             NullLogger<GoogleClientSecretCommandHandler>.Instance);
 

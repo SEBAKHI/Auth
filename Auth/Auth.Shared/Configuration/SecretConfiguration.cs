@@ -95,6 +95,14 @@ public class SecretConfiguration
     public string? GatewayForwardingKey { get; set; }
 
     /// <summary>
+    /// The API Gateway's edge secret (OI-332 PR 2, R2-23): the value a proxy in front adds as
+    /// <c>Auth.Shared.Http.EdgeProof.HeaderName</c>. Only the gateway uses it; the Auth API writes it and loads it with
+    /// the file, and never uses it. Mirrors the model in Auth.Application. Mapped to configuration as
+    /// <c>Gateway:EdgeSecret</c>.
+    /// </summary>
+    public string? GatewayEdgeSecret { get; set; }
+
+    /// <summary>
     /// Argon2id password pepper(s) (base64), keyed by key id. Mirrors the model in
     /// Auth.Application; both deserialize the same secret file. Mapped to configuration as
     /// <c>Password:Pepper:Keys:{id}</c>.

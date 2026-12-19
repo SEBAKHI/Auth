@@ -1764,6 +1764,10 @@ export const en = {
         "Fingerprints refresh tokens, sign-in sessions, links, codes and webhook keys. Rotate it in the HMAC keyring panel below.",
       gatewayToken:
         "Shared with the API Gateway. Both processes must carry the same value.",
+      gatewayForwardingKey:
+        "Shared with the API Gateway, which signs each request's client address with it. Generated, never imported or shown: rotate it here, then restart the API and the gateway right after it.",
+      gatewayEdgeSecret:
+        "Needed only when a proxy or CDN stands in front of the API Gateway: the proxy adds it to every request, so the gateway believes the visitor address the proxy names. Generated here and shown once, for the proxy's rule.",
       accountDeletionIdentifierHmacKey:
         "Permanent. Changing it orphans every deleted-account record, so it is never replaced from here.",
       passwordPepper:
@@ -1780,6 +1784,8 @@ export const en = {
     machine: "Machine",
     schemaVersion: "Schema version",
     replace: "Replace",
+    rotate: "Rotate",
+    generate: "Generate",
     generateRsa: "Generate RSA key",
     generateHmac: "Generate HMAC key",
     generateGatewayToken: "Generate gateway token",
@@ -1830,6 +1836,53 @@ export const en = {
     deleteCustomBody: "This removes the custom secret '{{key}}'.",
     rotateWarning:
       "Regenerating signing keys invalidates all existing tokens. Proceed with care.",
+    importRefusedInPlainText:
+      "Import is not available here: in PlainText storage the keys live in the programs' own settings, not in a secrets file. To use a key of your own, set it in those settings, then restart the programs that read it.",
+    forwardingKey: {
+      warning:
+        "Nobody is signed out, and the new key is never shown. The API and the API Gateway read this key only when they start, so after the rotation restart the API, then the gateway right after it; where the gateway runs on its own server, give it the new secrets file first.",
+      impact:
+        "Nobody is signed out: no sign-in, session, link or code depends on this key.",
+      impactGateway:
+        "Both programs read this key only when they start: restart the API, then the API Gateway right after it. Until the gateway restarts too, its proofs do not verify: every client behind it shares one allowance at the API, many requests are refused under load, and sign-ins are recorded on the gateway's address.",
+      restartNow:
+        "The new key is in the secrets file. Restart the API, then the API Gateway right after it: until the gateway carries the new key, every client behind it shares one allowance at the API.",
+      plainText:
+        "Not available here: in PlainText storage the API and the API Gateway read this key from their own settings, not from a secrets file. To change it, put one new value in Gateway:ForwardingKey on both, then restart the API and the gateway right after it.",
+      pendingApi: {
+        title: "Restart the API",
+        body:
+          "The secrets file holds a new forwarding key, and this API still runs with the one it read when it started: it reads the key only then, so until it restarts the old key still works. Restart the API, then the API Gateway right after it. After that, this page follows the gateway from the requests that come through it, and shows nothing while none has come in ten minutes. If this notice stays after a restart, the API reads the key from another setting, such as an environment variable, which wins over the secrets file.",
+      },
+      pendingGateway: {
+        title: "Restart the API Gateway",
+        body:
+          "In the last ten minutes, requests from the API Gateway carried proofs that do not verify: the gateway still runs with another forwarding key, and it reads the key only when it starts. Until it restarts, every client behind it shares one allowance at the API, many requests are refused under load, and sign-ins are recorded on the gateway's address. Where it runs on its own server, give it this secrets file first. This notice goes away ten minutes after the last proof that did not verify.",
+      },
+    },
+    edgeSecret: {
+      warning:
+        "Nobody is signed out. The new secret is shown once: put it in the rule of the proxy in front of the API Gateway, then restart the gateway, which reads it only when it starts; where the gateway runs on its own server, copy the new secrets file there first. Until the rule and the gateway both carry it, every visitor behind the proxy is counted on the proxy's addresses.",
+      impact:
+        "Nobody is signed out: no sign-in, session, link or code depends on this secret.",
+      impactGateway:
+        "Put the new value in the proxy's rule, then restart the API Gateway; where it runs on its own server, copy the new secrets file there first. Until both carry it, every visitor behind the proxy is counted on the proxy's addresses: they share one allowance, many requests are refused under load, and sign-ins are recorded on the proxy's address.",
+      done: "Put the new secret in the proxy's rule now, then restart the API Gateway (where it runs on its own server, copy the new secrets file there first): until both carry it, every visitor behind the proxy is counted on the proxy's addresses.",
+      plainText:
+        "Not available here: in PlainText storage the API Gateway reads this secret from its own settings, not from a secrets file. To set it, put one new value of at least 32 characters in Gateway:EdgeSecret in the gateway's settings and in the proxy's rule, then restart the gateway.",
+      revealTitle: "The gateway's edge secret",
+      revealBody:
+        "Shown this once. Put it in the rule of the proxy in front of the API Gateway, as the value of the X-Edge-Proof header, then restart the gateway; where it runs on its own server, copy the new secrets file there first. Whoever holds it can make the gateway believe a visitor address of their choosing, so keep it nowhere else.",
+    },
+    gatewayToken: {
+      revealTitle: "The gateway token",
+      revealBody:
+        "Shown this once. Nothing changes until the API and the API Gateway restart: each keeps the token it started with. Restart the API, then the gateway right after it; where the gateway runs on its own server, copy the new secrets file there first. Between the API's restart and the gateway's, every request through the gateway is refused. Whoever holds it passes the API's gateway check, so keep it nowhere else.",
+    },
+    generateRefusedInPlainText:
+      "Generating is not available here: in PlainText storage the keys live in the programs' own settings, not in a secrets file. To use a new key, set it in those settings, then restart the programs that read it.",
+    setRefusedInPlainText:
+      "Not available here: in PlainText storage this value lives in the API's own settings, not in a secrets file. To change it, set it there, then restart the API.",
     operation: {
       generateRsaKey: "Regenerate RSA signing key",
       generateHmacKey: "Regenerate refresh-token HMAC key",
@@ -1837,6 +1890,8 @@ export const en = {
       importRsaKey: "Import RSA signing key",
       importHmacKey: "Import HMAC key",
       importGatewayToken: "Import gateway token",
+      generateForwardingKey: "Rotate the gateway forwarding key",
+      generateEdgeSecret: "Generate the gateway edge secret",
     },
     confirmTitle: "This changes a key the whole platform runs on",
     confirmBody:

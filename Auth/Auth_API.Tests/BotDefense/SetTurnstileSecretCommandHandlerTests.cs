@@ -75,7 +75,7 @@ public sealed class SetTurnstileSecretCommandHandlerTests : IDisposable
         Auth.Application.Interfaces.IDpapiSecretService service, string storageMode = "Dpapi", bool production = false) =>
         new(
             service,
-            TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = storageMode, SecretFilePath = _secretFilePath }),
+            new ResolvedSecretStorageMode(storageMode, IsPlainText: storageMode == "PlainText"),
             new FakeEnvironment(production),
             _publisher.Object,
             NullLogger<TurnstileSecretCommandHandler>.Instance);
