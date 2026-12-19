@@ -948,6 +948,50 @@ public class LoginCommandHandlerTests
     }
 
     /// <summary>
+    /// OI-329 F12: the caller's own cancellation while the new hash is stored is thrown, never taken for a failed
+    /// write. The sign-in ends as that cancellation, and it does not go on to issue anything.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the write's catch without its filter, so the sign-in goes on.</remarks>
+    [Fact]
+    public async Task Handle_TheCallerCancelsWhileTheRehashIsStored_EndsAsTheCancellation()
+    {
+        var user = TestHelpers.CreateUser();
+        var command = CreateCommand(email: user.Email);
+        using var leaving = new CancellationTokenSource();
+
+        _userRepositoryMock
+            .Setup(r => r.GetByEmailAsync(user.Email, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock
+            .Setup(h => h.VerifyPassword(command.Password, user.PasswordHash!))
+            .Returns(true);
+        _passwordHasherMock
+            .Setup(h => h.NeedsRehash(user.PasswordHash!))
+            .Returns(true);
+        _passwordHasherMock
+            .Setup(h => h.HashPassword(command.Password))
+            .Returns("NewRehashValue");
+        _userRepositoryMock
+            .Setup(r => r.RehashPasswordAsync(user.Id, user.PasswordHash!, "NewRehashValue", It.IsAny<CancellationToken>()))
+            .Returns((Guid _, string _, string _, CancellationToken cancellationToken) =>
+            {
+                leaving.Cancel();
+                return Task.FromCanceled(cancellationToken);
+            });
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(user, command.IpAddress, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(CreateLoginResponse());
+
+        await FluentActions.Awaiting(() => _handler.Handle(command, leaving.Token))
+            .Should().ThrowAsync<OperationCanceledException>("the caller left: a cancellation is thrown, never logged as a failed write");
+
+        _loginResponseBuilderMock.Verify(
+            b => b.BuildAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()),
+            Times.Never,
+            "the sign-in does not go on");
+    }
+
+    /// <summary>
     /// OI-329 Q4 and T4: a sign-in the Argon2id gate refuses never reaches this handler, through a real container and
     /// the gate's real behavior: no account read, no sign-in attempt recorded, no step towards a lock. With a permit
     /// free, the same wrong password is checked, and recorded as one.
