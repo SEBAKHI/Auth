@@ -163,6 +163,12 @@ for (const app of ["accounts", "console"] as const satisfies readonly AppName[])
     // One script for the page, from Cloudflare's host only; and the check stayed out of sight.
     expect(requests.to(HOSTS.cloudflare).filter((entry) => entry.path === API_JS)).toHaveLength(1)
     await expect(page.getByTestId("bot-check")).toHaveClass(SR_ONLY)
+    // Out of sight takes no width either: the page is no wider than the window. The hidden
+    // box once kept the Field's w-full, as wide as the window from where it starts, and the
+    // page scrolled sideways (and down, under that scrollbar). The document is the scroller
+    // here: nothing above the form clips.
+    const spill = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(spill, "the page scrolls sideways").toBe(0)
     expect(csp.violations()).toEqual([])
   })
 

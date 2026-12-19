@@ -243,6 +243,11 @@ describe("one widget, made for the request it serves", () => {
     // Unseen while Cloudflare asks nothing: out of the form's flow, still in the page.
     expect(field()).toHaveAttribute("data-state", "quiet")
     expect(field()).toHaveClass("sr-only")
+    // And 1px wide in fact: the Field's own w-full comes later in the stylesheet than
+    // sr-only, so left there it made the hidden box as wide as the window and the page
+    // scrolled both ways (the harness measures the page itself).
+    expect(field()).toHaveClass("w-px")
+    expect(field()).not.toHaveClass("w-full")
     expect(field()).toHaveAccessibleName("Security check")
   })
 
