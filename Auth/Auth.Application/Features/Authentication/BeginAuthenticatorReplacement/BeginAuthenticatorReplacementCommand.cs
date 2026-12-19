@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.Features.Authentication.SetupTwoFactor;
 using ErrorOr;
 using MediatR;
@@ -23,7 +24,7 @@ public record BeginAuthenticatorReplacementCommand(
     string Code,
     bool UseRecoveryCode,
     Guid? CurrentSessionId,
-    string? IpAddress) : IRequest<ErrorOr<TwoFactorSetupResponse>>
+    string? IpAddress) : IRequest<ErrorOr<TwoFactorSetupResponse>>, IArgon2idWork
 {
     // The code is a secret; the synthesized ToString would print it into any log
     // line or assertion message the command reaches.

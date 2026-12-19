@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using ErrorOr;
 using MediatR;
 
@@ -23,4 +24,4 @@ public record ResetPasswordCommand(
     string Token,
     string NewPassword,
     bool? TerminateSessions = null,
-    string? ConfirmNewPassword = null) : IRequest<ErrorOr<Success>>;
+    string? ConfirmNewPassword = null) : IRequest<ErrorOr<Success>>, IArgon2idWork;

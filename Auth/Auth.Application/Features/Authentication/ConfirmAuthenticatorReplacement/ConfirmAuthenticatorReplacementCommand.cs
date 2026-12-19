@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.Features.Authentication.Common;
 using ErrorOr;
 using MediatR;
@@ -25,7 +26,7 @@ public record ConfirmAuthenticatorReplacementCommand(
     string Code,
     Guid? CurrentSessionId,
     string? IdpSessionToken,
-    string? IpAddress) : IRequest<ErrorOr<TwoFactorRecoveryCodesResponse>>
+    string? IpAddress) : IRequest<ErrorOr<TwoFactorRecoveryCodesResponse>>, IArgon2idWork
 {
     // The code and the SSO cookie are secrets; the synthesized ToString would
     // print them into any log line or assertion message the command reaches.

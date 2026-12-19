@@ -9,6 +9,8 @@ using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Primitives;
 using Auth_API.Tests.Helpers;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Auth.Domain.ValueObjects;
 
@@ -851,6 +853,87 @@ public class LoginCommandHandlerTests
         _userRepositoryMock.Verify(
             r => r.UpdatePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    /// <summary>
+    /// OI-329 Q6: a rehash that throws never fails a sign-in its password proved. The stored hash stays, so the
+    /// next sign-in rehashes again, and the failure is logged at Warning.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the rehash's failure thrown.</remarks>
+    [Fact]
+    public async Task Handle_ARehashThatThrows_StillSignsIn_KeepsTheStoredHash_AndWarns()
+    {
+        var user = TestHelpers.CreateUser();
+        var command = CreateCommand(email: user.Email);
+        var loginResponse = CreateLoginResponse();
+
+        _userRepositoryMock
+            .Setup(r => r.GetByEmailAsync(user.Email, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock
+            .Setup(h => h.VerifyPassword(command.Password, user.PasswordHash!))
+            .Returns(true);
+        _passwordHasherMock
+            .Setup(h => h.NeedsRehash(user.PasswordHash!))
+            .Returns(true);
+        _passwordHasherMock
+            .Setup(h => h.HashPassword(command.Password))
+            .Throws(new InvalidOperationException("the hash could not be computed"));
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(user, command.IpAddress, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(loginResponse);
+
+        var result = (await FluentActions.Awaiting(() => _handler.Handle(command, CancellationToken.None))
+            .Should().NotThrowAsync("a rehash that fails never fails the sign-in")).Subject;
+
+        result.IsError.Should().BeFalse("the password was right, and a rehash is housekeeping");
+        result.Value.Should().BeSameAs(loginResponse);
+        _userRepositoryMock.Verify(
+            r => r.RehashPasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never,
+            "the stored hash stays, and the next sign-in rehashes");
+        _loggerMock.Verify(
+            logger => logger.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<InvalidOperationException>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    /// <summary>
+    /// OI-329 Q4 and T4: a sign-in the Argon2id gate refuses never reaches this handler, through a real container and
+    /// the gate's real behavior: no account read, no sign-in attempt recorded, no step towards a lock. With a permit
+    /// free, the same wrong password is checked, and recorded as one.
+    /// </summary>
+    [Fact]
+    public async Task Handle_RefusedByTheArgon2idGate_RecordsNoAttempt_AndTakesNoLockStep()
+    {
+        var user = TestHelpers.CreateUser();
+        var command = CreateCommand(email: user.Email);
+        _userRepositoryMock
+            .Setup(r => r.GetByEmailAsync(user.Email, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _passwordHasherMock
+            .Setup(h => h.VerifyPassword(command.Password, user.PasswordHash!))
+            .Returns(false);
+        await using var gate = await FullArgon2idGate.CreateAsync();
+        var refusal = new RecordingCapacityRefusal();
+        await using var pipeline = Argon2idGatePipeline.Over(gate.Gate, refusal, _handler);
+        var sender = pipeline.GetRequiredService<ISender>();
+
+        var refused = await sender.Send(command);
+
+        refused.FirstError.Code.Should().Be(UserErrors.AccountLockedUntil(null).Code);
+        refusal.Refusals.Should().Be(1);
+        _userRepositoryMock.Verify(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _loginAttemptRepositoryMock.Invocations.Should().BeEmpty("no sign-in attempt is recorded");
+        _passwordHasherMock.Verify(h => h.VerifyPassword(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+
+        await gate.OpenAsync();
+        (await sender.Send(command)).FirstError.Should().Be(UserErrors.InvalidCredentials, "with a permit free, the password is checked");
+        _loginAttemptRepositoryMock.Invocations.Should().NotBeEmpty("the wrong password is recorded");
     }
 
     [Fact]

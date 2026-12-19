@@ -95,7 +95,7 @@ public sealed class AuthorizationRequestLimits(
     private Error Refuse(string limiter, TimeSpan retryAfter)
     {
         Refusal = new SignInRefusal(limiter, retryAfter);
-        return UserErrors.AccountLockedUntil(null);
+        return SignInRefusal.Placeholder;
     }
 
     private HttpContext Request() =>

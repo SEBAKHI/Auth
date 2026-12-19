@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using Auth.Domain.Constants;
 using Auth.Domain.Enums;
@@ -28,7 +29,7 @@ public record VerifyTwoFactorLoginCommand(
     string? UserAgent,
     string? DeviceId = null,
     bool StaySignedIn = false,
-    string? Method = null) : IRequest<ErrorOr<LoginResponse>>
+    string? Method = null) : IRequest<ErrorOr<LoginResponse>>, IArgon2idWork
 {
     /// <summary>
     /// The factor the code is presented as, or null for a <see cref="Method"/> that

@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using ErrorOr;
 using MediatR;
@@ -16,7 +17,7 @@ public record CreateApiKeyCommand(
     string Environment = "production",
     DateTime? ExpiresAt = null,
     IReadOnlyList<Guid>? PermissionIds = null,
-    IReadOnlyList<string>? AllowedIps = null) : IRequest<ErrorOr<CreateApiKeyResponse>>
+    IReadOnlyList<string>? AllowedIps = null) : IRequest<ErrorOr<CreateApiKeyResponse>>, IArgon2idWork
 {
     /// <summary>
     /// The ID of the user creating this API key (for audit).

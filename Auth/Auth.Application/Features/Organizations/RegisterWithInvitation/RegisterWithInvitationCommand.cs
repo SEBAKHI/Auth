@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using ErrorOr;
 using MediatR;
@@ -20,4 +21,4 @@ public record RegisterWithInvitationCommand(
     string? FirstName,
     string? LastName,
     string? PreferredLanguage = null,
-    string? TimeZone = null) : IRequest<ErrorOr<RegisterWithInvitationResponse>>;
+    string? TimeZone = null) : IRequest<ErrorOr<RegisterWithInvitationResponse>>, IArgon2idWork;

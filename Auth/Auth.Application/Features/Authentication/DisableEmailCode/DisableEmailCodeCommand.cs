@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.Interfaces;
 using ErrorOr;
 using MediatR;
@@ -30,7 +31,7 @@ public record DisableEmailCodeCommand(
     bool UseRecoveryCode,
     Guid? CurrentSessionId,
     string? IdpSessionToken,
-    string? IpAddress) : IRequest<ErrorOr<DisableEmailCodeResult>>
+    string? IpAddress) : IRequest<ErrorOr<DisableEmailCodeResult>>, IArgon2idWork
 {
     // The code and the SSO cookie are secrets; the synthesized ToString would print
     // them into any log line or assertion message the command reaches.

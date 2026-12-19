@@ -843,6 +843,16 @@ var passwordSettings = builder.Configuration.GetSection(PasswordSettings.Section
 var passwordHasher = new Argon2PasswordHasher(Options.Create(passwordSettings));
 builder.Services.AddSingleton<IPasswordHasher>(passwordHasher);
 
+// The process's one gate on concurrent Argon2id work (OI-329, owner decision D5 (a)): as many requests that run
+// Argon2id at once as this machine has processors, four times that waiting, oldest first, for a second at most;
+// past that a request is refused with the rate limiter's own 429 (CapacityRefusal, below). Sized from the machine
+// once, here, not a setting, and the line it writes says what it allows. Every request whose handler reaches the
+// hasher takes a permit before its handler runs (Argon2idGateBehavior, last in the MediatR pipeline), so a refusal
+// spends nothing. One gate per process: several API processes on one machine would each have their own.
+var argon2idGate = Argon2idGate.ForThisMachine(TimeProvider.System);
+argon2idGate.WriteStartupLine(Log.Logger);
+builder.Services.AddSingleton<IArgon2idGate>(argon2idGate);
+
 // Create JwtTokenService early so we can use its security key for JWT Bearer configuration
 var jwtSettings = builder.Configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>()
     ?? new JwtSettings();
@@ -1304,6 +1314,9 @@ builder.Services.AddMediatR(cfg =>
     // S13: after validation, before every handler, so before any database work. Only the four
     // commands marked IBotProtectedRequest are checked; every other request passes through.
     cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(Auth.Application.Behaviors.BotDefenseBehavior<,>));
+    // OI-329: last, so the Argon2id permit is held for the handler alone, never while the bot check asks its
+    // provider. Its type constraint keeps it to the requests marked IArgon2idWork.
+    cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(Auth.Application.Behaviors.Argon2idGateBehavior<,>));
 });
 
 // FluentValidation
@@ -1397,6 +1410,10 @@ builder.Services.AddSingleton(_ => new SignInSuccessWindows(() => settingsVersio
 builder.Services.AddScoped<SignInAttemptContext>();
 builder.Services.AddScoped<ISignInAllowance>(sp => sp.GetRequiredService<SignInAttemptContext>());
 builder.Services.AddScoped<ISignInAllowanceBotCheck>(sp => sp.GetRequiredService<SignInAttemptContext>());
+// A request the Argon2id gate refused before its handler ran (OI-329): the result filter answers it with the rate
+// limiter's own 429, and a sign-in attempt refused so gives its place back uncounted.
+builder.Services.AddScoped<CapacityRefusal>();
+builder.Services.AddScoped<ICapacityRefusal>(sp => sp.GetRequiredService<CapacityRefusal>());
 
 // The OAuth authorization endpoint and its resume (OI-326 PR E), in place of the "authorize" policy,
 // which counted every request on its network: R1 counts in the database the pending requests one

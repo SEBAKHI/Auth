@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.Features.MachineCredentialChecks;
 using ErrorOr;
 using MediatR;
@@ -12,4 +13,4 @@ namespace Auth.Application.Features.ApiKeys.ValidateApiKey;
 /// No validator: the caller is answered first, and the key after it, so that an application that
 /// may not ask learns that before anything about the key (the handler checks the key's shape).
 /// </remarks>
-public record ValidateApiKeyQuery(MachineCredentialCaller Caller, string RawApiKey) : IRequest<ErrorOr<ValidateApiKeyResponse>>;
+public record ValidateApiKeyQuery(MachineCredentialCaller Caller, string RawApiKey) : IRequest<ErrorOr<ValidateApiKeyResponse>>, IArgon2idWork;

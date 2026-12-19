@@ -211,6 +211,31 @@ public sealed class SignInAttemptContextTests : IDisposable
         }
     }
 
+    #region OI-329 Q4: a refusal of the Argon2id gate checked nothing
+
+    /// <summary>
+    /// A request the Argon2id gate refused before its handler ran gives its place back uncounted, within the allowance
+    /// and above it, the provider asked or not: nothing was guessed. It takes nothing from any window.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the refusal keeping its place as a failure.</remarks>
+    [Fact]
+    public void ARequestTheGateRefused_GivesItsPlaceBackUncounted_WithinTheAllowanceAndAboveIt()
+    {
+        var within = Attempt();
+        var above = AttemptAboveTheAllowance();
+        ((ISignInAllowanceBotCheck)above).ProviderAsked();
+
+        within.NothingChecked();
+        above.NothingChecked();
+
+        within.KeepsItsPlace.Should().BeFalse("within the allowance, only a guess counts, and none was made");
+        above.KeepsItsPlace.Should().BeFalse("above it too, the provider asked or not");
+        within.GivesItsPlaceBack.Should().BeFalse("it marked no success, so it takes nothing from any window");
+        within.Refusal.Should().BeNull("the gate's refusal is answered by its own source, not the bot check's");
+    }
+
+    #endregion
+
     #region Deviation 471 (b): above the allowance, only what the provider was asked about counts
 
     [Fact]

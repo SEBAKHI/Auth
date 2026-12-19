@@ -80,7 +80,7 @@ public class LegacyDerivationCompatibilityTests
     public void TheLabelledCallers_IssueTodaysBytes(string ring)
     {
         var hasher = HasherFor(ring);
-        var otp = new HmacOtpHasher(hasher, new Mock<IPasswordHasher>().Object);
+        var otp = new HmacOtpHasher(hasher);
 
         new StepUpTicketService(hasher).Issue("client-1", "challenge-1", StepUpDemandedAt).Should().Be(StepUpTicketGolden);
         otp.Hash(UserId.ToString(), "123456").Should().Be(OtpGolden);

@@ -87,8 +87,8 @@ public class CredentialHasherSourceGuardTests
         Infra + "Authentication/CredentialRevocationService.cs:536 Candidates IdpSession",
         Infra + "Authentication/CredentialRevocationService.cs:600 Candidates IdpSession",
         // The OTP hasher routes by scope prefix: Otp, TwoFactorBind and, from S24, TwoFactorEmailCode.
-        Infra + "Authentication/HmacOtpHasher.cs:71 Hash PurposeOf(scope)",
-        Infra + "Authentication/HmacOtpHasher.cs:94 Verify PurposeOf(scope)",
+        Infra + "Authentication/HmacOtpHasher.cs:67 Hash PurposeOf(scope)",
+        Infra + "Authentication/HmacOtpHasher.cs:82 Verify PurposeOf(scope)",
         Infra + "Authentication/StepUpTicketService.cs:60 Hash StepUpTicket",
         Infra + "Authentication/StepUpTicketService.cs:109 Verify StepUpTicket",
         // S23: the application two-step ticket, signed and checked under its own purpose.

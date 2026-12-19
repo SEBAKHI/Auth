@@ -5,8 +5,7 @@ using Auth.Domain.Enums;
 namespace Auth.Infrastructure.Authentication;
 
 /// <summary>
-/// Keyed-hash implementation of <see cref="IOtpHasher"/>, with a fallback that
-/// still reads codes stored by the password hasher.
+/// Keyed-hash implementation of <see cref="IOtpHasher"/>.
 /// </summary>
 /// <remarks>
 /// The key is the platform's HMAC keyring, the one behind refresh-token and
@@ -26,6 +25,12 @@ namespace Auth.Infrastructure.Authentication;
 /// So does the code emailed as a second factor (<see cref="EmailCodeProofStrategy"/>),
 /// TwoFactorEmailCode, whose scope names the challenge it was emailed for.
 /// </para>
+/// <para>
+/// No code is checked with Argon2id here (OI-329, Q8). A value the password hasher stored before
+/// this hasher existed (<c>$argon2id$…</c>) is a wrong code: such a code expired within minutes of
+/// its sending, so none can still be live. So a code check never waits for the server's Argon2id
+/// permits, and the routes that check codes need none.
+/// </para>
 /// </remarks>
 public class HmacOtpHasher : IOtpHasher
 {
@@ -35,13 +40,6 @@ public class HmacOtpHasher : IOtpHasher
     /// silently accepting values computed under the old one.
     /// </summary>
     private const string DomainLabel = "otp:v1:";
-
-    /// <summary>
-    /// Marks a value written by the password hasher. Its encoder always emits
-    /// this prefix, and base64 can never begin with it, so the two forms are
-    /// distinguishable with certainty rather than by guess.
-    /// </summary>
-    private const string LegacyArgon2Prefix = "$argon2id$";
 
     /// <summary>
     /// The scopes whose codes are a credential purpose of their own; every other
@@ -55,12 +53,10 @@ public class HmacOtpHasher : IOtpHasher
     ];
 
     private readonly ICredentialHasher _credentialHasher;
-    private readonly IPasswordHasher _passwordHasher;
 
-    public HmacOtpHasher(ICredentialHasher credentialHasher, IPasswordHasher passwordHasher)
+    public HmacOtpHasher(ICredentialHasher credentialHasher)
     {
         _credentialHasher = credentialHasher;
-        _passwordHasher = passwordHasher;
     }
 
     /// <inheritdoc />
@@ -77,14 +73,6 @@ public class HmacOtpHasher : IOtpHasher
         if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(storedHash))
         {
             return false;
-        }
-
-        // A code minted before this shipped. Its own expiry retires it within
-        // minutes, so this branch is a deployment courtesy rather than a
-        // migration — there is nothing to rewrite and nothing to backfill.
-        if (storedHash.StartsWith(LegacyArgon2Prefix, StringComparison.Ordinal))
-        {
-            return _passwordHasher.VerifyPassword(code, storedHash);
         }
 
         // Fixed-time comparison, inside the hasher, against every key the purpose

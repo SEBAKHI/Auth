@@ -118,9 +118,8 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
         // X12, and this sign-in has not passed the second factor yet). Written only
         // over the hash that was verified, so a reset that lands while this sign-in
         // hashes is never undone by the old password.
-        if (_passwordHasher.NeedsRehash(verifiedHash))
+        if (_passwordHasher.NeedsRehash(verifiedHash) && TryRehash(user.Id, request.Password) is { } newHash)
         {
-            var newHash = _passwordHasher.HashPassword(request.Password);
             await _userRepository.RehashPasswordAsync(user.Id, verifiedHash, newHash, cancellationToken);
             _logger.LogInformation("Rehashed password for user {UserId} due to parameter changes", user.Id);
         }
@@ -167,6 +166,27 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
         await _eventDispatcher.DispatchEventsAsync(user, cancellationToken);
 
         return loginResponse;
+    }
+
+    /// <summary>
+    /// The password hashed again at the current parameters, or null when that failed (OI-329, Q6): a
+    /// rehash never fails a sign-in its password proved. It runs under the request's Argon2id permit;
+    /// on a failure the stored hash stays, and the next sign-in rehashes again.
+    /// </summary>
+    private string? TryRehash(Guid userId, string password)
+    {
+        try
+        {
+            return _passwordHasher.HashPassword(password);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "Rehash of the password of user {UserId} failed; the sign-in goes on with the stored hash, and the next one rehashes",
+                userId);
+            return null;
+        }
     }
 
     /// <summary>

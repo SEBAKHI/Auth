@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using ErrorOr;
 using MediatR;
@@ -17,7 +18,7 @@ public record CreateUserCommand(
     string? PreferredLanguage = null,
     string? TimeZone = null,
     string? Theme = null,
-    bool RequirePasswordChange = false) : IRequest<ErrorOr<UserDto>>
+    bool RequirePasswordChange = false) : IRequest<ErrorOr<UserDto>>, IArgon2idWork
 {
     /// <summary>
     /// The ID of the user creating this account (for audit).

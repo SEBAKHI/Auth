@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using ErrorOr;
 using MediatR;
@@ -15,4 +16,4 @@ public record RecoverAccountCommand(
     string? TwoFactorCode,
     string? IpAddress,
     string? UserAgent,
-    string? DeviceId = null) : IRequest<ErrorOr<LoginResponse>>;
+    string? DeviceId = null) : IRequest<ErrorOr<LoginResponse>>, IArgon2idWork;

@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using ErrorOr;
 using MediatR;
@@ -36,4 +37,4 @@ public record CompleteRegistrationCommand(
     bool CreateOrganization,
     string? DeviceId,
     string? IpAddress,
-    string? UserAgent) : IRequest<ErrorOr<LoginResponse>>;
+    string? UserAgent) : IRequest<ErrorOr<LoginResponse>>, IArgon2idWork;

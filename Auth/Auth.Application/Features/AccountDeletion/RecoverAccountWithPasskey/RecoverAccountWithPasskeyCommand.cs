@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using ErrorOr;
 using MediatR;
@@ -22,7 +23,7 @@ public record RecoverAccountWithPasskeyCommand(
     string ResponseJson,
     string? IpAddress,
     string? UserAgent,
-    string? DeviceId) : IRequest<ErrorOr<LoginResponse>>
+    string? DeviceId) : IRequest<ErrorOr<LoginResponse>>, IArgon2idWork
 {
     // The handle is a secret while it lives; the response names the account.
     public override string ToString() =>

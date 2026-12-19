@@ -7,9 +7,10 @@ namespace Auth_API.Common.RateLimiting;
 /// with the rate limiter's own refusal: a sign-in attempt above its network's allowance whose bot
 /// check did not pass (OI-326 B1, <see cref="SignInAttemptContext"/>), and at the authorization
 /// endpoint a pending request its source's ceiling refused or a code its person's budget refused
-/// (OI-326 PR E, <see cref="AuthorizationRequestLimits"/>). The handler returned at once with a
-/// placeholder error; this replaces that result before anything of it is written, through
-/// <see cref="RateLimitRefusal.Answer"/>.
+/// (OI-326 PR E, <see cref="AuthorizationRequestLimits"/>), and any request the server's Argon2id
+/// gate refused before its handler ran (OI-329, <see cref="CapacityRefusal"/>). The handler, or the
+/// gate in its place, returned at once with a placeholder error; this replaces that result before
+/// anything of it is written, through <see cref="RateLimitRefusal.Answer"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -48,8 +49,9 @@ public sealed class SignInAllowanceResultFilter : IAsyncResourceFilter, IAsyncRe
         await next();
     }
 
-    /// <summary>The refusal a handler decided on this request, if any.</summary>
+    /// <summary>The refusal a handler, or the Argon2id gate before it, decided on this request, if any.</summary>
     private static SignInRefusal? RefusalOf(HttpContext context) =>
         context.RequestServices.GetService<SignInAttemptContext>()?.Refusal
-        ?? context.RequestServices.GetService<AuthorizationRequestLimits>()?.Refusal;
+        ?? context.RequestServices.GetService<AuthorizationRequestLimits>()?.Refusal
+        ?? context.RequestServices.GetService<CapacityRefusal>()?.Refusal;
 }

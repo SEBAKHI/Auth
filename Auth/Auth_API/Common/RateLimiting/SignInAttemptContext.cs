@@ -8,8 +8,9 @@ namespace Auth_API.Common.RateLimiting;
 /// One request's sign-in attempt, as the sign-in allowance sees it (OI-326 B1): the place
 /// <see cref="Middleware.SignInAllowanceMiddleware"/> reserved for it, the success its handler marks
 /// and what that success proved, whether the bot check asked its provider about the request's token,
-/// and the bot check's refusal decided after the rate limiter ran, which
-/// <see cref="SignInAllowanceResultFilter"/> answers with the limiter's own refusal. Request-scoped.
+/// the bot check's refusal decided after the rate limiter ran, which
+/// <see cref="SignInAllowanceResultFilter"/> answers with the limiter's own refusal, and whether the
+/// server's capacity refused the request before anything of it was checked. Request-scoped.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,6 +22,11 @@ namespace Auth_API.Common.RateLimiting;
 /// Above the allowance, an attempt that does not give its place back as a success keeps it only
 /// when the bot check asked its provider about its token (deviation 471 (b)); otherwise its place
 /// goes back. Within the allowance every attempt that does not succeed keeps its place.
+/// </para>
+/// <para>
+/// An attempt the server's Argon2id gate refused before its handler ran gives its place back uncounted,
+/// within the allowance or above it (OI-329, Q4): the allowance counts guesses, and nothing was guessed.
+/// Its handler never ran, so it marked nothing, and nothing was taken from any window.
 /// </para>
 /// <para>
 /// The same first mark answers the sign-in page's passkey lookups (OI-326 B2): when it proves an
@@ -44,6 +50,7 @@ public sealed class SignInAttemptContext(SignInSuccessWindows successes, Passkey
     private bool _successTaken;
     private bool _successWindowWasFull;
     private bool _providerAsked;
+    private bool _nothingChecked;
 
     /// <summary>Whether the handler marked a success.</summary>
     public bool Succeeded { get; private set; }
@@ -58,12 +65,13 @@ public sealed class SignInAttemptContext(SignInSuccessWindows successes, Passkey
     public bool GivesItsPlaceBack => Succeeded && !_successWindowWasFull && Refusal is null;
 
     /// <summary>
-    /// Whether the request's place stays, as one failure of its network, when the request ends: it
-    /// did not give its place back as a success and, above the allowance, the bot check asked its
-    /// provider about its token. A request refused as the limiter refuses keeps its place on that
-    /// condition, as one the limiter refused never had one to give back.
+    /// Whether the request's place stays, as one failure of its network, when the request ends: its
+    /// secret was put to the test, it did not give its place back as a success and, above the allowance,
+    /// the bot check asked its provider about its token. A request refused as the limiter refuses keeps
+    /// its place on that condition, as one the limiter refused never had one to give back; one the
+    /// server's capacity refused before its handler ran never keeps it (OI-329).
     /// </summary>
-    public bool KeepsItsPlace => !GivesItsPlaceBack && (!RequiresPassedCheck || _providerAsked);
+    public bool KeepsItsPlace => !_nothingChecked && !GivesItsPlaceBack && (!RequiresPassedCheck || _providerAsked);
 
     /// <summary>The admission the allowance gave this request, before the rate limiter.</summary>
     public void Hold(SignInAdmission admission) => _admission = admission;
@@ -92,17 +100,31 @@ public sealed class SignInAttemptContext(SignInSuccessWindows successes, Passkey
     /// <inheritdoc />
     public void ProviderAsked() => _providerAsked = true;
 
+    /// <summary>
+    /// The server's capacity refused this request before its handler ran (OI-329,
+    /// <see cref="CapacityRefusal"/>): nothing of it was checked, so its place goes back uncounted.
+    /// </summary>
+    public void NothingChecked() => _nothingChecked = true;
+
     /// <inheritdoc />
     public Error Refuse()
     {
         var admission = _admission
             ?? throw new InvalidOperationException("Only an attempt the allowance admitted above it can be refused for its bot check.");
         Refusal = new SignInRefusal(PolicyName + (admission.OnWideLayer ? "/48" : ""), admission.RetryAfter);
-        return UserErrors.AccountLockedUntil(null);
+        return SignInRefusal.Placeholder;
     }
 }
 
 /// <summary>A refusal to answer with the rate limiter's 429: the allowance it names, and the wait.</summary>
 /// <param name="Limiter">What the rejection log names: the policy, and the layer that refused.</param>
 /// <param name="RetryAfter">What the client is told to wait.</param>
-public sealed record SignInRefusal(string Limiter, TimeSpan RetryAfter);
+public sealed record SignInRefusal(string Limiter, TimeSpan RetryAfter)
+{
+    /// <summary>
+    /// What a request refused so returns in place of its handler's result: <see cref="UserErrors.AccountLockedUntil"/>
+    /// without a time, the sign-in door's generic answer for "not from here, not now". It never reaches the client:
+    /// <see cref="SignInAllowanceResultFilter"/> replaces the response before anything of it is written.
+    /// </summary>
+    public static Error Placeholder => UserErrors.AccountLockedUntil(null);
+}
