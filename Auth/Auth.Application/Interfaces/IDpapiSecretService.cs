@@ -239,6 +239,28 @@ public class SecretStatusResult
     /// there, such as the forwarding key's rotation, are offered disabled, with the reason (review of #234).
     /// </summary>
     public bool PlainTextInForce { get; set; }
+
+    /// <summary>
+    /// Which restart a rotated forwarding key still waits for, from this process's state (OI-332 PR 2, R2-17): the
+    /// Secret keys page keeps a notice up while it is not <see cref="ForwardingKeyRestart.None"/>.
+    /// </summary>
+    public ForwardingKeyRestart ForwardingKeyRestart { get; set; }
+}
+
+/// <summary>
+/// The restart a rotated forwarding key still waits for. Both programs read the key only when they start, the API
+/// first and the API Gateway right after it.
+/// </summary>
+public enum ForwardingKeyRestart
+{
+    /// <summary>Nothing waits, as far as this process sees: with no gateway request in ten minutes, it cannot see the gateway.</summary>
+    None,
+
+    /// <summary>The key in the secrets file is not the key this API runs with: restart the API.</summary>
+    Api,
+
+    /// <summary>In the last ten minutes, a gateway proof did not verify: restart the API Gateway.</summary>
+    Gateway
 }
 
 /// <summary>

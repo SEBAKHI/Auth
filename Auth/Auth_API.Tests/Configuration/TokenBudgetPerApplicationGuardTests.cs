@@ -51,7 +51,7 @@ public class TokenBudgetPerApplicationGuardTests
 
         body.Should().Contain("TokenRequestClass.Of(httpContext).Partition(");
         body.Should().Contain("settingsVersion()");
-        body.Should().Contain("httpContext.ResolveCountedClientAddress().Address");
+        body.Should().Contain("httpContext.ResolveClientAddress().Address");
 
         // Each pair on its own named argument: swapped, every request would be held to the other's
         // budget while every string check above still passed.

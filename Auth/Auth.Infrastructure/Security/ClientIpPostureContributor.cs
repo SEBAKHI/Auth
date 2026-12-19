@@ -19,8 +19,11 @@ namespace Auth.Infrastructure.Security;
 /// a path under <c>/api/</c> (<see cref="GatewaySettings.ExemptsApiPaths"/>).</item>
 /// <item><c>clientip.legacy-trust</c>, Warning: the forwarded-for trust this process runs with is Legacy
 /// (<see cref="ForwardedForTrustInForce"/>, read at startup, not the file's value after a reload).</item>
-/// <item><c>clientip.socket-share</c>, Warning: more than a fifth of the addresses the limits counted in the
-/// last ten minutes came from the connection, not from a gateway proof (<see cref="ClientAddressProvenanceCounter"/>).</item>
+/// <item><c>clientip.socket-share</c>, Warning: of at least twenty requests that carried an API Gateway proof in
+/// the last ten minutes, more than a fifth carried one that does not verify, so each was counted on the address of
+/// its connection (<see cref="GatewayProofCounter"/>). A request without a proof is never counted, so a server that
+/// calls this API with the gateway token leaves the line silent; where the gateway check is off (Layout A), no gateway
+/// sends proofs, so the line is not written at all.</item>
 /// </list>
 /// Read the way the gateway check reads its settings: a snapshot in a scope of its own. Re-evaluated every
 /// minute, so the share follows the traffic; a line is written when its state changes.
@@ -49,31 +52,32 @@ public sealed class ClientIpPostureContributor : ISecurityPostureContributor
         "SUNSET(S15) removes Legacy";
 
     private const string SocketShareTemplate =
-        "Security posture clientip.socket-share: {Socket} of {Total} client addresses the limits counted in the last " +
-        "ten minutes came from the connection, not from an API Gateway proof. Servers that call this API directly " +
-        "with the gateway token are counted on their own address, which is expected. Beyond them, behind the gateway " +
-        "its proof does not arrive: the two hosts hold different forwarding keys (then the Warning about a proof that " +
-        "does not verify appears too), or callers reach this API directly. Where no gateway stands in front " +
-        "(Layout A), every address comes from the connection";
+        "Security posture clientip.socket-share: {Failed} of {Total} requests that carried an API Gateway proof in " +
+        "the last ten minutes carried one that does not verify, so each was counted and recorded on the address of " +
+        "its connection, the gateway's own: every client behind the gateway shares that allowance. Most often the " +
+        "gateway and this API hold different forwarding keys, as between the two restarts after a rotation: restart " +
+        "both on the same secrets file. Otherwise something between them appends to the forwarded-for header. " +
+        "Requests without a proof, such as servers that call this API with the gateway token, are not counted, " +
+        "and where the gateway check is off this line is not written";
 
     private const string OkTemplate =
         "Security posture clientip: no finding (the gateway check, the exempt paths, the forwarded-for trust and the " +
-        "share of addresses from the connection)";
+        "share of gateway proofs that do not verify)";
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IEnvironmentInfo _environment;
-    private readonly ClientAddressProvenanceCounter _provenance;
+    private readonly GatewayProofCounter _proofs;
     private readonly ForwardedForTrustInForce _trust;
 
     public ClientIpPostureContributor(
         IServiceScopeFactory scopeFactory,
         IEnvironmentInfo environment,
-        ClientAddressProvenanceCounter provenance,
+        GatewayProofCounter proofs,
         ForwardedForTrustInForce trust)
     {
         _scopeFactory = scopeFactory;
         _environment = environment;
-        _provenance = provenance;
+        _proofs = proofs;
         _trust = trust;
     }
 
@@ -115,12 +119,13 @@ public sealed class ClientIpPostureContributor : ISecurityPostureContributor
             state.Add("legacy-trust");
         }
 
-        // More than a fifth: 21 of 100 is a finding, 20 of 100 is not.
-        var (socket, total) = _provenance.LastTenMinutes();
-        if (total >= ClientAddressProvenanceCounter.MinimumCounted && socket * 5 > total)
+        // More than a fifth: 21 of 100 is a finding, 20 of 100 is not. Not read where the gateway check is off
+        // (Layout A): no gateway sends proofs there, so a proof there is a caller's.
+        var (failed, total) = _proofs.LastTenMinutes();
+        if (gateway.ValidationEnabled && total >= GatewayProofCounter.MinimumCounted && failed * 5 > total)
         {
             reasons.Add("clientip.socket-share");
-            lines.Add(new SecurityPostureLine(LogLevel.Warning, SocketShareTemplate, [socket, total]));
+            lines.Add(new SecurityPostureLine(LogLevel.Warning, SocketShareTemplate, [failed, total]));
             state.Add("socket-share");
         }
 

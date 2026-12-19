@@ -2414,15 +2414,27 @@ application, SDK, console page or log ever sees it. Rotate it when you suspect i
 
 1. In the console, **System Settings › Secret management › Secret keys**, on the
    `GatewayForwardingKey` row: **Rotate**. The confirmation every key operation asks for follows (an
-   emailed code, then the impact). Nobody is signed out, and the new key is never shown.
+   emailed code, then the impact). Nobody is signed out, and the new key is never shown. The
+   confirmation says why the two restarts below are needed: both processes read the key only when
+   they start.
 2. Restart the API, then the Gateway **right after it**. Where the Gateway runs on its own server,
    copy the new `secrets.dpapi` there first, with its key-ring folder and the `.pfx`.
 3. Between the two restarts the Gateway's proofs do not verify, so the API counts every request on
    the Gateway's own address: all clients behind the Gateway share one allowance, and under load many
-   requests are refused (429) until the Gateway restarts. The same happens when one of the two
-   restarts on its own before then (an application-pool recycle, for example), until the other
-   one restarts: restart both together. The API says so: a Warning about an
-   `X-Gateway-Forwarded-For-Proof` that does not verify, and, if it lasts, `clientip.socket-share`.
+   requests are refused (429) until the Gateway restarts, and sign-ins are recorded on the Gateway's
+   address. The same happens when one of the two restarts on its own before then (an
+   application-pool recycle, for example), until the other one restarts: restart both together. The
+   API says so: a Warning about an `X-Gateway-Forwarded-For-Proof` that does not verify, and, if it
+   lasts, `clientip.socket-share`.
+4. Until both restarts are done, the **Secret keys** page keeps a notice up, from the API's own state:
+   **Restart the API** while the key in the secrets file is not the one the API runs with (compared by
+   fingerprint), then **Restart the API Gateway** while a Gateway proof did not verify in the last ten
+   minutes. Each says why and what happens until then. With no request through the Gateway in ten
+   minutes the page cannot see it, and shows nothing, so restart it right after the API in any case;
+   the Gateway notice goes away ten minutes after the last proof that did not verify. If **Restart the
+   API** stays after a restart, the API reads the key from another setting, such as an environment
+   variable, which wins over the secrets file. Where the gateway check is off (Layout A), only
+   **Restart the API** can show: a proof there is a caller's, not a Gateway's.
 
 No earlier key is accepted meanwhile, and there is no import: the key never passes through a
 browser. In PlainText storage mode the rotation is refused, and the console shows **Rotate** disabled
@@ -2430,7 +2442,8 @@ with the reason, since both hosts then read the key from their own settings: put
 random bytes in base64) in `Gateway:ForwardingKey` on both, then restart the API and the Gateway right
 after it.
 *In code:* `Auth/Auth.Application/Features/Secrets/GenerateForwardingKey/`; `generate/forwarding-key`
-in `Auth/Auth_API/Modules/Administration/Controllers/SecretsController.cs`.
+in `Auth/Auth_API/Modules/Administration/Controllers/SecretsController.cs`; the notice's state in
+`Auth/Auth.Application/Features/Secrets/GetSecretStatus/GetSecretStatusQueryHandler.cs`.
 
 ### Generate the material yourself — the formats the system expects
 
@@ -2579,6 +2592,8 @@ from any caller, until SUNSET(S15) removes it; it is read once at startup, and t
 **Six path prefixes bypass gateway-token validation entirely**, by design, and are therefore
 reachable on the API host without the shared header: `/.well-known/`, `/health`, `/ready`,
 `/swagger`, `/openapi`, and `/uploads/`. That exposes the health surface and the public signing keys.
+The same six are the default the console shows, and the list the API falls back to when the setting
+holds no entry, for example after an administrator empties it.
 Keeping `HealthChecks:ExposeErrorDetails` at `false` limits what the health endpoints reveal, but the
 real control is network-level. An entry that would exempt a path under `/api/` (`/api/`, `/api`,
 `/API/v1`) is refused when an administrator saves the list, and one that arrives from any other layer
@@ -2656,15 +2671,18 @@ state changes:
 * **`clientip.exempt-path-overlap`** (Critical) — the exempt-path list in effect, from any layer,
   exempts a path under `/api/`.
 * **`clientip.legacy-trust`** (Warning) — `Gateway:ForwardedForTrust` is `Legacy`.
-* **`clientip.socket-share`** (Warning) — of at least 20 addresses the limits counted in the last ten
-  minutes, more than a fifth came from the connection rather than a Gateway proof. Servers that call
-  the API directly with the gateway token are counted on their own address, so with such servers the
-  line can stay on; the Warning about a proof that does not verify is the one that names different
-  keys. Otherwise, behind the Gateway, the two processes hold different forwarding keys, or callers
-  reach the API directly.
+* **`clientip.socket-share`** (Warning) — of at least 20 requests that carried a Gateway proof in the
+  last ten minutes, more than a fifth carried one that does not verify, so each was counted on the
+  address of its connection, the Gateway's own: every client behind the Gateway shares that allowance.
+  Most often the Gateway and the API hold different forwarding keys, as between the two restarts after
+  a rotation: restart both on the same secrets file. Otherwise something between them appends to
+  `X-Forwarded-For`. A request without a proof is never counted, so servers that call the API with
+  the gateway token leave the line silent. Where the gateway check is off (Layout A) the line is not
+  written at all: no Gateway sends proofs there, so a proof there is a caller's.
 
 *In code:* `Auth/Auth.Infrastructure/Security/ClientIpPostureContributor.cs`,
-`Auth/Auth.Infrastructure/Security/ClientAddressProvenanceCounter.cs`.
+`Auth/Auth.Infrastructure/Security/GatewayProofCounter.cs`, fed by
+`Auth/Auth_API/Common/ClientAddressResolver.cs`.
 
 ### The four Gateway limiters and their starting values
 
@@ -5134,8 +5152,9 @@ Four things change, for every deployment:
   every five minutes: how many requests arrived carrying a header a proxy adds (§G).
 * **The security posture says where the client addresses come from**, in the `clientip.*` lines: the
   gateway check off, an exempt path under `/api/`, the `Legacy` trust, and more than a fifth of the
-  addresses the limits count coming from the connection.
-* **The forwarding key is rotated from the console** («Rotating the Gateway's forwarding key», §F).
+  requests that carry a Gateway proof carrying one that does not verify.
+* **The forwarding key is rotated from the console** («Rotating the Gateway's forwarding key», §F), and
+  the **Secret keys** page says which of the two restarts still waits.
 
 * **Before deploying, read only:** no `ForwardedHeaders_Enabled` and no
   `ASPNETCORE_FORWARDEDHEADERS_ENABLED` in any configuration source of either host, or in the application
@@ -5149,7 +5168,7 @@ Four things change, for every deployment:
   (where no gateway stands in front, `clientip.gateway-validation-off` is expected);
   `edge.forwarded-headers-seen` stays near zero; the **Secret keys** page shows the
   `GatewayForwardingKey` row as configured, with a **Rotate** button, disabled with its reason where
-  PlainText storage is in force.
+  PlainText storage is in force, and no restart notice.
 
 **Rollback:** redeploy the previous Auth API, API Gateway and console. Nothing to undo in the database:
 the widened check accepts every operation the previous Auth API writes.

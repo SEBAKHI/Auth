@@ -32,7 +32,7 @@ public sealed class PasskeyLookupAllowanceMiddleware
     {
         if (context.GetEndpoint() is { } endpoint && IsAnonymousLookup(endpoint))
         {
-            var admission = _allowance.TryTake(RateLimitAddress.Parse(context.ResolveCountedClientAddress().Address));
+            var admission = _allowance.TryTake(RateLimitAddress.Parse(context.ResolveClientAddress().Address));
             admission.MarkOn(context);
             lookup.Hold(admission);
         }

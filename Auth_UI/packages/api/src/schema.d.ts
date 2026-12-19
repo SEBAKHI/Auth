@@ -21064,6 +21064,7 @@ export interface components {
             expiresAt: string;
             maskedEmail: string;
         };
+        ForwardingKeyRestart: number;
         GatewayRateLimitsResponse: {
             /** Format: int32 */
             globalPermitLimit: number | string;
@@ -22652,6 +22653,7 @@ export interface components {
                 [key: string]: components["schemas"]["SecretStatus"];
             };
             plainTextInForce?: boolean;
+            forwardingKeyRestart?: components["schemas"]["ForwardingKeyRestart"];
         };
         SendEmailVerificationResponse: {
             /** Format: date-time */

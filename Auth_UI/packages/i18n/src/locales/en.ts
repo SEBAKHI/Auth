@@ -1835,15 +1835,25 @@ export const en = {
       "Regenerating signing keys invalidates all existing tokens. Proceed with care.",
     forwardingKey: {
       warning:
-        "Nobody is signed out, and the new key is never shown. Restart the API, then the API Gateway right after it; where the gateway runs on its own server, give it the new secrets file first.",
+        "Nobody is signed out, and the new key is never shown. The API and the API Gateway read this key only when they start, so after the rotation restart the API, then the gateway right after it; where the gateway runs on its own server, give it the new secrets file first.",
       impact:
         "Nobody is signed out: no sign-in, session, link or code depends on this key.",
       impactGateway:
-        "Restart the API Gateway right after the API. Until it carries the new key, every request is counted on the gateway's own address instead of its sender's: all clients behind the gateway share one allowance, and under load many requests are refused until the gateway restarts.",
+        "Both programs read this key only when they start: restart the API, then the API Gateway right after it. Until the gateway restarts too, its proofs do not verify: every client behind it shares one allowance at the API, many requests are refused under load, and sign-ins are recorded on the gateway's address.",
       restartNow:
         "The new key is in the secrets file. Restart the API, then the API Gateway right after it: until the gateway carries the new key, every client behind it shares one allowance at the API.",
       plainText:
         "Not available here: in PlainText storage the API and the API Gateway read this key from their own settings, not from a secrets file. To change it, put one new value in Gateway:ForwardingKey on both, then restart the API and the gateway right after it.",
+      pendingApi: {
+        title: "Restart the API",
+        body:
+          "The secrets file holds a new forwarding key, and this API still runs with the one it read when it started: it reads the key only then, so until it restarts the old key still works. Restart the API, then the API Gateway right after it. After that, this page follows the gateway from the requests that come through it, and shows nothing while none has come in ten minutes. If this notice stays after a restart, the API reads the key from another setting, such as an environment variable, which wins over the secrets file.",
+      },
+      pendingGateway: {
+        title: "Restart the API Gateway",
+        body:
+          "In the last ten minutes, requests from the API Gateway carried proofs that do not verify: the gateway still runs with another forwarding key, and it reads the key only when it starts. Until it restarts, every client behind it shares one allowance at the API, many requests are refused under load, and sign-ins are recorded on the gateway's address. Where it runs on its own server, give it this secrets file first. This notice goes away ten minutes after the last proof that did not verify.",
+      },
     },
     operation: {
       generateRsaKey: "Regenerate RSA signing key",

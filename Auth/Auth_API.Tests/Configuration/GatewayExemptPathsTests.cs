@@ -11,10 +11,9 @@ namespace Auth_API.Tests.Configuration;
 
 /// <summary>
 /// T2-7 of OI-332 PR 2 (TS5): an exempt-path entry that exempts a path under <c>/api/</c> is refused at save time,
-/// matched as the gateway check matches (ignoring case, with or without a trailing slash). The registry shows
-/// the options' fallback as the default, and the API's settings file exempts at least that list and nothing
-/// under /api/. Making the file's six the one default would change the list a configuration without entries
-/// runs with, a stop condition of the spec, so it waits for a decision (deviation row of 2026-12-19). The save
+/// matched as the gateway check matches (ignoring case, with or without a trailing slash). One default list, the six
+/// the API's settings file ships, held equal in the registry, the options' fallback and the file (decided
+/// 2026-12-19, R2-19), none of it under /api/. Deliberate break: the options back to their former three; red. The save
 /// itself is tested in <c>SystemSettingsHandlerTests</c>. Deliberate breaks: the rule matched with case; the
 /// registry's default apart from the fallback; red. Review of #234 (R2-4): the check and the rule share one
 /// matcher, run here through the check itself against entries and paths that come close to /api/. Deliberate
@@ -52,7 +51,7 @@ public sealed class GatewayExemptPathsTests
     }
 
     [Fact]
-    public void TheRegistrysDefault_IsTheFallback_AndTheShippedFileExemptsAtLeastIt()
+    public void TheRegistry_TheOptionsFallback_AndTheShippedFile_HoldOneList()
     {
         var registry = (string[])SystemSettingsRegistry.Sections.Single(section => section.Key == "Gateway")
             .Fields.Single(field => field.Path == nameof(GatewaySettings.ExemptPaths)).DefaultValue!;
@@ -62,11 +61,11 @@ public sealed class GatewayExemptPathsTests
         var shipped = settings.RootElement.GetProperty("Gateway").GetProperty("ExemptPaths")
             .EnumerateArray().Select(entry => entry.GetString()).ToArray();
 
-        GatewaySettings.DefaultExemptPaths.Should().Equal(["/.well-known/", "/health", "/ready"],
-            "the list a configuration without entries runs with is unchanged");
-        registry.Should().Equal(GatewaySettings.DefaultExemptPaths, "the console shows the list the options fall back to");
         shipped.Should().Equal(["/.well-known/", "/health", "/ready", "/swagger", "/openapi", "/uploads/"],
             "the list a deployment runs with is unchanged");
+        GatewaySettings.DefaultExemptPaths.Should().Equal(shipped,
+            "an emptied list or a configuration without entries runs with the list the file ships");
+        registry.Should().Equal(GatewaySettings.DefaultExemptPaths, "the console shows the list the options fall back to");
     }
 
     // Paths that come close to /api/ without being under it, and paths under it in other cases.

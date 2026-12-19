@@ -288,9 +288,10 @@ describe("SecretOperationFlow for the forwarding key", () => {
   it("posts the rotation with no value, and says what it costs in its own words", async () => {
     const callbacks = renderFlow({ operation: "GenerateForwardingKey" })
 
+    // R2-17: before anything runs, why the restarts are needed and in what order.
     expect(
       screen.getByText(
-        /^Nobody is signed out, and the new key is never shown\./
+        /^Nobody is signed out, and the new key is never shown\. The API and the API Gateway read this key only when they start, so after the rotation restart the API, then the gateway right after it;/
       )
     ).toBeInTheDocument()
     expect(screen.queryByText(/Regenerating signing keys/)).toBeNull()
@@ -312,9 +313,17 @@ describe("SecretOperationFlow for the forwarding key", () => {
         "Nobody is signed out: no sign-in, session, link or code depends on this key."
       )
     ).toBeInTheDocument()
-    expect(
-      screen.getByText(/^Restart the API Gateway right after the API\./)
-    ).toBeInTheDocument()
+    // And on the last screen, what happens until both have restarted.
+    const untilThen = screen.getByText(
+      /^Both programs read this key only when they start: restart the API, then the API Gateway right after it\./
+    )
+    expect(untilThen).toHaveTextContent(
+      "every client behind it shares one allowance at the API"
+    )
+    expect(untilThen).toHaveTextContent("many requests are refused under load")
+    expect(untilThen).toHaveTextContent(
+      "sign-ins are recorded on the gateway's address"
+    )
     expect(screen.queryByText(/Nobody is signed in right now/)).toBeNull()
     expect(screen.queryByText(/reconfigured with the same token/)).toBeNull()
     // Once it ran, what still waits: the two restarts (review of #234).

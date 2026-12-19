@@ -61,6 +61,7 @@ import {
 import { formatDateTime, secretStatusMeta } from "@authsystem/ui/format"
 import { Spinner } from "@authsystem/ui/spinner"
 
+import { forwardingKeyRestartNotice } from "./forwarding-key-restart"
 import { KeyringPanel } from "./keyring-panel"
 import { SigningKeyringPanel } from "./signing-keyring-panel"
 import {
@@ -683,6 +684,7 @@ export function SecretsPage() {
 
   const status = statusQuery.data
   const secrets = Object.entries(status?.secrets ?? {})
+  const restartNotice = forwardingKeyRestartNotice(status?.forwardingKeyRestart)
 
   return (
     <div className="flex flex-col gap-6">
@@ -694,6 +696,17 @@ export function SecretsPage() {
         title={t("secrets.title")}
         description={t("secrets.subtitle")}
       />
+
+      {/* A rotated forwarding key waits for two restarts. The server says
+          which, from the key this API runs with and the gateway's proofs, so
+          the notice stays until both are done, where a toast would vanish. */}
+      {restartNotice ? (
+        <Alert>
+          <TriangleAlert />
+          <AlertTitle>{t(restartNotice.titleKey)}</AlertTitle>
+          <AlertDescription>{t(restartNotice.bodyKey)}</AlertDescription>
+        </Alert>
+      ) : null}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">

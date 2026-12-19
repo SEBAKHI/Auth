@@ -76,6 +76,7 @@ function statusPayload() {
       machineName: "TESTHOST",
       schemaVersion: 1,
       plainTextInForce: false,
+      forwardingKeyRestart: "None",
       secrets: {
         JwtPrivateKeyPem: "Configured",
         JwtPublicKeyPem: "Configured",
@@ -430,6 +431,49 @@ describe("SecretsPage — storing the credential secrets", () => {
 
     expect(rotate).toBeDisabled()
     expect(rotate).toHaveAttribute("aria-describedby", reason.id)
+  })
+
+  /**
+   * R2-17 (the condition on one key, decided 2026-12-19): after a rotation the
+   * page keeps a notice up while a restart is pending, from the server's state:
+   * the API's first, then the gateway's, each with its reason and its effect,
+   * and none once both are done. Deliberate breaks: the notice of either state
+   * not shown; red.
+   */
+  it.each([
+    ["Api", en.secrets.forwardingKey.pendingApi],
+    ["Gateway", en.secrets.forwardingKey.pendingGateway],
+  ])(
+    "keeps a notice up while the %s still has to restart",
+    async (restart, notice) => {
+      get.mockReset().mockImplementation((path: string) => {
+        if (path === "/api/v1/admin/Secrets/keyring") {
+          return Promise.resolve(keyringPayload())
+        }
+        const status = statusPayload()
+        return Promise.resolve({
+          data: { ...status.data, forwardingKeyRestart: restart },
+        })
+      })
+      renderPage()
+
+      const title = await screen.findByText(notice.title)
+      const alert = title.closest("[role=alert]")
+      expect(alert).not.toBeNull()
+      expect(alert).toHaveTextContent(notice.body)
+    }
+  )
+
+  it("shows no restart notice once both restarts are done", async () => {
+    renderPage()
+
+    await screen.findByText("GatewayForwardingKey")
+    expect(
+      screen.queryByText(en.secrets.forwardingKey.pendingApi.title)
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(en.secrets.forwardingKey.pendingGateway.title)
+    ).not.toBeInTheDocument()
   })
 
   /**

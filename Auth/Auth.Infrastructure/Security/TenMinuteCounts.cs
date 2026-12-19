@@ -3,7 +3,7 @@ namespace Auth.Infrastructure.Security;
 /// <summary>
 /// Counts over the last ten minutes, kept as ten one-minute buckets under a lock: the window's size never grows with
 /// the request rate, so a flood costs a few additions, never a longer queue to walk. The one window of
-/// <c>BotDefenseVerdictCounts</c> and <see cref="ClientAddressProvenanceCounter"/> (review of #234, R2-7). Per
+/// <c>BotDefenseVerdictCounts</c> and <see cref="GatewayProofCounter"/> (review of #234, R2-7). Per
 /// process, and lost with it.
 /// </summary>
 public sealed class TenMinuteCounts

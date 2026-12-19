@@ -36,10 +36,11 @@ internal static class GatewayForwarding
     public static IServiceCollection AddTestClientAddressResolver(
         this IServiceCollection services, ForwardedForTrust trust = ForwardedForTrust.GatewayProof)
     {
-        // And the counter the limits feed as they read an address (OI-332 PR 2), as Program.cs registers it.
-        services.TryAddSingleton(_ => new ClientAddressProvenanceCounter(TimeProvider.System));
-        return services.AddSingleton<IClientAddressResolver>(new ClientAddressResolver(
-            Proof, trust, NullLogger<ClientAddressResolver>.Instance, TimeProvider.System));
+        // And the counter it feeds with each request that carries a proof (OI-332 PR 2), as Program.cs registers it.
+        services.TryAddSingleton(_ => new GatewayProofCounter(TimeProvider.System));
+        return services.AddSingleton<IClientAddressResolver>(sp => new ClientAddressResolver(
+            Proof, trust, NullLogger<ClientAddressResolver>.Instance, TimeProvider.System,
+            sp.GetRequiredService<GatewayProofCounter>()));
     }
 
     /// <summary>A provider with nothing but the resolver, for a context a test builds by hand.</summary>

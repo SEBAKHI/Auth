@@ -166,18 +166,106 @@ public sealed class ForwardingKeyRotationTests : IDisposable
     [InlineData(false)]
     public async Task TheStatus_SaysWhetherPlainTextIsInForce(bool plainText)
     {
-        var secrets = new Mock<IDpapiSecretService>();
-        secrets.Setup(s => s.GetStatusAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SecretStatusResult { SecretFileExists = true });
-
-        var status = await new GetSecretStatusQueryHandler(
-                secrets.Object,
-                new ResolvedSecretStorageMode(plainText ? "PlainText" : "Certificate", plainText),
-                NullLogger<GetSecretStatusQueryHandler>.Instance)
+        var status = await StatusHandler("a key", "a key", plainText: plainText)
             .Handle(new GetSecretStatusQuery(), CancellationToken.None);
 
         status.IsError.Should().BeFalse();
         status.Value.PlainTextInForce.Should().Be(plainText, "a secrets file can exist while PlainText is in force");
+    }
+
+    /// <summary>
+    /// R2-17 (the condition on one key, decided 2026-12-19): which restart a rotated key still waits for, from this
+    /// process's state, for the notice the Secret keys page keeps up. The API first, while the key in the secrets
+    /// file is not the key it runs with; then the gateway, while one of its proofs did not verify in the last ten
+    /// minutes. With no gateway request in that window there is nothing to see, and nothing is shown; under
+    /// PlainText, nothing either. Deliberate breaks: the API's state never reported; the gateway's never; red.
+    /// </summary>
+    [Theory]
+    [InlineData("the new key", "the old key", 0, 0, false, ForwardingKeyRestart.Api)]
+    [InlineData("the new key", "the old key", 5, 0, false, ForwardingKeyRestart.Api)]
+    [InlineData("the new key", "the new key", 1, 30, false, ForwardingKeyRestart.Gateway)]
+    [InlineData("the new key", "the new key", 0, 30, false, ForwardingKeyRestart.None)]
+    [InlineData("the new key", "the new key", 0, 0, false, ForwardingKeyRestart.None)]
+    [InlineData("the new key", "the old key", 5, 0, true, ForwardingKeyRestart.None)]
+    [InlineData(null, "the old key", 0, 0, false, ForwardingKeyRestart.None)]
+    public async Task TheStatus_SaysWhichRestartTheForwardingKeyWaitsFor(
+        string? inFile, string inForce, int failed, int verified, bool plainText, ForwardingKeyRestart restart)
+    {
+        var status = await StatusHandler(inFile, inForce, failed, verified, plainText)
+            .Handle(new GetSecretStatusQuery(), CancellationToken.None);
+
+        status.IsError.Should().BeFalse();
+        status.Value.ForwardingKeyRestart.Should().Be(restart);
+    }
+
+    /// <summary>
+    /// Where the gateway check is off (Layout A) no gateway sends proofs, so a proof there is a caller's: it never
+    /// asks to restart a gateway that is not there, while the API's own restart still shows. Deliberate break: the
+    /// gateway's state read with the check off; red.
+    /// </summary>
+    [Fact]
+    public async Task WhereTheGatewayCheckIsOff_OnlyTheApisRestartIsShown()
+    {
+        var gatewayOnly = await StatusHandler("the new key", "the new key", failed: 5, gatewayCheck: false)
+            .Handle(new GetSecretStatusQuery(), CancellationToken.None);
+        var apiToo = await StatusHandler("the new key", "the old key", failed: 5, gatewayCheck: false)
+            .Handle(new GetSecretStatusQuery(), CancellationToken.None);
+
+        gatewayOnly.Value.ForwardingKeyRestart.Should().Be(ForwardingKeyRestart.None, "a caller sent that proof, not a gateway");
+        apiToo.Value.ForwardingKeyRestart.Should().Be(ForwardingKeyRestart.Api);
+    }
+
+    [Fact]
+    public void TheFingerprint_SaysWhetherTwoKeysAreOne_AndNothingOfEither()
+    {
+        var fingerprint = ForwardingKeyInForce.FingerprintOf(GatewayForwarding.TestKey);
+
+        fingerprint.Should().Be(ForwardingKeyInForce.FingerprintOf(" " + GatewayForwarding.TestKey + " "));
+        fingerprint.Should().NotBe(ForwardingKeyInForce.FingerprintOf("another key"));
+        fingerprint.Should().NotContain(GatewayForwarding.TestKey).And.MatchRegex("^[0-9A-F]{64}$");
+        ForwardingKeyInForce.FingerprintOf("  ").Should().BeNull();
+    }
+
+    [Fact]
+    public void TheApi_KeepsTheFingerprintOfTheKeyItRunsWith_ReadAsTheResolverReadsIt()
+    {
+        var program = ProgramText.WithoutComments("Auth_API");
+
+        program.Should().MatchRegex(
+            @"builder\.Services\.AddSingleton\(new ForwardingKeyInForce\(\s*" +
+            @"ForwardingKeyInForce\.FingerprintOf\(builder\.Configuration\[ForwardedForProof\.KeyConfigurationKey\]\)\)\);");
+        program.IndexOf("new ForwardingKeyInForce(", StringComparison.Ordinal)
+            .Should().BeGreaterThan(program.IndexOf("\"forwarding-key check\"", StringComparison.Ordinal),
+                "the same configuration the resolver's key was read from, after its check");
+    }
+
+    // The status handler over a secrets file that holds inFile, an API that runs with inForce, and the proofs counted.
+    private static GetSecretStatusQueryHandler StatusHandler(
+        string? inFile, string inForce, int failed = 0, int verified = 0, bool plainText = false, bool gatewayCheck = true)
+    {
+        var secrets = new Mock<IDpapiSecretService>();
+        secrets.Setup(s => s.GetStatusAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SecretStatusResult { SecretFileExists = true });
+        secrets.Setup(s => s.LoadSecretsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SecretConfiguration { GatewayForwardingKey = inFile });
+        var proofs = new GatewayProofCounter(TimeProvider.System);
+        for (var i = 0; i < failed; i++)
+        {
+            proofs.CountProof(verified: false);
+        }
+
+        for (var i = 0; i < verified; i++)
+        {
+            proofs.CountProof(verified: true);
+        }
+
+        return new GetSecretStatusQueryHandler(
+            secrets.Object,
+            new ResolvedSecretStorageMode(plainText ? "PlainText" : "Certificate", plainText),
+            new ForwardingKeyInForce(ForwardingKeyInForce.FingerprintOf(inForce)),
+            proofs,
+            TestHelpers.CreateOptions(new GatewaySettings { ValidationEnabled = gatewayCheck }),
+            NullLogger<GetSecretStatusQueryHandler>.Instance);
     }
 
     [Fact]

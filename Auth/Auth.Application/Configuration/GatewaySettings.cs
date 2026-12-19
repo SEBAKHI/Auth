@@ -24,20 +24,21 @@ public class GatewaySettings
     public bool ValidationEnabled { get; set; } = true;
 
     /// <summary>
-    /// The exempt paths used when configuration supplies none at all. Applied by
-    /// <see cref="SettingsArrayNormalizer"/> AFTER binding — never as the property
-    /// initializer, because the configuration binder APPENDS configured entries to
-    /// whatever array the property already holds, which would make these three
-    /// permanently unremovable from any layer (see SettingsArrayNormalizer).
-    /// The system-settings registry shows this list as the default (OI-332 PR 2). The API's
-    /// appsettings.json ships six, these three among them; making the six the one default would
-    /// change the list a configuration without entries runs with, which waits for a decision.
+    /// The exempt paths used when configuration supplies none at all: the six the API's appsettings.json ships, so
+    /// the default the system-settings registry shows, a list emptied in the console and the shipped file all hold
+    /// one list (OI-332 PR 2, decided 2026-12-19). Applied by <see cref="SettingsArrayNormalizer"/> AFTER binding —
+    /// never as the property initializer, because the configuration binder APPENDS configured entries to whatever
+    /// array the property already holds, which would make these six permanently unremovable from any layer (see
+    /// SettingsArrayNormalizer).
     /// </summary>
     public static readonly string[] DefaultExemptPaths =
     [
         "/.well-known/",
         "/health",
-        "/ready"
+        "/ready",
+        "/swagger",
+        "/openapi",
+        "/uploads/"
     ];
 
     private const string ApiPathPrefix = "/api/";

@@ -20,9 +20,10 @@ namespace Auth_API.Tests.Security;
 /// <summary>
 /// T2-6 of OI-332 PR 2 (IP8): the posture of where this API's client addresses come from. Four lines, each at its
 /// level: the gateway check off (Critical outside Development), an exempt path under /api/ (Critical), Legacy trust
-/// (Warning), and more than a fifth of the limits' addresses from the connection in ten minutes (Warning, at 21% and
-/// not at 20%). The share is fed where a policy reads the address it counts on, never in the resolver, so the API
-/// Gateway's settings poll is not counted. Deliberate break: the counter fed in the resolver; red. Review of #234:
+/// (Warning), and, of at least twenty requests that carried a gateway proof in ten minutes, more than a fifth whose
+/// proof does not verify (Warning, at 21% and not at 20%). The resolver counts each request that carries a proof,
+/// once, and no other (decided 2026-12-19, R2-18). Deliberate break: a request without a proof counted; red. Review
+/// of #234:
 /// the re-check cadence within the counter's window (R2-3), the entry "/" (R2-4), the floor of twenty itself
 /// (R2-12), and the exempt list bound as the API binds it (R2-14). Deliberate breaks: no re-check cadence; the
 /// floor read as more than twenty; red.
@@ -30,9 +31,9 @@ namespace Auth_API.Tests.Security;
 public sealed class ClientIpPostureTests
 {
     private readonly AdjustableTimeProvider _clock = new();
-    private readonly ClientAddressProvenanceCounter _counter;
+    private readonly GatewayProofCounter _counter;
 
-    public ClientIpPostureTests() => _counter = new ClientAddressProvenanceCounter(_clock);
+    public ClientIpPostureTests() => _counter = new GatewayProofCounter(_clock);
 
     private ClientIpPostureContributor Contributor(
         Action<GatewaySettings>? configure = null,
@@ -68,16 +69,16 @@ public sealed class ClientIpPostureTests
     private static SecurityPostureLine? Line(SecurityPosture posture, string identifier) =>
         posture.Lines.SingleOrDefault(line => line.MessageTemplate.Contains(identifier + ":", StringComparison.Ordinal));
 
-    private void Count(int socket, int gateway)
+    private void CountProofs(int failed, int verified)
     {
-        for (var i = 0; i < socket; i++)
+        for (var i = 0; i < failed; i++)
         {
-            _counter.Count(ClientAddressProvenance.Socket);
+            _counter.CountProof(verified: false);
         }
 
-        for (var i = 0; i < gateway; i++)
+        for (var i = 0; i < verified; i++)
         {
-            _counter.Count(ClientAddressProvenance.Gateway);
+            _counter.CountProof(verified: true);
         }
     }
 
@@ -164,9 +165,9 @@ public sealed class ClientIpPostureTests
     [InlineData(20, 80, false)]
     [InlineData(5, 15, true)]
     [InlineData(19, 0, false)]
-    public async Task TheShareFromTheConnection_IsAWarningAboveAFifth(int socket, int gateway, bool warned)
+    public async Task TheShareOfProofsThatDoNotVerify_IsAWarningAboveAFifth(int failed, int verified, bool warned)
     {
-        Count(socket, gateway);
+        CountProofs(failed, verified);
 
         var posture = await Contributor().EvaluateAsync(CancellationToken.None);
 
@@ -174,12 +175,12 @@ public sealed class ClientIpPostureTests
         if (warned)
         {
             line!.Level.Should().Be(LogLevel.Warning);
-            line.Arguments.Should().Equal(socket, socket + gateway);
+            line.Arguments.Should().Equal(failed, failed + verified);
         }
         else
         {
-            line.Should().BeNull(socket + gateway < ClientAddressProvenanceCounter.MinimumCounted
-                ? "fewer than twenty addresses say nothing"
+            line.Should().BeNull(failed + verified < GatewayProofCounter.MinimumCounted
+                ? "fewer than twenty proofs say nothing"
                 : "a fifth is not more than a fifth");
         }
     }
@@ -195,63 +196,87 @@ public sealed class ClientIpPostureTests
 
         every.Should().NotBeNull("a share read once at start-up says nothing about the traffic since");
         every!.Value.Should().BePositive()
-            .And.BeLessThanOrEqualTo(ClientAddressProvenanceCounter.Window);
+            .And.BeLessThanOrEqualTo(GatewayProofCounter.Window);
+    }
+
+    /// <summary>
+    /// Where the gateway check is off (Layout A) no gateway sends proofs, so a proof there is a caller's: the share is
+    /// not read, and a caller cannot raise the line by sending proofs that do not verify. Deliberate break: the share
+    /// read with the check off; red.
+    /// </summary>
+    [Fact]
+    public async Task WhereTheGatewayCheckIsOff_TheShareIsNotRead()
+    {
+        CountProofs(failed: 30, verified: 0);
+
+        var posture = await Contributor(settings => settings.ValidationEnabled = false).EvaluateAsync(CancellationToken.None);
+
+        Line(posture, "clientip.socket-share").Should().BeNull();
+        Line(posture, "clientip.gateway-validation-off").Should().NotBeNull("the check off is its own line");
     }
 
     [Fact]
     public async Task TheShare_IsTheLastTenMinutes()
     {
-        Count(socket: 30, gateway: 0);
-        _clock.Advance(ClientAddressProvenanceCounter.Window);
+        CountProofs(failed: 30, verified: 0);
+        _clock.Advance(GatewayProofCounter.Window);
 
         _counter.LastTenMinutes().Should().Be((0, 0));
         Line(await Contributor().EvaluateAsync(CancellationToken.None), "clientip.socket-share").Should().BeNull();
     }
 
+    /// <summary>
+    /// R2-18 (decided 2026-12-19): the resolver counts each request that carries the gateway's proof, once, whether
+    /// it verifies or not, and no other. A server that calls this API with the gateway token and no proof (the
+    /// gateway's own settings poll is such a request) and a request where no gateway stands in front (Layout A) are
+    /// never counted; a proof that does not verify counts in the share and in the total.
+    /// </summary>
     [Fact]
-    public void TheResolverCountsNothing_TheLimitsCountTheAddressTheyRead()
+    public void TheResolver_CountsEachRequestThatCarriesAProof_Once_AndNoOther()
     {
-        // The API Gateway's settings poll: no proof, and no limit reads its address.
         var services = new ServiceCollection().AddTestClientAddressResolver().BuildServiceProvider();
-        var poll = new DefaultHttpContext { RequestServices = services };
-        poll.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.20");
-        var counter = services.GetRequiredService<ClientAddressProvenanceCounter>();
+        var counter = services.GetRequiredService<GatewayProofCounter>();
+        HttpContext Request(Action<HttpRequest>? shape = null)
+        {
+            var context = new DefaultHttpContext { RequestServices = services };
+            context.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.20");
+            shape?.Invoke(context.Request);
+            return context;
+        }
 
-        poll.ResolveClientAddress().Provenance.Should().Be(ClientAddressProvenance.Socket);
-        counter.LastTenMinutes().Should().Be((0, 0), "the resolver answers every reader, and counts for none");
+        var server = Request(request =>
+        {
+            request.Headers["X-Gateway-Token"] = "the gateway token";
+            request.Headers[ForwardedForProof.CoveredHeaderName] = "203.0.113.9";
+        });
+        server.ResolveClientAddress().Provenance.Should().Be(ClientAddressProvenance.Socket);
+        Request().ResolveClientAddress().Provenance.Should().Be(ClientAddressProvenance.Socket);
+        counter.LastTenMinutes().Should().Be((0, 0), "a request without a proof is never counted");
 
-        var limited = new DefaultHttpContext { RequestServices = services };
-        limited.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.20");
-        limited.ResolveCountedClientAddress();
-        counter.LastTenMinutes().Should().Be((1, 1));
+        var proven = Request(request => request.ForwardedFor("203.0.113.10"));
+        proven.ResolveClientAddress().Provenance.Should().Be(ClientAddressProvenance.Gateway);
+        proven.ResolveClientAddress();
+        counter.LastTenMinutes().Should().Be((0, 1), "a request is counted once, however many readers resolve it");
 
-        // A request is counted once, however many of its limits read the address (review of #234).
-        limited.ResolveCountedClientAddress();
-        counter.LastTenMinutes().Should().Be((1, 1));
+        var failing = Request(request =>
+        {
+            request.Headers[ForwardedForProof.CoveredHeaderName] = "203.0.113.11";
+            request.Headers[ForwardedForProof.HeaderName] = "not the gateway's proof";
+        });
+        failing.ResolveClientAddress().Provenance.Should().Be(ClientAddressProvenance.Socket);
+        counter.LastTenMinutes().Should().Be((1, 2), "a proof that does not verify counts in the share and in the total");
     }
 
     [Fact]
-    public void ThePoliciesThatCountOnTheAddress_FeedTheShare_AndNothingElseDoes()
+    public void OnlyTheResolver_FeedsTheShare()
     {
         var feeds = ApiSourceScan.ProductionSources()
-            .SelectMany(source => Regex.Matches(source.Source, @"\.ResolveCountedClientAddress\(\)")
+            .SelectMany(source => Regex.Matches(ProgramText.BlankComments(source.Source), @"\.CountProof\(")
                 .Select(_ => Path.GetRelativePath(ApiSourceScan.SolutionDirectory(), source.File).Replace('\\', '/')))
-            .GroupBy(path => path)
-            .ToDictionary(group => group.Key, group => group.Count());
+            .ToList();
 
-        feeds.Should().BeEquivalentTo(new Dictionary<string, int>
-        {
-            // The shared Caller(...) of the address-or-person policies, and the token policy.
-            ["Auth_API/Program.cs"] = 2,
-            // R1, the authorization requests' ceiling (OI-326 PR E).
-            ["Auth_API/Common/RateLimiting/AuthorizationRequestLimits.cs"] = 1,
-            // The anonymous sign-in allowance and the passkey lookup's, the app-read and apikey-validate
-            // partitions, and the token endpoint's failure allowance (review of #234).
-            ["Auth_API/Common/Middleware/SignInAllowanceMiddleware.cs"] = 1,
-            ["Auth_API/Common/Middleware/PasskeyLookupAllowanceMiddleware.cs"] = 1,
-            ["Auth_API/Common/Middleware/ApplicationReadClassificationMiddleware.cs"] = 1,
-            ["Auth_API/Common/Middleware/TokenClientClassificationMiddleware.cs"] = 1,
-        });
+        feeds.Should().Equal(["Auth_API/Common/ClientAddressResolver.cs"],
+            "every reader asks the resolver, which counts a request once; a second feed would count it twice");
     }
 
     [Fact]
@@ -260,10 +285,14 @@ public sealed class ClientIpPostureTests
         var program = ProgramText.WithoutComments("Auth_API");
 
         program.Should().MatchRegex(
-            @"builder\.Services\.AddSingleton<ClientAddressProvenanceCounter>\(\);\s*" +
+            @"builder\.Services\.AddSingleton<GatewayProofCounter>\(\);\s*" +
+            @"builder\.Services\.AddSingleton<IGatewayProofCounts>\(sp => sp\.GetRequiredService<GatewayProofCounter>\(\)\);\s*" +
             @"builder\.Services\.AddSingleton<ISecurityPostureContributor, ClientIpPostureContributor>\(\);\s*" +
             @"builder\.Services\.AddHostedService<SecurityPostureCheck>\(\);",
             "one counter for the process, read by the posture that the posture check runs");
+        program.Should().MatchRegex(
+            @"sp\.GetRequiredService<TimeProvider>\(\),\s*sp\.GetRequiredService<GatewayProofCounter>\(\)\)\);",
+            "the resolver feeds that counter");
         program.Should().MatchRegex(
             @"builder\.Services\.AddSingleton\(new ForwardedForTrustInForce\(forwardedForTrust\)\);",
             "the posture reports the trust the resolver was built with");
