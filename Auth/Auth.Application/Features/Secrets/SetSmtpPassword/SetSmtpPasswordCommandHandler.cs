@@ -1,4 +1,5 @@
 using Auth.Application.Configuration;
+using Auth.Application.Features.Secrets.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
 using Auth.Domain.Events;
@@ -64,7 +65,8 @@ public class SetSmtpPasswordCommandHandler : IRequestHandler<SetSmtpPasswordComm
                 "It takes effect on the next API restart.",
                 request.RequestedBy);
 
-            await PublishAuditAsync(request.RequestedBy);
+            await _publisher.PublishSecretWriteAuditAsync(
+                new SecretValueChangedEvent(SecretKey, request.RequestedBy), _logger, SecretKey, request.RequestedBy);
 
             return Result.Success;
         }
@@ -77,35 +79,6 @@ public class SetSmtpPasswordCommandHandler : IRequestHandler<SetSmtpPasswordComm
         {
             _logger.LogError(ex, "Failed to save secret file while storing the SMTP password");
             return SecretErrors.FileAccessFailed;
-        }
-    }
-
-    /// <summary>
-    /// Writes the audit trail without letting it fail the request.
-    /// </summary>
-    /// <remarks>
-    /// The audit handler inserts a row through the database, and the secret has
-    /// already been written to disk by the time it runs. Letting a database
-    /// outage turn a completed write into a 500 would tell the operator the
-    /// opposite of what happened. The failure is logged at Error with the key
-    /// name instead, which reaches the durable Serilog file either way.
-    /// </remarks>
-    private async Task PublishAuditAsync(Guid requestedBy)
-    {
-        try
-        {
-            // The file holds the new value: the audit row is written even if the caller has gone, as for every
-            // secret write (review of #234).
-            await _publisher.Publish(
-                new SecretValueChangedEvent(SecretKey, requestedBy), CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "{SecretKey} was stored successfully by user {UserId} but the audit row could not be " +
-                "written. This log line is the record of that change.",
-                SecretKey, requestedBy);
         }
     }
 }

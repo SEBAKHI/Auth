@@ -85,12 +85,13 @@ public class GenerateEdgeSecretCommandHandler : IRequestHandler<GenerateEdgeSecr
             return SecretErrors.FileAccessFailed;
         }
 
-        // The file holds the new secret: the audit record, which names the operation and never the value, is written
-        // even if the caller has gone.
-        await _publisher.Publish(
-            new SecretOperationExecutedEvent(
-                request.ChallengeId, SecretOperation.GenerateEdgeSecret, request.RequestedBy),
-            CancellationToken.None);
+        // The file holds the new value: its audit is published through the one rule for a secret write, which
+        // survives the caller leaving and never turns the write into an error (review of #234).
+        await _publisher.PublishSecretWriteAuditAsync(
+            new SecretOperationExecutedEvent(request.ChallengeId, SecretOperation.GenerateEdgeSecret, request.RequestedBy),
+            _logger,
+            nameof(SecretOperation.GenerateEdgeSecret),
+            request.RequestedBy);
 
         return secret;
     }

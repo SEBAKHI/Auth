@@ -85,11 +85,13 @@ public class GenerateGatewayTokenCommandHandler : IRequestHandler<GenerateGatewa
             return SecretErrors.FileAccessFailed;
         }
 
-        // The file holds the new token: the audit record is written even if the caller has gone (review of #234).
-        await _publisher.Publish(
-            new SecretOperationExecutedEvent(
-                request.ChallengeId, SecretOperation.GenerateGatewayToken, request.RequestedBy),
-            CancellationToken.None);
+        // The file holds the new value: its audit is published through the one rule for a secret write, which
+        // survives the caller leaving and never turns the write into an error (review of #234).
+        await _publisher.PublishSecretWriteAuditAsync(
+            new SecretOperationExecutedEvent(request.ChallengeId, SecretOperation.GenerateGatewayToken, request.RequestedBy),
+            _logger,
+            nameof(SecretOperation.GenerateGatewayToken),
+            request.RequestedBy);
 
         return token;
     }

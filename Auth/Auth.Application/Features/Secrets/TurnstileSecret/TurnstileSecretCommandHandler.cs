@@ -1,5 +1,6 @@
 using Auth.Application.Common.BotDefense;
 using Auth.Application.Configuration;
+using Auth.Application.Features.Secrets.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
 using Auth.Domain.Events;
@@ -102,7 +103,8 @@ public class TurnstileSecretCommandHandler :
                 "It takes effect on the next API restart; back the secrets file up now.",
                 verb, requestedBy);
 
-            await PublishAuditAsync(requestedBy);
+            await _publisher.PublishSecretWriteAuditAsync(
+                new SecretValueChangedEvent(SecretKey, requestedBy), _logger, SecretKey, requestedBy);
 
             return Result.Success;
         }
@@ -115,29 +117,6 @@ public class TurnstileSecretCommandHandler :
         {
             _logger.LogError(ex, "Failed to save secret file while writing the Turnstile secret key");
             return SecretErrors.FileAccessFailed;
-        }
-    }
-
-    /// <summary>
-    /// Writes the audit trail without letting it fail the request: the file is already saved, and
-    /// a database outage reported as a failed write would tell the operator the opposite of what
-    /// happened (the same rule as the Google client secret's handler).
-    /// </summary>
-    private async Task PublishAuditAsync(Guid requestedBy)
-    {
-        try
-        {
-            // The file holds the new value: the audit row is written even if the caller has gone, as for every
-            // secret write (review of #234).
-            await _publisher.Publish(new SecretValueChangedEvent(SecretKey, requestedBy), CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "{SecretKey} was written successfully by user {UserId} but the audit row could not be " +
-                "written. This log line is the record of that change.",
-                SecretKey, requestedBy);
         }
     }
 }

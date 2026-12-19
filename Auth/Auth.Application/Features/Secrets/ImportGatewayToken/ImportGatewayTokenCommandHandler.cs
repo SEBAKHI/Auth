@@ -82,12 +82,13 @@ public class ImportGatewayTokenCommandHandler : IRequestHandler<ImportGatewayTok
             return SecretErrors.FileAccessFailed;
         }
 
-        // The file holds the imported token: the audit record is written even if the caller has gone (review of
-        // #234).
-        await _publisher.Publish(
-            new SecretOperationExecutedEvent(
-                request.ChallengeId, SecretOperation.ImportGatewayToken, request.RequestedBy),
-            CancellationToken.None);
+        // The file holds the new value: its audit is published through the one rule for a secret write, which
+        // survives the caller leaving and never turns the write into an error (review of #234).
+        await _publisher.PublishSecretWriteAuditAsync(
+            new SecretOperationExecutedEvent(request.ChallengeId, SecretOperation.ImportGatewayToken, request.RequestedBy),
+            _logger,
+            nameof(SecretOperation.ImportGatewayToken),
+            request.RequestedBy);
 
         return Result.Success;
     }
