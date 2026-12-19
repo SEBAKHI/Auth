@@ -105,7 +105,8 @@ internal static class SignInRiskHandOver
     /// <summary>
     /// The real handler over an account with no history (no other session, no attempt row
     /// but this one), the IP data of <see cref="SignInRiskTestData.Data"/>, and an empty
-    /// delivery log unless one is given; <c>Monitor</c> unless settings are given.
+    /// delivery log unless one is given; <c>Monitor</c> unless settings are given; the
+    /// system clock unless one is given.
     /// </summary>
     public static Auth_API.Modules.Authentication.EventHandlers.SignInRiskEventHandler Handler(
         MediatR.IPublisher publisher,
@@ -113,7 +114,8 @@ internal static class SignInRiskHandOver
         Auth.Domain.Interfaces.Repositories.ISignInRiskReadRepository? reads = null,
         Auth.Domain.Interfaces.Repositories.INotificationOutboxRepository? outbox = null,
         IIpIntelligence? data = null,
-        Auth_API.Tests.Helpers.CapturingLogger<Auth_API.Modules.Authentication.EventHandlers.SignInRiskEventHandler>? log = null) =>
+        Auth_API.Tests.Helpers.CapturingLogger<Auth_API.Modules.Authentication.EventHandlers.SignInRiskEventHandler>? log = null,
+        TimeProvider? clock = null) =>
         new(
             reads ?? new EmptyHistory(),
             SignInRiskTestData.Evaluator(data),
@@ -122,7 +124,7 @@ internal static class SignInRiskHandOver
             outbox ?? new Mock<Auth.Domain.Interfaces.Repositories.INotificationOutboxRepository>().Object,
             data ?? SignInRiskTestData.Data(),
             publisher,
-            TimeProvider.System,
+            clock ?? TimeProvider.System,
             log ?? new Auth_API.Tests.Helpers.CapturingLogger<Auth_API.Modules.Authentication.EventHandlers.SignInRiskEventHandler>());
 
     /// <summary>Sends every hand-over the mock receives to a real handler that publishes through the same mock.</summary>

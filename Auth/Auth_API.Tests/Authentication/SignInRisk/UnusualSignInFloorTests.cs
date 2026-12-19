@@ -1,5 +1,4 @@
 using System.Data;
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Auth.Application.Configuration;
 using Auth.Domain.Constants;
@@ -23,10 +22,16 @@ namespace Auth_API.Tests.Authentication.SignInRisk;
 /// </summary>
 /// <remarks>
 /// Deliberate breaks, each seen red: fail closed (answer "held" when the read fails); loosen
-/// the read's bound to 2 s; measure the window as two hours; drop the recipient from the query.
+/// the read's bound to 2 s; give the read no bound; measure the window as two hours; drop the
+/// recipient from the query. The bound is measured on the handler's own clock, a
+/// <see cref="SteppingTimerClock"/> the test moves by hand, never on the runner's.
 /// </remarks>
 public class UnusualSignInFloorTests
 {
+    /// <summary>Only stops a broken run from hanging the suite; never a bound on the runner's speed.</summary>
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
+
+    private readonly SteppingTimerClock _clock = new(new DateTimeOffset(SignInAt));
     private readonly DeliveryLog _log = new();
     private readonly CapturingLogger<SignInRiskEventHandler> _lines = new();
     private readonly List<INotification> _published = [];
@@ -45,7 +50,8 @@ public class UnusualSignInFloorTests
         new RiskSettings { Mode = "Notify" },
         reads: new UnusualHistory(),
         outbox: _log,
-        log: _lines);
+        log: _lines,
+        clock: _clock);
 
     /// <summary>An unusual sign-in (a new country) whose new-device notice is due.</summary>
     private static SignInSucceededEvent Unusual() => SignIn(Paris, novelty: DeviceNovelty.New, alertEligible: true);
@@ -123,16 +129,20 @@ public class UnusualSignInFloorTests
     public async Task AReadThatNeverAnswers_IsCutAtItsBound_AndTheEmailGoes()
     {
         _log.NeverAnswer = true;
-        // Built, and its mocks generated, before the clock starts: only the sign-in's own wait counts.
-        var handler = Handler();
-        var signIn = Unusual();
-        var clock = Stopwatch.StartNew();
+        var bound = SignInRiskEventHandler.FloorBudget;
+        bound.Should().BeLessThanOrEqualTo(TimeSpan.FromMilliseconds(200));
 
-        await handler.Handle(signIn, CancellationToken.None);
+        var handle = Handler().Handle(Unusual(), CancellationToken.None);
+        await _log.Asked.Task.WaitAsync(HangGuard);
 
-        clock.Elapsed.Should().BeLessThan(SignInRiskEventHandler.FloorBudget + TimeSpan.FromMilliseconds(400),
-            "the sign-in waits the floor's bound and no longer (a loaded runner gets a little slack)");
-        SignInRiskEventHandler.FloorBudget.Should().BeLessThanOrEqualTo(TimeSpan.FromMilliseconds(200));
+        // The read is cut exactly when the handler's clock reaches the bound, never before;
+        // both checks are made the moment the clock moves, so the runner's speed is no factor.
+        _clock.Advance(bound - TimeSpan.FromTicks(1));
+        _log.Token.IsCancellationRequested.Should().BeFalse("the read gets its whole bound");
+        _clock.Advance(TimeSpan.FromTicks(1));
+        _log.Token.IsCancellationRequested.Should().BeTrue("the read is cut at its bound");
+
+        await handle.WaitAsync(HangGuard); // the sign-in waits the floor's bound and no longer
         EmailWent().Should().BeTrue();
         _lines.Entries.Should().ContainSingle(e => e.Message.Contains("unusual-sign-in email", StringComparison.Ordinal))
             .Which.Values.Should().Contain("TimedOut");
@@ -201,6 +211,9 @@ public class UnusualSignInFloorTests
         public List<DateTime> Since { get; } = [];
         public CancellationToken Token { get; private set; }
 
+        /// <summary>Set once the floor's read is asked, its token (the bound) in hand.</summary>
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public void Add(string type, Guid recipient, DateTime createdAt, NotificationDeliveryStatus status = NotificationDeliveryStatus.Sent) =>
             _rows.Add((type, recipient, createdAt, status));
 
@@ -208,6 +221,7 @@ public class UnusualSignInFloorTests
         {
             Since.Add(sinceUtc);
             Token = cancellationToken;
+            Asked.TrySetResult();
             if (Throw is { } fault)
             {
                 return Task.FromException<bool>(fault);

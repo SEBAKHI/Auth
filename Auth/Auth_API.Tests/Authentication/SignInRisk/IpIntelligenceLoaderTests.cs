@@ -15,13 +15,17 @@ namespace Auth_API.Tests.Authentication.SignInRisk;
 /// <remarks>
 /// Deliberate breaks: open the readers with <c>FileAccessMode.MemoryMapped</c> (the overwrite
 /// of a loaded file fails on Windows, error 1224, and the file-free lookup fails once the
-/// folder is gone); drop the type check or the build-date check; drop the age check.
+/// folder is gone); drop the type check or the build-date check; drop the age check; read the
+/// installed state again for the network (the swap test sees one database of each).
 /// </remarks>
 public sealed class IpIntelligenceLoaderTests : IDisposable
 {
     private static readonly DateOnly Month = new(2026, 12, 1);
     private static readonly DateTime Built = new(2026, 12, 1, 6, 0, 0, DateTimeKind.Utc);
     private static readonly IPAddress Address = IPAddress.Parse("198.51.100.7");
+
+    /// <summary>Only stops a broken run from hanging the suite; never a bound on the runner's speed.</summary>
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
 
     private readonly IpDataTestFolder _folder = new();
     private readonly RiskSettings _settings;
@@ -255,28 +259,62 @@ public sealed class IpIntelligenceLoaderTests : IDisposable
         var intelligence = Intelligence();
         intelligence.Install(first);
         var answers = new System.Collections.Concurrent.ConcurrentBag<IpFacts>();
-        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
 
-        var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+        // The window is counted, not timed: the swaps start once every reader runs, and end once
+        // the readers have answered this many lookups while the swaps went on. A slow runner
+        // makes the window longer, never empty. Each reader and the swapper has a thread of its
+        // own, so none waits for, or holds, a thread of the pool other tests run on.
+        const int Readers = 4;
+        const int LookupsWhileSwapping = 20_000;
+        var running = 0;
+        var allRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var swapping = 0;
+        var lookupsWhileSwapping = 0;
+        var stop = 0;
+
+        var readers = Enumerable.Range(0, Readers).Select(_ => OwnThread(() =>
         {
-            while (!stop.IsCancellationRequested)
+            if (Interlocked.Increment(ref running) == Readers)
             {
+                allRunning.SetResult();
+            }
+
+            while (Volatile.Read(ref stop) == 0)
+            {
+                var duringSwaps = Volatile.Read(ref swapping) == 1;
                 answers.Add(intelligence.Lookup(Address));
+                if (duringSwaps)
+                {
+                    Interlocked.Increment(ref lookupsWhileSwapping);
+                }
             }
-        }));
-        var swapper = Task.Run(() =>
+        })).ToList();
+        try
         {
-            for (var i = 0; !stop.IsCancellationRequested; i++)
+            await allRunning.Task.WaitAsync(HangGuard);
+            var swapper = OwnThread(() =>
             {
-                intelligence.Install(i % 2 == 0 ? other : first);
-            }
-        });
-        await Task.WhenAll(readers.Append(swapper));
+                Volatile.Write(ref swapping, 1);
+                for (var i = 0; Volatile.Read(ref stop) == 0 && Volatile.Read(ref lookupsWhileSwapping) < LookupsWhileSwapping; i++)
+                {
+                    intelligence.Install(i % 2 == 0 ? other : first);
+                }
+            });
+            await swapper.WaitAsync(HangGuard);
+        }
+        finally
+        {
+            Volatile.Write(ref stop, 1);
+        }
 
-        answers.Should().NotBeEmpty();
+        await Task.WhenAll(readers).WaitAsync(HangGuard);
+        lookupsWhileSwapping.Should().BeGreaterThanOrEqualTo(LookupsWhileSwapping);
         answers.Distinct().Should().BeSubsetOf(new[] { Facts("DE", 64500), Facts("NL", 64501) },
             "a lookup answers from one pair, never one database of each");
     }
+
+    private static Task OwnThread(Action work) =>
+        Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     [Fact]
     public void Open_AFileAboveTheSizeBound_IsRefusedBeforeItIsRead()

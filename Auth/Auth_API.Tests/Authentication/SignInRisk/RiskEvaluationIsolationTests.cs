@@ -28,15 +28,30 @@ namespace Auth_API.Tests.Authentication.SignInRisk;
 /// it writes otherwise carries signals and ids, never a place.
 /// </summary>
 /// <remarks>
+/// <para>
+/// The budget is measured on the handler's own clock, a <see cref="SteppingTimerClock"/> the
+/// test moves by hand, never on the runner's: a loaded runner makes a run slower, never red.
+/// </para>
+/// <para>
 /// Deliberate breaks: pass <c>CancellationToken.None</c> to the reads instead of the deadline
-/// (the hanging case times out, red); remove the failure line (the one-line cases are red);
-/// drop the session exclusion from the read's arguments (red); read <c>BaselineDays</c>
-/// without the retention clamp (red); load the IP data on the sign-in path (the loading case
-/// waits, red).
+/// (the hanging cases are red as the clock reaches the budget); await the read without the
+/// deadline (the read that ignores its token never ends, red); cut at a shorter budget (red
+/// one tick before the budget); remove the failure line (the one-line cases are red); drop the
+/// session exclusion from the read's arguments (red); read <c>BaselineDays</c> without the
+/// retention clamp (red); load the IP data on the sign-in path (the loading case waits, red).
+/// </para>
 /// </remarks>
 public class RiskEvaluationIsolationTests
 {
     private static readonly TimeSpan Budget = SignInRiskEventHandler.Budget;
+
+    /// <summary>
+    /// Only stops a broken run from hanging the suite. Never a bound on how fast the runner is:
+    /// the budget itself is measured on <see cref="_clock"/>.
+    /// </summary>
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
+
+    private readonly SteppingTimerClock _clock = new(new DateTimeOffset(SignInAt));
     private readonly CapturingLogger<SignInRiskEventHandler> _log = new();
     private readonly FakeRiskReads _reads = new();
     private readonly RiskSettings _risk = new();
@@ -50,11 +65,30 @@ public class RiskEvaluationIsolationTests
         new Mock<INotificationOutboxRepository>().Object,
         data ?? Data(),
         publisher ?? new Mock<IPublisher>().Object,
-        TimeProvider.System,
+        _clock,
         _log);
 
     private IReadOnlyList<CapturedLogEntry> FailureLines() =>
         _log.Entries.Where(e => e.Message.StartsWith(RiskSignalCodes.EvaluationFailed, StringComparison.Ordinal)).ToList();
+
+    /// <summary>
+    /// Waits until the attempt read is under way (its deadline already set), then moves the
+    /// handler's clock to the budget, one tick short first: the read is cut exactly when the
+    /// clock reaches the budget, never before. Both checks are made the moment the clock moves,
+    /// on the token the read was given, so they do not depend on the runner's speed.
+    /// </summary>
+    private async Task ReachTheBudgetAsync()
+    {
+        Budget.Should().BeLessThanOrEqualTo(TimeSpan.FromMilliseconds(700),
+            "a sign-in waits at most about half a second for its comparison");
+        await _reads.AttemptStarted.Task.WaitAsync(HangGuard);
+
+        _clock.Advance(Budget - TimeSpan.FromTicks(1));
+        _reads.AttemptsToken.IsCancellationRequested.Should().BeFalse("the read gets the whole budget");
+
+        _clock.Advance(TimeSpan.FromTicks(1));
+        _reads.AttemptsToken.IsCancellationRequested.Should().BeTrue("the read is cut when the budget is spent");
+    }
 
     [Fact]
     public async Task Handle_AnAttemptReadThatThrows_GivesUnknown_KeepsDormant_AndOneLine()
@@ -76,15 +110,11 @@ public class RiskEvaluationIsolationTests
     {
         _reads.AttemptsHang = true;
         var signIn = SignIn(Paris, prior: SignInAt.AddDays(-120));
-        var clock = Stopwatch.StartNew();
 
         var handle = Handler().Handle(signIn, CancellationToken.None);
-        var finished = await Task.WhenAny(handle, Task.Delay(TimeSpan.FromSeconds(5)));
+        await ReachTheBudgetAsync();
 
-        finished.Should().BeSameAs(handle, "a read that never answers is cancelled at the deadline, never waited for");
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(700) + TimeSpan.FromMilliseconds(400),
-            "the sign-in waits about the budget and no longer (a loaded test runner gets a little slack)");
-        clock.Elapsed.Should().BeGreaterThanOrEqualTo(Budget - TimeSpan.FromMilliseconds(50));
+        await handle.WaitAsync(HangGuard); // a read that never answers is cancelled at the deadline, never waited for
         FailureLines().Should().ContainSingle().Which.Values.Should().Contain("TimedOut");
         _log.Entries.Should().Contain(e => e.Message.Contains("Dormant", StringComparison.Ordinal));
         _reads.AttemptsToken.CanBeCanceled.Should().BeTrue("the read is given the deadline, not None");
@@ -95,15 +125,13 @@ public class RiskEvaluationIsolationTests
     {
         // A running command ends only when the server acknowledges the cancellation, which a
         // broken connection may never do (review F5). Deliberate break: await the read without
-        // the deadline; the run times out, red.
+        // the deadline; the handler never ends once the clock reaches the budget, red.
         _reads.AttemptsNeverAnswer = true;
-        var clock = Stopwatch.StartNew();
 
         var handle = Handler().Handle(SignIn(Paris, prior: SignInAt.AddDays(-120)), CancellationToken.None);
-        var finished = await Task.WhenAny(handle, Task.Delay(TimeSpan.FromSeconds(5)));
+        await ReachTheBudgetAsync();
 
-        finished.Should().BeSameAs(handle);
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(700) + TimeSpan.FromMilliseconds(400));
+        await handle.WaitAsync(HangGuard);
         FailureLines().Should().ContainSingle().Which.Values.Should().Contain("TimedOut");
         _log.Entries.Should().Contain(e => e.Message.Contains("Dormant", StringComparison.Ordinal));
     }
@@ -253,15 +281,16 @@ public class RiskEvaluationIsolationTests
                     await handler.Handle(signIn, token);
                 }
             });
-        var clock = Stopwatch.StartNew();
 
-        var result = await NewDeviceBuilder(publisher.Object).BuildAsync(
+        var build = NewDeviceBuilder(publisher.Object).BuildAsync(
             TestHelpers.CreateUser(email: "user@example.com"), Paris,
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36", deviceId: "browser-1",
             AuthenticationMethods.Password, passwordProven: true, CancellationToken.None, establishIdpSession: false);
+        await ReachTheBudgetAsync();
 
+        // The comparison's clock moved by the budget and no more: the sign-in ends within it.
+        var result = await build.WaitAsync(HangGuard);
         result.IsError.Should().BeFalse("the sign-in never fails for its comparison");
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(700) + TimeSpan.FromMilliseconds(400));
         // Since S25 PR C the notice is decided by the comparison's handler, after the reads
         // (AD7): the comparison ran out of time, so the new-device notice goes, once.
         published.OfType<NewDeviceSignInEvent>().Should().ContainSingle("the notice still goes out once");
@@ -295,6 +324,10 @@ public class RiskEvaluationIsolationTests
         public bool AttemptsHang { get; set; }
         public bool AttemptsNeverAnswer { get; set; }
         public CancellationToken AttemptsToken { get; private set; }
+
+        /// <summary>Set once the attempt read is asked, its token (the deadline) in hand.</summary>
+        public TaskCompletionSource AttemptStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public List<Guid> ExcludedSessions { get; } = [];
         public List<SignInAttemptQuery> AttemptQueries { get; } = [];
 
@@ -308,6 +341,7 @@ public class RiskEvaluationIsolationTests
         {
             AttemptQueries.Add(query);
             AttemptsToken = cancellationToken;
+            AttemptStarted.TrySetResult();
             if (AttemptsThrow is { } fault)
             {
                 throw fault;
