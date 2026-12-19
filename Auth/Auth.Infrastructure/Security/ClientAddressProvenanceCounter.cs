@@ -12,65 +12,34 @@ namespace Auth.Infrastructure.Security;
 /// reader, the API Gateway's own settings poll and an internal endpoint included, and no limit counts those.
 /// </para>
 /// <para>
-/// Ten one-minute buckets under a lock, as <c>BotDefenseVerdictCounts</c> keeps them, so the window's size does
-/// not grow with the request rate. Per process, and lost with it.
+/// Kept in <see cref="TenMinuteCounts"/>, the window <c>BotDefenseVerdictCounts</c> keeps too, so its size does not
+/// grow with the request rate. Per process, and lost with it.
 /// </para>
 /// </remarks>
 public sealed class ClientAddressProvenanceCounter
 {
     /// <summary>The window the share is read over.</summary>
-    public static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan Window = TenMinuteCounts.Window;
 
     /// <summary>Fewer counted addresses than this in the window say nothing, as for the bot check's spike.</summary>
     public const int MinimumCounted = 20;
 
-    private const int BucketCount = 10;
-
-    private readonly TimeProvider _timeProvider;
-    private readonly Lock _gate = new();
-    private readonly (long Minute, int Socket, int Total)[] _buckets = new (long, int, int)[BucketCount];
+    // Two counts per minute: the addresses from the connection, and all of them.
+    private readonly TenMinuteCounts _counts;
 
     public ClientAddressProvenanceCounter(TimeProvider timeProvider)
     {
-        _timeProvider = timeProvider;
+        _counts = new TenMinuteCounts(timeProvider, width: 2);
     }
 
     /// <summary>Counts one address a limit counted on, and whether it came from the connection.</summary>
-    public void Count(ClientAddressProvenance provenance)
-    {
-        var minute = Minute(_timeProvider.GetUtcNow());
-        lock (_gate)
-        {
-            var index = (int)(minute % BucketCount);
-            var bucket = _buckets[index];
-            if (bucket.Minute != minute)
-            {
-                bucket = (minute, 0, 0);
-            }
-
-            _buckets[index] = (minute, bucket.Socket + (provenance == ClientAddressProvenance.Socket ? 1 : 0), bucket.Total + 1);
-        }
-    }
+    public void Count(ClientAddressProvenance provenance) =>
+        _counts.Add(provenance == ClientAddressProvenance.Socket ? 1 : 0, 1);
 
     /// <summary>The addresses counted in the last ten minutes (this one and the nine before it), and how many were the connection's.</summary>
     public (int Socket, int Total) LastTenMinutes()
     {
-        var oldest = Minute(_timeProvider.GetUtcNow()) - (BucketCount - 1);
-        lock (_gate)
-        {
-            var (socket, total) = (0, 0);
-            foreach (var bucket in _buckets)
-            {
-                if (bucket.Total > 0 && bucket.Minute >= oldest)
-                {
-                    socket += bucket.Socket;
-                    total += bucket.Total;
-                }
-            }
-
-            return (socket, total);
-        }
+        var sums = _counts.Sum();
+        return (sums[0], sums[1]);
     }
-
-    private static long Minute(DateTimeOffset at) => at.ToUnixTimeSeconds() / 60;
 }

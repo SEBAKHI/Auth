@@ -1752,6 +1752,8 @@ export const zh: TranslationResources = {
         "请在 API 之后立即重启 API 网关。在网关持有新密钥之前，每个请求都会按网关自身的地址计数，而不是按发送者的地址：网关后面的所有客户端共享同一份配额，在负载下，许多请求会被拒绝，直到网关重启。",
       restartNow:
         "新密钥已写入机密文件。请先重启 API，紧接着重启 API 网关：在网关持有新密钥之前，网关后面的所有客户端在 API 处共享同一份配额。",
+      plainText:
+        "此处不可用：在 PlainText 存储模式下，API 和 API 网关从各自的设置读取此密钥，而不是从机密文件读取。要更改它，请在两者的 Gateway:ForwardingKey 中填入同一个新值，然后重启 API，并紧接着重启网关。",
     },
     operation: {
       generateRsaKey: "重新生成 RSA 签名密钥",

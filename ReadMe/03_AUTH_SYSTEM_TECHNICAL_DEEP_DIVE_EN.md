@@ -299,10 +299,13 @@ reachable only by addressing that process directly. They are not reachable throu
 | Header | Behaviour |
 |---|---|
 | `X-Gateway-Token` | Added on every proxied request, but only when `Gateway:Token` is non-empty |
-| `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` | Standard forwarded-header transforms |
+| `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` | Set to what this gateway determined, replacing whatever the caller sent |
+| `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Forwarded`, `X-Forwarded-Prefix` | Removed, whatever the caller sent: the API reads a client only from the proven `X-Forwarded-For` |
+| `X-Gateway-Forwarded-For-Proof` | The proof of the `X-Forwarded-For` value, signed with the forwarding key: removed whatever the caller sent, then added only when the key is set |
 | `X-Correlation-ID` | Removed, then re-added: the caller's value if present, otherwise a new GUID |
 
-*In code:* `Auth/API_Gateway/Program.cs` lines 112-140.
+*In code:* `Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs` (the transforms, in the order they run) and
+`Auth/API_Gateway/Forwarding/ClientHeaderNames.cs` (the header names).
 
 ### The token handshake
 

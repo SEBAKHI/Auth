@@ -58,6 +58,9 @@
     <Compile Include="..\API_Gateway\Forwarding\EdgeTrustSettings.cs" Link="Gateway\Linked\EdgeTrustSettings.cs" />
     <Compile Include="..\API_Gateway\Forwarding\EdgeClientMiddleware.cs" Link="Gateway\Linked\EdgeClientMiddleware.cs" />
     <Compile Include="..\API_Gateway\Forwarding\ForwardedHeadersSeen.cs" Link="Gateway\Linked\ForwardedHeadersSeen.cs" />
+    <!-- Review of #234: the header names those files share, and the gateway's own startup step with its Fatal line. -->
+    <Compile Include="..\API_Gateway\Forwarding\ClientHeaderNames.cs" Link="Gateway\Linked\ClientHeaderNames.cs" />
+    <Compile Include="..\API_Gateway\StartupStep.cs" Link="Gateway\Linked\StartupStep.cs" />
   </ItemGroup>
 
   <ItemGroup>

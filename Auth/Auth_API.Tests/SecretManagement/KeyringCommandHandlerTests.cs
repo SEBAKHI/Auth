@@ -129,6 +129,7 @@ public sealed class KeyringCommandHandlerTests : IDisposable
             plain.Challenges.Service,
             plain.Approvals,
             TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }),
+            new ResolvedSecretStorageMode("Certificate", IsPlainText: false),
             plain.Publisher.Object,
             new Mock<ILogger<RequestSecretOperationChallengeCommandHandler>>().Object);
 
@@ -718,6 +719,7 @@ public sealed class KeyringCommandHandlerTests : IDisposable
         _keyring.Challenges.Service,
         _keyring.Approvals,
         TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }),
+        new ResolvedSecretStorageMode("Certificate", IsPlainText: false),
         _keyring.Publisher.Object,
         new Mock<ILogger<RequestSecretOperationChallengeCommandHandler>>().Object);
 

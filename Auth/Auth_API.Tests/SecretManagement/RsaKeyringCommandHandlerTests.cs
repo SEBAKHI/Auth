@@ -367,6 +367,7 @@ public sealed class RsaKeyringCommandHandlerTests : IDisposable
             _keyring.Challenges.Service,
             _keyring.Approvals,
             TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }),
+            new ResolvedSecretStorageMode("Certificate", IsPlainText: false),
             _keyring.Publisher.Object,
             new Mock<ILogger<RequestSecretOperationChallengeCommandHandler>>().Object);
 

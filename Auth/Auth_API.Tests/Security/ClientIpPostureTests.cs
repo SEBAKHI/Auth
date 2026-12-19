@@ -10,6 +10,8 @@ using Auth_API.Tests.BotDefense;
 using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -20,7 +22,10 @@ namespace Auth_API.Tests.Security;
 /// level: the gateway check off (Critical outside Development), an exempt path under /api/ (Critical), Legacy trust
 /// (Warning), and more than a fifth of the limits' addresses from the connection in ten minutes (Warning, at 21% and
 /// not at 20%). The share is fed where a policy reads the address it counts on, never in the resolver, so the API
-/// Gateway's settings poll is not counted. Deliberate break: the counter fed in the resolver; red.
+/// Gateway's settings poll is not counted. Deliberate break: the counter fed in the resolver; red. Review of #234:
+/// the re-check cadence within the counter's window (R2-3), the entry "/" (R2-4), the floor of twenty itself
+/// (R2-12), and the exempt list bound as the API binds it (R2-14). Deliberate breaks: no re-check cadence; the
+/// floor read as more than twenty; red.
 /// </summary>
 public sealed class ClientIpPostureTests
 {
@@ -45,6 +50,19 @@ public sealed class ClientIpPostureTests
             new FakeEnvironment(production: !development, development: development),
             _counter,
             new ForwardedForTrustInForce(inForce));
+    }
+
+    // As Auth_API/Program.cs binds the section: the configuration's layers, then the normaliser after every bind.
+    private ClientIpPostureContributor Contributor(IConfiguration configuration)
+    {
+        var services = new ServiceCollection();
+        services.Configure<GatewaySettings>(configuration.GetSection(GatewaySettings.SectionName));
+        services.PostConfigure<GatewaySettings>(SettingsArrayNormalizer.Apply);
+        return new ClientIpPostureContributor(
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new FakeEnvironment(production: true, development: false),
+            _counter,
+            new ForwardedForTrustInForce(ForwardedForTrust.GatewayProof));
     }
 
     private static SecurityPostureLine? Line(SecurityPosture posture, string identifier) =>
@@ -89,19 +107,37 @@ public sealed class ClientIpPostureTests
         Line(development, "clientip.gateway-validation-off").Should().BeNull("Development turns the check off on purpose");
     }
 
+    /// <summary>
+    /// The list in force, bound as the API binds it (review of #234, R2-14): the settings file's six below, a higher
+    /// layer above that adds an entry at the next index, as the database settings layer does, and the normaliser
+    /// after the bind. The entry arrives after a first evaluation and padded, so a contributor that read the list
+    /// once, or read the section without the normaliser, would name nothing or the padded text; red.
+    /// </summary>
     [Theory]
     [InlineData("/api/")]
     [InlineData("/api")]
     [InlineData("/API/v1")]
+    [InlineData("/")]
     public async Task AnExemptPathUnderApi_IsCritical_InTheEffectiveList(string entry)
     {
-        var posture = await Contributor(settings => settings.ExemptPaths = [.. GatewaySettings.DefaultExemptPaths, entry])
-            .EvaluateAsync(CancellationToken.None);
+        string[] file = ["/.well-known/", "/health", "/ready", "/swagger", "/openapi", "/uploads/"];
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(file.Select((path, index) =>
+                new KeyValuePair<string, string?>($"Gateway:ExemptPaths:{index}", path)))
+            .AddInMemoryCollection()
+            .Build();
+        var contributor = Contributor(configuration);
+        Line(await contributor.EvaluateAsync(CancellationToken.None), "clientip.exempt-path-overlap")
+            .Should().BeNull("the settings file's list exempts nothing under /api/");
+
+        configuration.Providers.OfType<MemoryConfigurationProvider>().Last()
+            .Set($"Gateway:ExemptPaths:{file.Length}", $" {entry} ");
+        var posture = await contributor.EvaluateAsync(CancellationToken.None);
 
         var line = Line(posture, "clientip.exempt-path-overlap");
-        line.Should().NotBeNull();
+        line.Should().NotBeNull("each evaluation reads the list in force");
         line!.Level.Should().Be(LogLevel.Critical);
-        line.Arguments.Should().Equal(entry);
+        line.Arguments.Should().Equal([entry], "the line names the entry as the list in force holds it");
         posture.State.Should().Contain(entry);
     }
 
@@ -126,6 +162,7 @@ public sealed class ClientIpPostureTests
     [Theory]
     [InlineData(21, 79, true)]
     [InlineData(20, 80, false)]
+    [InlineData(5, 15, true)]
     [InlineData(19, 0, false)]
     public async Task TheShareFromTheConnection_IsAWarningAboveAFifth(int socket, int gateway, bool warned)
     {
@@ -145,6 +182,20 @@ public sealed class ClientIpPostureTests
                 ? "fewer than twenty addresses say nothing"
                 : "a fifth is not more than a fifth");
         }
+    }
+
+    /// <summary>
+    /// The share changes with traffic, so the posture check evaluates it again, and at least once in every window
+    /// the counter sums: a finding can then never age out of the window between two checks (review of #234, R2-3).
+    /// </summary>
+    [Fact]
+    public void ThePosture_IsEvaluatedAgain_WithinTheCountersWindow()
+    {
+        var every = Contributor().ReevaluateEvery;
+
+        every.Should().NotBeNull("a share read once at start-up says nothing about the traffic since");
+        every!.Value.Should().BePositive()
+            .And.BeLessThanOrEqualTo(ClientAddressProvenanceCounter.Window);
     }
 
     [Fact]
@@ -206,7 +257,7 @@ public sealed class ClientIpPostureTests
     [Fact]
     public void TheContributorAndItsCounter_AreRegistered()
     {
-        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth_API", "Program.cs"));
+        var program = ProgramText.WithoutComments("Auth_API");
 
         program.Should().MatchRegex(
             @"builder\.Services\.AddSingleton<ClientAddressProvenanceCounter>\(\);\s*" +

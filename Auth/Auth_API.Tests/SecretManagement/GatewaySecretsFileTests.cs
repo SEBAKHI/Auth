@@ -107,7 +107,7 @@ public sealed class GatewaySecretsFileTests
     [Fact]
     public void TheGateway_ChecksBeforeItLayersTheSecretsFile()
     {
-        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
+        var program = ProgramText.WithoutComments("API_Gateway");
 
         // In its own startup step since OI-332 PR 2, so a refusal is one Fatal line.
         var check = System.Text.RegularExpressions.Regex.Match(program,

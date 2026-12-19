@@ -6,6 +6,7 @@ using Auth.Application.Configuration;
 using Auth.Application.DTOs;
 using Auth.Application.Features.Secrets.Common;
 using Auth.Application.Features.Secrets.GenerateForwardingKey;
+using Auth.Application.Features.Secrets.GetSecretStatus;
 using Auth.Application.Features.Secrets.RequestSecretOperationChallenge;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
@@ -121,7 +122,9 @@ public sealed class ForwardingKeyRotationTests : IDisposable
     /// Review of #234: in PlainText both hosts read the key from their own settings, so a key written to the secrets
     /// file would change nothing while the audit said it was executed. Refused on the mode in force, before the
     /// approval is spent, and already when the confirmation is asked for. Deliberate break: the handler's refusal
-    /// removed; red.
+    /// removed; red. Both read the mode in force, not the configured one (review of #234, R2-6): here a certificate
+    /// is configured while the process runs in PlainText, as Development without one does. Deliberate break: the
+    /// confirmation request read from the configured mode; red.
     /// </summary>
     [Fact]
     public async Task InPlainText_TheRotationIsRefused_AndTheFileIsLeftAsItWas()
@@ -136,7 +139,8 @@ public sealed class ForwardingKeyRotationTests : IDisposable
         var asked = await new RequestSecretOperationChallengeCommandHandler(
                 plain.Challenges.Service,
                 plain.Approvals,
-                TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "PlainText" }),
+                TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }),
+                new ResolvedSecretStorageMode("PlainText", IsPlainText: true),
                 plain.Publisher.Object,
                 NullLogger<RequestSecretOperationChallengeCommandHandler>.Instance)
             .Handle(
@@ -150,6 +154,30 @@ public sealed class ForwardingKeyRotationTests : IDisposable
             p => p.Publish(It.IsAny<SecretOperationExecutedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
         asked.IsError.Should().BeTrue();
         asked.FirstError.Code.Should().Be(SecretErrors.SetNotSupportedInPlainText.Code, "no code is mailed for an operation that cannot run");
+    }
+
+    /// <summary>
+    /// Review of #234 (R2-10): the status names the storage mode in force, the one both refusals read, so the
+    /// console offers the rotation disabled, with its reason, where the server would refuse it. Deliberate break:
+    /// the handler leaves the field unset; red.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheStatus_SaysWhetherPlainTextIsInForce(bool plainText)
+    {
+        var secrets = new Mock<IDpapiSecretService>();
+        secrets.Setup(s => s.GetStatusAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SecretStatusResult { SecretFileExists = true });
+
+        var status = await new GetSecretStatusQueryHandler(
+                secrets.Object,
+                new ResolvedSecretStorageMode(plainText ? "PlainText" : "Certificate", plainText),
+                NullLogger<GetSecretStatusQueryHandler>.Instance)
+            .Handle(new GetSecretStatusQuery(), CancellationToken.None);
+
+        status.IsError.Should().BeFalse();
+        status.Value.PlainTextInForce.Should().Be(plainText, "a secrets file can exist while PlainText is in force");
     }
 
     [Fact]
@@ -167,15 +195,13 @@ public sealed class ForwardingKeyRotationTests : IDisposable
     }
 
     [Fact]
-    public void TheEndpoint_AnswersNoContent_BehindSecretsManage()
+    public async Task TheEndpoint_AnswersNoContent_BehindSecretsManage()
     {
         var sender = new Mock<ISender>();
         var admin = Guid.NewGuid();
         var challengeId = Guid.NewGuid();
         sender
-            .Setup(s => s.Send(
-                It.Is<GenerateForwardingKeyCommand>(c => c.ChallengeId == challengeId && c.RequestedBy == admin),
-                It.IsAny<CancellationToken>()))
+            .Setup(s => s.Send(It.IsAny<GenerateForwardingKeyCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ErrorOr<Success>)Result.Success);
         var controller = new SecretsController(sender.Object)
         {
@@ -188,14 +214,22 @@ public sealed class ForwardingKeyRotationTests : IDisposable
             }
         };
 
-        var answer = controller.GenerateForwardingKey(
-            new ConfirmedSecretOperationRequest { ChallengeId = challengeId }, CancellationToken.None).GetAwaiter().GetResult();
+        var answer = await controller.GenerateForwardingKey(
+            new ConfirmedSecretOperationRequest { ChallengeId = challengeId }, CancellationToken.None);
 
         answer.Should().BeOfType<NoContentResult>("the key is never sent back");
+        sender.Verify(
+            s => s.Send(
+                It.Is<GenerateForwardingKeyCommand>(c => c.ChallengeId == challengeId && c.RequestedBy == admin),
+                It.IsAny<CancellationToken>()),
+            Times.Once,
+            "the confirmation and the administrator it belongs to reach the rotation");
         var method = typeof(SecretsController).GetMethod(nameof(SecretsController.GenerateForwardingKey))!;
         method.GetCustomAttribute<RequirePermissionAttribute>()!.Permission.Should().Be(PermissionCodes.Secrets.Manage);
         method.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>()
             .Should().ContainSingle(attribute => attribute.HttpMethods.Contains("POST") && attribute.Template == "generate/forwarding-key");
+        method.GetCustomAttributes<ProducesResponseTypeAttribute>().Select(attribute => attribute.StatusCode)
+            .Should().Contain(StatusCodes.Status409Conflict, "the refusal in PlainText is declared, so the console's types carry it");
     }
 
     [Fact]

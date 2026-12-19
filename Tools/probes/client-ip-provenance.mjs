@@ -7,10 +7,11 @@
  *
  *   direct   a sign-in straight to the API with a forged X-Forwarded-For and no proof is recorded on the
  *            connection's address (LoginAttempts.IpAddress), never on the forged one.
- *   gateway  a sign-in through the gateway with a forged X-Forwarded-For and the five other headers is
- *            recorded on the client the gateway saw (this machine), never on a forged value. Then 45 more
- *            requests through the gateway carry proxy headers, for the edge leg: enough that one of the
- *            gateway's five-minute windows holds at least 20 of them.
+ *   gateway  a sign-in through the gateway with a forged X-Forwarded-For and the five other headers, sent
+ *            from 127.0.0.2, is recorded on 127.0.0.2: the client the gateway saw and proved, never a forged
+ *            value. A proof that does not verify fails the leg, since the API then records the gateway's own
+ *            address (127.0.0.1). Then 45 more requests through the gateway carry proxy headers, for the edge
+ *            leg: enough that one of the gateway's five-minute windows holds at least 20 of them.
  *   limit    the API's LoginPermitLimit + 1 direct sign-ins, each with another forged X-Forwarded-For, meet a
  *            429: they are counted on one address, not on twenty-one.
  *   long     a signed X-Forwarded-For of 65 characters is no address: no 500, and the connection's address
@@ -38,7 +39,8 @@
 import { execFileSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { createServer } from "node:http"
+import { createServer, request as httpRequest } from "node:http"
+import { request as httpsRequest } from "node:https"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -63,6 +65,9 @@ const OTHER_CLIENT_HEADERS = {
   "X-Forwarded-Prefix": "/forged",
 }
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"])
+// A loopback address of this machine that is neither the gateway's nor the API's own: the gateway sees the
+// gateway leg's sign-in from it and proves it, so the API records it only when the proof verifies.
+const DISTINCT_CLIENT = "127.0.0.2"
 
 // When the gateway leg began sending proxy headers: the edge leg reads the lines written since.
 let edgeSince = Date.now()
@@ -97,6 +102,31 @@ async function signIn(base, email, headers) {
   })
   await response.text()
   return response.status
+}
+
+// The same sign-in sent from `localAddress`, which fetch cannot choose: over IPv4, so a host named localhost is
+// reached on 127.0.0.1.
+function signInFrom(localAddress, base, email, headers) {
+  const url = new URL("/api/v1/auth/login", base)
+  const body = JSON.stringify({ email, password: "not the password" })
+  const send = url.protocol === "https:" ? httpsRequest : httpRequest
+  return new Promise((done, fail) => {
+    const request = send(
+      url,
+      {
+        method: "POST",
+        family: 4,
+        localAddress,
+        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), ...headers },
+      },
+      (response) => {
+        response.resume()
+        response.on("end", () => done(response.statusCode))
+      })
+    request.on("error", (error) =>
+      fail(new SetupError(`cannot send from ${localAddress} to ${url.origin} over IPv4: ${error.message}`)))
+    request.end(body)
+  })
 }
 
 // The address the API recorded for an attempt on `email`, which this script made up (letters, digits, @ and .).
@@ -137,10 +167,12 @@ const legs = {
     const forged = "203.0.113.51"
     const headers = { "X-Forwarded-For": forged, ...OTHER_CLIENT_HEADERS }
     edgeSince = Date.now()
-    const { status, address } = await recordedAfter(anAccount(), (email) => signIn(GATEWAY, email, headers))
-    const forgedValues = new Set([forged, ...Object.values(OTHER_CLIENT_HEADERS)])
-    const pass = !forgedValues.has(address) && LOOPBACK.has(address)
-    record("gateway", pass ? "PASS" : "FAIL", `answered ${status}, recorded ${address} (forged ${forged} and the five)`)
+    const { status, address } = await recordedAfter(anAccount(), (email) =>
+      signInFrom(DISTINCT_CLIENT, GATEWAY, email, headers))
+    const pass = address === DISTINCT_CLIENT
+    const why = pass ? "" : LOOPBACK.has(address) ? ": the gateway's own address, so its proof did not verify" : ""
+    record("gateway", pass ? "PASS" : "FAIL",
+      `sent from ${DISTINCT_CLIENT}, answered ${status}, recorded ${address}${why} (forged ${forged} and the five)`)
     for (let request = 0; request < 45; request++) {
       const response = await fetch(`${GATEWAY}/.well-known/openid-configuration`, { headers })
       await response.text()

@@ -583,11 +583,13 @@ public class SecretsController : ApiController
     /// <response code="204">The new key is in the secrets file; restart the API, then the gateway</response>
     /// <response code="401">Unauthorized - not authenticated</response>
     /// <response code="403">Forbidden - insufficient permissions, admin API disabled, or unconfirmed operation</response>
+    /// <response code="409">Storage mode in force is PlainText, where the hosts read the key from their own settings</response>
     [HttpPost("generate/forwarding-key")]
     [RequirePermission(PermissionCodes.Secrets.Manage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> GenerateForwardingKey(
         [FromBody] ConfirmedSecretOperationRequest request,
         CancellationToken cancellationToken)

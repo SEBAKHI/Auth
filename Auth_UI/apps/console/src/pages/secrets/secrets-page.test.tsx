@@ -75,6 +75,7 @@ function statusPayload() {
       secretFilePath: "C:/secrets/secrets.dpapi",
       machineName: "TESTHOST",
       schemaVersion: 1,
+      plainTextInForce: false,
       secrets: {
         JwtPrivateKeyPem: "Configured",
         JwtPublicKeyPem: "Configured",
@@ -399,6 +400,36 @@ describe("SecretsPage — storing the credential secrets", () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/Regenerating signing keys/)).toBeNull()
     expect(put).not.toHaveBeenCalled()
+  })
+
+  /**
+   * Review of #234 (R2-10): where PlainText is in force the hosts read the key
+   * from their own settings, so the server refuses the rotation. The button stays,
+   * disabled, and the row says why: hidden, it would read as a missing button;
+   * enabled, it would mail a code for an operation that cannot run. The test is
+   * the mode in force the status carries, the one the server refuses on: a
+   * secrets file can exist while this process never reads it. Deliberate break:
+   * the button left enabled in PlainText; red.
+   */
+  it("offers Rotate disabled where PlainText is in force, and says why", async () => {
+    get.mockReset().mockImplementation((path: string) => {
+      if (path === "/api/v1/admin/Secrets/keyring") {
+        return Promise.resolve(keyringPayload())
+      }
+      const status = statusPayload()
+      return Promise.resolve({
+        data: { ...status.data, plainTextInForce: true },
+      })
+    })
+    renderPage()
+
+    await screen.findByText("GatewayForwardingKey")
+    const row = rowFor("GatewayForwardingKey")
+    const rotate = within(row).getByRole("button", { name: "Rotate" })
+    const reason = within(row).getByText(en.secrets.forwardingKey.plainText)
+
+    expect(rotate).toBeDisabled()
+    expect(rotate).toHaveAttribute("aria-describedby", reason.id)
   })
 
   /**

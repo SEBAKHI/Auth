@@ -182,6 +182,14 @@ public class SocketAddressReadGuardTests
         ("CoveredHeaderName", new Regex(@"\bCoveredHeaderName\b")),
         ("UseForwardedHeaders", new Regex(@"\bUseForwardedHeaders\b")),
         ("ForwardedHeadersOptions", new Regex(@"\bForwardedHeadersOptions\b")),
+        // The one spelling of each in the gateway's files, ClientHeaderNames (review of #234).
+        ("ClientHeaderNames.RealIp", new Regex(@"\bClientHeaderNames\.RealIp\b")),
+        ("ClientHeaderNames.CfConnectingIp", new Regex(@"\bClientHeaderNames\.CfConnectingIp\b")),
+        ("ClientHeaderNames.TrueClientIp", new Regex(@"\bClientHeaderNames\.TrueClientIp\b")),
+        ("ClientHeaderNames.Forwarded", new Regex(@"\bClientHeaderNames\.Forwarded\b")),
+        ("ClientHeaderNames.ForwardedPrefix", new Regex(@"\bClientHeaderNames\.ForwardedPrefix\b")),
+        ("ClientHeaderNames.CfRay", new Regex(@"\bClientHeaderNames\.CfRay\b")),
+        ("ClientHeaderNames.Via", new Regex(@"\bClientHeaderNames\.Via\b")),
     ];
 
     private static readonly Dictionary<string, int> AllowedGatewayHeaderReads = new()
@@ -190,18 +198,29 @@ public class SocketAddressReadGuardTests
         ["API_Gateway/Forwarding/EdgeTrustSettings.cs CF-Connecting-IP"] = 1,
         ["API_Gateway/Forwarding/EdgeTrustSettings.cs CoveredHeaderName"] = 1,
         ["API_Gateway/Forwarding/EdgeTrustSettings.cs XForwardedFor"] = 3,
-        // E17: the headers a proxy adds, counted and never believed.
+        // The names the gateway's files write, one spelling each (review of #234).
+        ["API_Gateway/Forwarding/ClientHeaderNames.cs X-Real-IP"] = 1,
+        ["API_Gateway/Forwarding/ClientHeaderNames.cs CF-Connecting-IP"] = 1,
+        ["API_Gateway/Forwarding/ClientHeaderNames.cs True-Client-IP"] = 1,
+        ["API_Gateway/Forwarding/ClientHeaderNames.cs \"Forwarded\""] = 1,
+        ["API_Gateway/Forwarding/ClientHeaderNames.cs X-Forwarded-Prefix"] = 1,
+        ["API_Gateway/Forwarding/ClientHeaderNames.cs CF-Ray"] = 1,
+        ["API_Gateway/Forwarding/ClientHeaderNames.cs \"Via\""] = 1,
+        // E17: the seven headers a proxy adds, counted and never believed (rule 5, review of #234).
         ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs CoveredHeaderName"] = 1,
-        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs CF-Connecting-IP"] = 1,
-        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs CF-Ray"] = 1,
-        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs \"Via\""] = 1,
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs ClientHeaderNames.CfConnectingIp"] = 1,
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs ClientHeaderNames.CfRay"] = 1,
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs ClientHeaderNames.Via"] = 1,
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs ClientHeaderNames.RealIp"] = 1,
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs ClientHeaderNames.TrueClientIp"] = 1,
+        ["API_Gateway/Forwarding/ForwardedHeadersSeen.cs ClientHeaderNames.Forwarded"] = 1,
         // The transforms: the forwarded-for header set to the client, and the five others removed.
         ["API_Gateway/Forwarding/GatewayRequestTransforms.cs XForwardedFor"] = 1,
-        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs X-Real-IP"] = 1,
-        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs CF-Connecting-IP"] = 1,
-        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs True-Client-IP"] = 1,
-        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs \"Forwarded\""] = 1,
-        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs X-Forwarded-Prefix"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs ClientHeaderNames.RealIp"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs ClientHeaderNames.CfConnectingIp"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs ClientHeaderNames.TrueClientIp"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs ClientHeaderNames.Forwarded"] = 1,
+        ["API_Gateway/Forwarding/GatewayRequestTransforms.cs ClientHeaderNames.ForwardedPrefix"] = 1,
         // The proof's stamp, over the one value the transforms set.
         ["API_Gateway/Forwarding/ForwardedForProofStamp.cs CoveredHeaderName"] = 1,
     };

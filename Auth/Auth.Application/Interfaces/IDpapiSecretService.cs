@@ -232,6 +232,13 @@ public class SecretStatusResult
     /// Status of each individual secret.
     /// </summary>
     public Dictionary<string, SecretStatus> Secrets { get; set; } = new();
+
+    /// <summary>
+    /// Whether this process runs with its secrets in plain settings files: the storage mode in force, which
+    /// Development without a certificate falls back to whatever the file configures. The operations refused
+    /// there, such as the forwarding key's rotation, are offered disabled, with the reason (review of #234).
+    /// </summary>
+    public bool PlainTextInForce { get; set; }
 }
 
 /// <summary>

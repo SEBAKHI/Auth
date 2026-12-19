@@ -97,7 +97,7 @@ public sealed class ApiForwardedHeadersGuardTests
     [Fact]
     public void TheGateway_RunsTheSameCheck_AsAStartupStep_BeforeItsHostIsBuilt()
     {
-        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
+        var program = ProgramText.WithoutComments("API_Gateway");
 
         var check = Regex.Match(program,
             @"StartupStep\.Run\(\s*""forwarded-headers switch check"",\s*\(\) => ForwardedHeadersGuard\.EnsureFrameworkForwardingIsOff\(builder\.Configuration\)\);");

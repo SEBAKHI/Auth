@@ -1749,7 +1749,7 @@ export const tr: TranslationResources = {
       gatewayToken:
         "API Ağ Geçidi ile paylaşılır. Her iki süreç de aynı değeri taşımalıdır.",
       gatewayForwardingKey:
-        "API Ağ Geçidi ile paylaşılır; ağ geçidi her isteğin istemci adresini bununla imzalar. Oluşturulur, hiçbir zaman içe aktarılmaz veya gösterilmez: burada yenileyin, ardından API'yi ve hemen sonra ağ geçidini yeniden başlatın.",
+        "API Ağ Geçidi ile paylaşılır; ağ geçidi her isteğin istemci adresini bununla imzalar. Oluşturulur, hiçbir zaman içe aktarılmaz veya gösterilmez: burada döndürün, ardından API'yi ve hemen sonra ağ geçidini yeniden başlatın.",
       accountDeletionIdentifierHmacKey:
         "Kalıcıdır. Değiştirilmesi silinmiş hesap kayıtlarını sahipsiz bırakır, bu yüzden buradan değiştirilmez.",
       passwordPepper:
@@ -1766,7 +1766,7 @@ export const tr: TranslationResources = {
     machine: "Makine",
     schemaVersion: "Şema sürümü",
     replace: "Değiştir",
-    rotate: "Yenile",
+    rotate: "Döndür",
     generateRsa: "RSA anahtarı oluştur",
     generateHmac: "HMAC anahtarı oluştur",
     generateGatewayToken: "Ağ geçidi jetonu oluştur",
@@ -1827,6 +1827,8 @@ export const tr: TranslationResources = {
         "API'den hemen sonra API Ağ Geçidini yeniden başlatın. Yeni anahtarı taşıyana kadar her istek, gönderenin adresi yerine ağ geçidinin kendi adresine sayılır: ağ geçidinin arkasındaki tüm istemciler tek bir kotayı paylaşır ve yük altında ağ geçidi yeniden başlatılana kadar birçok istek reddedilir.",
       restartNow:
         "Yeni anahtar gizli anahtar dosyasında. API'yi, ardından hemen API Ağ Geçidini yeniden başlatın: ağ geçidi yeni anahtarı taşıyana kadar arkasındaki tüm istemciler API'de tek bir kotayı paylaşır.",
+      plainText:
+        "Burada kullanılamaz: PlainText depolamada API ve API Ağ Geçidi bu anahtarı bir gizli anahtar dosyasından değil, kendi ayarlarından okur. Değiştirmek için ikisinde de Gateway:ForwardingKey ayarına aynı yeni değeri yazın, ardından API'yi ve hemen sonra ağ geçidini yeniden başlatın.",
     },
     operation: {
       generateRsaKey: "RSA imzalama anahtarını yeniden oluştur",
@@ -1835,7 +1837,7 @@ export const tr: TranslationResources = {
       importRsaKey: "RSA imzalama anahtarını içe aktar",
       importHmacKey: "HMAC anahtarını içe aktar",
       importGatewayToken: "Ağ geçidi jetonunu içe aktar",
-      generateForwardingKey: "Ağ geçidi yönlendirme anahtarını yenile",
+      generateForwardingKey: "Ağ geçidi iletme anahtarını döndür",
     },
     confirmTitle:
       "Bu işlem, tüm platformun üzerinde çalıştığı bir anahtarı değiştirir",

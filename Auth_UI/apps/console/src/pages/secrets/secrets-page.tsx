@@ -292,7 +292,9 @@ function isClearableKnownSecret(key: string): key is ClearableSecretKey {
  *    derived from it. Those rows carry `material`, and both generating and
  *    importing run the three-gate confirmation in `SecretOperationFlow`. A
  *    key that is generated and never imported carries `rotate` instead: one
- *    button, the same confirmation, and no import item (OI-332).
+ *    button, the same confirmation, and no import item (OI-332). Where the
+ *    server refuses that operation while PlainText is in force, the row names
+ *    why in `rotateRefusedInPlainTextKey` and the button stays, disabled.
  *  - Neither: the value is derived, permanent, or not a single value at all.
  *    Those rows carry a description and no action.
  *
@@ -310,6 +312,7 @@ const SECRET_GOVERNANCE: Record<
     descriptionKey: string
     material?: ImportKind
     rotate?: SecretOperationName
+    rotateRefusedInPlainTextKey?: string
   }
 > = {
   JwtPrivateKeyPem: {
@@ -327,9 +330,12 @@ const SECRET_GOVERNANCE: Record<
     material: "gateway",
   },
   // Generated, never imported: the key never passes through a browser (OI-332).
+  // Refused where PlainText is in force: both hosts then read it from their own
+  // settings, never from the secrets file the rotation writes.
   GatewayForwardingKey: {
     descriptionKey: "secrets.about.gatewayForwardingKey",
     rotate: "GenerateForwardingKey",
+    rotateRefusedInPlainTextKey: "secrets.forwardingKey.plainText",
   },
   AccountDeletionIdentifierHmacKey: {
     descriptionKey: "secrets.about.accountDeletionIdentifierHmacKey",
@@ -744,6 +750,12 @@ export function SecretsPage() {
                   ? KEY_MATERIAL[governance.material]
                   : undefined
                 const rotate = governance?.rotate
+                // The storage mode in force, the one the server refuses on:
+                // a secrets file can exist while this process never reads it.
+                const rotateRefusedKey = status?.plainTextInForce
+                  ? governance?.rotateRefusedInPlainTextKey
+                  : undefined
+                const rotateRefusedId = `secret-${key}-rotate-refused`
                 return (
                   <li
                     key={key}
@@ -757,6 +769,15 @@ export function SecretsPage() {
                       {governance ? (
                         <span className="text-xs text-muted-foreground">
                           {t(governance.descriptionKey)}
+                        </span>
+                      ) : null}
+                      {/* A disabled button says why, or it reads as a fault. */}
+                      {rotateRefusedKey ? (
+                        <span
+                          id={rotateRefusedId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t(rotateRefusedKey)}
                         </span>
                       ) : null}
                     </div>
@@ -827,7 +848,13 @@ export function SecretsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          disabled={Boolean(pendingOperation)}
+                          disabled={
+                            Boolean(pendingOperation) ||
+                            Boolean(rotateRefusedKey)
+                          }
+                          aria-describedby={
+                            rotateRefusedKey ? rotateRefusedId : undefined
+                          }
                           onClick={() =>
                             setPendingOperation({ operation: rotate })
                           }

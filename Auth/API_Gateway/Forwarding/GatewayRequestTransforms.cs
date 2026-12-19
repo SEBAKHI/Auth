@@ -22,7 +22,13 @@ public static class GatewayRequestTransforms
     /// incoming request, and the Auth API reads a client only from the proven X-Forwarded-For.
     /// </summary>
     public static readonly IReadOnlyList<string> RemovedClientHeaders =
-        ["X-Real-IP", "CF-Connecting-IP", "True-Client-IP", "Forwarded", "X-Forwarded-Prefix"];
+    [
+        ClientHeaderNames.RealIp,
+        ClientHeaderNames.CfConnectingIp,
+        ClientHeaderNames.TrueClientIp,
+        ClientHeaderNames.Forwarded,
+        ClientHeaderNames.ForwardedPrefix,
+    ];
 
     /// <summary>Adds the transforms to a route's builder.</summary>
     /// <param name="builderContext">The route's transform builder.</param>

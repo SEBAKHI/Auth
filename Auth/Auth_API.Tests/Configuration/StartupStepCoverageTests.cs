@@ -1,4 +1,4 @@
-using System.Text;
+using Auth_API.Tests.Infrastructure;
 
 namespace Auth_API.Tests.Configuration;
 
@@ -182,7 +182,7 @@ public class StartupStepCoverageTests
         private ProgramSource(string original)
         {
             _original = original;
-            _code = BlankCommentsAndStrings(original);
+            _code = ProgramText.BlankCommentsAndStrings(original);
 
             const string marker = "StartupStep.Run(";
             for (var start = _code.IndexOf(marker, StringComparison.Ordinal);
@@ -244,58 +244,6 @@ public class StartupStepCoverageTests
             }
 
             throw new InvalidOperationException($"Unbalanced StartupStep.Run at offset {open}.");
-        }
-
-        private static string BlankCommentsAndStrings(string source)
-        {
-            var code = new StringBuilder(source);
-            var i = 0;
-            while (i < source.Length)
-            {
-                if (source[i] == '/' && i + 1 < source.Length && source[i + 1] == '/')
-                {
-                    while (i < source.Length && source[i] != '\n')
-                    {
-                        code[i++] = ' ';
-                    }
-                }
-                else if (source[i] == '"')
-                {
-                    var verbatim = i > 0 && (source[i - 1] == '@' || (i > 1 && source[i - 2] == '@'));
-                    i++;
-                    while (i < source.Length)
-                    {
-                        if (!verbatim && source[i] == '\\')
-                        {
-                            code[i++] = ' ';
-                        }
-                        else if (source[i] == '"')
-                        {
-                            if (verbatim && i + 1 < source.Length && source[i + 1] == '"')
-                            {
-                                code[i++] = ' ';
-                            }
-                            else
-                            {
-                                break;
-                            }
-                        }
-
-                        if (i < source.Length)
-                        {
-                            code[i++] = ' ';
-                        }
-                    }
-
-                    i++;
-                }
-                else
-                {
-                    i++;
-                }
-            }
-
-            return code.ToString();
         }
     }
 

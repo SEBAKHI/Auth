@@ -1854,6 +1854,8 @@ export const fr: TranslationResources = {
         "Redémarrez la passerelle API juste après l'API. Tant qu'elle ne porte pas la nouvelle clé, chaque requête est comptée sur l'adresse de la passerelle au lieu de celle de son émetteur : tous les clients derrière la passerelle partagent une seule allocation, et sous charge de nombreuses requêtes sont refusées jusqu'à son redémarrage.",
       restartNow:
         "La nouvelle clé est dans le fichier de secrets. Redémarrez l'API, puis la passerelle API juste après : tant que la passerelle ne porte pas la nouvelle clé, tous les clients derrière elle partagent une seule allocation auprès de l'API.",
+      plainText:
+        "Indisponible ici : en stockage PlainText, l'API et la passerelle API lisent cette clé dans leurs propres paramètres, et non dans un fichier de secrets. Pour la changer, mettez une même nouvelle valeur dans Gateway:ForwardingKey des deux côtés, puis redémarrez l'API et la passerelle juste après.",
     },
     operation: {
       generateRsaKey: "Régénérer la clé de signature RSA",
@@ -1862,7 +1864,8 @@ export const fr: TranslationResources = {
       importRsaKey: "Importer la clé de signature RSA",
       importHmacKey: "Importer la clé HMAC",
       importGatewayToken: "Importer le jeton de passerelle",
-      generateForwardingKey: "Renouveler la clé de transfert de la passerelle",
+      generateForwardingKey:
+        "Renouveler la clé de transmission de la passerelle",
     },
     confirmTitle: "Ceci modifie une clé dont dépend toute la plateforme",
     confirmBody:

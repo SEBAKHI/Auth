@@ -213,10 +213,12 @@
 | ‏السلوك | ‏الرأس |
 |---|---|
 | ‏يُضاف إلى كل طلب مُمرَّر، لكن فقط حين تكون قيمة `Gateway:Token` غير فارغة | ‏`X-Gateway-Token` |
-| ‏تحويلات رؤوس التمرير القياسية | ‏`X-Forwarded-For` و`X-Forwarded-Host` و`X-Forwarded-Proto` |
+| ‏تُضبط على ما حدّدته البوابة، بدل كل ما أرسله المتصل | ‏`X-Forwarded-For` و`X-Forwarded-Host` و`X-Forwarded-Proto` |
+| ‏تُحذف أيًّا كان ما أرسله المتصل: فالواجهة البرمجية لا تقرأ العميل إلا من `X-Forwarded-For` المُثبَت | ‏`X-Real-IP` و`CF-Connecting-IP` و`True-Client-IP` و`Forwarded` و`X-Forwarded-Prefix` |
+| ‏إثبات قيمة `X-Forwarded-For`، موقّعًا بمفتاح التمرير: يُحذف أيًّا كان ما أرسله المتصل، ثم يُضاف فقط حين يكون المفتاح مضبوطًا | ‏`X-Gateway-Forwarded-For-Proof` |
 | ‏يُحذف ثم يُعاد: قيمة المتصل إن وُجدت، وإلا فمعرّف GUID جديد | ‏`X-Correlation-ID` |
 
-*في الشيفرة:* `Auth/API_Gateway/Program.cs` السطور 112-140.
+*في الشيفرة:* `Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs` (التحويلات بترتيب تنفيذها) و`Auth/API_Gateway/Forwarding/ClientHeaderNames.cs` (أسماء الرؤوس).
 
 ### مصافحة الرمز
 

@@ -18,7 +18,21 @@ public sealed class ForwardedHeadersSeen
     /// <summary>The fewest requests a report needs before its share can be a Warning.</summary>
     public const int WarningMinimumRequests = 20;
 
-    private static readonly string[] ProxyHeaders = [ForwardedForProof.CoveredHeaderName, "CF-Connecting-IP", "CF-Ray", "Via"];
+    /// <summary>
+    /// The headers a proxy or CDN adds, counted and never believed. The three that only name a client (X-Real-IP,
+    /// True-Client-IP, Forwarded) were added in the review of #234: the gateway removes them, and a proxy that
+    /// sends only one of them collapses every client into one address too.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ProxyHeaders =
+    [
+        ForwardedForProof.CoveredHeaderName,
+        ClientHeaderNames.CfConnectingIp,
+        ClientHeaderNames.CfRay,
+        ClientHeaderNames.Via,
+        ClientHeaderNames.RealIp,
+        ClientHeaderNames.TrueClientIp,
+        ClientHeaderNames.Forwarded,
+    ];
 
     private readonly Lock _gate = new();
     private long _seen;

@@ -1842,6 +1842,8 @@ export const en = {
         "Restart the API Gateway right after the API. Until it carries the new key, every request is counted on the gateway's own address instead of its sender's: all clients behind the gateway share one allowance, and under load many requests are refused until the gateway restarts.",
       restartNow:
         "The new key is in the secrets file. Restart the API, then the API Gateway right after it: until the gateway carries the new key, every client behind it shares one allowance at the API.",
+      plainText:
+        "Not available here: in PlainText storage the API and the API Gateway read this key from their own settings, not from a secrets file. To change it, put one new value in Gateway:ForwardingKey on both, then restart the API and the gateway right after it.",
     },
     operation: {
       generateRsaKey: "Regenerate RSA signing key",

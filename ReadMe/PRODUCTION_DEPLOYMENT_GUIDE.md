@@ -2425,8 +2425,10 @@ application, SDK, console page or log ever sees it. Rotate it when you suspect i
    `X-Gateway-Forwarded-For-Proof` that does not verify, and, if it lasts, `clientip.socket-share`.
 
 No earlier key is accepted meanwhile, and there is no import: the key never passes through a
-browser. In PlainText storage mode the rotation is refused, since both hosts then read the key from
-their own settings.
+browser. In PlainText storage mode the rotation is refused, and the console shows **Rotate** disabled
+with the reason, since both hosts then read the key from their own settings: put one new value (32
+random bytes in base64) in `Gateway:ForwardingKey` on both, then restart the API and the Gateway right
+after it.
 *In code:* `Auth/Auth.Application/Features/Secrets/GenerateForwardingKey/`; `generate/forwarding-key`
 in `Auth/Auth_API/Modules/Administration/Controllers/SecretsController.cs`.
 
@@ -5116,6 +5118,41 @@ The delivery log also changes: dead-lettered rows are purged on the same schedul
 
 **Rollback:** redeploy the previous Auth API. Nothing to undo in the database; rows of dead-lettered
 mail already purged stay purged.
+
+## AA. Forwarding headers at start-up, the client-address posture and the forwarding key's rotation
+
+Four things change, for every deployment:
+
+* **Both hosts refuse to start with the framework's forwarded-headers switch on.**
+  `ForwardedHeaders_Enabled` (or `ASPNETCORE_FORWARDEDHEADERS_ENABLED`) set to true in any configuration
+  source of the Auth API or the API Gateway, the application pool's environment included, stops the start
+  with one Fatal line that names the source: the switch makes the framework believe any caller's
+  `X-Forwarded-For`.
+* **The API Gateway removes every other header that names a client** (`X-Real-IP`, `CF-Connecting-IP`,
+  `True-Client-IP`, `Forwarded`, `X-Forwarded-Prefix`) from what it forwards. Where it believes no proxy
+  in front of it (`EdgeTrust:Mode` `None`, the shipped value), it writes `edge.forwarded-headers-seen`
+  every five minutes: how many requests arrived carrying a header a proxy adds (§G).
+* **The security posture says where the client addresses come from**, in the `clientip.*` lines: the
+  gateway check off, an exempt path under `/api/`, the `Legacy` trust, and more than a fifth of the
+  addresses the limits count coming from the connection.
+* **The forwarding key is rotated from the console** («Rotating the Gateway's forwarding key», §F).
+
+* **Before deploying, read only:** no `ForwardedHeaders_Enabled` and no
+  `ASPNETCORE_FORWARDEDHEADERS_ENABLED` in any configuration source of either host, or in the application
+  pool's environment. Both hosts now refuse to start with it, naming the source.
+* **Order, for each existing deployment: the DACPAC first, then the Auth API, then the API Gateway right
+  after it, then the console.** The DACPAC widens `CK_SecretOperationChallenges_Operation` to the new
+  rotation operation: an Auth API deployed before it answers 500 at the first rotation confirmation,
+  because the database refuses the confirmation's row. The console's **Rotate** calls an endpoint only
+  the new Auth API has.
+* **Check after the start:** no Fatal line on either host; the `clientip.*` posture lines are clean
+  (where no gateway stands in front, `clientip.gateway-validation-off` is expected);
+  `edge.forwarded-headers-seen` stays near zero; the **Secret keys** page shows the
+  `GatewayForwardingKey` row as configured, with a **Rotate** button, disabled with its reason where
+  PlainText storage is in force.
+
+**Rollback:** redeploy the previous Auth API, API Gateway and console. Nothing to undo in the database:
+the widened check accepts every operation the previous Auth API writes.
 
 ---
 

@@ -89,7 +89,7 @@ public sealed class ForwardingKeyTests : IDisposable
     [Fact]
     public void TheGateway_WithoutTheKey_RefusesToStartOutsideDevelopment_NamingIt()
     {
-        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
+        var program = ProgramText.WithoutComments("API_Gateway");
 
         // Since OI-332 PR 2 the check runs in its own startup step, so the refusal is also one Fatal line.
         program.Should().MatchRegex(
@@ -242,7 +242,7 @@ public sealed class ForwardingKeyTests : IDisposable
     public void TheGateway_ReadsTheKeyThroughTheCheck_BeforeItBuildsItsHost()
     {
         // The API reads it in its "forwarding-key check" step (StartupStepCoverageTests holds that).
-        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
+        var program = ProgramText.WithoutComments("API_Gateway");
 
         // Inside its own startup step since OI-332 PR 2, so a refusal is one Fatal line.
         var read = Regex.Match(program,

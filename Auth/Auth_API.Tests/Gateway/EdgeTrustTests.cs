@@ -205,7 +205,7 @@ public sealed class EdgeTrustTests
     [Fact]
     public void TheGateway_ReadsTheSectionOnce_AndPutsTheEdgeFirst_ByItsMode()
     {
-        var program = File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "API_Gateway", "Program.cs"));
+        var program = ProgramText.WithoutComments("API_Gateway");
 
         Regex.Matches(program, @"EdgeTrustSettings\.Read\(").Count.Should().Be(1, "read once, in its startup step");
         program.Should().MatchRegex(
