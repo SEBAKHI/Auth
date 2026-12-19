@@ -133,6 +133,7 @@ export function AuthLayout({
     name: platformName,
     isPending: brandingPending,
     loginPanelShown,
+    ipDataAttributionShown,
   } = useBranding()
   // The application's flow names its design (its own, else the platform's, decided by the
   // server); the platform's own pages show the platform's.
@@ -232,14 +233,13 @@ export function AuthLayout({
                 {footer}
               </div>
             ) : null}
-
-            <IpDataAttribution />
           </div>
         </main>
 
-        {pageFooter ? (
-          <footer className="text-center text-xs text-muted-foreground">
-            {pageFooter}
+        {pageFooter || ipDataAttributionShown ? (
+          <footer className="flex flex-col gap-1 text-center text-xs text-muted-foreground">
+            {pageFooter ? <div>{pageFooter}</div> : null}
+            {ipDataAttributionShown ? <IpDataAttribution /> : null}
           </footer>
         ) : null}
       </div>
@@ -277,19 +277,17 @@ const IP_DATA_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
 
 /**
  * The attribution the IP data's licence (CC BY 4.0) asks for wherever the data is used
- * (S25): every page of the sign-in flow compares the sign-in's country and network, so
- * every one of them says whose data that is. In the flow under the card, at the size and
- * colour of the page's other fine print. The two names stay as published in every
- * language; only the sentence around them is translated, and neither name breaks across
- * lines (at 375px an Arabic sentence otherwise split "CC BY 4.0"). No `dir`: the browser
- * lays the Latin names out correctly inside an Arabic sentence on its own.
+ * (S25): the pages of the sign-in flow compare the sign-in's country and network while
+ * the server has the data, so they say whose data that is, and only then (the public
+ * branding's `ipDataAttributionShown`). In the page's footer under the privacy link, at
+ * that link's size and colour, away from the form. The two names stay as published in
+ * every language; only the sentence around them is translated, and neither name breaks
+ * across lines (at 375px an Arabic sentence otherwise split "CC BY 4.0"). No `dir`: the
+ * browser lays the Latin names out correctly inside an Arabic sentence on its own.
  */
 function IpDataAttribution() {
   return (
-    <p
-      data-slot="ip-data-attribution"
-      className="mt-4 text-center text-xs text-muted-foreground"
-    >
+    <p data-slot="ip-data-attribution">
       <Trans
         i18nKey="auth.ipDataAttribution"
         components={{

@@ -122,7 +122,8 @@ public class PasswordlessSignUpEmailRuleTests
             TestHelpers.CreateOptions(new EmailSettings { Enabled = emailEnabled }),
             TestHelpers.CreateOptions(new PasskeySettings()),
             PasskeyRpIdAtStartup.None,
-            LoginDesignDoubles.NoneActive());
+            LoginDesignDoubles.NoneActive(),
+            TestHelpers.CreateOptions(new RiskSettings()));
 
         var branding = (await handler.Handle(new GetPlatformBrandingQuery(), CancellationToken.None)).Value;
 

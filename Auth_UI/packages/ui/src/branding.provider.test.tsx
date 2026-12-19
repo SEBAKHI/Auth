@@ -108,6 +108,30 @@ describe("BrandingProvider", () => {
     await waitFor(() => expect(icon()).toBe("https://cdn.test/favicon.webp"))
   })
 
+  // DB-IP's line follows the server's word alone: shown only when the answer says true; an
+  // answer without the field (an older API, or a copy cached before it) shows nothing.
+  // Break: read a missing field as true; red.
+  it.each([
+    [{ ipDataAttributionShown: true }, "true"],
+    [{ ipDataAttributionShown: false }, "false"],
+    [{}, "false"],
+  ])("the IP data line follows the answer %j", async (fields, shown) => {
+    stubLocalStorage()
+    get.mockResolvedValue({ data: { platformName: "Acme", ...fields } })
+    function AttributionProbe() {
+      return <span data-testid="ip-data">{String(useBranding().ipDataAttributionShown)}</span>
+    }
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <BrandingProvider>
+          <AttributionProbe />
+        </BrandingProvider>
+      </QueryClientProvider>
+    )
+    await waitFor(() => expect(document.title).toBe("Acme"))
+    expect(screen.getByTestId("ip-data")).toHaveTextContent(shown)
+  })
+
   it("asserts nothing about the brand before the answer arrives", async () => {
     stubLocalStorage()
     let resolve!: (value: { data: unknown }) => void

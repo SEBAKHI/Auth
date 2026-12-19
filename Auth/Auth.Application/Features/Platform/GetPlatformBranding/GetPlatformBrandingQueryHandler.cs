@@ -28,6 +28,7 @@ public class GetPlatformBrandingQueryHandler : IRequestHandler<GetPlatformBrandi
     private readonly PasskeySettings _passkeySettings;
     private readonly PasskeyRpIdAtStartup _passkeyRpId;
     private readonly EffectiveLoginDesign _loginDesign;
+    private readonly RiskSettings _riskSettings;
 
     public GetPlatformBrandingQueryHandler(
         IPlatformSettingsRepository platformSettingsRepository,
@@ -37,9 +38,11 @@ public class GetPlatformBrandingQueryHandler : IRequestHandler<GetPlatformBrandi
         IOptionsSnapshot<EmailSettings> emailSettings,
         IOptionsSnapshot<PasskeySettings> passkeySettings,
         PasskeyRpIdAtStartup passkeyRpId,
-        EffectiveLoginDesign loginDesign)
+        EffectiveLoginDesign loginDesign,
+        IOptionsSnapshot<RiskSettings> riskSettings)
     {
         _loginDesign = loginDesign;
+        _riskSettings = riskSettings.Value;
         _platformSettingsRepository = platformSettingsRepository;
         _imageUrlComposer = imageUrlComposer;
         _idpSettings = idpSettings.Value;
@@ -86,7 +89,10 @@ public class GetPlatformBrandingQueryHandler : IRequestHandler<GetPlatformBrandi
             PasswordAtSignUp = signUp.PasswordRequired,
             NameAtSignUp = signUp.NameRequired,
             LoginPanelShown = settings.LoginPanelShown,
-            LoginDesign = LoginDesignRefDto.FromOrNull(await _loginDesign.ForAsync(null, cancellationToken))
+            LoginDesign = LoginDesignRefDto.FromOrNull(await _loginDesign.ForAsync(null, cancellationToken)),
+            // DB-IP's licence asks for its link on the pages that use the data, and nothing is
+            // looked up without a folder: the line follows the folder, read from settings only.
+            IpDataAttributionShown = _riskSettings.IpDataFolderConfigured
         };
     }
 }

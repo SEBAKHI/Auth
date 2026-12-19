@@ -83,6 +83,13 @@ public class RiskSettings
     /// </summary>
     public bool ModeIsUnrecognised => !string.IsNullOrWhiteSpace(Mode) && NamedMode is null;
 
+    /// <summary>
+    /// Whether a folder for the IP data is set (<see cref="DataDirectory"/> not blank): the only
+    /// state in which addresses are looked up in DB-IP's data, so the only one in which the
+    /// sign-in pages carry its attribution (the public branding's <c>IpDataAttributionShown</c>).
+    /// </summary>
+    public bool IpDataFolderConfigured => !string.IsNullOrWhiteSpace(DataDirectory);
+
     /// <summary>The mode <see cref="Mode"/> names exactly, ignoring case and surrounding spaces; null otherwise.</summary>
     private RiskMode? NamedMode
     {

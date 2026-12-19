@@ -183,6 +183,15 @@ public class PlatformBrandingDto
     /// on <c>ContentHash</c>.
     /// </summary>
     public LoginDesignRefDto? LoginDesign { get; set; }
+
+    /// <summary>
+    /// Whether the sign-in pages carry DB-IP's attribution under the privacy policy link: true
+    /// exactly while a folder for the IP data is set (<c>Risk:DataDirectory</c>), the only state
+    /// in which the server looks addresses up in DB-IP's data, and so the only one in which its
+    /// licence (CC BY 4.0) asks for the link. With no folder nothing is loaded or used, and the
+    /// pages show nothing.
+    /// </summary>
+    public bool IpDataAttributionShown { get; set; }
 }
 
 /// <summary>

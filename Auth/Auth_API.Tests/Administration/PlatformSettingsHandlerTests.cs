@@ -41,7 +41,8 @@ public class GetPlatformBrandingQueryHandlerTests
         TestHelpers.CreateOptions(email ?? new EmailSettings()),
         TestHelpers.CreateOptions(passkeys ?? new PasskeySettings()),
         passkeyRpId ?? PasskeyRpIdAtStartup.None,
-        LoginDesignDoubles.NoneActive());
+        LoginDesignDoubles.NoneActive(),
+        TestHelpers.CreateOptions(new RiskSettings()));
 
     [Fact]
     public async Task Handle_NoSettingsRow_ReturnsDefaults()
