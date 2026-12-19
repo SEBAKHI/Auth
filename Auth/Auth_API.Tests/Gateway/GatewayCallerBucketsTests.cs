@@ -8,9 +8,9 @@ namespace Auth_API.Tests.Gateway;
 
 /// <summary>
 /// OI-326 PR C at the gateway's buckets. T-G3: the global bucket, auth, api and admin count a verified
-/// person on their own partition; with the API's keys, auth (but authorize) and api leave a request
-/// without a person to the global bucket (Q4); without them every bucket counts the network, as
-/// before. T-G4: many people behind one network each have the network's numbers, with no network cap
+/// person on their own partition; with the API's keys, auth and api leave a request without a person
+/// to the global bucket (Q4), authorize and its resume included since PR E (T-E8); without them every
+/// bucket counts the network, as before. T-G4: many people behind one network each have the network's numbers, with no network cap
 /// above them (Q1). T-G7: the partition keys. The partitioners here are built as Program.cs builds them,
 /// which <c>RateLimitSubjectGuardTests.EveryGatewayBucket_CountsItsSubject_UnderItsOwnScope</c> pins.
 /// </summary>
@@ -28,8 +28,12 @@ public sealed class GatewayCallerBucketsTests
 
         caller.Subject(Office).Key(Prefix).Should().Be(RateLimitSubject.Address(Office).Key(Prefix));
         caller.LeftToTheGlobalBucket.Should().BeFalse("Q4 applies only while the gateway holds the keys that verify a person");
-        caller.LeavesAuthToTheGlobalBucket(Request("/api/v1/Auth/login")).Should().BeFalse();
-        caller.LeavesAuthToTheGlobalBucket(Request("/api/v1/Auth/authorize")).Should().BeFalse();
+        using var wide = new RateLimitWideLayer();
+        foreach (var path in new[] { "/api/v1/Auth/login", "/api/v1/Auth/authorize", "/api/v1/Auth/authorize/resume" })
+        {
+            Bucket("auth", Context(path, caller), wide, permits: 3).PartitionKey
+                .Should().Be(RateLimitSubject.Address(Office).Key(Prefix), "without the keys auth counts {0} on the network", path);
+        }
     }
 
     [Fact]
@@ -39,25 +43,35 @@ public sealed class GatewayCallerBucketsTests
 
         caller.Subject(Office).Key(Prefix).Should().Be("v7:sub:alice");
         caller.LeftToTheGlobalBucket.Should().BeFalse();
-        caller.LeavesAuthToTheGlobalBucket(Request("/api/v1/Auth/logout")).Should().BeFalse();
     }
 
+    /// <summary>
+    /// T-E8 (OI-326 PR E): with the API's keys, auth leaves every request without a person to the global
+    /// bucket, authorize and authorize/resume as well, since the API counts what they write (R1, and the code
+    /// budget). A burst far above auth's permits passes auth, and the global bucket still counts the network.
+    /// Deliberate break: keep the exception for the two endpoints; their rows are refused after three.
+    /// </summary>
     [Theory]
-    [InlineData("/api/v1/Auth/login", true)]
-    [InlineData("/api/v1/auth/2fa/verify", true)]
-    [InlineData("/api/v1/Auth/authorize-something", true)]
-    [InlineData("/api/v1/Auth/authorize", false)]
-    [InlineData("/api/v2/AUTH/AUTHORIZE/", false)]
-    [InlineData("/api/v1/Auth/authorize/resume", false)]
-    [InlineData("/api/v1/Auth/authorize/resume/more", true)]
-    public void WithTheApisKeys_ARequestWithoutAPerson_IsLeftToTheGlobalBucket_ButAuthorizeStaysOnTheNetwork(string path, bool leftToGlobal)
+    [InlineData("/api/v1/Auth/login")]
+    [InlineData("/api/v1/auth/2fa/verify")]
+    [InlineData("/api/v1/Auth/authorize")]
+    [InlineData("/api/v2/AUTH/AUTHORIZE/")]
+    [InlineData("/api/v1/Auth/authorize/resume")]
+    public void WithTheApisKeys_ARequestWithoutAPerson_IsLeftToTheGlobalBucket_AuthorizeIncluded(string path)
     {
         var caller = new GatewayCaller(HoldsKeys: true, Person: null);
+        var context = Context(path, caller);
+        using var wide = new RateLimitWideLayer();
+        using var auth = PartitionedRateLimiter.Create<HttpContext, string>(request => Bucket("auth", request, wide, permits: 3));
 
-        caller.LeftToTheGlobalBucket.Should().BeTrue("api leaves it to the global bucket (Q4)");
-        caller.LeavesAuthToTheGlobalBucket(Request(path)).Should().Be(leftToGlobal,
-            "auth leaves it to the global bucket, except authorize and authorize/resume until PR E (row 473)");
-        caller.Subject(Office).Key(Prefix).Should().Be(RateLimitSubject.Address(Office).Key(Prefix), "whatever counts it, counts the network");
+        caller.LeftToTheGlobalBucket.Should().BeTrue("api and auth leave it to the global bucket (Q4)");
+        for (var request = 0; request < 10; request++)
+        {
+            auth.AttemptAcquire(context).IsAcquired.Should().BeTrue("auth leaves {0} to the global bucket, authorize and its resume since PR E", path);
+        }
+
+        Bucket("global", context, wide, permits: 3).PartitionKey
+            .Should().Be(RateLimitSubject.Address(Office).Key(Prefix), "the global bucket still counts the network");
     }
 
     [Theory]
@@ -156,5 +170,4 @@ public sealed class GatewayCallerBucketsTests
         return context;
     }
 
-    private static HttpRequest Request(string path) => new DefaultHttpContext { Request = { Method = "GET", Path = path } }.Request;
 }

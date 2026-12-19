@@ -59,14 +59,15 @@ public static class GatewayPartitions
     /// <summary>
     /// auth (OI-326 PR C): a verified person counts on their own partition. Anything else is left to the global
     /// bucket (Q4): the API bounds its sign-in, token and sign-up endpoints itself, and its failure allowance
-    /// stays the guessing rate per network. Except authorize and authorize/resume, which keep this bucket on the
-    /// network until PR E (deviation row 473). Without the API's keys, everything counts the network, as before.
+    /// stays the guessing rate per network. authorize and authorize/resume as well since PR E: the API counts
+    /// the pending requests one network stores and the codes one person is issued (R1). Without the API's keys,
+    /// everything counts the network, as before.
     /// </summary>
     public static RateLimitPartition<string> Auth(
         HttpContext context, GatewayRateLimits limits, int settingsVersion, RateLimitAddress client, RateLimitWideLayer wide)
     {
         var caller = GatewayCaller.Of(context);
-        if (caller.LeavesAuthToTheGlobalBucket(context.Request))
+        if (caller.LeftToTheGlobalBucket)
         {
             return RateLimitPartition.GetNoLimiter("auth");
         }

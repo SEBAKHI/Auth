@@ -597,9 +597,8 @@ public class AuthController : ApiController
     [AllowAnonymous]
     // Linked applications on other sites send people here to sign in (OI-326 B3, row 475 (d)).
     [NavigableFromOtherSites]
-    // Each request may write a pending request that lives for the request lifetime: the
-    // "authorize" policy bounds how many one network writes in that lifetime (OI-326 B2).
-    [EnableRateLimiting("authorize")]
+    // No rate-limit policy (OI-326 PR E): a request that writes a pending request counts on its
+    // network's ceiling of them (R1), and a code issued to a live session on its person's budget.
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -670,17 +669,17 @@ public class AuthController : ApiController
     /// Anonymous like <see cref="Authorize"/>, and reads the same three cookies,
     /// all <c>Path=/</c>. An unknown, expired or malformed handle, or a client id
     /// that is not the stored one, redirects to the accounts page that says the
-    /// request expired. Rate-limited by the gateway's <c>auth</c> policy, through
-    /// the same route as <see cref="Authorize"/>, and by the API's <c>authorize</c> policy,
-    /// as every resume continues a pending request. <c>deny_consent=true</c> is the
-    /// consent page's No (OI-293 P5): the request ends with <c>access_denied</c> at
-    /// the consent step; any other value is ignored.
+    /// request expired. Not counted on the network (owner, OI-326 row 473): a resume
+    /// writes no new pending request, and the gateway leaves it, as <see cref="Authorize"/>,
+    /// to its general bucket. A code it issues counts on its person's budget, and the
+    /// pending request it finishes then counts on that person (OI-326 PR E, R1).
+    /// <c>deny_consent=true</c> is the consent page's No (OI-293 P5): the request ends
+    /// with <c>access_denied</c> at the consent step; any other value is ignored.
     /// </remarks>
     [HttpGet("authorize/resume")]
     [AllowAnonymous]
     // The sign-in pages send people back here to finish what a linked application asked for.
     [NavigableFromOtherSites]
-    [EnableRateLimiting("authorize")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

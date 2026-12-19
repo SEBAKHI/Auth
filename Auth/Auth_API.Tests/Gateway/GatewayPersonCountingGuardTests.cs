@@ -109,7 +109,7 @@ public sealed class GatewayPersonCountingGuardTests
         string[] allowed =
         [
             @"if \(ClientAssertionPresenceMiddleware\.IsMarked\(context\)\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""token-assertion""\);\s*\}",
-            @"if \(caller\.LeavesAuthToTheGlobalBucket\(context\.Request\)\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""auth""\);\s*\}",
+            @"if \(caller\.LeftToTheGlobalBucket\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""auth""\);\s*\}",
             @"if \(caller\.LeftToTheGlobalBucket\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""api""\);\s*\}",
         ];
 

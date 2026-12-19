@@ -145,8 +145,8 @@ public class RecoverLockPolicyTests
     {
         var deleted = GivenPendingDeletion(0, null);
         _attempts
-            .Setup(r => r.CountFailedAttemptsForUserFromIpAsync(deleted.Id, "203.0.113.7", TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(5);
+            .Setup(r => r.HasReachedSourceFailureCeilingAsync(deleted.Id, "203.0.113.7", It.IsAny<int>(), TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         var result = await PasswordEntry().Handle(Command(), CancellationToken.None);
 
@@ -163,9 +163,9 @@ public class RecoverLockPolicyTests
         // again after the hash.
         var deleted = GivenPendingDeletion(0, null);
         _attempts
-            .SetupSequence(r => r.CountFailedAttemptsForUserFromIpAsync(deleted.Id, "203.0.113.7", TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4)
-            .ReturnsAsync(5);
+            .SetupSequence(r => r.HasReachedSourceFailureCeilingAsync(deleted.Id, "203.0.113.7", It.IsAny<int>(), TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false)
+            .ReturnsAsync(true);
 
         var result = await PasswordEntry().Handle(Command(), CancellationToken.None);
 
@@ -190,8 +190,8 @@ public class RecoverLockPolicyTests
         settings.ConsecutiveFailureMode = Auth.Application.Configuration.ConsecutiveFailureMode.Legacy;
         var deleted = GivenPendingDeletion(0, null);
         _attempts
-            .Setup(r => r.CountFailedAttemptsForUserFromIpAsync(deleted.Id, It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(50);
+            .Setup(r => r.HasReachedSourceFailureCeilingAsync(deleted.Id, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         var handler = new RecoverAccountCommandHandler(
             _users.Object, _requests.Object, _hasher.Object, _attempts.Object, Recoverer(),
             TestHelpers.CreateOptions(settings), NullLogger<RecoverAccountCommandHandler>.Instance);
@@ -200,7 +200,7 @@ public class RecoverLockPolicyTests
 
         result.IsError.Should().BeFalse();
         _attempts.Verify(
-            r => r.CountFailedAttemptsForUserFromIpAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            r => r.HasReachedSourceFailureCeilingAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
             Times.Never());
     }
 

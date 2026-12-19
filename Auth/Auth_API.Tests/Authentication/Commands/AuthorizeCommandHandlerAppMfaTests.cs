@@ -88,7 +88,7 @@ public class AuthorizeCommandHandlerAppMfaTests
             new Auth.Application.Common.OrganizationCreatorRoleCheck(new Auth.Application.Common.ApplicationRoleUsabilityCheck(
                 new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
             TestDelegationConsent.NotRequired(),
-            TestHelpers.CreateOptions(_settings),
+            new TestAuthorizationRequestLimits(), TestHelpers.CreateOptions(_settings),
             _clock,
             _log);
     }
@@ -416,9 +416,9 @@ public class AuthorizeCommandHandlerAppMfaTests
     {
         _settings.AuthorizationRequestHandlesEnabled = true;
         AuthorizationRequest? stored = null;
-        _requests.Setup(r => r.CreateAsync(It.IsAny<AuthorizationRequest>(), It.IsAny<CancellationToken>()))
-            .Callback((AuthorizationRequest r, CancellationToken _) => stored = r)
-            .Returns(Task.CompletedTask);
+        _requests.Setup(r => r.TryCreateAsync(It.IsAny<AuthorizationRequest>(), It.IsAny<PendingRequestCeiling>(), It.IsAny<CancellationToken>()))
+            .Callback((AuthorizationRequest r, PendingRequestCeiling _, CancellationToken _) => stored = r)
+            .ReturnsAsync((PendingRequestRefusal?)null);
         Application();
         Session(PasswordOnly, hasFactor: false);
 
@@ -445,9 +445,9 @@ public class AuthorizeCommandHandlerAppMfaTests
     {
         _settings.AuthorizationRequestHandlesEnabled = handles;
         AuthorizationRequest? stored = null;
-        _requests.Setup(r => r.CreateAsync(It.IsAny<AuthorizationRequest>(), It.IsAny<CancellationToken>()))
-            .Callback((AuthorizationRequest r, CancellationToken _) => stored = r)
-            .Returns(Task.CompletedTask);
+        _requests.Setup(r => r.TryCreateAsync(It.IsAny<AuthorizationRequest>(), It.IsAny<PendingRequestCeiling>(), It.IsAny<CancellationToken>()))
+            .Callback((AuthorizationRequest r, PendingRequestCeiling _, CancellationToken _) => stored = r)
+            .ReturnsAsync((PendingRequestRefusal?)null);
         Application();
         // What each kind of account's sign-in records: a password, or the emailed code as
         // the first proof of an account that has none (D-215-1).

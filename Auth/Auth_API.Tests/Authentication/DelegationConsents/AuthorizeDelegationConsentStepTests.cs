@@ -85,6 +85,7 @@ public class AuthorizeDelegationConsentStepTests
         _organizations.Object,
         new OrganizationCreatorRoleCheck(new ApplicationRoleUsabilityCheck(_roles.Object, _permissions.Object)),
         new DelegationConsentCheck(_grants.Object, _consents.Object),
+        new TestAuthorizationRequestLimits(),
         TestHelpers.CreateOptions(_settings),
         _clock,
         new CapturingLogger<AuthorizeCommandHandler>());
@@ -360,11 +361,15 @@ public class AuthorizeDelegationConsentStepTests
     {
         public List<AuthorizationRequest> Rows { get; } = [];
 
-        public Task CreateAsync(AuthorizationRequest request, CancellationToken cancellationToken)
+        public Task<PendingRequestRefusal?> TryCreateAsync(
+            AuthorizationRequest request, PendingRequestCeiling ceiling, CancellationToken cancellationToken)
         {
             Rows.Add(request);
-            return Task.CompletedTask;
+            return Task.FromResult<PendingRequestRefusal?>(null);
         }
+
+        public Task CompleteAsync(Guid id, Guid userId, int ceiling, DateTime nowUtc, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
 
         public Task<AuthorizationRequest?> GetLiveByHandleHashAsync(
             CredentialHashCandidates candidates, DateTime nowUtc, CancellationToken cancellationToken) =>

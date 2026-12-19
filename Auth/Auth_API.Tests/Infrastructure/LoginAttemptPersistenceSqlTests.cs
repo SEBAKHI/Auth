@@ -138,6 +138,30 @@ public class LoginAttemptPersistenceSqlTests
     }
 
     /// <summary>
+    /// OI-326 PR E (T-E4), pinned whole (review of #233, R2-6): each column of the insert takes its own value,
+    /// the source's two keys among them, from the address the row records. Deliberate break: swap the two keys'
+    /// values; red.
+    /// </summary>
+    [Fact]
+    public async Task TheInsertWritesEachColumnItsValue_TheSourceKeysFromItsAddress()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var attempt = LoginAttempt.CreateFailure(
+            "user@example.com", "Invalid password", "2001:db8:1:2::9", "agent", userId: Guid.NewGuid());
+
+        await new LoginAttemptRepository(db).CreateAsync(attempt, CancellationToken.None);
+
+        var command = db.Commands.Should().ContainSingle().Subject;
+        LockSql.Normalize(command.CommandText).Should().Be(
+            "INSERT INTO dbo.LoginAttempts ( Id, UserId, Username, IsSuccessful, FailureReason, " +
+            "IpAddress, UserAgent, AttemptedAt, ApplicationId, TwoFactorChallengeId, SourceKey, SourceWideKey ) " +
+            "VALUES ( @Id, @UserId, @Username, @IsSuccessful, @FailureReason, " +
+            "LEFT(@IpAddress, 45), LEFT(@UserAgent, 500), @AttemptedAt, @ApplicationId, @TwoFactorChallengeId, @SourceKey, @SourceWideKey )");
+        command.Parameters["SourceKey"].Should().Be("2001:db8:1:2::/64", "the network the address is in");
+        command.Parameters["SourceWideKey"].Should().Be("2001:db8:1::/48", "and its /48");
+    }
+
+    /// <summary>
     /// S25 PR A (AD15): four queries with no production caller are gone. Deliberate
     /// break: restore one of them; red.
     /// </summary>
@@ -154,8 +178,8 @@ public class LoginAttemptPersistenceSqlTests
             contract.Should().NotContain(name);
         }
 
-        // The live per-address count (X12) stays.
-        contract.Should().Contain("CountFailedAttemptsForUserFromIpAsync");
+        // The live per-source ceiling (X12; per network and per /48 since OI-326 PR E) stays.
+        contract.Should().Contain("HasReachedSourceFailureCeilingAsync");
     }
 
     /// <summary>
@@ -168,14 +192,10 @@ public class LoginAttemptPersistenceSqlTests
     [Fact]
     public void AnApplicationsSuccessRow_KeepsItsAddressFamiliar()
     {
-        var familiar = MethodBody(
-            ReadLoginAttemptRepository(),
-            "public async Task<bool> HasSucceededFromAsync",
-            "public async Task<int> CleanupOldAttemptsAsync");
-        var addressLeg = Section(familiar, "SELECT 1 FROM [dbo].[LoginAttempts]", "OR EXISTS");
+        var addressLeg = Section(LoginAttemptRepository.FamiliarSourceSql, "SELECT 1 FROM [dbo].[LoginAttempts]", "OR EXISTS");
 
         addressLeg.Should().Contain("[IsSuccessful] = 1");
-        addressLeg.Should().Contain("[IpAddress] = @IpAddress");
+        addressLeg.Should().Contain("[SourceKey] = @SourceKey", "the network the address is in (OI-326 PR E)");
         addressLeg.Should().NotContain("ApplicationId", "an exchange row records the browser, not the application server");
     }
 
@@ -187,7 +207,7 @@ public class LoginAttemptPersistenceSqlTests
         var history = MethodBody(
             ReadLoginAttemptRepository(),
             "public async Task<IReadOnlyList<SignInHistoryEntry>> GetSignInHistoryAsync",
-            "public async Task<int> CountFailedAttemptsForUserFromIpAsync");
+            "internal const string SourceFailureCountsSql");
 
         history.Should().Contain("LEFT JOIN [dbo].[TwoFactorChallenges]");
         history.Should().Contain("ISNULL(ch.[AttemptCount], 0)");
@@ -246,14 +266,33 @@ public class LoginAttemptPersistenceSqlTests
         // too. Counting them would let each refused retry re-arm the window, and a
         // shared address could then be kept refused for ever by one request per
         // window.
-        var count = MethodBody(
+        var count = LoginAttemptRepository.SourceFailureCountsSql;
+        var bound = MethodBody(
             ReadLoginAttemptRepository(),
-            "public async Task<int> CountFailedAttemptsForUserFromIpAsync",
-            "public async Task<bool> HasSucceededFromAsync");
+            "public async Task<bool> HasReachedSourceFailureCeilingAsync",
+            "internal const string FamiliarSourceSql");
 
         count.Should().Contain("AND [IsSuccessful] = 0");
         count.Should().Contain("AND [FailureReason] = @WrongPassword");
-        count.Should().Contain("LoginFailureReasons.InvalidPassword");
+        bound.Should().Contain("LoginFailureReasons.InvalidPassword");
+    }
+
+    /// <summary>
+    /// OI-326 PR E (T-E1, T-E2), pinned whole (review of #233, R2-6): the network's count carries the alias the
+    /// network's ceiling reads, the /48's the /48's, and a row written before the keys counts in both by its
+    /// address. Whitespace collapsed only: the transitional read's port class is in brackets. Deliberate break:
+    /// swap the two aliases; red.
+    /// </summary>
+    [Fact]
+    public void TheSourceCounts_EachCarryTheirOwnAlias()
+    {
+        static string Spaced(string sql) => Regex.Replace(sql, @"\s+", " ").Trim();
+
+        Spaced(LoginAttemptRepository.SourceFailureCountsSql).Should().Be(Spaced(
+            "SELECT COUNT(CASE WHEN [SourceKey] = @SourceKey OR " + LoginAttemptSource.LegacyMatch + " THEN 1 END) AS [Network], " +
+            "COUNT(CASE WHEN [SourceWideKey] = @SourceWideKey OR " + LoginAttemptSource.LegacyMatch + " THEN 1 END) AS [WideNetwork] " +
+            "FROM [dbo].[LoginAttempts] WHERE [UserId] = @UserId AND [IsSuccessful] = 0 " +
+            "AND [FailureReason] = @WrongPassword AND [AttemptedAt] >= @Since"));
     }
 
     [Fact]
@@ -261,10 +300,7 @@ public class LoginAttemptPersistenceSqlTests
     {
         // Session rows are kept for history. A device the owner forgot or an
         // administrator revoked must not stay familiar for the life of the table.
-        var familiar = MethodBody(
-            ReadLoginAttemptRepository(),
-            "public async Task<bool> HasSucceededFromAsync",
-            "public async Task<int> CleanupOldAttemptsAsync");
+        var familiar = LoginAttemptRepository.FamiliarSourceSql;
 
         familiar.Should().Contain("AND [IsSuccessful] = 1");
         familiar.Should().Contain("AND [EndedAt] IS NULL");

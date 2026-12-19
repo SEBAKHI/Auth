@@ -66,6 +66,7 @@ public class AuthorizeCommandHandler :
     private readonly IOrganizationRepository _organizationRepository;
     private readonly OrganizationCreatorRoleCheck _creatorRoleCheck;
     private readonly DelegationConsentCheck _delegationConsent;
+    private readonly IAuthorizationRequestLimits _limits;
     private readonly IdentityProviderSettings _idpSettings;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AuthorizeCommandHandler> _logger;
@@ -85,6 +86,7 @@ public class AuthorizeCommandHandler :
         IOrganizationRepository organizationRepository,
         OrganizationCreatorRoleCheck creatorRoleCheck,
         DelegationConsentCheck delegationConsent,
+        IAuthorizationRequestLimits limits,
         IOptionsSnapshot<IdentityProviderSettings> idpSettings,
         TimeProvider timeProvider,
         ILogger<AuthorizeCommandHandler> logger)
@@ -103,13 +105,14 @@ public class AuthorizeCommandHandler :
         _organizationRepository = organizationRepository;
         _creatorRoleCheck = creatorRoleCheck;
         _delegationConsent = delegationConsent;
+        _limits = limits;
         _idpSettings = idpSettings.Value;
         _timeProvider = timeProvider;
         _logger = logger;
     }
 
     public Task<ErrorOr<AuthorizeResult>> Handle(AuthorizeCommand request, CancellationToken cancellationToken)
-        => AuthorizeAsync(request, resumedHandle: null, denyConsent: false, cancellationToken);
+        => AuthorizeAsync(request, resumed: null, denyConsent: false, cancellationToken);
 
     /// <summary>
     /// Resumes a stored request: the accounts page is done, and the browser comes
@@ -139,16 +142,17 @@ public class AuthorizeCommandHandler :
             await _authorizationRequestRepository.ClearCreateOrganizationAsync(stored.Id, cancellationToken);
         }
 
-        return await AuthorizeAsync(FromStored(stored, request), request.Handle, request.DenyConsent, cancellationToken);
+        return await AuthorizeAsync(
+            FromStored(stored, request), new ResumedRequest(stored.Id, request.Handle!), request.DenyConsent, cancellationToken);
     }
 
     /// <summary>
     /// The authorize pipeline, for a fresh request and for a resumed one alike.
     /// </summary>
     /// <param name="request">The request's values: as sent, or as stored.</param>
-    /// <param name="resumedHandle">
-    /// The handle of the stored request being resumed, or null for a fresh one.
-    /// A resume that ends on an accounts page again carries the same handle.
+    /// <param name="resumed">
+    /// The stored request being resumed, or null for a fresh one. A resume that ends on an
+    /// accounts page again carries the same handle; one that ends with a code completes it.
     /// </param>
     /// <param name="denyConsent">
     /// The consent page's "No" (OI-293 P5): a resume that ends the request at the consent step.
@@ -156,7 +160,7 @@ public class AuthorizeCommandHandler :
     /// </param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     private async Task<ErrorOr<AuthorizeResult>> AuthorizeAsync(
-        AuthorizeCommand request, string? resumedHandle, bool denyConsent, CancellationToken cancellationToken)
+        AuthorizeCommand request, ResumedRequest? resumed, bool denyConsent, CancellationToken cancellationToken)
     {
         // --- Hard failures: no redirect target may be trusted yet ---
 
@@ -275,7 +279,7 @@ public class AuthorizeCommandHandler :
             application,
             prompt,
             requestedScopes,
-            resumedHandle,
+            resumed?.Handle,
             PresentationHints.From(request.UiLocales, request.UiTheme));
 
         // --- IdP session: no valid session means the browser goes to login ---
@@ -377,13 +381,19 @@ public class AuthorizeCommandHandler :
                     "Client {ClientId} requires two-step verification; user {UserId} is sent to sign in for {Requirement}",
                     request.ClientId, user.Id, appMfa);
 
+                var signInAgain = await AccountsRedirectAsync(
+                    "login", request, pending, cancellationToken,
+                    new SignInReason(
+                        ApplicationMfaReason.For(appMfa),
+                        ApplicationMfaReason.MethodFor(accountHasPassword: user.PasswordHash is not null)));
+                if (signInAgain.IsError)
+                {
+                    return signInAgain.Errors;
+                }
+
                 return new AuthorizeResult
                 {
-                    RedirectUrl = await AccountsRedirectAsync(
-                        "login", request, pending, cancellationToken,
-                        new SignInReason(
-                            ApplicationMfaReason.For(appMfa),
-                            ApplicationMfaReason.MethodFor(accountHasPassword: user.PasswordHash is not null))),
+                    RedirectUrl = signInAgain.Value,
                     IsLoginRedirect = true,
                     // The step-up ticket stays: it is spent at the code (ARR-0749).
                     AppMfaTicketToSet = _appMfaTicketService.Issue(
@@ -414,9 +424,9 @@ public class AuthorizeCommandHandler :
         // request's redirect URI, validated above or stored, never anything a page sends.
         var consentRedirect = await DelegationConsentStepAsync(
             request, prompt, pending, application, user.Id, denyConsent, cancellationToken);
-        if (consentRedirect is not null)
+        if (consentRedirect is { } consentStep)
         {
-            return consentRedirect;
+            return consentStep;
         }
 
         // --- Organization: the application asked that the user have one ---
@@ -437,10 +447,13 @@ public class AuthorizeCommandHandler :
                 "User {UserId} has no organization set up for client {ClientId}; sending them to create one",
                 user.Id, request.ClientId);
 
-            return new AuthorizeResult
+            var organizationPage = await AccountsRedirectAsync("create-organization", request, pending, cancellationToken);
+            if (organizationPage.IsError)
             {
-                RedirectUrl = await AccountsRedirectAsync("create-organization", request, pending, cancellationToken)
-            };
+                return organizationPage.Errors;
+            }
+
+            return new AuthorizeResult { RedirectUrl = organizationPage.Value };
         }
 
         // --- Grant: what was asked for that the application is allowed ---
@@ -454,6 +467,19 @@ public class AuthorizeCommandHandler :
             _logger.LogInformation(
                 "Authorize request for client {ClientId} asked for scopes the application is not allowed; dropped {DroppedScopes}",
                 request.ClientId, string.Join(' ', droppedScopes));
+        }
+
+        // --- The person's code budget (OI-326 PR E): every code a live session is issued counts first ---
+        // On its person, at authorize and at a resume alike, so one account's session cannot write codes
+        // at the speed of the gateway's general bucket. Before the session's use is recorded, so a refused
+        // code keeps no session alive either.
+        if (_limits.TakeCode(user.Id) is { IsError: true } budgetSpent)
+        {
+            _logger.LogInformation(
+                "Authorize request for client {ClientId} refused: user {UserId} has spent the budget of codes",
+                request.ClientId, user.Id);
+
+            return budgetSpent.Errors;
         }
 
         // --- The session signs the person in: that is its use (OI-154) ---
@@ -499,6 +525,15 @@ public class AuthorizeCommandHandler :
             "Issued authorization code for client {ClientId} and user {UserId}",
             request.ClientId, user.Id);
 
+        // --- R1's completion (OI-326 PR E): the stored request this code finishes counts on its person ---
+        // From now on, while the person has room; otherwise it stays on its source. Never a refusal: the
+        // sign-in is done, and an office whose requests complete is never refused for them.
+        if (resumed is { } completed)
+        {
+            await _authorizationRequestRepository.CompleteAsync(
+                completed.Id, user.Id, _limits.CompletedCeiling(), UtcNow(), cancellationToken);
+        }
+
         var interactive = !prompt.None;
         return new AuthorizeResult
         {
@@ -522,7 +557,7 @@ public class AuthorizeCommandHandler :
     /// <c>consent_required</c> (OpenID Connect Core §3.1.2.6) and any other request goes to the
     /// consent page with a stored handle, whatever the handle switch says.
     /// </summary>
-    private async Task<AuthorizeResult?> DelegationConsentStepAsync(
+    private async Task<ErrorOr<AuthorizeResult>?> DelegationConsentStepAsync(
         AuthorizeCommand request,
         PromptValues prompt,
         PendingContext pending,
@@ -571,11 +606,14 @@ public class AuthorizeCommandHandler :
             "User {UserId} has not agreed that client {ClientId} acts for them through this address; sending them to the consent page",
             userId, request.ClientId);
 
-        return new AuthorizeResult
+        var consentPage = await AccountsRedirectAsync(
+            "delegation-consent", request, pending, cancellationToken, handleRequired: true);
+        if (consentPage.IsError)
         {
-            RedirectUrl = await AccountsRedirectAsync(
-                "delegation-consent", request, pending, cancellationToken, handleRequired: true)
-        };
+            return consentPage.Errors;
+        }
+
+        return new AuthorizeResult { RedirectUrl = consentPage.Value };
     }
 
     /// <summary>
@@ -590,7 +628,7 @@ public class AuthorizeCommandHandler :
     /// This is what a hidden-iframe silent renewal needs: previously it received a
     /// 302 to the login page and rendered it inside the frame.
     /// </remarks>
-    private async Task<AuthorizeResult> LoginRequiredAsync(
+    private async Task<ErrorOr<AuthorizeResult>> LoginRequiredAsync(
         AuthorizeCommand request,
         PendingContext pending,
         bool demandStepUp,
@@ -602,10 +640,16 @@ public class AuthorizeCommandHandler :
             return ErrorRedirect(request, "login_required");
         }
 
+        var signInPage = await AccountsRedirectAsync(
+            offerRegistration ? "register" : "login", request, pending, cancellationToken);
+        if (signInPage.IsError)
+        {
+            return signInPage.Errors;
+        }
+
         return new AuthorizeResult
         {
-            RedirectUrl = await AccountsRedirectAsync(
-                offerRegistration ? "register" : "login", request, pending, cancellationToken),
+            RedirectUrl = signInPage.Value,
             IsLoginRedirect = true,
             StepUpTicketToSet = demandStepUp
                 ? _stepUpTicketService.Issue(request.ClientId!, request.CodeChallenge!, UtcNow())
@@ -624,6 +668,9 @@ public class AuthorizeCommandHandler :
         ScopeSet RequestedScopes,
         string? ResumedHandle,
         PresentationHints Hints);
+
+    /// <summary>The stored request a resume continues: its row, and the handle the page carried.</summary>
+    private sealed record ResumedRequest(Guid Id, string Handle);
 
     /// <summary>
     /// The outcome of the freshness check: whether to demand re-authentication,
@@ -753,7 +800,8 @@ public class AuthorizeCommandHandler :
     /// The page has no legacy shape and binds its answer to the stored request (the consent
     /// page, OI-293 P5): the request is stored under a handle whatever the handle switch says.
     /// </param>
-    private async Task<string> AccountsRedirectAsync(
+    /// <returns>The page's address; or the refusal, when the request's source holds its ceiling (R1).</returns>
+    private async Task<ErrorOr<string>> AccountsRedirectAsync(
         string page,
         AuthorizeCommand request,
         PendingContext pending,
@@ -776,7 +824,13 @@ public class AuthorizeCommandHandler :
                     pending.Hints);
             }
 
-            handle = await StoreRequestAsync(request, pending, cancellationToken);
+            var stored = await StoreRequestAsync(request, pending, cancellationToken);
+            if (stored.IsError)
+            {
+                return stored.Errors;
+            }
+
+            handle = stored.Value;
         }
 
         return PresentationHintsQuery.AppendTo(
@@ -806,11 +860,25 @@ public class AuthorizeCommandHandler :
     /// <remarks>
     /// A failed insert is not caught: the central handler reports it. Falling back
     /// to the full URL would hand the browser, silently, to the firewall rule the
-    /// handle exists to avoid.
+    /// handle exists to avoid. A source at its ceiling of pending requests (R1,
+    /// OI-326 PR E) stores nothing and gets the rate limiter's refusal, with a wait
+    /// until its oldest pending request expires; one this instance already found
+    /// full is refused before anything is read or written.
     /// </remarks>
-    private async Task<string> StoreRequestAsync(
+    private async Task<ErrorOr<string>> StoreRequestAsync(
         AuthorizeCommand request, PendingContext pending, CancellationToken cancellationToken)
     {
+        var now = UtcNow();
+        var ceiling = _limits.PendingCeiling(now);
+        if (ceiling.IsError)
+        {
+            _logger.LogInformation(
+                "Authorize request for client {ClientId} refused: its source is still full of pending requests",
+                request.ClientId);
+
+            return ceiling.Errors;
+        }
+
         // The authorization code's generator: 32 random bytes as 64 lowercase hex
         // characters since OI-142, nothing a firewall can read as anything.
         var handle = _jwtTokenService.GenerateRefreshToken();
@@ -830,14 +898,22 @@ public class AuthorizeCommandHandler :
             // Validated above: present means "true".
             createOrganization: request.CreateOrganization is not null,
             _idpSettings.AuthorizationRequestLifetime,
-            UtcNow(),
+            now,
             pending.Hints,
             // Only a resource the check above held against the application's address, so the
             // stored value is that address; for any other application the parameter was
             // ignored, and the client's unread text is not kept.
             resource: pending.Application.ResourceUri is null ? null : request.Resource);
 
-        await _authorizationRequestRepository.CreateAsync(stored, cancellationToken);
+        if (await _authorizationRequestRepository.TryCreateAsync(stored, ceiling.Value, cancellationToken)
+            is { } refusal)
+        {
+            _logger.LogInformation(
+                "Authorize request for client {ClientId} refused: its source holds its ceiling of pending requests",
+                request.ClientId);
+
+            return _limits.RefusePending(ceiling.Value, refusal, now);
+        }
 
         _logger.LogInformation(
             "Stored pending authorize request {AuthorizationRequestId} for client {ClientId}",

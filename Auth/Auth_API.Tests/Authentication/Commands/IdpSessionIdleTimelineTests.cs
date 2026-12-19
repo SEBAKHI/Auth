@@ -147,7 +147,7 @@ public class IdpSessionIdleTimelineTests
             new Mock<IOrganizationRepository>().Object,
             new OrganizationCreatorRoleCheck(new ApplicationRoleUsabilityCheck(new Mock<IRoleRepository>().Object, new Mock<IPermissionRepository>().Object)),
             TestDelegationConsent.NotRequired(),
-            TestHelpers.CreateOptions(_settings), _clock, NullLogger<AuthorizeCommandHandler>.Instance)
+            new TestAuthorizationRequestLimits(), TestHelpers.CreateOptions(_settings), _clock, NullLogger<AuthorizeCommandHandler>.Instance)
         .Handle(
             new AuthorizeCommand("code", ClientId, RedirectUri, Challenge, "S256", "xyz", cookie,
                 "https://auth.example.com/authorize", "127.0.0.1", Prompt: prompt),

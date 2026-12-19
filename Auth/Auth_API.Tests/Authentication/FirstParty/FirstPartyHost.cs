@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.RateLimiting;
@@ -122,6 +123,19 @@ public sealed class FirstPartyHost : IAsyncDisposable
     /// Puts the gateway-token check in front, as Program.cs does, under these settings (OI-332). Null leaves
     /// it out, as in a deployment without a gateway.
     /// </param>
+    /// <param name="authorizationNumbers">
+    /// R1's number (OI-326 PR E), with which the authorization endpoint's limits are registered as Program.cs
+    /// registers them, with the code budget, the memory of full partitions, and the result filter that answers
+    /// their refusals. Null leaves them out.
+    /// </param>
+    /// <param name="loginNumbers">
+    /// The login policy's numbers, which size the code budget and the memory of full partitions as
+    /// <c>LoginAllowance</c> does in Program.cs (owner, row 487); twenty a minute when not given.
+    /// </param>
+    /// <param name="codeClock">
+    /// The clock the code budget's windows are aligned on; the system's when not given. A test that counts
+    /// codes within one window stops it, so the window cannot end between its requests.
+    /// </param>
     public static async Task<FirstPartyHost> StartAsync(
         string[] firstPartyOrigins,
         bool? cookieEnabled,
@@ -132,7 +146,10 @@ public sealed class FirstPartyHost : IAsyncDisposable
         bool browserRequestBarrier = false,
         TokenAssertionFailureBudget? tokenAssertionFailures = null,
         System.Net.IPAddress? socket = null,
-        GatewaySettings? gateway = null)
+        GatewaySettings? gateway = null,
+        Func<FixedWindowBudget>? authorizationNumbers = null,
+        Func<FixedWindowBudget>? loginNumbers = null,
+        TimeProvider? codeClock = null)
     {
         var sender = new Mock<ISender>();
         var idpSessions = new Mock<IIdpSessionReader>();
@@ -229,9 +246,22 @@ public sealed class FirstPartyHost : IAsyncDisposable
                         });
                     }
 
+                    if (authorizationNumbers is not null)
+                    {
+                        var login = loginNumbers ?? (() => new FixedWindowBudget(20, 60));
+                        services.AddSingleton(_ => new AuthorizationCodeBudget(() => 0, login, codeClock ?? TimeProvider.System));
+                        services.AddSingleton(_ => new FullPendingPartitions(login));
+                        services.AddScoped(provider => new AuthorizationRequestLimits(
+                            provider.GetRequiredService<IHttpContextAccessor>(),
+                            provider.GetRequiredService<AuthorizationCodeBudget>(),
+                            authorizationNumbers,
+                            provider.GetRequiredService<FullPendingPartitions>()));
+                        services.AddScoped<IAuthorizationRequestLimits>(provider => provider.GetRequiredService<AuthorizationRequestLimits>());
+                    }
+
                     services.AddControllers(options =>
                         {
-                            if (signInAllowance is not null)
+                            if (signInAllowance is not null || authorizationNumbers is not null)
                             {
                                 options.Filters.Add<SignInAllowanceResultFilter>(SignInAllowanceResultFilter.FilterOrder);
                             }

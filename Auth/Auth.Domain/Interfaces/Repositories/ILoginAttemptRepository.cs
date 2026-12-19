@@ -59,21 +59,30 @@ public interface ILoginAttemptRepository
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Counts failed attempts against one account from one client address
-    /// within a time window. The per-source half of the lockout: an address
-    /// that keeps failing is refused even when it is otherwise trusted.
+    /// Whether one account has had <paramref name="maxFailedAttempts"/> wrong passwords within
+    /// <paramref name="window"/> from the network of <paramref name="ipAddress"/> (an IPv4 address or an
+    /// IPv6 /64), or the rate limits' second-layer multiple of that from its IPv6 /48 (OI-326 PR E). The
+    /// per-source half of the lockout: a source that keeps failing is refused even when it is otherwise
+    /// trusted, and changing addresses inside one network or one /48 brings no fresh allowance.
     /// </summary>
-    Task<int> CountFailedAttemptsForUserFromIpAsync(
+    /// <remarks>
+    /// The application keeps the number and the decision: it passes <paramref name="maxFailedAttempts"/> and
+    /// refuses on the answer. The repository applies the /48's multiple, because that multiple is
+    /// <c>RateLimitWideLayer</c>'s, in Auth.Shared, which carries ASP.NET Core and which the application layer
+    /// does not reference (P1): comparing there would need that reference or a second copy of the factor.
+    /// </remarks>
+    Task<bool> HasReachedSourceFailureCeilingAsync(
         Guid userId,
         string ipAddress,
+        int maxFailedAttempts,
         TimeSpan window,
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Whether this account has signed in successfully from the given client
-    /// address within <paramref name="lookback"/>, or holds a session on the
-    /// given device — a "familiar" source, which a lock raised by strangers'
-    /// wrong passwords does not shut out.
+    /// Whether this account has signed in successfully from the network of the given client
+    /// address (an IPv4 address or an IPv6 /64, never the /48) within <paramref name="lookback"/>,
+    /// or holds a session on the given device — a "familiar" source, which a lock raised by
+    /// strangers' wrong passwords does not shut out.
     /// </summary>
     Task<bool> HasSucceededFromAsync(
         Guid userId,

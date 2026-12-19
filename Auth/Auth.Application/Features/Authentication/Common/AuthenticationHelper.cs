@@ -20,8 +20,9 @@ internal static class AuthenticationHelper
     internal static readonly TimeSpan FamiliarSourceLookback = TimeSpan.FromDays(30);
 
     /// <summary>
-    /// Whether the caller is a familiar source for this account: an address it
-    /// has signed in from within <see cref="FamiliarSourceLookback"/>, or a
+    /// Whether the caller is a familiar source for this account: a network (an IPv4
+    /// address or an IPv6 /64, OI-326 PR E) it has signed in from within
+    /// <see cref="FamiliarSourceLookback"/>, or a
     /// device it holds a session on. A lock raised by strangers' wrong passwords
     /// exists to stop the strangers, not the owner — so a familiar source may
     /// still attempt, bounded by its own per-source failure ceiling.
@@ -35,12 +36,13 @@ internal static class AuthenticationHelper
         => loginAttempts.HasSucceededFromAsync(userId, ipAddress, deviceId, FamiliarSourceLookback, cancellationToken);
 
     /// <summary>
-    /// Whether this address has given this account
+    /// Whether this address's network has given this account
     /// <see cref="PasswordSettings.MaxFailedAttempts"/> wrong passwords within one
-    /// lockout window: the per-source ceiling, checked before the password hash
-    /// runs. It bounds the familiar-source door per address, and it is the only
-    /// bound on an account pending deletion, which is never locked. No address
-    /// (proxy-less tests, odd clients) means nothing to attribute to.
+    /// lockout window, or its IPv6 /48 fifty times that (OI-326 PR E): the per-source
+    /// ceiling, checked before the password hash runs. It bounds the familiar-source
+    /// door per network, and it is the only bound per account on an account pending
+    /// deletion, which is never locked. No address (proxy-less tests, odd clients)
+    /// means nothing to attribute to.
     /// </summary>
     internal static async Task<bool> IsSourceCeilingReachedAsync(
         ILoginAttemptRepository loginAttempts,
@@ -54,9 +56,8 @@ internal static class AuthenticationHelper
             return false;
         }
 
-        var wrongPasswordsFromThisSource = await loginAttempts.CountFailedAttemptsForUserFromIpAsync(
-            userId, ipAddress, passwordSettings.LockoutDuration, cancellationToken);
-        return wrongPasswordsFromThisSource >= passwordSettings.MaxFailedAttempts;
+        return await loginAttempts.HasReachedSourceFailureCeilingAsync(
+            userId, ipAddress, passwordSettings.MaxFailedAttempts, passwordSettings.LockoutDuration, cancellationToken);
     }
 
     /// <summary>

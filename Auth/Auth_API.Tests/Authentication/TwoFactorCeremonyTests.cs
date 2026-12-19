@@ -65,8 +65,8 @@ public class TwoFactorCeremonyTests
             Guid userId, int count, CancellationToken cancellationToken) =>
             throw new NotSupportedException("Not exercised by these tests.");
 
-        public Task<int> CountFailedAttemptsForUserFromIpAsync(
-            Guid userId, string ipAddress, TimeSpan window, CancellationToken cancellationToken) =>
+        public Task<bool> HasReachedSourceFailureCeilingAsync(
+            Guid userId, string ipAddress, int maxFailedAttempts, TimeSpan window, CancellationToken cancellationToken) =>
             throw new NotSupportedException("Not exercised by these tests.");
 
         public Task<bool> HasSucceededFromAsync(

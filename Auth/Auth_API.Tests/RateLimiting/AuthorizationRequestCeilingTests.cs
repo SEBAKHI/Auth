@@ -4,14 +4,14 @@ using Auth_API.Common.RateLimiting;
 namespace Auth_API.Tests.RateLimiting;
 
 /// <summary>
-/// OI-326 B2 (T-C2): the window of the <c>authorize</c> policy. A storage ceiling with no number of
-/// its own: one window as long as a pending authorization request lives, and the <c>login</c>
-/// policy's permits for each of its windows in that lifetime.
+/// OI-326 B2 (T-C2), and R1's number since PR E: a storage ceiling with no number of its own. One window
+/// as long as a pending authorization request lives, and the <c>login</c> policy's permits for each of
+/// its windows in that lifetime.
 /// </summary>
 /// <remarks>
 /// Program.cs passes it the login policy's two settings and the request lifetime
-/// (<see cref="Configuration.RateLimitSubjectGuardTests"/>); the policy as a client meets it is in
-/// <see cref="AnonymousEndpointPolicyEndpointTests"/>.
+/// (<see cref="Configuration.RateLimitSubjectGuardTests.TheAuthorizationRequestLimits_AreRegisteredAsTheyMustBe"/>);
+/// R1 as a client meets it is in <see cref="AnonymousEndpointPolicyEndpointTests"/>.
 /// </remarks>
 public sealed class AuthorizationRequestCeilingTests
 {

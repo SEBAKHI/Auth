@@ -176,18 +176,27 @@ public sealed class BrowserRequestBarrierGuardTests
             "the edge reads the list the API's marks are held to (CrossSiteNavigationTargetsGuardTests)");
     }
 
+    /// <summary>
+    /// R1 (OI-326 PR E), which replaced the API's authorize policy: a pending request counts in the partition
+    /// the barrier counts it apart in, and a refusal there is named so; since R2-10 (owner, row 487) so does a
+    /// code a live session is issued. The keys themselves: <c>AuthorizationRequestLimitsTests</c>.
+    /// </summary>
     [Fact]
-    public void TheApisAuthorizePolicy_CountsWhatTheBarrierLetsThroughApart_AndItsRefusalSaysSo()
+    public void R1_CountsWhatTheBarrierLetsThroughApart_AndItsRefusalSaysSo()
     {
-        var program = ReadSource("Auth_API", "Program.cs");
-        var authorize = program[program.IndexOf("options.AddPolicy(\"authorize\"", StringComparison.Ordinal)..];
-        authorize = authorize[..authorize.IndexOf("options.AddPolicy(", 1, StringComparison.Ordinal)];
+        var limits = CodeOnly(ReadSource("Auth_API", "Common", "RateLimiting", "AuthorizationRequestLimits.cs"));
 
-        CodeOnly(authorize).Should().Contain("BrowserRequestBarrier.PartitionPrefix($\"v{settingsVersion()}:\", httpContext)",
+        limits.Should().Contain("BrowserRequestBarrier.PartitionPrefix(string.Empty, context)",
             "a navigation from another site and a framed silent sign-in count apart (rows 475 and 476)");
+        limits.Should().Contain("codes.TryTake(BrowserRequestBarrier.PartitionPrefix(string.Empty, context), userId, out var retryAfter)",
+            "the code a live session is issued counts in its class too (row 487)");
+        limits.Should().Contain("BrowserRequestBarrier.CountedApart(context) is { } apart ? \":\" + apart : \"\"",
+            "a refusal in a partition apart is named so, as at the gateway");
+        limits.Should().Contain("PendingLimiter + Apart(Request())").And.Contain("CodeLimiter + Apart(context)",
+            "R1's refusal and the code budget's both carry the class");
         CodeOnly(ReadSource("Auth_API", "Common", "RateLimiting", "RateLimitRefusal.cs"))
             .Should().Contain("BrowserRequestBarrier.CountedApart(context.HttpContext) is { } apart ? \":\" + apart : \"\"",
-                "a refusal in a partition apart is named so, as at the gateway");
+                "a refusal of the limiter in a partition apart is named so too");
     }
 
     [Theory]

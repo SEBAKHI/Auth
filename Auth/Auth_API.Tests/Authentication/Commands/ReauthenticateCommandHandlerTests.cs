@@ -256,8 +256,8 @@ public class ReauthenticateCommandHandlerTests
     [Fact]
     public async Task TheAddressCeiling_RefusesBeforeTheHash()
     {
-        _attempts.Setup(a => a.CountFailedAttemptsForUserFromIpAsync(_user.Id, Ip, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_passwordSettings.MaxFailedAttempts);
+        _attempts.Setup(a => a.HasReachedSourceFailureCeilingAsync(_user.Id, Ip, _passwordSettings.MaxFailedAttempts, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         var result = await Handler().Handle(WithPassword(), CancellationToken.None);
 

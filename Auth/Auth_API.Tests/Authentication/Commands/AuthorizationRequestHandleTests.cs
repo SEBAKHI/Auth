@@ -54,6 +54,9 @@ public class AuthorizationRequestHandleTests
     // The shipped defaults: nothing here turns the switch on.
     private readonly IdentityProviderSettings _settings = new() { AccountsBaseUrl = Accounts };
 
+    // R1 and the code budget (OI-326 PR E): room everywhere unless a test says otherwise.
+    private readonly TestAuthorizationRequestLimits _limits = new();
+
     private readonly AuthorizeCommandHandler _handler;
 
     public AuthorizationRequestHandleTests()
@@ -93,7 +96,7 @@ public class AuthorizationRequestHandleTests
             _organizations.Object,
             new Auth.Application.Common.OrganizationCreatorRoleCheck(new Auth.Application.Common.ApplicationRoleUsabilityCheck(_roles.Object, _permissions.Object)),
             TestDelegationConsent.NotRequired(),
-            TestHelpers.CreateOptions(_settings),
+            _limits, TestHelpers.CreateOptions(_settings),
             _clock,
             _logger);
     }
@@ -1192,6 +1195,159 @@ public class AuthorizationRequestHandleTests
 
     #endregion
 
+    #region OI-326 PR E: R1 and the person's code budget
+
+    /// <summary>
+    /// T-E5: a source at its ceiling stores nothing, and the handler returns the refusal the API answers with
+    /// its rate limiter's 429: no redirect, no handle, no ticket.
+    /// </summary>
+    [Fact]
+    public async Task Authorize_SourceAtItsCeiling_StoresNothing_AndAnswersTheRefusal()
+    {
+        SetupApplication();
+        var refusal = new PendingRequestRefusal(_clock.UtcNow.AddMinutes(13), OnWideLayer: false);
+        _store.RefuseWith = refusal;
+
+        var result = await _handler.Handle(Command(prompt: "login"), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Should().Be(TestAuthorizationRequestLimits.Refused);
+        _limits.PendingRefusals.Should().Equal(refusal);
+        _store.Rows.Should().BeEmpty();
+        _store.Ceilings.Should().Equal(_limits.Ceiling);
+    }
+
+    /// <summary>
+    /// Review of #233, finding 3: a source this instance already found full is refused before anything is read
+    /// or written: no handle is made and the database is not asked. Deliberate break: store whatever the limits
+    /// say; red.
+    /// </summary>
+    [Fact]
+    public async Task Authorize_SourceKnownFull_IsRefusedBeforeTheDatabase()
+    {
+        SetupApplication();
+        _limits.KnownFull = true;
+
+        var result = await _handler.Handle(Command(), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Should().Be(TestAuthorizationRequestLimits.Refused);
+        _store.Ceilings.Should().BeEmpty("the database is not asked");
+        _store.Rows.Should().BeEmpty();
+        _generated.Should().BeEmpty("no handle is made");
+    }
+
+    /// <summary>T-E5: the stored request counts where its source says, against both layers' ceilings.</summary>
+    [Fact]
+    public async Task Authorize_ToAnAccountsPage_CountsTheStoredRequestOnItsSource()
+    {
+        SetupApplication();
+        _limits.Ceiling = new PendingRequestCeiling(
+            "cross-site-navigation:ip:2001:db8:1:2::/64", "cross-site-navigation:ip48:2001:db8:1::/48", 1_200, 60_000);
+
+        var result = await _handler.Handle(Command(), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _store.Ceilings.Should().Equal(_limits.Ceiling);
+        _store.Rows.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// T-E7: a resume that lands on an accounts page again stores no new pending request, so nothing counts it,
+    /// even where its source is full (owner, row 473).
+    /// </summary>
+    [Fact]
+    public async Task Resume_ThatNeedsSignInAgain_CountsNothing()
+    {
+        SetupApplication();
+        var handle = HandleIn((await _handler.Handle(Command(), CancellationToken.None)).Value.RedirectUrl);
+        _store.RefuseWith = new PendingRequestRefusal(_clock.UtcNow.AddMinutes(1), OnWideLayer: false);
+
+        var again = await _handler.Handle(Resume(handle), CancellationToken.None);
+
+        again.IsError.Should().BeFalse("a full source refuses new requests, never a resume");
+        again.Value.IsLoginRedirect.Should().BeTrue();
+        _store.Ceilings.Should().ContainSingle("only the first authorize counted");
+        _limits.CodesAsked.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// T-E6 and T-E7: a resume that issues a code takes one from its person first, and the stored request then
+    /// counts on that person, at R1's number. Deliberate breaks: issue the code without taking one; leave the
+    /// request on its source; each red.
+    /// </summary>
+    [Fact]
+    public async Task Resume_IssuingACode_TakesOneFromItsPerson_AndCompletesTheRequestOnThem()
+    {
+        SetupApplication();
+        var handle = HandleIn((await _handler.Handle(Command(), CancellationToken.None)).Value.RedirectUrl);
+        var stored = _store.Rows.Single();
+        var (token, userId) = SetupSession();
+
+        var (result, code) = await RunAsync(() => _handler.Handle(Resume(handle, idpSessionToken: token), CancellationToken.None));
+
+        result.RedirectUrl.Should().StartWith($"{RedirectUri}?code=");
+        code!.UserId.Should().Be(userId);
+        _limits.CodesAsked.Should().Equal(userId);
+        _store.Completions.Should().Equal((stored.Id, userId, 1_200));
+    }
+
+    /// <summary>
+    /// T-E6: the completion never refuses: a person who already holds the ceiling of completed requests still
+    /// signs in, the request staying on its source (the statement decides:
+    /// <c>AuthorizationRequestPersistenceTests.CompleteAsync_MovesTheRequestToItsPerson_OnlyUnderTheirCeiling</c>).
+    /// </summary>
+    [Fact]
+    public async Task Resume_APersonAtTheirCeilingOfCompletedRequests_StillSignsIn()
+    {
+        SetupApplication();
+        var handle = HandleIn((await _handler.Handle(Command(), CancellationToken.None)).Value.RedirectUrl);
+        var (token, _) = SetupSession();
+        _limits.Completed = 0;
+
+        var (_, code) = await RunAsync(() => _handler.Handle(Resume(handle, idpSessionToken: token), CancellationToken.None));
+
+        code.Should().NotBeNull("the sign-in completes whatever the person holds");
+        _store.Completions.Should().ContainSingle().Which.Ceiling.Should().Be(0);
+    }
+
+    /// <summary>T-E7: a fresh authorize with a live session takes one code from its person, and completes nothing.</summary>
+    [Fact]
+    public async Task Authorize_WithALiveSession_TakesOneCodeFromItsPerson()
+    {
+        SetupApplication();
+        var (token, userId) = SetupSession();
+
+        var (_, code) = await RunAsync(() => _handler.Handle(Command(idpSessionToken: token), CancellationToken.None));
+
+        code.Should().NotBeNull();
+        _limits.CodesAsked.Should().Equal(userId);
+        _store.Completions.Should().BeEmpty("no stored request led to this code");
+    }
+
+    /// <summary>
+    /// T-E7: a code past its person's budget is refused before anything is written: no code, and the session's
+    /// use not recorded. Deliberate break: issue a code without taking one; red.
+    /// </summary>
+    [Fact]
+    public async Task Authorize_WithALiveSession_ACodePastThePersonsBudget_IsRefused_AndNothingIsWritten()
+    {
+        SetupApplication();
+        var (token, userId) = SetupSession();
+        _limits.CodesLeft[userId] = 0;
+
+        var result = await _handler.Handle(Command(idpSessionToken: token), CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Should().Be(TestAuthorizationRequestLimits.Refused);
+        _issued.Should().BeEmpty();
+        _sessions.Verify(
+            r => r.RecordActivityAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            Times.Never());
+    }
+
+    #endregion
+
     /// <summary>
     /// The table as the handler sees it: rows by handle hash, live until they expire.
     /// </summary>
@@ -1205,15 +1361,37 @@ public class AuthorizationRequestHandleTests
         /// <summary>A store whose query forgot the expiry filter, to prove the handler's own check.</summary>
         public bool ReturnExpiredRows { get; set; }
 
-        public Task CreateAsync(AuthorizationRequest request, CancellationToken cancellationToken)
+        /// <summary>What the next insert answers instead of storing the request (R1); null stores it.</summary>
+        public PendingRequestRefusal? RefuseWith { get; set; }
+
+        /// <summary>The ceiling each insert was asked to count under, in order.</summary>
+        public List<PendingRequestCeiling> Ceilings { get; } = [];
+
+        /// <summary>Each completion asked for: the row, the person and the ceiling.</summary>
+        public List<(Guid Id, Guid UserId, int Ceiling)> Completions { get; } = [];
+
+        public Task<PendingRequestRefusal?> TryCreateAsync(
+            AuthorizationRequest request, PendingRequestCeiling ceiling, CancellationToken cancellationToken)
         {
             if (FailInsertWith is not null)
             {
                 throw FailInsertWith;
             }
 
+            Ceilings.Add(ceiling);
+            if (RefuseWith is { } refusal)
+            {
+                return Task.FromResult<PendingRequestRefusal?>(refusal);
+            }
+
             Rows.Should().NotContain(row => row.HandleHash == request.HandleHash, "the handle hash is unique");
             Rows.Add(request);
+            return Task.FromResult<PendingRequestRefusal?>(null);
+        }
+
+        public Task CompleteAsync(Guid id, Guid userId, int ceiling, DateTime nowUtc, CancellationToken cancellationToken)
+        {
+            Completions.Add((id, userId, ceiling));
             return Task.CompletedTask;
         }
 

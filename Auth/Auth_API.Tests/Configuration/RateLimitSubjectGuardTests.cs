@@ -35,17 +35,8 @@ public sealed class RateLimitSubjectGuardTests
             "passkey-lookup" => @"PasskeyLookupAdmission\.Of\(httpContext\) is \{ \} lookup\s*\? lookup\.Partition\(settingsVersion\(\)\)\s*:\s*",
             _ => "",
         };
-        // OI-326 B2: "authorize" is sized by the login numbers over the request lifetime.
-        var numbers = policy == "authorize"
-            ? @"\(\) =>\s*AuthorizationRequestCeiling\.For\(LoginAllowance\(\), AuthorizationRequestLifetime\(\)\)\.Options\(\)\)"
-            : @"\(\) => new FixedWindowRateLimiterOptions";
-        // OI-326 B3, round 3: "authorize" counts apart what the browser request barrier lets through
-        // apart (a navigation from another site, a framed silent sign-in: rows 475 and 476).
-        var prefix = policy == "authorize"
-            ? @"BrowserRequestBarrier\.PartitionPrefix\(\$""v\{settingsVersion\(\)\}:"", httpContext\)"
-            : @"\$""v\{settingsVersion\(\)\}:""";
         body.Should().MatchRegex(
-            $@"^options\.AddPolicy\(""{Regex.Escape(policy)}"", httpContext =>\s*{allowanceFirst}Caller\(httpContext\)\.FixedWindow\({prefix}, wide, ""{Regex.Escape(policy)}"", {numbers}",
+            $@"^options\.AddPolicy\(""{Regex.Escape(policy)}"", httpContext =>\s*{allowanceFirst}Caller\(httpContext\)\.FixedWindow\(\$""v\{{settingsVersion\(\)\}}:"", wide, ""{Regex.Escape(policy)}"", \(\) => new FixedWindowRateLimiterOptions",
             "the subject decides person or network, and the scope keeps each policy's /48 buckets its own");
     }
 
@@ -97,14 +88,43 @@ public sealed class RateLimitSubjectGuardTests
     }
 
     /// <summary>
-    /// Review round 2 (R2-8): the "authorize" window is the pending request's lifetime as the
-    /// identity provider's settings read it and clamp it, never a number of its own.
+    /// Review round 2 (R2-8): R1's window (the "authorize" policy's until OI-326 PR E) is the pending
+    /// request's lifetime as the identity provider's settings read it and clamp it, never a number of its own.
     /// </summary>
     [Fact]
     public void TheAuthorizePolicy_ReadsTheRequestLifetime_AsTheSettingsDo()
     {
         ApiProgram().Should().MatchRegex(
             @"TimeSpan AuthorizationRequestLifetime\(\) => new IdentityProviderSettings\s*\{\s*AuthorizationRequestLifetimeMinutes = builder\.Configuration\.GetValue\(\s*\$""\{IdentityProviderSettings\.SectionName\}:\{nameof\(IdentityProviderSettings\.AuthorizationRequestLifetimeMinutes\)\}"",\s*new IdentityProviderSettings\(\)\.AuthorizationRequestLifetimeMinutes\)\s*\}\.AuthorizationRequestLifetime;");
+    }
+
+    /// <summary>
+    /// Review of #233 (R2-1): R1's number, the code budget, the memory of full partitions and the limits, as
+    /// Program.cs registers them. No test runs Program.cs, and the test host registers these by hand: the budget
+    /// or the memory registered scoped would be a fresh one in every request, which never refuses a code and
+    /// never remembers a full partition, and every test would still pass. Since R2-10 the budget is sized by the
+    /// login numbers, and wiring it back to R1's is red too.
+    /// </summary>
+    [Fact]
+    public void TheAuthorizationRequestLimits_AreRegisteredAsTheyMustBe()
+    {
+        var program = ApiProgram();
+
+        program.Should().Contain(
+            "FixedWindowBudget AuthorizationRequestNumbers() => AuthorizationRequestCeiling.For(LoginAllowance(), AuthorizationRequestLifetime());",
+            "R1's number: the login policy's permits for each of its windows in a request's lifetime, read when it is used");
+        program.Should().MatchRegex(
+            @"builder\.Services\.AddSingleton\(sp => new AuthorizationCodeBudget\(\s*\(\) => settingsVersion\(\), LoginAllowance, sp\.GetRequiredService<TimeProvider>\(\)\)\);",
+            "one code budget in each instance, at the login policy's numbers (owner, row 487): scoped, every request would find a whole one, and at R1's a page on another site would refuse a person's codes for a request's lifetime");
+        program.Should().Contain(
+            "builder.Services.AddSingleton(_ => new FullPendingPartitions(LoginAllowance));",
+            "one memory of full partitions in each instance, for one login window: scoped, it would remember nothing");
+        program.Should().MatchRegex(
+            @"builder\.Services\.AddScoped\(sp => new AuthorizationRequestLimits\(\s*sp\.GetRequiredService<IHttpContextAccessor>\(\), sp\.GetRequiredService<AuthorizationCodeBudget>\(\), AuthorizationRequestNumbers,\s*sp\.GetRequiredService<FullPendingPartitions>\(\)\)\);",
+            "the limits are the request's own: they read its address and the barrier's class");
+        program.Should().Contain(
+            "builder.Services.AddScoped<IAuthorizationRequestLimits>(sp => sp.GetRequiredService<AuthorizationRequestLimits>());",
+            "the handler and the result filter share the request's one limits, which hold its refusal");
     }
 
     /// <summary>
@@ -254,8 +274,8 @@ public sealed class RateLimitSubjectGuardTests
     /// barrier's partition. The global bucket, auth, api and admin count the caller (a verified person
     /// on their own partition, else the network and its /48), and since PR D so does the token policy's
     /// plain bucket on the rate-limit identity's endpoints (review of #231, R2-9); the others count the network
-    /// and its /48. Only auth and api leave a request without a person to the global bucket (Q4), auth except
-    /// authorize until PR E. The global bucket and the auth, token, api and admin policies are built by
+    /// and its /48. Only auth and api leave a request without a person to the global bucket (Q4), authorize and
+    /// its resume included since PR E. The global bucket and the auth, token, api and admin policies are built by
     /// GatewayPartitions, whose builders the tests run (R2-7): their bodies are read there.
     /// </summary>
     [Fact]
@@ -275,7 +295,7 @@ public sealed class RateLimitSubjectGuardTests
         var builders = new Dictionary<string, string> { ["auth"] = "Auth", ["token"] = "Token", ["api"] = "Api", ["admin"] = "Admin" };
         var leaveToGlobal = new Dictionary<string, string>
         {
-            ["auth"] = @"if \(caller\.LeavesAuthToTheGlobalBucket\(context\.Request\)\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""auth""\);\s*\}",
+            ["auth"] = @"if \(caller\.LeftToTheGlobalBucket\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""auth""\);\s*\}",
             ["api"] = @"if \(caller\.LeftToTheGlobalBucket\)\s*\{\s*return RateLimitPartition\.GetNoLimiter\(""api""\);\s*\}",
         };
 
@@ -400,8 +420,7 @@ public sealed class RateLimitSubjectGuardTests
 
         foreach (var policy in CallerPolicyNames)
         {
-            // OI-326 B2: "authorize" takes its options from a FixedWindowBudget, which queues nothing.
-            PolicyBody(ApiProgram(), policy).Should().MatchRegex(policy == "authorize" ? @"\.Options\(\)\)\);" : "QueueLimit = 0");
+            PolicyBody(ApiProgram(), policy).Should().Contain("QueueLimit = 0");
         }
         new FixedWindowBudget(20, 60).Options().QueueLimit.Should().Be(0, "a budget's options refuse at once");
     }

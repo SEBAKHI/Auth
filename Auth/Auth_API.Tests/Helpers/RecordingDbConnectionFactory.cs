@@ -71,6 +71,12 @@ internal sealed class RecordingDbConnectionFactory(
 /// </summary>
 internal sealed record ResultSets(params object[] Rows);
 
+/// <summary>
+/// What <c>rowFor</c> hands back for a query that answers several rows of one shape, in order: one result
+/// set. At least one row; a query that answers none gets null instead.
+/// </summary>
+internal sealed record RowSet(params object[] Rows);
+
 /// <param name="InTransaction">
 /// Whether the command carried a transaction. Dapper only enlists a command in
 /// a transaction when the caller passes it explicitly, and SqlClient throws for
@@ -191,6 +197,11 @@ internal sealed class RecordingDbCommand(
             return new DataTableReader(sets.Rows.Select(TableOf).ToArray());
         }
 
+        if (row is RowSet set)
+        {
+            return new DataTableReader(TableOf(set.Rows));
+        }
+
         return new DataTableReader(row is null ? new DataTable() : TableOf(row));
     }
 
@@ -231,16 +242,22 @@ internal sealed class RecordingDbCommand(
         return command;
     }
 
-    private static DataTable TableOf(object row)
+    private static DataTable TableOf(object row) => TableOf([row]);
+
+    private static DataTable TableOf(IReadOnlyList<object> rows)
     {
-        var properties = row.GetType().GetProperties();
+        var properties = rows[0].GetType().GetProperties();
         var table = new DataTable();
         foreach (var property in properties)
         {
             table.Columns.Add(property.Name, Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType);
         }
 
-        table.Rows.Add(properties.Select(property => property.GetValue(row) ?? DBNull.Value).ToArray());
+        foreach (var row in rows)
+        {
+            table.Rows.Add(properties.Select(property => property.GetValue(row) ?? DBNull.Value).ToArray());
+        }
+
         return table;
     }
 }

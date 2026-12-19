@@ -9,24 +9,28 @@ using Auth.Application.Features.Authentication.RefreshToken;
 using Auth.Application.Features.Organizations.OrganizationSetup;
 using Auth.Application.Features.Users.GetAccountBar;
 using Auth.Domain.Errors;
+using Auth.Domain.Interfaces.Repositories;
+using Auth.Application.Interfaces;
 using Auth.Shared.Http.ErrorContract;
 using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
+using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace Auth_API.Tests.RateLimiting;
 
 /// <summary>
 /// OI-326 B2 on the REAL <c>AuthController</c>, with the limiter where Program.cs puts it and the
-/// policies registered as Program.cs registers them, with small numbers: the <c>authorize</c>
-/// ceiling (T-C2), the session endpoints on the <c>token</c> policy (T-C3), the reads the
-/// exemption list names next to what stays on <c>sign-in-page</c> (T-C4), and each new refusal as
-/// the limiter's one answer, naming its policy (T-C8).
+/// policies registered as Program.cs registers them, with small numbers: since PR E, authorize and its
+/// resume counted in their handler instead of on the network (T-E5, T-E7), the session endpoints on the
+/// <c>token</c> policy (T-C3), the reads the exemption list names next to what stays on
+/// <c>sign-in-page</c> (T-C4), and each new refusal as the limiter's one answer, naming its policy (T-C8).
 /// </summary>
 /// <remarks>
 /// Which endpoint names which policy, across every controller and every endpoint Program.cs maps,
@@ -54,59 +58,88 @@ public sealed class AnonymousEndpointPolicyEndpointTests
     private const int TokenPermits = 3;
     private const int SignInPagePermits = 3;
 
-    /// <summary>Two minutes of two sign-in attempts a minute: a ceiling of four in 120 s.</summary>
+    /// <summary>Two minutes of two sign-in attempts a minute: R1's number is four in 120 s.</summary>
     private static readonly TimeSpan RequestLifetime = TimeSpan.FromMinutes(2);
 
     private const int AuthorizeCeiling = 4;
 
-    #region T-C2: authorize
+    #region T-E5 and T-E7: authorize and its resume, counted in their handler (OI-326 PR E)
 
-    [Fact]
-    public async Task Authorize_OneSlash64PassesItsCeiling_ThenTheLimitersRefusal_AnotherSlash64StillPasses()
+    /// <summary>
+    /// T-E7: neither endpoint counts on its network any longer (owner, row 473): many more requests from one
+    /// network than any number here, each answered by its handler, none refused by a window. Deliberate
+    /// break: give the resume a policy again; red.
+    /// </summary>
+    [Theory]
+    [InlineData(Authorize)]
+    [InlineData(ResumeAuthorize)]
+    public async Task NeitherAuthorizeNorItsResume_CountsOnItsNetwork(string path)
     {
         await using var host = await StartAsync();
-        for (var i = 0; i < AuthorizeCeiling; i++)
+
+        for (var i = 0; i < 5 * AuthorizeCeiling; i++)
         {
-            (await SendAsync(host, HttpMethod.Get, Authorize, "2001:db8:9:1::1")).StatusCode
-                .Should().NotBe(HttpStatusCode.TooManyRequests, "request {0} is within the ceiling", i + 1);
+            (await SendAsync(host, HttpMethod.Get, path, Office)).StatusCode
+                .Should().Be(HttpStatusCode.BadRequest, "request {0} is its handler's to answer: no window counts it", i + 1);
         }
 
-        // Another address of the same /64.
-        await ShouldBeTheLimitersRefusalAsync(await SendAsync(host, HttpMethod.Get, Authorize, "2001:db8:9:1::2"), waitSeconds: 120);
-        Warnings(host).Should().ContainSingle(line => line.Contains("limiter authorize,") && line.Contains("client 2001:db8:9:1::/64"));
-
-        (await SendAsync(host, HttpMethod.Get, Authorize, "2001:db8:9:2::1")).StatusCode
-            .Should().NotBe(HttpStatusCode.TooManyRequests, "another /64 has a ceiling of its own");
+        Warnings(host).Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Authorize_TheSlash48_RefusesAtFiftyCeilings_AcrossItsSlash64s()
+    /// <summary>
+    /// T-E5 at the endpoint: a pending request R1 refused gets the limiter's own refusal, with a wait until
+    /// the oldest pending request of its full layer expires, and the line names that layer.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "limiter authorize,")]
+    [InlineData(true, "limiter authorize/48,")]
+    public async Task Authorize_APendingRequestR1Refuses_IsTheLimitersRefusal_UntilItsOldestExpires(bool onWideLayer, string named)
     {
         await using var host = await StartAsync();
-        for (var network = 0; network < 50; network++)
-        {
-            for (var i = 0; i < AuthorizeCeiling; i++)
+        var now = DateTime.UtcNow;
+        host.Sender.Setup(s => s.Send(It.IsAny<AuthorizeCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => (ErrorOr<AuthorizeResult>)RefusePending(host, new PendingRequestRefusal(now.AddSeconds(95), onWideLayer), now));
+
+        await ShouldBeTheLimitersRefusalAsync(await SendAsync(host, HttpMethod.Get, Authorize, Office), waitSeconds: 95);
+        Warnings(host).Should().ContainSingle(line => line.Contains(named) && line.Contains("client 203.0.113.40"));
+    }
+
+    /// <summary>
+    /// T-E7 at the endpoint: every code a live session is issued counts on its person, here at a resume.
+    /// The login policy's number of codes passes; the next is the limiter's own refusal with a wait until the
+    /// login window ends (owner, row 487), and another person still has a budget of their own.
+    /// </summary>
+    [Fact]
+    public async Task ACodePastItsPersonsBudget_IsTheLimitersRefusal_UntilTheWindowEnds_AndAnotherPersonHasTheirOwn()
+    {
+        // The budget's clock stands still, so its window cannot end between the requests.
+        var clock = new AdjustableTimeProvider();
+        clock.Advance(TimeSpan.Zero);
+        await using var host = await StartAsync(codeClock: clock);
+        var person = Guid.NewGuid();
+        var another = Guid.NewGuid();
+        host.Sender.Setup(s => s.Send(It.IsAny<ResumeAuthorizationCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ResumeAuthorizationCommand command, CancellationToken _) =>
             {
-                (await SendAsync(host, HttpMethod.Get, Authorize, $"2001:db8:a:{network:x}::1")).StatusCode
-                    .Should().NotBe(HttpStatusCode.TooManyRequests);
-            }
-        }
+                var code = Limits(host).TakeCode(command.ClientId == "another-client" ? another : person);
+                return code.IsError ? code.Errors : new AuthorizeResult { RedirectUrl = "https://app.example.com/callback?code=a-code" };
+            });
 
-        await ShouldBeTheLimitersRefusalAsync(await SendAsync(host, HttpMethod.Get, Authorize, "2001:db8:a:ff::1"), waitSeconds: 120);
-        Warnings(host).Should().ContainSingle(line => line.Contains("limiter authorize/48,"));
-    }
-
-    [Fact]
-    public async Task ResumeAuthorize_SpendsTheSameCeiling()
-    {
-        await using var host = await StartAsync();
-        for (var i = 0; i < AuthorizeCeiling / 2; i++)
+        for (var i = 0; i < LoginPermits; i++)
         {
-            (await SendAsync(host, HttpMethod.Get, Authorize, Office)).StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests);
-            (await SendAsync(host, HttpMethod.Get, ResumeAuthorize, Office)).StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests);
+            (await SendAsync(host, HttpMethod.Get, ResumeAuthorize, Office)).StatusCode
+                .Should().Be(HttpStatusCode.Redirect, "code {0} is within the person's budget", i + 1);
         }
 
-        await ShouldBeTheLimitersRefusalAsync(await SendAsync(host, HttpMethod.Get, ResumeAuthorize, Office), waitSeconds: 120);
+        var refused = await SendAsync(host, HttpMethod.Get, ResumeAuthorize, Office);
+        refused.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await FirstPartyHost.ProblemCodeAsync(refused)).Should().Be(TransportErrorCodes.RateLimited);
+        int.Parse(refused.Headers.GetValues("Retry-After").Single(), System.Globalization.CultureInfo.InvariantCulture)
+            .Should().BeInRange(1, 60, "until the person's login window of 60 s ends");
+        Warnings(host).Should().ContainSingle(line => line.Contains("limiter authorize-code,"));
+
+        (await SendAsync(host, HttpMethod.Get, ResumeAuthorize.Replace("a-client", "another-client"), Office)).StatusCode
+            .Should().Be(HttpStatusCode.Redirect, "another person has a budget of their own");
     }
 
     #endregion
@@ -187,11 +220,10 @@ public sealed class AnonymousEndpointPolicyEndpointTests
 
         var reference = await AnswerOf(await SendAsync(host, HttpMethod.Get, OrganizationSetup, Office));
 
-        for (var i = 0; i < AuthorizeCeiling; i++)
-        {
-            await SendAsync(host, HttpMethod.Get, Authorize, Office);
-        }
-
+        // R1 (OI-326 PR E): its refusal is decided in the handler, here with a wait of 120 s.
+        var now = DateTime.UtcNow;
+        host.Sender.Setup(s => s.Send(It.IsAny<AuthorizeCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => (ErrorOr<AuthorizeResult>)RefusePending(host, new PendingRequestRefusal(now.AddSeconds(120), false), now));
         var authorize = await AnswerOf(await SendAsync(host, HttpMethod.Get, Authorize, Office));
 
         for (var i = 0; i < TokenPermits; i++)
@@ -222,9 +254,6 @@ public sealed class AnonymousEndpointPolicyEndpointTests
             RateLimitSubject.Caller(httpContext, RateLimitAddress.Parse(httpContext.ResolveClientAddress().Address));
 
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-        options.AddPolicy("authorize", httpContext =>
-            Caller(httpContext).FixedWindow("v0:", wide, "authorize", () =>
-                AuthorizationRequestCeiling.For(new FixedWindowBudget(LoginPermits, 60), RequestLifetime).Options()));
         options.AddPolicy("token", httpContext =>
             TokenRequestClass.Of(httpContext).Partition(
                 0,
@@ -238,14 +267,17 @@ public sealed class AnonymousEndpointPolicyEndpointTests
         options.OnRejected = RateLimitRefusal.OnRejected;
     }
 
-    private static async Task<FirstPartyHost> StartAsync()
+    private static async Task<FirstPartyHost> StartAsync(TimeProvider? codeClock = null)
     {
         var host = await FirstPartyHost.StartAsync(
             [FirstPartyHost.ConsoleApp, FirstPartyHost.AccountsApp],
             cookieEnabled: false,
             // The account bar answers the accounts app only.
             configureIdp: settings => settings.AccountsBaseUrl = FirstPartyHost.AccountsApp,
-            configureRateLimiter: Policies);
+            configureRateLimiter: Policies,
+            authorizationNumbers: () => AuthorizationRequestCeiling.For(new FixedWindowBudget(LoginPermits, 60), RequestLifetime),
+            loginNumbers: () => new FixedWindowBudget(LoginPermits, 60),
+            codeClock: codeClock);
 
         // What each handler answers when the limiter lets it run: these tests are about the limiter.
         host.Sender.Setup(s => s.Send(It.IsAny<AuthorizeCommand>(), It.IsAny<CancellationToken>()))
@@ -329,6 +361,17 @@ public sealed class AnonymousEndpointPolicyEndpointTests
             headers,
             response.Headers.TryGetValues("Retry-After", out var wait) ? wait.Single() : "",
             problem.ToJsonString());
+    }
+
+    /// <summary>The limits of the request the host is serving: what the handler would ask (OI-326 PR E).</summary>
+    private static IAuthorizationRequestLimits Limits(FirstPartyHost host) =>
+        host.Services.GetRequiredService<IHttpContextAccessor>().HttpContext!.RequestServices.GetRequiredService<IAuthorizationRequestLimits>();
+
+    /// <summary>What the handler does when the database refused its pending request: the limits answer for it.</summary>
+    private static ErrorOr.Error RefusePending(FirstPartyHost host, PendingRequestRefusal refusal, DateTime now)
+    {
+        var limits = Limits(host);
+        return limits.RefusePending(limits.PendingCeiling(now).Value, refusal, now);
     }
 
     private static IReadOnlyCollection<string> Warnings(FirstPartyHost host) =>
