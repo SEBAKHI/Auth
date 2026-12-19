@@ -324,6 +324,52 @@ public sealed class ClientIpPostureTests
         (await Marked("/api/v1/users", null, checkOn: false)).Should().BeFalse("with the check off nothing is verified");
     }
 
+    /// <summary>
+    /// R2-24 end to end, through the gateway check and the resolver together: a junk proof sent directly to an exempt
+    /// path is not counted, and a request whose gateway token verified, with a proof that fails, is counted, in the
+    /// share and in the total. Deliberate break: a proof counted without the mark; red.
+    /// </summary>
+    [Fact]
+    public async Task AProof_IsCountedOnlyOnARequestTheGatewayCheckVerified()
+    {
+        var services = new ServiceCollection().AddTestClientAddressResolver().BuildServiceProvider();
+        var counter = services.GetRequiredService<GatewayProofCounter>();
+        var check = new GatewayTokenValidationMiddleware(
+            context =>
+            {
+                // What any reader of the client address on that path does.
+                context.ResolveClientAddress();
+                return Task.CompletedTask;
+            },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayTokenValidationMiddleware>.Instance);
+        async Task Arrive(string path, string? token)
+        {
+            var context = new DefaultHttpContext { RequestServices = services };
+            context.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.20");
+            context.Request.Path = path;
+            if (token is not null)
+            {
+                context.Request.Headers["X-Gateway-Token"] = token;
+            }
+
+            context.Request.Headers[ForwardedForProof.CoveredHeaderName] = "203.0.113.13";
+            context.Request.Headers[ForwardedForProof.HeaderName] = "not the gateway's proof";
+            await check.InvokeAsync(context, TestHelpers.CreateOptions(new GatewaySettings
+            {
+                ValidationEnabled = true,
+                ExpectedToken = "the gateway token",
+                ExemptPaths = ["/health"],
+            }));
+        }
+
+        await Arrive("/health", token: null);
+        await Arrive("/health", token: "a caller's guess");
+        counter.LastTenMinutes().Should().Be((0, 0), "a junk proof sent directly to an exempt path is not counted");
+
+        await Arrive("/api/v1/users", token: "the gateway token");
+        counter.LastTenMinutes().Should().Be((1, 1), "a request whose gateway token verified is counted, its failing proof in the share");
+    }
+
     [Fact]
     public void OnlyTheResolver_FeedsTheShare()
     {
