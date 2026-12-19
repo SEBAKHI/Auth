@@ -39,9 +39,9 @@ public class PlatformBrandingPayloadTests
     private static readonly string[] PublishedFields =
         ["platformName", "logoUrl", "logoUrlDark", "logoHeightPx", "faviconUrl", "theme", "staySignedInOffered",
          "codeSignInOffered", "passkeySignInOffered", "primaryMethod", "selfRegistrationOpen", "passwordAtSignUp",
-         "nameAtSignUp", "loginDesign", "fonts", "hiddenLanguages", "loginPanelShown"];
+         "nameAtSignUp", "loginDesign", "fonts", "hiddenLanguages", "loginPanelShown", "ipDataAttributionShown"];
 
-    private static async Task<HttpResponseMessage> GetBrandingAsync(StaySignedInPolicy mode)
+    private static async Task<HttpResponseMessage> GetBrandingAsync(StaySignedInPolicy mode, string ipDataDirectory = "")
     {
         var repository = new Mock<IPlatformSettingsRepository>();
         repository.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync((PlatformSettings?)null);
@@ -52,7 +52,8 @@ public class PlatformBrandingPayloadTests
             TestHelpers.CreateOptions(new EmailSettings()),
             TestHelpers.CreateOptions(new PasskeySettings()),
             PasskeyRpIdAtStartup.None,
-            LoginDesignDoubles.NoneActive());
+            LoginDesignDoubles.NoneActive(),
+            TestHelpers.CreateOptions(new RiskSettings { DataDirectory = ipDataDirectory }));
         var sender = new Mock<ISender>();
         sender.Setup(s => s.Send(It.IsAny<GetPlatformBrandingQuery>(), It.IsAny<CancellationToken>()))
             .Returns((IRequest<ErrorOr<PlatformBrandingDto>> query, CancellationToken cancellationToken) =>
@@ -114,6 +115,23 @@ public class PlatformBrandingPayloadTests
             "OI-325: the same for every visitor, reused a minute, so a console change reaches the next visitor within the minute");
         response.Headers.Vary.Should().Contain("Origin",
             "read without an Origin, the copy a shared cache keeps must not reach a browser that sends one");
+    }
+
+    // DB-IP's licence (CC BY 4.0) asks for its link on the pages that use its data, and the
+    // server looks nothing up without a folder for the files (DbIpIntelligence answers
+    // unknown): the sign-in pages show the line exactly while a folder is set. Deliberate
+    // break: publish true always, or false always; red.
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData(@"D:\ip-data", true)]
+    public async Task GetBranding_ShowsTheIpDataAttribution_ExactlyWhileAFolderIsSet(string folder, bool shown)
+    {
+        var response = await GetBrandingAsync(StaySignedInPolicy.PersonChooses, folder);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        body.GetProperty("ipDataAttributionShown").GetBoolean().Should().Be(shown);
     }
 
     [Fact]

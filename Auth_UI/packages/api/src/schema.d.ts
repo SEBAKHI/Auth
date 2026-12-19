@@ -22299,6 +22299,7 @@ export interface components {
             passwordAtSignUp?: boolean;
             nameAtSignUp?: boolean;
             loginDesign?: null | components["schemas"]["LoginDesignRefDto"];
+            ipDataAttributionShown?: boolean;
         };
         PlatformFontDto: {
             url?: string;

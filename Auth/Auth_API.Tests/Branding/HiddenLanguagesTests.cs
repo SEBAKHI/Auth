@@ -318,7 +318,8 @@ public class HiddenLanguagesTests
                     TestHelpers.CreateOptions(new EmailSettings()),
                     TestHelpers.CreateOptions(new PasskeySettings()),
                     PasskeyRpIdAtStartup.None,
-                    LoginDesignDoubles.NoneActive())
+                    LoginDesignDoubles.NoneActive(),
+                    TestHelpers.CreateOptions(new RiskSettings()))
                 .Handle(new GetPlatformBrandingQuery(), CancellationToken.None);
             return result.Value;
         }

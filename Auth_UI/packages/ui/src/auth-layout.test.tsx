@@ -8,6 +8,7 @@ const branding = vi.hoisted(() => ({
   loginDesign: undefined as { id: string; contentHash: string; showPlatformLogo: boolean } | null | undefined,
   logoHeightPx: 60,
   loginPanelShown: undefined as boolean | undefined,
+  ipDataAttributionShown: false,
 }))
 const panels = vi.hoisted(() => ({
   rendered: [] as { clientId: string | null; design: { id: string } }[],
@@ -27,6 +28,7 @@ vi.mock("@authsystem/ui/branding", () => ({
     name: "Auth",
     isPending: false,
     loginPanelShown: branding.loginPanelShown,
+    ipDataAttributionShown: branding.ipDataAttributionShown,
   }),
 }))
 // The panel's own chunk: here it records what it was asked to show and hands the test
@@ -494,25 +496,30 @@ describe("AuthLayout — the logos' heights", () => {
 })
 
 /**
- * S25 PR B (AD11, B14): every page of the sign-in flow uses DB-IP's data (the sign-in's
- * country and network are compared), so each carries the attribution its licence (CC BY 4.0)
- * asks for: inside the page's flow under the card, two links, the names as published in
- * every language, and no `dir` forced on them. Deliberate break: remove the link to db-ip.com
- * (or the line); red.
+ * S25 PR B (AD11, B14): the pages of the sign-in flow use DB-IP's data (the sign-in's country
+ * and network are compared) while the server has a folder for it, and then carry the
+ * attribution its licence (CC BY 4.0) asks for: two links, the names as published in every
+ * language, and no `dir` forced on them. In the page's footer under the privacy link, at that
+ * link's size, never under the form (owner, 2026-12-19); and only while the public branding
+ * says the data is in use. Deliberate breaks: show the line whatever the branding says, or put
+ * it back under the card; red.
  */
 describe("AuthLayout — the IP data attribution", () => {
-  it.each(["en", "ar", "zh"] as const)("in %s names DB-IP and the licence, each linked, inside the flow after the footer", async (language) => {
+  const privacy = <a href="/privacy">Privacy policy</a>
+
+  it.each(["en", "ar", "zh"] as const)("in %s names DB-IP and the licence, each linked, in the footer under the privacy link", async (language) => {
+    branding.ipDataAttributionShown = true
     await i18n.changeLanguage(language)
     try {
       render(
-        <AuthLayout title="Sign in" footer={<a href="/register">Create an account</a>}>
+        <AuthLayout title="Sign in" footer={<a href="/register">Create an account</a>} pageFooter={privacy}>
           <div />
         </AuthLayout>
       )
 
-      const main = screen.getByRole("main")
-      const provider = within(main).getByRole("link", { name: "IP Geolocation by DB-IP" })
-      const license = within(main).getByRole("link", { name: "CC BY 4.0" })
+      const footer = screen.getByRole("contentinfo")
+      const provider = within(footer).getByRole("link", { name: "IP Geolocation by DB-IP" })
+      const license = within(footer).getByRole("link", { name: "CC BY 4.0" })
       expect(provider.getAttribute("href")).toBe("https://db-ip.com")
       expect(license.getAttribute("href")).toBe("https://creativecommons.org/licenses/by/4.0/")
       for (const link of [provider, license]) {
@@ -521,14 +528,54 @@ describe("AuthLayout — the IP data attribution", () => {
         expect(link.className).toContain("whitespace-nowrap")
         expect(link.closest("[dir]")).toBeNull()
       }
+      expect(within(screen.getByRole("main")).queryByRole("link", { name: "IP Geolocation by DB-IP" })).toBeNull()
 
       const line = provider.closest("[data-slot='ip-data-attribution']")!
       expect(line).not.toBeNull()
       expect(line.textContent).not.toMatch(/<\/?(provider|license)>/)
-      const footer = within(main).getByRole("link", { name: "Create an account" })
-      expect(footer.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      // Under the privacy link, and no larger: the line sets no size of its own, the footer's
+      // small print sets both.
+      const privacyLink = within(footer).getByRole("link", { name: "Privacy policy" })
+      expect(privacyLink.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(line.className).not.toMatch(/\btext-(xs|sm|base|lg|xl)\b/)
+      expect(footer.className).toContain("text-xs")
     } finally {
+      branding.ipDataAttributionShown = false
       await i18n.changeLanguage("en")
     }
+  })
+
+  it("shows no line while the server does not use the data, and keeps the privacy link", () => {
+    render(
+      <AuthLayout title="Sign in" pageFooter={privacy}>
+        <div />
+      </AuthLayout>
+    )
+
+    expect(screen.queryByRole("link", { name: "IP Geolocation by DB-IP" })).toBeNull()
+    expect(document.querySelector("[data-slot='ip-data-attribution']")).toBeNull()
+    expect(within(screen.getByRole("contentinfo")).getByRole("link", { name: "Privacy policy" })).toBeTruthy()
+  })
+
+  it("on a page with no privacy link, the footer holds the line alone while the data is used, and is absent otherwise", () => {
+    branding.ipDataAttributionShown = true
+    try {
+      const { unmount } = render(
+        <AuthLayout title="Two-step verification">
+          <div />
+        </AuthLayout>
+      )
+      expect(within(screen.getByRole("contentinfo")).getByRole("link", { name: "IP Geolocation by DB-IP" })).toBeTruthy()
+      unmount()
+    } finally {
+      branding.ipDataAttributionShown = false
+    }
+
+    render(
+      <AuthLayout title="Two-step verification">
+        <div />
+      </AuthLayout>
+    )
+    expect(screen.queryByRole("contentinfo")).toBeNull()
   })
 })

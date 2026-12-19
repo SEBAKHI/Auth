@@ -87,6 +87,14 @@ interface BrandingValue {
    * payload without the field (an older API, or a copy cached before it) shows the panel.
    */
   loginPanelShown: boolean | undefined
+  /**
+   * Whether the sign-in pages carry DB-IP's attribution under the privacy link: true only
+   * when the server says so (it looks addresses up in DB-IP's data only while a folder for
+   * the files is set, and its licence asks for the link on the pages that use it). False
+   * while nothing is known, after a failed request, and from an older API or a copy cached
+   * before the field: in each, the page shows no line.
+   */
+  ipDataAttributionShown: boolean
 }
 
 export type SignInMethod = "password" | "code"
@@ -349,6 +357,8 @@ export function BrandingProvider({
 
   const loginPanelShown = query.data ? query.data.loginPanelShown !== false : query.isError ? true : undefined
 
+  const ipDataAttributionShown = query.data?.ipDataAttributionShown === true
+
   const value = React.useMemo<BrandingValue>(
     () => ({
       name,
@@ -359,8 +369,19 @@ export function BrandingProvider({
       signInOptions,
       loginDesign,
       loginPanelShown,
+      ipDataAttributionShown,
     }),
-    [name, logoUrl, logoHeightPx, isPending, staySignedInOffered, signInOptions, loginDesign, loginPanelShown]
+    [
+      name,
+      logoUrl,
+      logoHeightPx,
+      isPending,
+      staySignedInOffered,
+      signInOptions,
+      loginDesign,
+      loginPanelShown,
+      ipDataAttributionShown,
+    ]
   )
 
   // Unknown until the branding arrives: applying the default meanwhile would

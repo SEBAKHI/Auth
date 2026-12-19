@@ -91,7 +91,8 @@ public sealed class IpDataRefreshServiceTests : IDisposable
         typeof(RiskSettings).GetProperties().Select(p => p.Name)
             .Should().BeEquivalentTo(
                 nameof(RiskSettings.Mode), nameof(RiskSettings.DataDirectory), nameof(RiskSettings.BaselineDays),
-                nameof(RiskSettings.DormancyDays), nameof(RiskSettings.ModeInForce), nameof(RiskSettings.ModeIsUnrecognised));
+                nameof(RiskSettings.DormancyDays), nameof(RiskSettings.ModeInForce), nameof(RiskSettings.ModeIsUnrecognised),
+                nameof(RiskSettings.IpDataFolderConfigured));
         IpDataFiles.DownloadBase.Should().Be(new Uri("https://download.db-ip.com/free/"));
     }
 
