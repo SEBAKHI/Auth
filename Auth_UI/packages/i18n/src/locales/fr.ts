@@ -1845,6 +1845,8 @@ export const fr: TranslationResources = {
     deleteCustomBody: "Ceci retire le secret personnalisé « {{key}} ».",
     rotateWarning:
       "Régénérer les clés de signature invalide tous les jetons existants. Procédez avec prudence.",
+    importRefusedInPlainText:
+      "L'import n'est pas disponible ici : en stockage PlainText, les clés se trouvent dans les paramètres des programmes eux-mêmes, et non dans un fichier de secrets. Pour utiliser votre propre clé, placez-la dans ces paramètres, puis redémarrez les programmes qui la lisent.",
     forwardingKey: {
       warning:
         "Personne n'est déconnecté, et la nouvelle clé n'est jamais affichée. L'API et la passerelle API ne lisent cette clé qu'à leur démarrage : après le renouvellement, redémarrez l'API, puis la passerelle juste après ; si la passerelle tourne sur son propre serveur, donnez-lui d'abord le nouveau fichier de secrets.",

@@ -211,7 +211,7 @@ public sealed class KeyringMemoryTests : IDisposable
         var approval = Guid.NewGuid();
         _keyring.Challenges.WithApproval(approval, SecretOperation.ImportHmacKey, _keyring.Admin, SecretPayloadDigest.Compute(material));
         var result = await new ImportHmacKeyCommandHandler(
-                _keyring.Service, TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }))
+                _keyring.Service, new ResolvedSecretStorageMode("Certificate", IsPlainText: false))
             .Handle(new ImportHmacKeyCommand(material, approval, _keyring.Admin), CancellationToken.None);
         if (result.IsError)
         {

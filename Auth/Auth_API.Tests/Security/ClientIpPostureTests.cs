@@ -6,6 +6,7 @@ using Auth.Domain.Enums;
 using Auth.Infrastructure.Security;
 using Auth.Shared.Http;
 using Auth_API.Common;
+using Auth_API.Common.Middleware;
 using Auth_API.Tests.BotDefense;
 using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
@@ -229,18 +230,25 @@ public sealed class ClientIpPostureTests
     /// R2-18 (decided 2026-12-19): the resolver counts each request that carries the gateway's proof, once, whether
     /// it verifies or not, and no other. A server that calls this API with the gateway token and no proof (the
     /// gateway's own settings poll is such a request) and a request where no gateway stands in front (Layout A) are
-    /// never counted; a proof that does not verify counts in the share and in the total.
+    /// never counted; a proof that does not verify counts in the share and in the total. And only on a request whose
+    /// gateway token the check verified (R2-24): a caller that reaches an exempt path directly with a proof of its
+    /// own is not counted. Deliberate break: a proof counted without that mark; red.
     /// </summary>
     [Fact]
     public void TheResolver_CountsEachRequestThatCarriesAProof_Once_AndNoOther()
     {
         var services = new ServiceCollection().AddTestClientAddressResolver().BuildServiceProvider();
         var counter = services.GetRequiredService<GatewayProofCounter>();
-        HttpContext Request(Action<HttpRequest>? shape = null)
+        HttpContext Request(Action<HttpRequest>? shape = null, bool fromTheGateway = true)
         {
             var context = new DefaultHttpContext { RequestServices = services };
             context.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.20");
             shape?.Invoke(context.Request);
+            if (fromTheGateway)
+            {
+                context.Features.Set(GatewayTokenVerified.Instance);
+            }
+
             return context;
         }
 
@@ -265,6 +273,55 @@ public sealed class ClientIpPostureTests
         });
         failing.ResolveClientAddress().Provenance.Should().Be(ClientAddressProvenance.Socket);
         counter.LastTenMinutes().Should().Be((1, 2), "a proof that does not verify counts in the share and in the total");
+
+        var direct = Request(
+            request =>
+            {
+                request.Headers[ForwardedForProof.CoveredHeaderName] = "203.0.113.12";
+                request.Headers[ForwardedForProof.HeaderName] = "a caller's own proof";
+            },
+            fromTheGateway: false);
+        direct.ResolveClientAddress().Provenance.Should().Be(ClientAddressProvenance.Socket);
+        counter.LastTenMinutes().Should().Be((1, 2), "a request whose gateway token was not verified is not counted");
+    }
+
+    /// <summary>
+    /// R2-24: the gateway check marks a request as the gateway's only once its token verifies; an exempt path, and
+    /// every request while the check is off, passes on unmarked. Deliberate break: exempt paths marked too; red.
+    /// </summary>
+    [Fact]
+    public async Task TheGatewayCheck_MarksARequest_OnlyOnceItsTokenVerifies()
+    {
+        async Task<bool> Marked(string path, string? token, bool checkOn = true)
+        {
+            var marked = false;
+            var check = new GatewayTokenValidationMiddleware(
+                context =>
+                {
+                    marked = context.Features.Get<GatewayTokenVerified>() is not null;
+                    return Task.CompletedTask;
+                },
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayTokenValidationMiddleware>.Instance);
+            var context = new DefaultHttpContext();
+            context.Request.Path = path;
+            if (token is not null)
+            {
+                context.Request.Headers["X-Gateway-Token"] = token;
+            }
+
+            await check.InvokeAsync(context, TestHelpers.CreateOptions(new GatewaySettings
+            {
+                ValidationEnabled = checkOn,
+                ExpectedToken = "the gateway token",
+                ExemptPaths = ["/health"],
+            }));
+            return marked;
+        }
+
+        (await Marked("/api/v1/users", "the gateway token")).Should().BeTrue();
+        (await Marked("/health", null)).Should().BeFalse("an exempt path passes before any token is read");
+        (await Marked("/health", "the gateway token")).Should().BeFalse("an exempt path is never checked");
+        (await Marked("/api/v1/users", null, checkOn: false)).Should().BeFalse("with the check off nothing is verified");
     }
 
     [Fact]

@@ -9,10 +9,11 @@ namespace Auth.Infrastructure.Security;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Fed by the client-address resolver, once per request, for a request that carries the proof header, whether
-/// or not the proof verifies. A request without one is never counted: a server that calls this API directly
-/// with the gateway token, every request where no gateway stands in front (Layout A), the gateway's own
-/// settings poll. So the numbers say whether the gateway's proofs verify, and nothing else.
+/// Fed by the client-address resolver, once per request, for a request that carries the proof header and whose
+/// gateway token the gateway check verified, whether or not the proof verifies. No other request is counted: a
+/// server that calls this API directly with the gateway token and no proof, every request where no gateway stands
+/// in front (Layout A), the gateway's own settings poll, a caller that reaches an exempt path directly. So the
+/// numbers say whether the gateway's proofs verify, and nothing else.
 /// </para>
 /// <para>Kept in <see cref="TenMinuteCounts"/>, so its size does not grow with the request rate. Per process, and lost with it.</para>
 /// </remarks>

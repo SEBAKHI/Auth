@@ -22,7 +22,7 @@ public sealed class ImportHmacKeyCommandHandlerTests : IDisposable
     private ImportHmacKeyCommandHandler CreateHandler(string storageMode = "Dpapi") =>
         new(
             _keyring.Service,
-            TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = storageMode }));
+            new ResolvedSecretStorageMode(storageMode, storageMode == "PlainText"));
 
     private static string CreateHmacKeyBase64(int bytes = 32) =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes));

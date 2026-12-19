@@ -1833,6 +1833,8 @@ export const en = {
     deleteCustomBody: "This removes the custom secret '{{key}}'.",
     rotateWarning:
       "Regenerating signing keys invalidates all existing tokens. Proceed with care.",
+    importRefusedInPlainText:
+      "Import is not available here: in PlainText storage the keys live in the programs' own settings, not in a secrets file. To use a key of your own, set it in those settings, then restart the programs that read it.",
     forwardingKey: {
       warning:
         "Nobody is signed out, and the new key is never shown. The API and the API Gateway read this key only when they start, so after the rotation restart the API, then the gateway right after it; where the gateway runs on its own server, give it the new secrets file first.",

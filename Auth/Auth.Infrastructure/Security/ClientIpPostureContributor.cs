@@ -57,8 +57,8 @@ public sealed class ClientIpPostureContributor : ISecurityPostureContributor
         "its connection, the gateway's own: every client behind the gateway shares that allowance. Most often the " +
         "gateway and this API hold different forwarding keys, as between the two restarts after a rotation: restart " +
         "both on the same secrets file. Otherwise something between them appends to the forwarded-for header. " +
-        "Requests without a proof, such as servers that call this API with the gateway token, are not counted, " +
-        "and where the gateway check is off this line is not written";
+        "Requests without a proof, such as servers that call this API with the gateway token, and requests whose " +
+        "gateway token was not verified are not counted, and where the gateway check is off this line is not written";
 
     private const string OkTemplate =
         "Security posture clientip: no finding (the gateway check, the exempt paths, the forwarded-for trust and the " +

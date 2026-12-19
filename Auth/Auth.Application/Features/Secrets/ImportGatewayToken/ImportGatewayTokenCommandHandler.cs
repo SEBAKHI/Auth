@@ -6,7 +6,6 @@ using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Secrets.ImportGatewayToken;
 
@@ -18,20 +17,20 @@ public class ImportGatewayTokenCommandHandler : IRequestHandler<ImportGatewayTok
 {
     private readonly IDpapiSecretService _secretService;
     private readonly SecretOperationChallengeService _challengeService;
-    private readonly SecretManagementSettings _settings;
+    private readonly ResolvedSecretStorageMode _storageMode;
     private readonly IPublisher _publisher;
     private readonly ILogger<ImportGatewayTokenCommandHandler> _logger;
 
     public ImportGatewayTokenCommandHandler(
         IDpapiSecretService secretService,
         SecretOperationChallengeService challengeService,
-        IOptions<SecretManagementSettings> settings,
+        ResolvedSecretStorageMode storageMode,
         IPublisher publisher,
         ILogger<ImportGatewayTokenCommandHandler> logger)
     {
         _secretService = secretService;
         _challengeService = challengeService;
-        _settings = settings.Value;
+        _storageMode = storageMode;
         _publisher = publisher;
         _logger = logger;
     }
@@ -40,7 +39,8 @@ public class ImportGatewayTokenCommandHandler : IRequestHandler<ImportGatewayTok
         ImportGatewayTokenCommand request,
         CancellationToken cancellationToken)
     {
-        if (_settings.IsPlainTextMode)
+        // On the mode in force, not the configured one (review of #234).
+        if (_storageMode.IsPlainText)
         {
             return SecretErrors.ImportNotSupportedInPlainText;
         }

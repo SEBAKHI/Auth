@@ -769,6 +769,10 @@ export function SecretsPage() {
                   ? governance?.rotateRefusedInPlainTextKey
                   : undefined
                 const rotateRefusedId = `secret-${key}-rotate-refused`
+                // The imports the server refuses in PlainText, as Rotate.
+                const importRefused =
+                  Boolean(material) && status?.plainTextInForce === true
+                const importRefusedId = `secret-${key}-import-refused`
                 return (
                   <li
                     key={key}
@@ -791,6 +795,14 @@ export function SecretsPage() {
                           className="text-xs text-muted-foreground"
                         >
                           {t(rotateRefusedKey)}
+                        </span>
+                      ) : null}
+                      {importRefused ? (
+                        <span
+                          id={importRefusedId}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t("secrets.importRefusedInPlainText")}
                         </span>
                       ) : null}
                     </div>
@@ -847,6 +859,10 @@ export function SecretsPage() {
                                 {t(material.generateLabelKey)}
                               </DropdownMenuItem>
                               <DropdownMenuItem
+                                disabled={importRefused}
+                                aria-describedby={
+                                  importRefused ? importRefusedId : undefined
+                                }
                                 onClick={() =>
                                   setImportKind(governance?.material)
                                 }

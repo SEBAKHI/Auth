@@ -6,7 +6,6 @@ using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Secrets.RequestSecretOperationChallenge;
 
@@ -20,7 +19,6 @@ public class RequestSecretOperationChallengeCommandHandler
 {
     private readonly SecretOperationChallengeService _challengeService;
     private readonly KeyringApprovals _keyrings;
-    private readonly SecretManagementSettings _settings;
     private readonly ResolvedSecretStorageMode _storageMode;
     private readonly IPublisher _publisher;
     private readonly ILogger<RequestSecretOperationChallengeCommandHandler> _logger;
@@ -28,14 +26,12 @@ public class RequestSecretOperationChallengeCommandHandler
     public RequestSecretOperationChallengeCommandHandler(
         SecretOperationChallengeService challengeService,
         KeyringApprovals keyrings,
-        IOptions<SecretManagementSettings> settings,
         ResolvedSecretStorageMode storageMode,
         IPublisher publisher,
         ILogger<RequestSecretOperationChallengeCommandHandler> logger)
     {
         _challengeService = challengeService;
         _keyrings = keyrings;
-        _settings = settings.Value;
         _storageMode = storageMode;
         _publisher = publisher;
         _logger = logger;
@@ -52,7 +48,8 @@ public class RequestSecretOperationChallengeCommandHandler
         // Fail the storage-mode check here rather than after the round trip
         // through the administrator's mailbox — the import handler enforces it
         // again, this only stops us wasting a code on an operation that cannot run.
-        if (isImport && _settings.IsPlainTextMode)
+        // On the mode in force, as the handlers refuse (review of #234).
+        if (isImport && _storageMode.IsPlainText)
         {
             return SecretErrors.ImportNotSupportedInPlainText;
         }

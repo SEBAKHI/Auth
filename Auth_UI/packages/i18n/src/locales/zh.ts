@@ -1743,6 +1743,8 @@ export const zh: TranslationResources = {
     deleteCustomTitle: "删除自定义机密",
     deleteCustomBody: "这将移除自定义机密 '{{key}}'。",
     rotateWarning: "重新生成签名密钥将使所有现有令牌失效。请谨慎操作。",
+    importRefusedInPlainText:
+      "此处不可导入：在 PlainText 存储模式下，密钥位于各程序自己的设置中，而不在机密文件中。要使用你自己的密钥，请把它写入这些设置，然后重启读取它的程序。",
     forwardingKey: {
       warning:
         "不会让任何人退出登录，新密钥也永远不会显示。API 和 API 网关只在启动时读取此密钥，所以轮换后请先重启 API，紧接着重启网关；如果网关运行在单独的服务器上，请先把新的机密文件交给它。",

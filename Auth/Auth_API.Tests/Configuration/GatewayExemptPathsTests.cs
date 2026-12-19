@@ -18,7 +18,8 @@ namespace Auth_API.Tests.Configuration;
 /// registry's default apart from the fallback; red. Review of #234 (R2-4): the check and the rule share one
 /// matcher, run here through the check itself against entries and paths that come close to /api/. Deliberate
 /// breaks: the rule restated apart from the matcher, without its "/"; an entry without a slash matched as a
-/// plain prefix; red.
+/// plain prefix; red. An entry that ends in "/" matches ignoring case as well (R2-22). Deliberate break: that branch
+/// matched with case; red.
 /// </summary>
 public sealed class GatewayExemptPathsTests
 {
@@ -29,6 +30,7 @@ public sealed class GatewayExemptPathsTests
     [InlineData("/Api/v1/auth/login")]
     [InlineData(" /api/ ")]
     [InlineData("/")]
+    [InlineData("/API/")]
     public void AnEntryThatReachesTheApi_IsSeen(string entry)
     {
         GatewaySettings.ExemptsApiPaths(entry).Should().BeTrue();
@@ -103,6 +105,9 @@ public sealed class GatewayExemptPathsTests
     [InlineData("/a/", "/api/v1", false)]
     [InlineData("/api/", "/api", false)]
     [InlineData("/api/", "/api/v1", true)]
+    // An entry that ends in "/" matches ignoring case too (review of #234, R2-22).
+    [InlineData("/UPLOADS/", "/uploads/logo.png", true)]
+    [InlineData("/API/", "/api/v1/x", true)]
     [InlineData("/", "/api/v1", true)]
     [InlineData("", "/api/v1", false)]
     public async Task TheCheck_ExemptsWhatTheRuleSays_AndNoNearMiss(string entry, string path, bool exempt)

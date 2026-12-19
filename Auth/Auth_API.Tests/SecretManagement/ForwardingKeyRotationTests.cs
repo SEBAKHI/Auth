@@ -122,9 +122,9 @@ public sealed class ForwardingKeyRotationTests : IDisposable
     /// Review of #234: in PlainText both hosts read the key from their own settings, so a key written to the secrets
     /// file would change nothing while the audit said it was executed. Refused on the mode in force, before the
     /// approval is spent, and already when the confirmation is asked for. Deliberate break: the handler's refusal
-    /// removed; red. Both read the mode in force, not the configured one (review of #234, R2-6): here a certificate
-    /// is configured while the process runs in PlainText, as Development without one does. Deliberate break: the
-    /// confirmation request read from the configured mode; red.
+    /// removed; red. Both read the mode in force, not the configured one (review of #234, R2-6): the configured mode
+    /// no longer reaches the confirmation request at all (R2-20). Deliberate break: the confirmation request
+    /// read from another mode; red.
     /// </summary>
     [Fact]
     public async Task InPlainText_TheRotationIsRefused_AndTheFileIsLeftAsItWas()
@@ -139,7 +139,6 @@ public sealed class ForwardingKeyRotationTests : IDisposable
         var asked = await new RequestSecretOperationChallengeCommandHandler(
                 plain.Challenges.Service,
                 plain.Approvals,
-                TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }),
                 new ResolvedSecretStorageMode("PlainText", IsPlainText: true),
                 plain.Publisher.Object,
                 NullLogger<RequestSecretOperationChallengeCommandHandler>.Instance)

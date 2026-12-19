@@ -67,6 +67,8 @@ public class GatewayTokenValidationMiddleware
             return;
         }
 
+        // The gateway sent it: its proofs alone count towards their share (R2-24).
+        context.Features.Set(GatewayTokenVerified.Instance);
         await _next(context);
     }
 

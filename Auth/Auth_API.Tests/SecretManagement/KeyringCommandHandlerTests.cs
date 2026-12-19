@@ -128,7 +128,6 @@ public sealed class KeyringCommandHandlerTests : IDisposable
         var request = new RequestSecretOperationChallengeCommandHandler(
             plain.Challenges.Service,
             plain.Approvals,
-            TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }),
             new ResolvedSecretStorageMode("Certificate", IsPlainText: false),
             plain.Publisher.Object,
             new Mock<ILogger<RequestSecretOperationChallengeCommandHandler>>().Object);
@@ -667,7 +666,7 @@ public sealed class KeyringCommandHandlerTests : IDisposable
         var import = Guid.NewGuid();
         _keyring.Challenges.WithApproval(import, SecretOperation.ImportHmacKey, _keyring.Admin, stored[1].PayloadHash);
         (await new ImportHmacKeyCommandHandler(
-                _keyring.Service, TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }))
+                _keyring.Service, new ResolvedSecretStorageMode("Certificate", IsPlainText: false))
             .Handle(new ImportHmacKeyCommand(value, import, _keyring.Admin), CancellationToken.None)).IsError.Should().BeFalse();
     }
 
@@ -718,7 +717,6 @@ public sealed class KeyringCommandHandlerTests : IDisposable
     private RequestSecretOperationChallengeCommandHandler RequestHandler() => new(
         _keyring.Challenges.Service,
         _keyring.Approvals,
-        TestHelpers.CreateOptions(new SecretManagementSettings { StorageMode = "Certificate" }),
         new ResolvedSecretStorageMode("Certificate", IsPlainText: false),
         _keyring.Publisher.Object,
         new Mock<ILogger<RequestSecretOperationChallengeCommandHandler>>().Object);

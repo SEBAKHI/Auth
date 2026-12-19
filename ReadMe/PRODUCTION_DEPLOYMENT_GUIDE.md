@@ -2677,7 +2677,8 @@ state changes:
   Most often the Gateway and the API hold different forwarding keys, as between the two restarts after
   a rotation: restart both on the same secrets file. Otherwise something between them appends to
   `X-Forwarded-For`. A request without a proof is never counted, so servers that call the API with
-  the gateway token leave the line silent. Where the gateway check is off (Layout A) the line is not
+  the gateway token leave the line silent, and neither is one whose gateway token the API did not
+  verify, such as a caller that reaches an exempt path directly with a proof of its own. Where the gateway check is off (Layout A) the line is not
   written at all: no Gateway sends proofs there, so a proof there is a caller's.
 
 *In code:* `Auth/Auth.Infrastructure/Security/ClientIpPostureContributor.cs`,

@@ -434,6 +434,41 @@ describe("SecretsPage — storing the credential secrets", () => {
   })
 
   /**
+   * Review of #234 (R2-21): under PlainText in force the server refuses every
+   * import, so the Replace menu keeps its import item, disabled, and the row says
+   * why (the R2-10 pattern); generating stays offered. Deliberate break: one
+   * import item left enabled; red.
+   */
+  it.each([
+    ["JwtPrivateKeyPem", "Stage a signing key you supply"],
+    ["GatewayToken", "Import gateway token"],
+  ])(
+    "offers %s's import disabled where PlainText is in force, and says why",
+    async (key, label) => {
+      get.mockReset().mockImplementation((path: string) => {
+        if (path === "/api/v1/admin/Secrets/keyring") {
+          return Promise.resolve(keyringPayload())
+        }
+        const status = statusPayload()
+        return Promise.resolve({
+          data: { ...status.data, plainTextInForce: true },
+        })
+      })
+      const user = userEvent.setup()
+      renderPage()
+
+      await screen.findByText(key)
+      const row = rowFor(key)
+      const reason = within(row).getByText(en.secrets.importRefusedInPlainText)
+      await user.click(within(row).getByRole("button", { name: "Replace" }))
+      const item = await screen.findByRole("menuitem", { name: label })
+
+      expect(item).toHaveAttribute("aria-disabled", "true")
+      expect(item).toHaveAttribute("aria-describedby", reason.id)
+    }
+  )
+
+  /**
    * R2-17 (the condition on one key, decided 2026-12-19): after a rotation the
    * page keeps a notice up while a restart is pending, from the server's state:
    * the API's first, then the gateway's, each with its reason and its effect,

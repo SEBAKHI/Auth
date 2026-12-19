@@ -36,9 +36,9 @@ public interface IClientAddressResolver
 /// canonical. Its <c>X-Forwarded-For</c> is ignored, so no caller chooses the address it is counted on: not
 /// a client where no gateway stands in front, not a server that holds the gateway token.</item>
 /// </list>
-/// Each request that carries a proof is counted once in <see cref="GatewayProofCounter"/>, verified or not, for
-/// <c>clientip.socket-share</c> and the Secret keys page's restart notice; a request without one never is (OI-332
-/// PR 2, decided 2026-12-19). The API's <c>UseForwardedHeaders</c> takes <c>X-Forwarded-Proto</c> alone, so the
+/// Each request that carries a proof and whose gateway token the check verified (<see cref="GatewayTokenVerified"/>)
+/// is counted once in <see cref="GatewayProofCounter"/>, verified or not, for <c>clientip.socket-share</c> and the
+/// Secret keys page's restart notice; any other request never is (OI-332 PR 2, decided 2026-12-19). The API's <c>UseForwardedHeaders</c> takes <c>X-Forwarded-Proto</c> alone, so the
 /// connection's address is the socket's peer. Each warning is written at most once per
 /// <see cref="WarningInterval"/>: its first occurrence at once, and the occurrences after it summed into the line written with the first occurrence
 /// once the interval has passed. A burst followed by silence therefore writes its first request alone: a line
@@ -115,8 +115,12 @@ public sealed class ClientAddressResolver : IClientAddressResolver
                 && stated is not null
                 && _proof.Verifies(stated, proofs[0]);
 
-            // Once per request, since Resolve computes once: the share of proofs that do not verify.
-            _proofCounts.CountProof(verified);
+            // Once per request, since Resolve computes once: the share of proofs that do not verify. Only on a
+            // request the gateway check verified as the gateway's (R2-24), so a direct caller's proof never counts.
+            if (context.Features.Get<GatewayTokenVerified>() is not null)
+            {
+                _proofCounts.CountProof(verified);
+            }
             if (verified)
             {
                 if (ClientAddressText.TryCanonicalize(stated, out var address))

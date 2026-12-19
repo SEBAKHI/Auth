@@ -1818,6 +1818,8 @@ export const tr: TranslationResources = {
     deleteCustomBody: "Bu işlem '{{key}}' özel gizli anahtarını kaldırır.",
     rotateWarning:
       "İmzalama anahtarlarını yeniden oluşturmak mevcut tüm jetonları geçersiz kılar. Dikkatli ilerleyin.",
+    importRefusedInPlainText:
+      "İçe aktarma burada kullanılamaz: PlainText depolamada anahtarlar bir gizli anahtar dosyasında değil, programların kendi ayarlarında bulunur. Kendi anahtarınızı kullanmak için onu bu ayarlara yazın, ardından onu okuyan programları yeniden başlatın.",
     forwardingKey: {
       warning:
         "Kimsenin oturumu kapatılmaz ve yeni anahtar hiçbir zaman gösterilmez. API ve API Ağ Geçidi bu anahtarı yalnızca başlarken okur; bu yüzden döndürmeden sonra API'yi, ardından hemen ağ geçidini yeniden başlatın; ağ geçidi kendi sunucusunda çalışıyorsa önce yeni gizli anahtar dosyasını ona verin.",
