@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using ErrorOr;
 using MediatR;
 
@@ -32,7 +33,7 @@ public record ReauthenticateCommand(
     bool UseRecoveryCode,
     string? IpAddress,
     string? UserAgent,
-    string? DeviceId) : IRequest<ErrorOr<Success>>
+    string? DeviceId) : IRequest<ErrorOr<Success>>, IArgon2idWork
 {
     // Every proof and the SSO cookie are secrets; the synthesized ToString would print them into
     // any log line or assertion message the command reaches.

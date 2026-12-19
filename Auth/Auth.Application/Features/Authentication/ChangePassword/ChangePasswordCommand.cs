@@ -1,3 +1,5 @@
+using Auth.Application.Common.Argon2id;
+using Auth.Application.Security;
 using ErrorOr;
 using MediatR;
 
@@ -32,4 +34,7 @@ public record ChangePasswordCommand(
     bool? TerminateSessions = null,
     Guid? CurrentSessionId = null,
     string? IdpSessionToken = null,
-    string? ConfirmNewPassword = null) : IRequest<ErrorOr<Success>>;
+    string? ConfirmNewPassword = null) : IRequest<ErrorOr<Success>>, IArgon2idWork, ICandidatePasswordRequest
+{
+    string? ICandidatePasswordRequest.CandidatePassword => NewPassword;
+}

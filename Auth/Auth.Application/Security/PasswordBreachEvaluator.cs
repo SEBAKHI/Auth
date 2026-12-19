@@ -19,6 +19,13 @@ namespace Auth.Application.Security;
 /// Only the caller's own cancellation propagates. The settings are read once per DI scope
 /// (<see cref="IOptionsSnapshot{TOptions}"/>), so a value saved in the console, Enabled included,
 /// applies from the next request.
+/// <para>
+/// Scoped to the request, it keeps the range service's answer for the password it was asked about (OI-329, F1):
+/// <see cref="PrefetchAsync"/>, called before the request takes an Argon2id permit, makes the one outside call, and
+/// <see cref="EvaluateAsync"/>, at the handler's usual place, decides from that answer. So no permit is held while
+/// the service answers, the service is asked once, and the decision, its warning and its log lines come where they
+/// always came: a request that fails before its evaluation records nothing.
+/// </para>
 /// </remarks>
 public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
 {
@@ -26,6 +33,9 @@ public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
     private readonly IPasswordWarningContext _warningContext;
     private readonly BreachedPasswordCheckSettings _settings;
     private readonly ILogger<PasswordBreachEvaluator> _logger;
+
+    /// <summary>The range service's answer for this request's password: its count, or the failure the caller did not cause.</summary>
+    private Answer? _answer;
 
     private const string BreachWarningMessage =
         "This password has appeared in a known data breach. For your security, consider choosing a different one.";
@@ -43,6 +53,18 @@ public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
     }
 
     /// <inheritdoc />
+    public async Task PrefetchAsync(string password, CancellationToken cancellationToken)
+    {
+        // Disabled => fully inert (no external call).
+        if (!_settings.Enabled || string.IsNullOrEmpty(password) || AnswerFor(password) is not null)
+        {
+            return;
+        }
+
+        _answer = await AskAsync(password, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<ErrorOr<Success>> EvaluateAsync(string password, CancellationToken cancellationToken)
     {
         // Disabled => fully inert (no external call).
@@ -51,12 +73,10 @@ public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
             return Result.Success;
         }
 
-        int breachCount;
-        try
-        {
-            breachCount = await _checker.GetBreachCountAsync(password, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        // The answer the prefetch kept for this password, or one asked now.
+        var answer = AnswerFor(password) ?? (_answer = await AskAsync(password, cancellationToken));
+
+        if (answer.Failure is { } ex)
         {
             // The caller may have gone away while a transport failure was in flight. Its
             // cancellation wins over that failure: no fail-open success for an abandoned request,
@@ -80,6 +100,8 @@ public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
             return UserErrors.PasswordBreachCheckUnavailable;
         }
 
+        var breachCount = answer.Count;
+
         // Clamped like the checker's TimeoutMs: the console bounds the value, but a file or a
         // direct write does not, and a threshold of 0 would refuse every new password.
         var rejectThreshold = Math.Clamp(
@@ -102,5 +124,35 @@ public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
 
         _logger.LogInformation("Breached password rejected (Enforce mode).");
         return UserErrors.PasswordBreached;
+    }
+
+    private Answer? AnswerFor(string password) =>
+        _answer is { } answer && string.Equals(answer.Password, password, StringComparison.Ordinal) ? answer : null;
+
+    /// <summary>
+    /// Asks the range service once. A failure the caller did not cause is kept for the evaluation to judge, a timeout
+    /// included; the caller's own cancellation is thrown.
+    /// </summary>
+    private async Task<Answer> AskAsync(string password, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return new Answer(password, await _checker.GetBreachCountAsync(password, cancellationToken), null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return new Answer(password, 0, ex);
+        }
+    }
+
+    /// <summary>What the range service answered for one password: its count, or the failure. Not a record, so no
+    /// generated text ever prints the password.</summary>
+    private sealed class Answer(string password, int count, Exception? failure)
+    {
+        public string Password { get; } = password;
+
+        public int Count { get; } = count;
+
+        public Exception? Failure { get; } = failure;
     }
 }

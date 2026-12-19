@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using ErrorOr;
 using MediatR;
@@ -24,4 +25,4 @@ public record RecoverAccountWithEmailCodeCommand(
     bool RequireFullProof,
     string? IpAddress,
     string? UserAgent,
-    string? DeviceId) : IRequest<ErrorOr<LoginResponse>>;
+    string? DeviceId) : IRequest<ErrorOr<LoginResponse>>, IArgon2idWork;

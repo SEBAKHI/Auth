@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using ErrorOr;
 using MediatR;
 
@@ -11,7 +12,7 @@ namespace Auth.Application.Features.Authentication.SetupTwoFactor;
 /// The session the access token belongs to (its <c>sid</c>), measured by the
 /// re-authentication check.
 /// </param>
-public record SetupTwoFactorCommand(Guid UserId, Guid? CurrentSessionId) : IRequest<ErrorOr<TwoFactorSetupResponse>>;
+public record SetupTwoFactorCommand(Guid UserId, Guid? CurrentSessionId) : IRequest<ErrorOr<TwoFactorSetupResponse>>, IArgon2idWork;
 
 /// <summary>
 /// Response containing 2FA setup information.

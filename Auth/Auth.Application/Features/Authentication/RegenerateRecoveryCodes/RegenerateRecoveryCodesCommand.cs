@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.Features.Authentication.Common;
 using ErrorOr;
 using MediatR;
@@ -21,7 +22,7 @@ public record RegenerateRecoveryCodesCommand(
     string Code,
     bool UseRecoveryCode,
     Guid? CurrentSessionId,
-    string? IpAddress) : IRequest<ErrorOr<TwoFactorRecoveryCodesResponse>>
+    string? IpAddress) : IRequest<ErrorOr<TwoFactorRecoveryCodesResponse>>, IArgon2idWork
 {
     // The code is a secret; the synthesized ToString would print it into any log
     // line or assertion message the command reaches.

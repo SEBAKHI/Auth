@@ -8,7 +8,10 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ValueObjects;
+using Auth.Domain.Errors;
 using Auth_API.Tests.Helpers;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Auth_API.Tests.Authentication.Commands;
@@ -173,6 +176,45 @@ public class VerifyTwoFactorLoginCommandHandlerTests
                 user, "127.0.0.1", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(),
                 It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
             .ReturnsAsync(response);
+    }
+
+    /// <summary>
+    /// OI-329 Q4 and T4: a verification the Argon2id gate refuses never reaches this handler, through a real container
+    /// and the gate's real behavior: no failure counted on the factor, no attempt taken from the challenge, no code
+    /// checked. With a permit free, the same request reaches the handler, which counts both before it checks a code.
+    /// </summary>
+    /// <remarks>
+    /// Deliberate break, verified red: the permit asked inside this handler, after the factor and the challenge are
+    /// counted.
+    /// </remarks>
+    [Fact]
+    public async Task Handle_RefusedByTheArgon2idGate_CountsNothing_OnTheFactorOrTheChallenge()
+    {
+        var userId = Guid.NewGuid();
+        SetupHappyPath(userId, out var user, out var challenge);
+        SetupBuild(user, CreateLoginResponse());
+        await using var gate = await FullArgon2idGate.CreateAsync();
+        var refusal = new RecordingCapacityRefusal();
+        await using var pipeline = Argon2idGatePipeline.Over(gate.Gate, refusal, _handler);
+        var sender = pipeline.GetRequiredService<ISender>();
+
+        var refused = await sender.Send(CreateCommand());
+
+        refused.FirstError.Code.Should().Be(UserErrors.AccountLockedUntil(null).Code, "the gate's placeholder, which the API answers as its 429");
+        refusal.Refusals.Should().Be(1);
+        VerifyNoAttemptReserved();
+        VerifyNoCodeChecked();
+
+        await gate.OpenAsync();
+        await sender.Send(CreateCommand());
+
+        _stateStoreMock.Verify(
+            s => s.TryReserveAttemptAsync(userId, It.IsAny<int?>(), It.IsAny<CancellationToken>()),
+            Times.Once,
+            "with a permit free, the handler counts the factor first");
+        _challengeRepositoryMock.Verify(
+            r => r.TryReserveAttemptAsync(challenge.Id, TwoFactorChallenge.MaxAttempts, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     private void VerifyNoAttemptReserved()

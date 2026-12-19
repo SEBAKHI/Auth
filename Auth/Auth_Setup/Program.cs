@@ -1,4 +1,3 @@
-using Auth.Infrastructure.Authentication;
 using Auth_Setup;
 
 // The operator's tool for the two things only the database owner can do. It prints
@@ -88,10 +87,7 @@ static int BootstrapAdministrator(string address, string? givenPassword)
         return 1;
     }
 
-    var hasher = Argon2PasswordHasher.CreateDefault();
-    var hash = hasher.HashPassword(password);
-
-    if (!hasher.VerifyPassword(password, hash))
+    if (SeededAdministratorPassword.Hash(password) is not { } hash)
     {
         Console.Error.WriteLine("The hash did not verify against its own input. Refusing to print it.");
         return 1;

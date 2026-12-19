@@ -606,7 +606,7 @@ public class PendingRegistrationRepositoryTests
             using var hmac = new HMACSHA256(key);
             return Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(message)));
         });
-        return new HmacOtpHasher(keyService, Mock.Of<IPasswordHasher>());
+        return new HmacOtpHasher(keyService);
     }
 
     private static string RepositorySource() => File.ReadAllText(Path.Combine(

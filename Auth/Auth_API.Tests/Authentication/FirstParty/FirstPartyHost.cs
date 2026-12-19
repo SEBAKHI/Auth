@@ -136,6 +136,11 @@ public sealed class FirstPartyHost : IAsyncDisposable
     /// The clock the code budget's windows are aligned on; the system's when not given. A test that counts
     /// codes within one window stops it, so the window cannot end between its requests.
     /// </param>
+    /// <param name="argon2idGate">
+    /// The server's Argon2id gate (OI-329), registered as Program.cs registers it, with the request's capacity
+    /// refusal and the result filter that answers it. It comes with the sign-in allowance, whose attempt the refusal
+    /// tells: pass <paramref name="signInAllowance"/> too. Null leaves it out.
+    /// </param>
     public static async Task<FirstPartyHost> StartAsync(
         string[] firstPartyOrigins,
         bool? cookieEnabled,
@@ -149,8 +154,14 @@ public sealed class FirstPartyHost : IAsyncDisposable
         GatewaySettings? gateway = null,
         Func<FixedWindowBudget>? authorizationNumbers = null,
         Func<FixedWindowBudget>? loginNumbers = null,
-        TimeProvider? codeClock = null)
+        TimeProvider? codeClock = null,
+        IArgon2idGate? argon2idGate = null)
     {
+        if (argon2idGate is not null && signInAllowance is null)
+        {
+            throw new ArgumentException("The Argon2id gate's refusal tells the sign-in attempt: pass the sign-in allowance too.", nameof(argon2idGate));
+        }
+
         var sender = new Mock<ISender>();
         var idpSessions = new Mock<IIdpSessionReader>();
         var revocation = new Mock<ICredentialRevocationService>();
@@ -246,6 +257,13 @@ public sealed class FirstPartyHost : IAsyncDisposable
                         });
                     }
 
+                    if (argon2idGate is not null)
+                    {
+                        services.AddSingleton(argon2idGate);
+                        services.AddScoped<CapacityRefusal>();
+                        services.AddScoped<ICapacityRefusal>(provider => provider.GetRequiredService<CapacityRefusal>());
+                    }
+
                     if (authorizationNumbers is not null)
                     {
                         var login = loginNumbers ?? (() => new FixedWindowBudget(20, 60));
@@ -261,7 +279,7 @@ public sealed class FirstPartyHost : IAsyncDisposable
 
                     services.AddControllers(options =>
                         {
-                            if (signInAllowance is not null || authorizationNumbers is not null)
+                            if (signInAllowance is not null || authorizationNumbers is not null || argon2idGate is not null)
                             {
                                 options.Filters.Add<SignInAllowanceResultFilter>(SignInAllowanceResultFilter.FilterOrder);
                             }
@@ -380,6 +398,11 @@ public sealed class FirstPartyHost : IAsyncDisposable
     public ISignInAllowance SignInAllowanceOfTheRequest =>
         Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext!
             .RequestServices.GetRequiredService<ISignInAllowance>();
+
+    /// <summary>The capacity refusal of the request a mocked handler is answering now (OI-329), as the gate's behavior receives it.</summary>
+    public ICapacityRefusal CapacityRefusalOfTheRequest =>
+        Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext!
+            .RequestServices.GetRequiredService<ICapacityRefusal>();
 
     /// <summary>The bot-check side of the same request's allowance.</summary>
     public ISignInAllowanceBotCheck SignInBotCheckOfTheRequest =>

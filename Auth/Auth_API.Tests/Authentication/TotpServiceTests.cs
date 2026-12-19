@@ -34,6 +34,33 @@ public class TotpServiceTests
         RecoveryCodeFormat.HasShape("123456").Should().BeFalse("a factor's code never takes the recovery-code branch");
     }
 
+    /// <summary>
+    /// OI-329 Q7: a recovery code that is nothing once normalized is a wrong code, answered without Argon2id. The
+    /// hasher refuses an empty input by throwing, which ended such a request in a 500 after its attempt was counted.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the empty code passed on to the hasher.</remarks>
+    [Theory]
+    [InlineData("-")]
+    [InlineData("- -")]
+    [InlineData("   ")]
+    public void VerifyRecoveryCode_ACodeThatIsNothingOnceNormalized_IsWrong_WithoutTheHasher(string code)
+    {
+        _service.VerifyRecoveryCode(code, "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA").Should().BeFalse();
+
+        _passwordHasherMock.Verify(h => h.VerifyPassword(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    /// <summary>OI-329 Q7, with the real hasher, which throws on an empty input: no exception, a wrong code.</summary>
+    [Fact]
+    public void VerifyRecoveryCode_ACodeThatIsNothingOnceNormalized_IsWrong_AgainstTheRealHasher()
+    {
+        var service = new TotpService(Argon2PasswordHasher.CreateDefault(), TimeProvider.System);
+        var stored = service.HashRecoveryCode("ABCD-EFGH");
+
+        service.VerifyRecoveryCode("-", stored).Should().BeFalse();
+        service.VerifyRecoveryCode("ABCD-EFGH", stored).Should().BeTrue("the right code still matches");
+    }
+
     [Fact]
     public void GenerateQrCodeUri_DeclaresTheParametersEveryAppNeeds()
     {

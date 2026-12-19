@@ -426,7 +426,14 @@ export const en = {
       signInWithYourPasskey: "Sign in with your passkey",
       waiting: "Waiting for your passkey…",
       rateLimited: "Too many attempts. Wait a moment, then try again.",
-      rateLimitedFor: "Too many attempts. Try again in {{seconds}} seconds.",
+      // i18next plural forms (OI-329 F7), all six in every locale: the catalog mirrors this one, and
+      // Arabic uses every form. English reads _one and _other alone.
+      rateLimitedFor_zero: "Too many attempts. Try again in {{count}} seconds.",
+      rateLimitedFor_one: "Too many attempts. Try again in {{count}} second.",
+      rateLimitedFor_two: "Too many attempts. Try again in {{count}} seconds.",
+      rateLimitedFor_few: "Too many attempts. Try again in {{count}} seconds.",
+      rateLimitedFor_many: "Too many attempts. Try again in {{count}} seconds.",
+      rateLimitedFor_other: "Too many attempts. Try again in {{count}} seconds.",
       unavailableNow: "Signing in with a passkey is not available right now. Sign in another way.",
       removedPasskeyWayOut: "If you removed this passkey from your account, delete it from this device's saved passkeys too, then sign in another way.",
       deviceRefused: "This device or browser could not use a passkey here. Try again, or sign in another way.",

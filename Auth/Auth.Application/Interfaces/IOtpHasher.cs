@@ -53,11 +53,10 @@ public interface IOtpHasher
     /// Checks <paramref name="code"/> against a stored value.
     /// </summary>
     /// <remarks>
-    /// Accepts both forms. A stored value written by the password hasher before
-    /// this existed is verified through it, so codes already in flight at the
-    /// moment of deployment keep working. Once those have expired — minutes — the
-    /// old form stops appearing on its own; nothing has to migrate it, because
-    /// nothing outlives its own expiry.
+    /// Accepts the keyed form only. A stored value the password hasher wrote before
+    /// this existed is a wrong code: it expired within minutes of its sending, and
+    /// checking it would cost an Argon2id run on a route that holds no Argon2id
+    /// permit (OI-329, Q8).
     /// </remarks>
     bool Verify(string scope, string code, string storedHash);
 }

@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using ErrorOr;
 using MediatR;
 
@@ -14,7 +15,7 @@ public record RotateApiKeyCommand(
     Guid ApiKeyId,
     int GracePeriodMinutes,
     Guid RotatedBy
-) : IRequest<ErrorOr<RotateApiKeyResponse>>;
+) : IRequest<ErrorOr<RotateApiKeyResponse>>, IArgon2idWork;
 
 /// <summary>
 /// Response from API key rotation containing both old and new keys.

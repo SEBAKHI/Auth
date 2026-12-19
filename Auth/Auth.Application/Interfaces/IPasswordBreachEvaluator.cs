@@ -11,6 +11,14 @@ namespace Auth.Application.Interfaces;
 public interface IPasswordBreachEvaluator
 {
     /// <summary>
+    /// Asks the breach corpus about <paramref name="password"/> ahead of its evaluation, and keeps the answer for this
+    /// request, deciding nothing (OI-329, F1): called before the request takes an Argon2id permit, so no permit is
+    /// held while the outside service answers. The evaluation of the same password then makes no second call.
+    /// </summary>
+    /// <exception cref="OperationCanceledException">The caller cancelled <paramref name="cancellationToken"/>.</exception>
+    Task PrefetchAsync(string password, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Evaluates a candidate password against the breach corpus.
     /// </summary>
     /// <returns>

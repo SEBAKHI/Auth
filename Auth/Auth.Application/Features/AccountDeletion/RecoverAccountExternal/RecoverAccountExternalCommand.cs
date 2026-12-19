@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using ErrorOr;
 using MediatR;
@@ -24,4 +25,4 @@ public record RecoverAccountExternalCommand(
     string? IpAddress,
     string? UserAgent,
     string? DeviceId = null,
-    string? NonceCookie = null) : IRequest<ErrorOr<LoginResponse>>;
+    string? NonceCookie = null) : IRequest<ErrorOr<LoginResponse>>, IArgon2idWork;

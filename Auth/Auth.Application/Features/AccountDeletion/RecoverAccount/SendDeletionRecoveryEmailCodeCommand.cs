@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.Interfaces;
 using ErrorOr;
 using MediatR;
@@ -14,4 +15,4 @@ public record SendDeletionRecoveryEmailCodeCommand(
     string Email,
     string Password,
     string? IpAddress,
-    string? UserAgent) : IRequest<ErrorOr<EmailCodeSent>>;
+    string? UserAgent) : IRequest<ErrorOr<EmailCodeSent>>, IArgon2idWork;

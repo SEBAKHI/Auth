@@ -1266,14 +1266,17 @@ Auth/Auth.Application/Features/
 
 **Controllers send messages through `ISender`, never `IMediator`.** 31 of the 33 route-bearing controllers inject `ISender`; the two that do not are `GatewayRuntimeSettingsController` and `ImagesController`, which do their work without a handler.
 
-**Cross-cutting concerns go in a pipeline behavior, and there are exactly two.** A behavior wraps every message on its way to the handler, in registration order:
+**Cross-cutting concerns go in a pipeline behavior, and there are five.** A behavior wraps a message on its way to the handler, in registration order. The first two wrap every message; the last three apply only to the messages that carry their marker, by their type constraint or, for the bot check, by a check of the marker:
 
 | Order | Behavior | What it does |
 |---|---|---|
 | 1 | `LoggingBehavior` | Logs the request at Information level, logs a Warning when the handler returns an error, and logs a second Warning when the handler took longer than 500 milliseconds |
 | 2 | `ValidationBehavior` | Runs every `IValidator<TRequest>` registered for the message, in parallel. If any fails, the handler is never called and the failures come back as validation errors |
+| 3 | `BotDefenseBehavior` | For the four messages marked `IBotProtectedRequest`: verifies the page's bot-check token before the handler, and under Enforce refuses a missing or refused one |
+| 4 | `PasswordBreachCheckBehavior` | For the five messages marked `ICandidatePasswordRequest`: asks the breach corpus about the password being set, before the request takes an Argon2id permit, so no permit waits on that outside call. It decides nothing: the handler's own evaluation reads the kept answer |
+| 5 | `Argon2idGateBehavior` | For the messages marked `IArgon2idWork` (every message whose handler reaches the password hasher): takes one of the process's Argon2id permits before the handler and gives it back when the handler returns or throws. Past the queue or its one second of waiting, the handler never runs and the client gets the rate limiter's 429 |
 
-*In code:* `Auth/Auth.Application/Behaviors/LoggingBehavior.cs` and `Auth/Auth.Application/Behaviors/ValidationBehavior.cs`, registered at the `AddMediatR` call in `Auth/Auth_API/Program.cs`.
+*In code:* the five files in `Auth/Auth.Application/Behaviors/`, registered at the `AddMediatR` call in `Auth/Auth_API/Program.cs`. A guard test keeps each marker on exactly the messages that need it (`Argon2idWorkGuardTests`).
 
 **There is no transaction, caching, authorization or performance behavior.** If you add a new cross-cutting concern, this is where it goes, and you must register it in `Program.cs` yourself. MediatR scans two assemblies for handlers — `Auth_API` and `Auth.Application` — so a handler placed anywhere else is never found.
 

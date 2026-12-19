@@ -41,7 +41,33 @@ function placeholders(value: string): string[] {
   return [...value.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort()
 }
 
+/** An i18next plural form's suffix: CLDR's six categories. */
+const PLURAL_FORM = /_(zero|one|two|few|many|other)$/
+
+/**
+ * The placeholders a key must keep. In a plural form {{count}} is the form's own to show or leave out:
+ * i18next passes it whatever the text says, and a language writes some forms as a word (Arabic's
+ * "ثانيتين", two seconds), so only the other placeholders must match.
+ */
+function placeholdersOf(key: string, value: string): string[] {
+  const all = placeholders(value)
+  return PLURAL_FORM.test(key) ? all.filter((name) => name !== "count") : all
+}
+
 const enKeys = collectKeys(en as Tree)
+
+describe("plural forms", () => {
+  // A plural key carries all six CLDR forms in en, so every locale, which mirrors en, can write each
+  // form its language uses: Arabic uses all six (OI-329 F7).
+  it("carry all six forms", () => {
+    const families = new Set(enKeys.filter((key) => PLURAL_FORM.test(key)).map((key) => key.replace(PLURAL_FORM, "")))
+    expect(families.size).toBeGreaterThan(0)
+    const incomplete = [...families].filter((family) =>
+      ["zero", "one", "two", "few", "many", "other"].some((form) => !enKeys.includes(`${family}_${form}`))
+    )
+    expect(incomplete).toEqual([])
+  })
+})
 
 const applicationSources = import.meta.glob(
   [
@@ -72,7 +98,7 @@ describe.each(Object.entries(locales))("locale %s", (_name, locale) => {
       const enValue = leafAt(en as Tree, key)
       const localeValue = leafAt(locale, key)
       if (enValue === undefined || localeValue === undefined) return false
-      return placeholders(enValue).join(",") !== placeholders(localeValue).join(",")
+      return placeholdersOf(key, enValue).join(",") !== placeholdersOf(key, localeValue).join(",")
     })
     expect(broken).toEqual([])
   })
@@ -97,7 +123,8 @@ describe("translation key usage", () => {
     for (const source of Object.values(applicationSources)) {
       for (const match of source.matchAll(literalTranslationCall)) {
         const key = match[1]
-        if (!knownKeys.has(key)) missing.add(key)
+        // A plural family is called by its base key, with a count: i18next picks the form (OI-329 F7).
+        if (!knownKeys.has(key) && !knownKeys.has(`${key}_other`)) missing.add(key)
       }
     }
 

@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using ErrorOr;
 using MediatR;
 
@@ -39,7 +40,7 @@ public record EnableTwoFactorCommand(
     string? EmailCode = null,
     string? IdpSessionToken = null,
     string? ReplacementProofCode = null,
-    bool ReplacementProofIsRecoveryCode = false) : IRequest<ErrorOr<EnableTwoFactorResponse>>
+    bool ReplacementProofIsRecoveryCode = false) : IRequest<ErrorOr<EnableTwoFactorResponse>>, IArgon2idWork
 {
     // The codes and the SSO cookie are secrets while they live; the synthesized
     // ToString would print them into any log line or assertion message the command

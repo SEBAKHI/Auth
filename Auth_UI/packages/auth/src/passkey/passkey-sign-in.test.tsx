@@ -503,7 +503,7 @@ describe("what a failure says (T-C4, ARR-0668)", () => {
     await flush(4 * 60_000)
 
     expect(screen.getByTestId("passkey-message")).toHaveTextContent(
-      i18n.t("auth.passkey.rateLimitedFor", { seconds: 30 })
+      i18n.t("auth.passkey.rateLimitedFor", { count: 30 })
     )
     // A wait, not a fault: no retry button to press into the limit.
     expect(screen.queryByRole("button", { name: i18n.t("common.retry") })).not.toBeInTheDocument()

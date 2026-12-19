@@ -22,7 +22,6 @@ public class HmacOtpHasherTests
 {
     private const string LegacyArgon2Hash = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA";
 
-    private readonly Mock<IPasswordHasher> _passwordHasher = new();
     private readonly HmacOtpHasher _hasher;
 
     public HmacOtpHasherTests()
@@ -38,7 +37,7 @@ public class HmacOtpHasherTests
                 return Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(message)));
             });
 
-        _hasher = new HmacOtpHasher(keyService, _passwordHasher.Object);
+        _hasher = new HmacOtpHasher(keyService);
     }
 
     [Fact]
@@ -81,33 +80,28 @@ public class HmacOtpHasherTests
     }
 
     /// <summary>
-    /// The deployment courtesy: codes minted by the password hasher moments
-    /// before this shipped must still be redeemable. Nothing migrates them —
-    /// they expire in minutes and the branch stops being reached on its own.
+    /// OI-329 Q8: a value the password hasher stored before the keyed hash existed is a wrong code.
+    /// Such a code expired within minutes of its sending, so none is live, and checking it would
+    /// run Argon2id on a route that holds no Argon2id permit.
     /// </summary>
+    /// <remarks>Deliberate break, verified red: the legacy branch back, answering true.</remarks>
     [Fact]
-    public void ACodeStoredByThePasswordHasher_IsStillAccepted()
+    public void ACodeStoredByThePasswordHasher_IsAWrongCode()
     {
-        _passwordHasher
-            .Setup(h => h.VerifyPassword("123456", LegacyArgon2Hash))
-            .Returns(true);
-
-        _hasher.Verify("any-scope", "123456", LegacyArgon2Hash).Should().BeTrue();
-
-        _passwordHasher.Verify(h => h.VerifyPassword("123456", LegacyArgon2Hash), Times.Once);
+        _hasher.Verify("any-scope", "123456", LegacyArgon2Hash).Should().BeFalse();
     }
 
+    /// <summary>
+    /// OI-329 Q8: the OTP hasher holds no password hasher, so no route that checks a code reaches
+    /// Argon2id through it, and none needs the server's Argon2id permits.
+    /// </summary>
     [Fact]
-    public void AKeyedHash_IsNeverHandedToThePasswordHasher()
+    public void TheOtpHasher_HoldsNoPasswordHasher()
     {
-        var scope = Guid.NewGuid().ToString();
-
-        _hasher.Verify(scope, "123456", _hasher.Hash(scope, "123456"));
-
-        _passwordHasher.Verify(
-            h => h.VerifyPassword(It.IsAny<string>(), It.IsAny<string>()),
-            Times.Never,
-            "the two forms are told apart by a prefix base64 can never produce, not by guessing");
+        typeof(HmacOtpHasher).GetConstructors()
+            .SelectMany(constructor => constructor.GetParameters())
+            .Select(parameter => parameter.ParameterType)
+            .Should().NotContain(typeof(IPasswordHasher));
     }
 
     [Theory]

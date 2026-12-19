@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using ErrorOr;
 using MediatR;
 
@@ -27,7 +28,7 @@ public record DisableTwoFactorCommand(
     bool UseRecoveryCode,
     Guid? CurrentSessionId,
     string? IdpSessionToken,
-    string? IpAddress) : IRequest<ErrorOr<Success>>
+    string? IpAddress) : IRequest<ErrorOr<Success>>, IArgon2idWork
 {
     // The code and the SSO cookie are secrets; the synthesized ToString would
     // print them into any log line or assertion message the command reaches.

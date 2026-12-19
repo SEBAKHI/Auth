@@ -106,6 +106,14 @@ public class TotpService : ITotpService
         // Normalize the code (remove any spaces or dashes)
         var normalized = RecoveryCodeFormat.Normalize(code);
 
+        // OI-329, Q7: a code that is nothing once normalized ("-", spaces) is a wrong code, answered
+        // without Argon2id. The hasher refuses an empty input by throwing, which ended such a request in
+        // a 500 after its attempt was counted.
+        if (normalized.Length == 0)
+        {
+            return false;
+        }
+
         // Verify using Argon2id
         return _passwordHasher.VerifyPassword(normalized, hash);
     }

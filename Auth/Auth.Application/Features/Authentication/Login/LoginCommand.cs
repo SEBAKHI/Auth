@@ -1,3 +1,4 @@
+using Auth.Application.Common.Argon2id;
 using Auth.Application.Common.BotDefense;
 using Auth.Application.DTOs;
 using ErrorOr;
@@ -19,7 +20,7 @@ public record LoginCommand(
     string? UserAgent,
     string? DeviceId = null,
     bool StaySignedIn = false,
-    string? BotToken = null) : IRequest<ErrorOr<LoginResponse>>, IBotProtectedRequest
+    string? BotToken = null) : IRequest<ErrorOr<LoginResponse>>, IArgon2idWork, IBotProtectedRequest
 {
     string IBotProtectedRequest.Action => BotDefenseActions.Login;
 

@@ -11,6 +11,8 @@ using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Primitives;
 using Auth_API.Tests.Helpers;
 using ErrorOr;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -673,6 +675,37 @@ public class ResetPasswordCommandHandlerTests
         _dispatchedEvents.Should().BeEmpty();
         _eventDispatcherMock.Verify(
             d => d.DispatchEventsAsync(It.IsAny<AggregateRoot>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// OI-329 Q4 and T4: a reset the Argon2id gate refuses never reaches this handler, through a real container and
+    /// the gate's real behavior: the link is not spent, nothing is read or hashed, so the person submits again. With
+    /// a permit free, the same submission resets the password and spends the link.
+    /// </summary>
+    [Fact]
+    public async Task Handle_RefusedByTheArgon2idGate_TheLinkIsNotSpent()
+    {
+        var user = TestHelpers.CreateUser(email: "john@example.com");
+        var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
+        var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
+        SetupValidResetScenario(user, resetToken, command);
+        await using var gate = await FullArgon2idGate.CreateAsync();
+        var refusal = new RecordingCapacityRefusal();
+        await using var pipeline = Argon2idGatePipeline.Over(gate.Gate, refusal, _handler);
+        var sender = pipeline.GetRequiredService<ISender>();
+
+        var refused = await sender.Send(command);
+
+        refused.FirstError.Code.Should().Be(UserErrors.AccountLockedUntil(null).Code);
+        refusal.Refusals.Should().Be(1);
+        _passwordResetTokenRepositoryMock.Verify(
+            r => r.GetByTokenHashAsync(It.IsAny<CredentialHashCandidates>(), It.IsAny<CancellationToken>()), Times.Never);
+        _passwordResetTokenRepositoryMock.Verify(r => r.MarkAsUsedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _passwordHasherMock.Verify(h => h.HashPassword(It.IsAny<string>()), Times.Never);
+
+        await gate.OpenAsync();
+        (await sender.Send(command)).IsError.Should().BeFalse("with a permit free, the same link resets the password");
+        _passwordResetTokenRepositoryMock.Verify(r => r.MarkAsUsedAsync(resetToken.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private void SetupValidResetScenario(User user, PasswordResetToken resetToken, ResetPasswordCommand command)
