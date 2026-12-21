@@ -104,6 +104,9 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>لا يمكن إنشاء حسابات عبر الدعوات على هذا الخادم. اطلب من المؤسّسة التي دعتك إضافتك بطريقة أخرى.</value>
   </data>
+  <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
+    <value>اختر من 1 إلى 100 مستخدم.</value>
+  </data>
   <data name="User.AccountLocked" xml:space="preserve">
     <value>تم قفل هذا الحساب بسبب محاولات تسجيل دخول فاشلة متعددة.</value>
   </data>

@@ -22,6 +22,7 @@ using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth_API.Tests.Helpers;
 using ErrorOr;
 using MediatR;
@@ -356,7 +357,7 @@ public class AccountActionMatrixTests
         }
 
         var target = await _users.Object.GetByIdIncludeDeletedAsync(_target, CancellationToken.None);
-        _users.Setup(u => u.GetPagedAsync(1, 20, null, null, It.IsAny<SortDirection>(), false, It.IsAny<CancellationToken>()))
+        _users.Setup(u => u.GetPagedAsync(1, 20, It.IsAny<UserListFilter>(), null, It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(([target!], 1));
         var page = await new GetUsersQueryHandler(_users.Object, _roles.Object, _permissions.Object, _policy, images)
             .Handle(new GetUsersQuery { ActorId = _actor }, CancellationToken.None);

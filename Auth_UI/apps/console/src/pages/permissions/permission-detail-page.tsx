@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef, ColumnFiltersState } from "@tanstack/react-table"
+import { UserPlus } from "lucide-react"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { useParams } from "react-router-dom"
@@ -35,11 +36,16 @@ import {
 } from "@authsystem/ui/hooks/use-search-query"
 import { useTabParam } from "@authsystem/ui/hooks/use-tab-param"
 import type { Schemas } from "@authsystem/api/types"
+import { AddUsersDialog } from "../users/add-users-dialog"
+import {
+  isStatusKey,
+  toStatusQuery,
+  USER_STATUS_KEYS,
+  type UserStatusKey,
+} from "../users/user-filters"
 import { PermissionFormDialog } from "./permission-form-dialog"
 
-type PermissionUsersUrlFilters = {
-  status: Array<"active" | "inactive" | "locked" | "pending">
-}
+type PermissionUsersUrlFilters = { status: UserStatusKey[] }
 
 const PERMISSION_USERS_URL_OPTIONS = {
   namespace: "users",
@@ -47,7 +53,7 @@ const PERMISSION_USERS_URL_OPTIONS = {
   sortableColumns: SORTABLE_COLUMNS.permissionUsers,
   defaultSorting: [{ id: "email", desc: false }],
   filters: {
-    status: enumArrayUrlFilter(["active", "inactive", "locked", "pending"]),
+    status: enumArrayUrlFilter(USER_STATUS_KEYS),
   },
 } satisfies ListUrlStateOptions<PermissionUsersUrlFilters>
 
@@ -64,8 +70,18 @@ function grantSources(
   return sources
 }
 
-function PermissionUsersTab({ permissionId }: { permissionId: string }) {
+function PermissionUsersTab({
+  permissionId,
+  permissionCode,
+}: {
+  permissionId: string
+  /** Undefined until the permission has loaded: nobody is given one not yet known. */
+  permissionCode: string | undefined
+}) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const { hasPermission } = useAuth()
+  const [addOpen, setAddOpen] = React.useState(false)
   const {
     pageIndex: page,
     pageSize,
@@ -91,11 +107,34 @@ function PermissionUsersTab({ permissionId }: { permissionId: string }) {
           | undefined) ?? [],
     })
 
+  const status = toStatusQuery(filters.status)
+  const statusKeys = filters.status.join(",")
+
+  // The catalogue says whether this administrator may give this permission
+  // (`canGrant`), the same answer the user page's picker offers it by.
+  const mayGrant =
+    hasPermission(PERMISSIONS.users.managePermissions) &&
+    hasPermission(PERMISSIONS.users.read)
+  const catalogue = useQuery({
+    queryKey: ["permissions", "all"],
+    enabled: mayGrant,
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/Permissions", { params: { query: {} } })),
+  })
+  const canAdd =
+    mayGrant &&
+    permissionCode !== undefined &&
+    // Not before the answer: a button that shows and then goes is worse than
+    // one that comes.
+    catalogue.data !== undefined &&
+    catalogue.data.find((permission) => permission.id === permissionId)
+      ?.canGrant !== false
+
   const query = useQuery({
     queryKey: [
       "permission-users",
       permissionId,
-      { page, pageSize, search, sortBy, sortDirection },
+      { page, pageSize, search, sortBy, sortDirection, status },
     ],
     queryFn: () =>
       unwrap(
@@ -108,6 +147,7 @@ function PermissionUsersTab({ permissionId }: { permissionId: string }) {
               searchTerm: search || undefined,
               sortBy,
               sortDirection,
+              status,
             },
           },
         })
@@ -128,6 +168,9 @@ function PermissionUsersTab({ permissionId }: { permissionId: string }) {
                   searchTerm: search || undefined,
                   sortBy,
                   sortDirection,
+                  status: toStatusQuery(
+                    statusKeys.split(",").filter(isStatusKey)
+                  ),
                 },
               },
             })
@@ -138,7 +181,7 @@ function PermissionUsersTab({ permissionId }: { permissionId: string }) {
           }
         }
       ),
-    [permissionId, search, sortBy, sortDirection]
+    [permissionId, search, sortBy, sortDirection, statusKeys]
   )
 
   const columns: ColumnDef<Schemas["PermissionUserDto"], unknown>[] = [
@@ -181,19 +224,48 @@ function PermissionUsersTab({ permissionId }: { permissionId: string }) {
     {
       id: "grantSource",
       enableSorting: false,
-      accessorFn: (row) => grantSources(row, t).join(", "),
+      accessorFn: (row) =>
+        [
+          ...grantSources(row, t),
+          ...(row.wildcardCodes
+            ? [t("permissions.viaWildcard", { codes: row.wildcardCodes })]
+            : []),
+          ...(row.onlyInApplications
+            ? [t("permissions.onlyIn", { names: row.onlyInApplications })]
+            : []),
+        ].join(", "),
       header: t("permissions.grantSource"),
       meta: {
         label: t("permissions.grantSource"),
-        covers: ["viaDirect", "viaOrganization", "viaRole"],
+        covers: [
+          "viaDirect",
+          "viaOrganization",
+          "viaRole",
+          "wildcardCodes",
+          "onlyInApplications",
+        ],
       },
       cell: ({ row }) => (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {grantSources(row.original, t).map((source) => (
             <Badge key={source} variant="outline">
               {source}
             </Badge>
           ))}
+          {row.original.wildcardCodes ? (
+            <span className="text-xs text-muted-foreground">
+              {t("permissions.viaWildcard", {
+                codes: row.original.wildcardCodes,
+              })}
+            </span>
+          ) : null}
+          {row.original.onlyInApplications ? (
+            <span className="text-xs text-muted-foreground">
+              {t("permissions.onlyIn", {
+                names: row.original.onlyInApplications,
+              })}
+            </span>
+          ) : null}
         </div>
       ),
     },
@@ -233,12 +305,22 @@ function PermissionUsersTab({ permissionId }: { permissionId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <SearchInput
-        value={searchInput}
-        onChange={setSearchInput}
-        placeholder={t("users.searchPlaceholder")}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <SearchInput
+          value={searchInput}
+          onChange={setSearchInput}
+          placeholder={t("users.searchPlaceholder")}
+          className="w-full max-w-sm"
+        />
+        {canAdd ? (
+          <Button onClick={() => setAddOpen(true)}>
+            <UserPlus data-icon="inline-start" />
+            {t("users.bulkAdd.action")}
+          </Button>
+        ) : null}
+      </div>
       <DataTable
+        serverFiltering
         tableId="permission-users"
         columns={columns}
         data={query.data?.users ?? []}
@@ -258,6 +340,27 @@ function PermissionUsersTab({ permissionId }: { permissionId: string }) {
           totalCount: toNumber(query.data?.totalCount),
           onPageChange: setPage,
           onPageSizeChange: setPageSize,
+        }}
+      />
+      <AddUsersDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        title={t("users.bulkAdd.permissionTitle", { name: permissionCode })}
+        description={t("users.bulkAdd.permissionDescription")}
+        without={{ withoutPermissionId: permissionId }}
+        submit={(body) =>
+          unwrap(
+            api.POST("/api/v1/Permissions/{id}/users", {
+              params: { path: { id: permissionId } },
+              body,
+            })
+          )
+        }
+        onApplied={() => {
+          void queryClient.invalidateQueries({
+            queryKey: ["permission-users", permissionId],
+          })
+          void queryClient.invalidateQueries({ queryKey: ["users"] })
         }}
       />
     </div>
@@ -420,7 +523,10 @@ export function PermissionDetailPage() {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="users" className="mt-4">
-          <PermissionUsersTab permissionId={permissionId} />
+          <PermissionUsersTab
+            permissionId={permissionId}
+            permissionCode={permission?.code}
+          />
         </TabsContent>
         <TabsContent value="implications" className="mt-4">
           <PermissionImplicationsTab permissionId={permissionId} />

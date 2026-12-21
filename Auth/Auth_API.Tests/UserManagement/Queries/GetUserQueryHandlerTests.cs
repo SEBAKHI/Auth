@@ -8,6 +8,7 @@ using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Domain.Enums;
 using Auth_API.Tests.Helpers;
 using ErrorOr;
@@ -127,7 +128,7 @@ public class GetUsersQueryHandlerTests
     {
         var user = TestHelpers.CreateUser();
         _userRepositoryMock
-            .Setup(r => r.GetPagedAsync(1, 20, null, It.IsAny<string?>(), It.IsAny<SortDirection>(), false, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetPagedAsync(1, 20, It.Is<UserListFilter>(f => !f.IncludeDeleted), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<User> { user } as IReadOnlyList<User>, 1));
         _roleRepositoryMock
             .Setup(r => r.GetUserRolesForUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -151,7 +152,7 @@ public class GetUsersQueryHandlerTests
         var deletedAt = DateTime.UtcNow.AddDays(-1);
         var user = TestHelpers.CreateUser(isDeleted: true, deletedAt: deletedAt);
         _userRepositoryMock
-            .Setup(r => r.GetPagedAsync(1, 20, null, It.IsAny<string?>(), It.IsAny<SortDirection>(), true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetPagedAsync(1, 20, It.Is<UserListFilter>(f => f.IncludeDeleted), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<User> { user } as IReadOnlyList<User>, 1));
         _roleRepositoryMock
             .Setup(r => r.GetUserRolesForUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -172,6 +173,84 @@ public class GetUsersQueryHandlerTests
     }
 
     /// <summary>
+    /// The step between the request and the SQL. Both ends are tested apart from it, so a filter
+    /// dropped here answered with everybody and nothing failed.
+    /// </summary>
+    [Fact]
+    public async Task Handle_HandsEveryFilterOnToTheRepository()
+    {
+        var permission = TestHelpers.CreatePermission(code: "users:read");
+        var family = TestHelpers.CreatePermission(code: "users:*", isWildcard: true);
+        _permissionRepositoryMock.Setup(r => r.GetByIdAsync(permission.Id, It.IsAny<CancellationToken>())).ReturnsAsync(permission);
+        _permissionRepositoryMock.Setup(r => r.GetAllAsync(null, SortDirection.Asc, It.IsAny<CancellationToken>())).ReturnsAsync([permission, family]);
+        UserListFilter? given = null;
+        _userRepositoryMock
+            .Setup(r => r.GetPagedAsync(3, 50, It.IsAny<UserListFilter>(), "email", SortDirection.Desc, It.IsAny<CancellationToken>()))
+            .Callback((int _, int _, UserListFilter filter, string? _, SortDirection _, CancellationToken _) => given = filter)
+            .ReturnsAsync(([], 0));
+        _roleRepositoryMock
+            .Setup(r => r.GetUserRolesForUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<Role>>());
+        _permissionRepositoryMock
+            .Setup(r => r.GetUsersEffectivePermissionsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<string>>());
+        var day = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var query = new GetUsersQuery(3, 50, "mia", "email", SortDirection.Desc, IncludeDeleted: true)
+        {
+            OnlyDeleted = true,
+            Statuses = [UserStatus.Locked, UserStatus.Pending],
+            RoleId = Guid.NewGuid(),
+            PermissionId = permission.Id,
+            ApplicationId = Guid.NewGuid(),
+            OrganizationId = Guid.NewGuid(),
+            TwoFactorEnabled = false,
+            NeverSignedIn = false,
+            LastLoginFrom = day,
+            LastLoginBefore = day.AddDays(1),
+            CreatedFrom = day.AddDays(2),
+            CreatedBefore = day.AddDays(3),
+            WithoutRoleId = Guid.NewGuid(),
+            WithoutPermissionId = Guid.NewGuid()
+        };
+
+        await _handler.Handle(query, CancellationToken.None);
+
+        given.Should().BeEquivalentTo(new UserListFilter
+        {
+            SearchTerm = "mia",
+            IncludeDeleted = true,
+            OnlyDeleted = true,
+            Statuses = query.Statuses,
+            RoleId = query.RoleId,
+            Permission = PermissionCoverage.Of(permission, [permission, family]),
+            ApplicationId = query.ApplicationId,
+            OrganizationId = query.OrganizationId,
+            TwoFactorEnabled = false,
+            NeverSignedIn = false,
+            LastLoginFrom = query.LastLoginFrom,
+            LastLoginBefore = query.LastLoginBefore,
+            CreatedFrom = query.CreatedFrom,
+            CreatedBefore = query.CreatedBefore,
+            WithoutRoleId = query.WithoutRoleId,
+            WithoutPermissionId = query.WithoutPermissionId
+        });
+        // A member added to the filter and not set above would compare equal at its default.
+        typeof(UserListFilter).GetProperties().Should().OnlyContain(
+            property => !Equals(property.GetValue(given), property.GetValue(new UserListFilter())),
+            "every member of the filter is given a value here");
+    }
+
+    [Fact]
+    public async Task Handle_APermissionThatDoesNotExist_ListsNobody_AndNeverEverybody()
+    {
+        var result = await _handler.Handle(new GetUsersQuery { PermissionId = Guid.NewGuid() }, CancellationToken.None);
+
+        result.Value.Users.Should().BeEmpty();
+        result.Value.TotalCount.Should().Be(0);
+        _userRepositoryMock.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
     /// OI-225 (6): the page's roles come from one batched read, each row keeps its own,
     /// and the one-account read is never called. Deliberate break: read each row's
     /// roles with GetUserRolesAsync in the loop again.
@@ -183,13 +262,13 @@ public class GetUsersQueryHandlerTests
         var second = TestHelpers.CreateUser();
         var third = TestHelpers.CreateUser();
         _userRepositoryMock
-            .Setup(r => r.GetPagedAsync(1, 20, null, It.IsAny<string?>(), It.IsAny<SortDirection>(), false, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetPagedAsync(1, 20, It.Is<UserListFilter>(f => !f.IncludeDeleted), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<User> { first, second, third } as IReadOnlyList<User>, 3));
         var pageRoles = new Dictionary<Guid, IReadOnlyList<Role>>
         {
-            [first.Id] = [TestHelpers.CreateRole(code: "auditor"), TestHelpers.CreateRole(code: "support")],
+            [first.Id] = [TestHelpers.CreateRole(code: "auditor", name: "Auditor"), TestHelpers.CreateRole(code: "support", name: "Support")],
             [second.Id] = [],
-            [third.Id] = [TestHelpers.CreateRole(code: "user-manager")],
+            [third.Id] = [TestHelpers.CreateRole(code: "user-manager", name: "User Manager")],
         };
         _roleRepositoryMock
             .Setup(r => r.GetUserRolesForUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -203,6 +282,9 @@ public class GetUsersQueryHandlerTests
 
         result.Value.Users.Select(u => u.Roles).Should().BeEquivalentTo(
             new[] { new[] { "auditor", "support" }, Array.Empty<string>(), new[] { "user-manager" } },
+            options => options.WithStrictOrdering());
+        result.Value.Users.Select(u => u.RoleNames).Should().BeEquivalentTo(
+            new[] { new[] { "Auditor", "Support" }, Array.Empty<string>(), new[] { "User Manager" } },
             options => options.WithStrictOrdering());
         _roleRepositoryMock.Verify(
             r => r.GetUserRolesForUsersAsync(

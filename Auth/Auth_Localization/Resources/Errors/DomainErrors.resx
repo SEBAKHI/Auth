@@ -104,6 +104,9 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>Accounts cannot be created from invitations on this server. Ask the organization that invited you to add you another way.</value>
   </data>
+  <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
+    <value>Choose between 1 and 100 users.</value>
+  </data>
   <data name="User.AccountLocked" xml:space="preserve">
     <value>This account has been locked due to multiple failed login attempts.</value>
   </data>

@@ -260,7 +260,7 @@ public class AccountActionPolicyGuardTests
     [InlineData("new GetUserRolesQuery(id, sortBy, sortDirection) { ActorId = GetCurrentUserId() };")]
     [InlineData("new GetUserPermissionsQuery(id, sortBy, sortDirection) { ActorId = GetCurrentUserId() };")]
     [InlineData("new GetUserByIdQuery(userId) { ActorId = userId };")]
-    [InlineData("new GetUsersQuery(pageNumber, pageSize, searchTerm, sortBy, sortDirection, includeDeleted)\n        {\n            ActorId = GetCurrentUserId()\n        };")]
+    [InlineData("new GetUsersQuery(pageNumber, pageSize, searchTerm, sortBy, sortDirection, includeDeleted)\n        {\n            ActorId = GetCurrentUserId(),\n")]
     public void TheUserReads_ComputeTheCallersAllowedActions(string query)
     {
         Source("UsersController.cs").Should().Contain(query,

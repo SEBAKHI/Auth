@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef, ColumnFiltersState } from "@tanstack/react-table"
+import { UserPlus } from "lucide-react"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { useParams } from "react-router-dom"
@@ -35,12 +36,17 @@ import {
 } from "@authsystem/ui/hooks/use-search-query"
 import { useTabParam } from "@authsystem/ui/hooks/use-tab-param"
 import type { Schemas } from "@authsystem/api/types"
+import { AddUsersDialog } from "../users/add-users-dialog"
+import {
+  isStatusKey,
+  toStatusQuery,
+  USER_STATUS_KEYS,
+  type UserStatusKey,
+} from "../users/user-filters"
 import { RoleFormDialog } from "./role-form-dialog"
 import { RolePermissionsDialog } from "./role-permissions-dialog"
 
-type RoleUsersUrlFilters = {
-  status: Array<"active" | "inactive" | "locked" | "pending">
-}
+type RoleUsersUrlFilters = { status: UserStatusKey[] }
 
 const ROLE_USERS_URL_OPTIONS = {
   namespace: "users",
@@ -48,14 +54,27 @@ const ROLE_USERS_URL_OPTIONS = {
   sortableColumns: SORTABLE_COLUMNS.roleUsers,
   defaultSorting: [{ id: "email", desc: false }],
   filters: {
-    status: enumArrayUrlFilter(["active", "inactive", "locked", "pending"]),
+    status: enumArrayUrlFilter(USER_STATUS_KEYS),
   },
 } satisfies ListUrlStateOptions<RoleUsersUrlFilters>
 
 const ROLE_DETAIL_TABS = ["users", "applications", "permissions"] as const
 
-function RoleUsersTab({ roleId }: { roleId: string }) {
+function RoleUsersTab({
+  roleId,
+  roleName,
+  organizationRole,
+}: {
+  roleId: string
+  /** Carries `org:` permissions, which are meant to be held inside one organization. */
+  organizationRole: boolean
+  /** Undefined until the role has loaded: people are not added to a role not yet known. */
+  roleName: string | undefined
+}) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const { hasPermission } = useAuth()
+  const [addOpen, setAddOpen] = React.useState(false)
   const {
     pageIndex: page,
     pageSize,
@@ -81,11 +100,32 @@ function RoleUsersTab({ roleId }: { roleId: string }) {
           | undefined) ?? [],
     })
 
+  const status = toStatusQuery(filters.status)
+  const statusKeys = filters.status.join(",")
+
+  // The catalogue says whether this administrator may give this role
+  // (`canGrant`), the same answer the user page's role picker offers it by.
+  const mayAssign =
+    hasPermission(PERMISSIONS.users.manageRoles) &&
+    hasPermission(PERMISSIONS.users.read)
+  const catalogue = useQuery({
+    queryKey: ["roles", "all"],
+    enabled: mayAssign,
+    queryFn: () => unwrap(api.GET("/api/v1/Roles", { params: { query: {} } })),
+  })
+  const canAdd =
+    mayAssign &&
+    roleName !== undefined &&
+    // Not before the answer: a button that shows and then goes is worse than
+    // one that comes.
+    catalogue.data !== undefined &&
+    catalogue.data.find((role) => role.id === roleId)?.canGrant !== false
+
   const query = useQuery({
     queryKey: [
       "role-users",
       roleId,
-      { page, pageSize, search, sortBy, sortDirection },
+      { page, pageSize, search, sortBy, sortDirection, status },
     ],
     queryFn: () =>
       unwrap(
@@ -98,6 +138,7 @@ function RoleUsersTab({ roleId }: { roleId: string }) {
               searchTerm: search || undefined,
               sortBy,
               sortDirection,
+              status,
             },
           },
         })
@@ -117,6 +158,9 @@ function RoleUsersTab({ roleId }: { roleId: string }) {
                 searchTerm: search || undefined,
                 sortBy,
                 sortDirection,
+                status: toStatusQuery(
+                  statusKeys.split(",").filter(isStatusKey)
+                ),
               },
             },
           })
@@ -126,7 +170,7 @@ function RoleUsersTab({ roleId }: { roleId: string }) {
           totalCount: toNumber(result.totalCount),
         }
       }),
-    [roleId, search, sortBy, sortDirection]
+    [roleId, search, sortBy, sortDirection, statusKeys]
   )
 
   const columns: ColumnDef<Schemas["RoleUserDto"], unknown>[] = [
@@ -225,12 +269,22 @@ function RoleUsersTab({ roleId }: { roleId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <SearchInput
-        value={searchInput}
-        onChange={setSearchInput}
-        placeholder={t("users.searchPlaceholder")}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <SearchInput
+          value={searchInput}
+          onChange={setSearchInput}
+          placeholder={t("users.searchPlaceholder")}
+          className="w-full max-w-sm"
+        />
+        {canAdd ? (
+          <Button onClick={() => setAddOpen(true)}>
+            <UserPlus data-icon="inline-start" />
+            {t("users.bulkAdd.action")}
+          </Button>
+        ) : null}
+      </div>
       <DataTable
+        serverFiltering
         tableId="role-users"
         columns={columns}
         data={query.data?.users ?? []}
@@ -250,6 +304,32 @@ function RoleUsersTab({ roleId }: { roleId: string }) {
           totalCount: toNumber(query.data?.totalCount),
           onPageChange: setPage,
           onPageSizeChange: setPageSize,
+        }}
+      />
+      <AddUsersDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        title={t("users.bulkAdd.roleTitle", { name: roleName })}
+        description={t("users.bulkAdd.roleDescription")}
+        notice={
+          organizationRole ? t("users.bulkAdd.organizationRole") : undefined
+        }
+        without={{ withoutRoleId: roleId }}
+        submit={(body) =>
+          unwrap(
+            api.POST("/api/v1/Roles/{id}/users", {
+              params: { path: { id: roleId } },
+              body,
+            })
+          )
+        }
+        onApplied={() => {
+          void queryClient.invalidateQueries({
+            queryKey: ["role-users", roleId],
+          })
+          // Whoever got the role got its permissions.
+          void queryClient.invalidateQueries({ queryKey: ["permission-users"] })
+          void queryClient.invalidateQueries({ queryKey: ["users"] })
         }}
       />
     </div>
@@ -495,7 +575,14 @@ export function RoleDetailPage() {
           <TabsTrigger value="permissions">{t("nav.permissions")}</TabsTrigger>
         </TabsList>
         <TabsContent value="users" className="mt-4">
-          <RoleUsersTab roleId={roleId} />
+          <RoleUsersTab
+            roleId={roleId}
+            roleName={role?.name}
+            organizationRole={
+              role?.permissions?.some((code) => code.startsWith("org:")) ??
+              false
+            }
+          />
         </TabsContent>
         <TabsContent value="applications" className="mt-4">
           <RoleApplicationsTab roleId={roleId} />

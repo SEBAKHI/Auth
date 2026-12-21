@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 
+import { endOfPickedDay } from "@authsystem/ui/common/date-picker"
 import {
   AssignmentDialog,
   AssignmentPicker,
@@ -124,9 +125,7 @@ export function MemberAppRolesDialog({
                 draft: {
                   applicationId: selectedApp,
                   roleId: role.id,
-                  expiresAt: expiresAt
-                    ? new Date(expiresAt).toISOString()
-                    : null,
+                  expiresAt: expiresAt ? endOfPickedDay(expiresAt) : null,
                 },
               })
               setSelectedRole(undefined)

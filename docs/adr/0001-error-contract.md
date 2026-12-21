@@ -35,7 +35,7 @@ Every error response is `application/problem+json` (RFC 9457):
 
 - `AddProblemDetails` with **one** `CustomizeProblemDetails` (shared by both hosts, `Auth.Shared/Http/ErrorContract`, wired by `AddErrorContract`/`UseErrorContract`). It sets `instance`, and it is the only author of `code` and `detail`:
   - `code` is the code the request recorded in `HttpContext.Items` (a handler's first error, a middleware's reason, an exception translation), else the transport code for the status. A `code` that a library wrote itself (for example Asp.Versioning's) is replaced.
-  - `detail` is that code's sentence from `DomainErrors`, which holds one sentence per published code, transport codes included, in the request's culture (`ProblemText`), with `Content-Language`.
+  - `detail` is that code's sentence from `DomainErrors`, which holds one sentence per published code, transport codes included, in the request's culture (`ProblemText`), with `Content-Language`. A request that acts on several accounts and is refused for some of them succeeds (200) and lists each refusal as the same `code` and `detail`, written by the same `ProblemText` (`BulkAssignmentResponse`).
   - A 503 without `Retry-After` gets `ErrorContract:Outage:RetryAfterSeconds` (default 30).
   - It never touches `type` or `title`, and replaces a minimal-API validation problem with a plain one, so there is no dictionary-shaped `errors`.
 - `UseExceptionHandler` with **one** `IExceptionHandler` (`ErrorContractExceptionHandler`). A host translates a driver exception through an `IExceptionProblemTranslator` keyed by the exception type (the SQL translator lives in `Auth_API`, since `Auth.Shared` references no driver). `ExceptionHandlingMiddleware` and `GatewayExceptionMiddleware` are removed.

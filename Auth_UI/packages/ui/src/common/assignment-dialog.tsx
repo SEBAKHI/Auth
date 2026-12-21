@@ -19,6 +19,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@authsystem/ui/field"
 import { useDirtyClose } from "@authsystem/ui/hooks/use-dirty-close"
 import { Skeleton } from "@authsystem/ui/skeleton"
+import { Spinner } from "@authsystem/ui/spinner"
 
 /** One assignment as it exists on the server. */
 export interface AssignmentItem {
@@ -73,6 +74,12 @@ interface AssignmentDialogProps<TDraft> {
    */
   readOnly?: boolean
   /**
+   * Ask before a save that only adds, too. For a list whose additions reach
+   * further than what the dialog names: a permission put on a role is given at
+   * once to everyone who holds the role.
+   */
+  confirmAdditions?: boolean
+  /**
    * Read-only content below the assigned list: what else bears on these
    * assignments but is not edited here, such as the same kind of grant held from
    * another source. Never staged, never removed from this dialog.
@@ -85,10 +92,12 @@ interface AssignmentDialogProps<TDraft> {
  * and removing are staged locally and applied together.
  *
  * Nothing reaches the API until the user saves: chips are added and removed in
- * place, `Save` asks for confirmation with a summary of what will change, and
- * closing with pending edits warns before discarding them. That makes an
- * accidental click on a chip's ✕ harmless, which it was not while every click
- * fired its own request.
+ * place, `Save` asks for confirmation with a summary when something is taken
+ * away, and closing with pending edits warns before discarding them. That makes
+ * an accidental click on a chip's ✕ harmless, which it was not while every click
+ * fired its own request. A save that only adds goes straight through: each
+ * addition was picked and is already listed as a chip, so a second dialog would
+ * only repeat it.
  *
  * Additions and removals are applied one by one and independently: a single
  * rejected change (a role deleted by someone else, a permission conflict) leaves
@@ -116,6 +125,7 @@ function OpenAssignmentDialog<TDraft>({
   onRemove,
   onApplied,
   readOnly = false,
+  confirmAdditions = false,
   aside,
 }: AssignmentDialogProps<TDraft>) {
   const { t } = useTranslation()
@@ -123,12 +133,18 @@ function OpenAssignmentDialog<TDraft>({
   const [removed, setRemoved] = React.useState<string[]>([])
   const [confirmOpen, setConfirmOpen] = React.useState(false)
   const [applying, setApplying] = React.useState(false)
+  const inFlight = React.useRef(false)
 
   const isDirty = added.length > 0 || removed.length > 0
-  const { requestOpenChange, discardDialog } = useDirtyClose({
+  const { requestOpenChange: requestClose, discardDialog } = useDirtyClose({
     isDirty,
     onOpenChange,
   })
+  // While a save runs nothing may change under it (the fields are inert): what
+  // is staged now would not be sent, and the dialog would close saying it was.
+  const requestOpenChange = (next: boolean) => {
+    if (!applying) requestClose(next)
+  }
 
   const kept = items.filter((item) => !removed.includes(item.key))
   const assignedKeys = new Set([
@@ -154,6 +170,10 @@ function OpenAssignmentDialog<TDraft>({
     setAdded((current) => current.filter((item) => item.key !== key))
 
   const apply = async () => {
+    // `applying` reaches the button a render later; a double click is faster,
+    // and would send every addition twice.
+    if (inFlight.current) return
+    inFlight.current = true
     setApplying(true)
 
     const failures: unknown[] = []
@@ -183,6 +203,7 @@ function OpenAssignmentDialog<TDraft>({
     onApplied()
     setConfirmOpen(false)
     setApplying(false)
+    inFlight.current = false
 
     if (failures.length > 0) {
       setRemoved(stillRemoved)
@@ -208,7 +229,7 @@ function OpenAssignmentDialog<TDraft>({
           ) : null}
         </DialogHeader>
 
-        <FieldGroup>
+        <FieldGroup inert={applying}>
           {readOnly ? null : picker({ assignedKeys, add })}
 
           <Field>
@@ -266,7 +287,15 @@ function OpenAssignmentDialog<TDraft>({
               >
                 {t("common.cancel")}
               </Button>
-              <Button onClick={() => setConfirmOpen(true)} disabled={!isDirty}>
+              <Button
+                onClick={() =>
+                  removed.length > 0 || confirmAdditions
+                    ? setConfirmOpen(true)
+                    : void apply()
+                }
+                disabled={!isDirty || applying}
+              >
+                {applying ? <Spinner data-icon="inline-start" /> : null}
                 {t("common.saveWithCount", {
                   count: added.length + removed.length,
                 })}

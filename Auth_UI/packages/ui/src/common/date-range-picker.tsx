@@ -1,4 +1,5 @@
 import { CalendarIcon } from "lucide-react"
+import type * as React from "react"
 import type { DateRange } from "react-day-picker"
 import { useTranslation } from "react-i18next"
 
@@ -28,6 +29,8 @@ export function DateRangePicker({
   startMonth,
   endMonth,
   placeholder,
+  name,
+  size,
   className,
 }: {
   from?: string
@@ -36,6 +39,10 @@ export function DateRangePicker({
   startMonth?: Date
   endMonth?: Date
   placeholder?: string
+  /** What the dates are of, kept in front of them once chosen: "Created: 3 – 5 Dec". */
+  name?: string
+  /** The trigger's height; `sm` sits level with a row of filter buttons. */
+  size?: React.ComponentProps<typeof Button>["size"]
   className?: string
 }) {
   const { t } = useTranslation()
@@ -50,7 +57,9 @@ export function DateRangePicker({
       ? `${formatDate(from)} – ${formatDate(to)}`
       : from
         ? formatDate(from)
-        : (placeholder ?? t("common.selectDateRange"))
+        : to
+          ? `– ${formatDate(to)}`
+          : (placeholder ?? t("common.selectDateRange"))
 
   return (
     <Popover>
@@ -58,6 +67,7 @@ export function DateRangePicker({
         <Button
           type="button"
           variant="outline"
+          size={size}
           className={cn(
             "w-full justify-start font-normal",
             !from && !to && "text-muted-foreground",
@@ -65,7 +75,7 @@ export function DateRangePicker({
           )}
         >
           <CalendarIcon data-icon="inline-start" />
-          {label}
+          {name && (from || to) ? `${name}: ${label}` : label}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">

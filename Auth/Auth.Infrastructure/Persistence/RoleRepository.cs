@@ -384,6 +384,7 @@ public class RoleRepository : IRoleRepository
         int pageNumber,
         int pageSize,
         string? searchTerm,
+        IReadOnlyList<UserStatus> statuses,
         string? sortBy,
         SortDirection sortDirection,
         CancellationToken cancellationToken)
@@ -402,23 +403,14 @@ public class RoleRepository : IRoleRepository
         var fromClause = $@"
             FROM [dbo].[Users] u
             CROSS APPLY (SELECT
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM [dbo].[UserRoles] ur
-                    WHERE ur.[UserId] = u.[Id]
-                      AND ur.[RoleId] = @RoleId
-                      AND ur.[IsActive] = 1
-                      AND (ur.[ExpiresAt] IS NULL OR ur.[ExpiresAt] > GETUTCDATE()))
+                CASE WHEN {UserAccessSql.HoldsRoleDirectly("u")}
                     THEN 1 ELSE 0 END AS [ViaDirect],
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM [dbo].[OrganizationUserRoles] our
-                    WHERE our.[UserId] = u.[Id]
-                      AND our.[RoleId] = @RoleId
-                      AND our.[IsActive] = 1
-                      AND (our.[ExpiresAt] IS NULL OR our.[ExpiresAt] > GETUTCDATE()))
+                CASE WHEN {UserAccessSql.HoldsRoleThroughOrganization("u")}
                     THEN 1 ELSE 0 END AS [ViaOrganization]
             ) f
             WHERE u.[IsDeleted] = 0
               AND {UserSearchSql.Matches("u")}
+              {UserListFilterSql.AndStatus(statuses)}
               AND (f.[ViaDirect] = 1 OR f.[ViaOrganization] = 1)";
 
         var sql = $@"
@@ -440,12 +432,9 @@ public class RoleRepository : IRoleRepository
                     SELECT STRING_AGG(x.[Name], ', ') WITHIN GROUP (ORDER BY x.[Name])
                     FROM (
                         SELECT DISTINCT og.[Name]
-                        FROM [dbo].[OrganizationUserRoles] our
-                        INNER JOIN [dbo].[Organizations] og ON our.[OrganizationId] = og.[Id]
-                        WHERE our.[UserId] = u.[Id]
-                          AND our.[RoleId] = @RoleId
-                          AND our.[IsActive] = 1
-                          AND (our.[ExpiresAt] IS NULL OR our.[ExpiresAt] > GETUTCDATE())
+                        FROM ({UserAccessSql.OrganizationRoleHoldings}) h
+                        INNER JOIN [dbo].[Organizations] og ON h.[OrganizationId] = og.[Id]
+                        WHERE h.[UserId] = u.[Id]
                     ) x
                 ) AS [OrganizationNames]
             {fromClause}
@@ -456,6 +445,7 @@ public class RoleRepository : IRoleRepository
         {
             RoleId = roleId,
             SearchPattern = searchPattern,
+            Statuses = UserListFilterSql.StatusValues(statuses),
             Offset = offset,
             PageSize = pageSize
         });

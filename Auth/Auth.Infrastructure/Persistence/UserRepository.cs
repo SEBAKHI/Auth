@@ -779,23 +779,23 @@ public class UserRepository : IUserRepository
     public async Task<(IReadOnlyList<User> Users, int TotalCount)> GetPagedAsync(
         int pageNumber,
         int pageSize,
-        string? searchTerm,
+        UserListFilter filter,
         string? sortBy,
         SortDirection sortDirection,
-        bool includeDeleted,
         CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        var offset = (pageNumber - 1) * pageSize;
-        var searchPattern = string.IsNullOrEmpty(searchTerm) ? null : $"%{searchTerm}%";
+        var parameters = new DynamicParameters();
+        var where = UserListFilterSql.Where(filter, parameters);
+        parameters.Add("Offset", (pageNumber - 1) * pageSize);
+        parameters.Add("PageSize", pageSize);
         var orderBy = SortSql.OrderBy(
             PagedSortColumns, sortBy, sortDirection, "[CreatedAt] DESC", "[Id]");
 
         var sql = $@"
-            SELECT COUNT(1) FROM [dbo].[Users]
-            WHERE (@IncludeDeleted = 1 OR [IsDeleted] = 0)
-              AND {UserSearchSql.Matches()};
+            SELECT COUNT(1) FROM [dbo].[Users] u
+            {where};
 
             SELECT
                 [Id], [Username], [Email], [NormalizedEmail], [PasswordHash],
@@ -812,19 +812,13 @@ public class UserRepository : IUserRepository
                 [ProfileImageUrl], [LastLoginIp], [PasswordExpiresUtc],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy],
                 [IsDeleted], [DeletedAt]
-            FROM [dbo].[Users]
-            WHERE (@IncludeDeleted = 1 OR [IsDeleted] = 0)
-              AND {UserSearchSql.Matches()}
+            FROM [dbo].[Users] u
+            {where}
             ORDER BY {orderBy}
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;";
 
-        using var multi = await connection.QueryMultipleAsync(sql, new
-        {
-            IncludeDeleted = includeDeleted,
-            SearchPattern = searchPattern,
-            Offset = offset,
-            PageSize = pageSize
-        });
+        using var multi = await connection.QueryMultipleAsync(
+            new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
 
         var totalCount = await multi.ReadSingleAsync<int>();
         var dtos = (await multi.ReadAsync<UserDto>()).ToList();

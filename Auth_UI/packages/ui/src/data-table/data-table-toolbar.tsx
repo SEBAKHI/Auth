@@ -100,6 +100,7 @@ export function DataTableToolbar<TData>({
           column={column}
           title={column.columnDef.meta?.label ?? column.id}
           options={column.columnDef.meta?.filterOptions}
+          showCounts={!table.options.manualFiltering}
         />
       ))}
 

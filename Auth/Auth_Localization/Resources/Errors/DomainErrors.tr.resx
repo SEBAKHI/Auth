@@ -104,6 +104,9 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>Bu sunucuda davetlerden hesap oluşturulamaz. Sizi davet eden kuruluştan sizi başka bir yolla eklemesini isteyin.</value>
   </data>
+  <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
+    <value>1 ile 100 arasında kullanıcı seçin.</value>
+  </data>
   <data name="User.AccountLocked" xml:space="preserve">
     <value>Birden fazla başarısız giriş denemesi nedeniyle bu hesap kilitlenmiştir.</value>
   </data>

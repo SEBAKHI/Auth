@@ -59,9 +59,21 @@ public class UsersController : ApiController
 
     /// <summary>
     /// Get all users with pagination. <paramref name="includeDeleted"/> widens
-    /// the result to soft-deleted accounts and requires platform user
-    /// management permission on top of read access.
+    /// the result to soft-deleted accounts, and <paramref name="onlyDeleted"/>
+    /// keeps nothing else; both require platform user management permission on
+    /// top of read access.
     /// </summary>
+    /// <remarks>
+    /// Every filter narrows the whole list, not the page, and all the ones given apply together.
+    /// <paramref name="status"/> picks among live accounts; with <paramref name="includeDeleted"/>
+    /// the deleted ones are added to them.
+    /// <paramref name="permissionId"/> keeps everyone who can use the permission, the holders of a
+    /// wildcard that covers it included. <paramref name="applicationId"/> keeps the people attached
+    /// to the application and those who signed in to it, and requires <c>applications:read</c> on
+    /// top of read access. <paramref name="withoutRoleId"/> and
+    /// <paramref name="withoutPermissionId"/> leave out the accounts that already hold it by a
+    /// direct assignment, for a screen that is about to assign it.
+    /// </remarks>
     [HttpGet]
     [RequirePermission(PermissionCodes.Users.Read)]
     [ProducesResponseType(typeof(PagedUsersDto), StatusCodes.Status200OK)]
@@ -74,16 +86,51 @@ public class UsersController : ApiController
         [FromQuery] string? sortBy = null,
         [FromQuery] SortDirection sortDirection = SortDirection.Asc,
         [FromQuery] bool includeDeleted = false,
+        [FromQuery] bool onlyDeleted = false,
+        [FromQuery] UserStatus[]? status = null,
+        [FromQuery] Guid? roleId = null,
+        [FromQuery] Guid? permissionId = null,
+        [FromQuery] Guid? applicationId = null,
+        [FromQuery] Guid? organizationId = null,
+        [FromQuery] bool? twoFactorEnabled = null,
+        [FromQuery] bool? neverSignedIn = null,
+        [FromQuery] DateTime? lastLoginFrom = null,
+        [FromQuery] DateTime? lastLoginBefore = null,
+        [FromQuery] DateTime? createdFrom = null,
+        [FromQuery] DateTime? createdBefore = null,
+        [FromQuery] Guid? withoutRoleId = null,
+        [FromQuery] Guid? withoutPermissionId = null,
         CancellationToken cancellationToken = default)
     {
-        if (includeDeleted && !HasPermissionClaim(PermissionCodes.Users.Manage))
+        if ((includeDeleted || onlyDeleted) && !HasPermissionClaim(PermissionCodes.Users.Manage))
         {
             return Problem([Auth.Domain.Errors.UserErrors.DeletedUsersViewNotAllowed]);
         }
 
+        // Names the people of one application, those who only signed in to it included: what
+        // that application's own pages ask applications:read for.
+        if (applicationId is not null && !HasPermissionClaim(PermissionCodes.Applications.Read))
+        {
+            return Problem([Auth.Domain.Errors.AuthErrors.PermissionDenied(PermissionCodes.Applications.Read)]);
+        }
+
         var query = new GetUsersQuery(pageNumber, pageSize, searchTerm, sortBy, sortDirection, includeDeleted)
         {
-            ActorId = GetCurrentUserId()
+            ActorId = GetCurrentUserId(),
+            OnlyDeleted = onlyDeleted,
+            Statuses = status ?? [],
+            RoleId = roleId,
+            PermissionId = permissionId,
+            ApplicationId = applicationId,
+            OrganizationId = organizationId,
+            TwoFactorEnabled = twoFactorEnabled,
+            NeverSignedIn = neverSignedIn,
+            LastLoginFrom = lastLoginFrom,
+            LastLoginBefore = lastLoginBefore,
+            CreatedFrom = createdFrom,
+            CreatedBefore = createdBefore,
+            WithoutRoleId = withoutRoleId,
+            WithoutPermissionId = withoutPermissionId
         };
         var result = await _sender.Send(query, cancellationToken);
 

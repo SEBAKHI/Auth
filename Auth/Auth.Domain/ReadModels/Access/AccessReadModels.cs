@@ -150,9 +150,11 @@ public sealed record RoleApplicationRow(
     string? LogoUrlDark = null);
 
 /// <summary>
-/// One user granted a specific permission via a direct grant (UserPermissions),
-/// an organization grant (OrganizationUserPermissions), and/or a role that
-/// contains the permission (RolePermissions through active role assignments).
+/// One user who can use a specific permission via a direct grant (UserPermissions),
+/// an organization (OrganizationUserPermissions, or the role of a membership),
+/// and/or a role that contains the permission (RolePermissions through active role
+/// assignments). A wildcard that covers the permission counts as the permission
+/// (<see cref="PermissionCoverage"/>).
 /// </summary>
 /// <remarks>
 /// Uses init-only properties (not a positional constructor) so Dapper can
@@ -173,6 +175,16 @@ public sealed record PermissionUserRow
     public bool ViaOrganization { get; init; }
     public bool ViaRole { get; init; }
     public string? RoleNames { get; init; }
+
+    /// <summary>The wildcard codes the user can use it through; null when only the permission's own row.</summary>
+    public string? WildcardCodes { get; init; }
+
+    /// <summary>
+    /// The applications the user can use it inside, when none of their grants reaches the
+    /// permission's own scope; null when one does. A platform permission granted inside one
+    /// application opens nothing on the platform.
+    /// </summary>
+    public string? OnlyInApplications { get; init; }
 }
 
 /// <summary>

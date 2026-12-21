@@ -148,19 +148,16 @@ public interface IUserRepository
     Task<bool> HardDeleteAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets users with pagination. <paramref name="sortBy"/> accepts the
-    /// allow-listed field names in <see cref="Constants.SortFields.Users"/>;
-    /// null keeps the default order. <paramref name="includeDeleted"/> widens
-    /// the result to soft-deleted users; callers must gate it behind user
-    /// management permission.
+    /// Gets the users <paramref name="filter"/> keeps, with pagination.
+    /// <paramref name="sortBy"/> accepts the allow-listed field names in
+    /// <see cref="Constants.SortFields.Users"/>; null keeps the default order.
     /// </summary>
     Task<(IReadOnlyList<User> Users, int TotalCount)> GetPagedAsync(
         int pageNumber,
         int pageSize,
-        string? searchTerm,
+        ReadModels.Access.UserListFilter filter,
         string? sortBy,
         Enums.SortDirection sortDirection,
-        bool includeDeleted,
         CancellationToken cancellationToken);
 
     // The lock columns (Status, FailedLoginAttempts, LockoutEndUtc) are written by

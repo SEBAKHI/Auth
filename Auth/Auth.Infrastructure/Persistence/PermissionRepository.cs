@@ -756,64 +756,39 @@ public class PermissionRepository : IPermissionRepository
 
     /// <inheritdoc />
     public async Task<(IReadOnlyList<PermissionUserRow> Users, int TotalCount)> GetUsersPagedAsync(
-        Guid permissionId,
+        PermissionCoverage coverage,
         int pageNumber,
         int pageSize,
         string? searchTerm,
+        IReadOnlyList<UserStatus> statuses,
         string? sortBy,
         SortDirection sortDirection,
         CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        var offset = (pageNumber - 1) * pageSize;
-        var searchPattern = string.IsNullOrEmpty(searchTerm) ? null : $"%{searchTerm}%";
         var orderBy = SortSql.OrderBy(
             PermissionUserSortColumns, sortBy, sortDirection, "u.[Email]", "u.[Id]");
 
-        // The grant flags are computed once in the CROSS APPLY and shared by
-        // the WHERE filter and the SELECT list.
-        // Not const: the shared user-search predicate is composed at runtime so
-        // every list agrees on what a search matches.
+        // Every grant once, folded to one row per person with how it reaches them.
+        // Not const: the shared user-search predicate and the shared grants are
+        // composed at runtime so every list agrees on what a search and a grant match.
         var fromClause = $@"
             FROM [dbo].[Users] u
-            CROSS APPLY (SELECT
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM [dbo].[UserPermissions] up
-                    WHERE up.[UserId] = u.[Id]
-                      AND up.[PermissionId] = @PermissionId
-                      AND up.[IsActive] = 1
-                      AND (up.[ExpiresAt] IS NULL OR up.[ExpiresAt] > GETUTCDATE()))
-                    THEN 1 ELSE 0 END AS [ViaDirect],
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM [dbo].[OrganizationUserPermissions] oup
-                    WHERE oup.[UserId] = u.[Id]
-                      AND oup.[PermissionId] = @PermissionId
-                      AND oup.[IsActive] = 1
-                      AND (oup.[ExpiresAt] IS NULL OR oup.[ExpiresAt] > GETUTCDATE()))
-                    THEN 1 ELSE 0 END AS [ViaOrganization],
-                CASE WHEN EXISTS (
-                    SELECT 1 FROM [dbo].[RolePermissions] rp
-                    WHERE rp.[PermissionId] = @PermissionId
-                      AND (
-                          EXISTS (
-                              SELECT 1 FROM [dbo].[UserRoles] ur
-                              WHERE ur.[UserId] = u.[Id]
-                                AND ur.[RoleId] = rp.[RoleId]
-                                AND ur.[IsActive] = 1
-                                AND (ur.[ExpiresAt] IS NULL OR ur.[ExpiresAt] > GETUTCDATE()))
-                          OR EXISTS (
-                              SELECT 1 FROM [dbo].[OrganizationUserRoles] our
-                              WHERE our.[UserId] = u.[Id]
-                                AND our.[RoleId] = rp.[RoleId]
-                                AND our.[IsActive] = 1
-                                AND (our.[ExpiresAt] IS NULL OR our.[ExpiresAt] > GETUTCDATE()))
-                      ))
-                    THEN 1 ELSE 0 END AS [ViaRole]
-            ) f
+            INNER JOIN (
+                SELECT g.[UserId],
+                    MAX(CASE WHEN g.[Via] = 'direct' THEN 1 ELSE 0 END) AS [ViaDirect],
+                    MAX(CASE WHEN g.[Via] = 'organization' THEN 1 ELSE 0 END) AS [ViaOrganization],
+                    MAX(CASE WHEN g.[Via] = 'role' THEN 1 ELSE 0 END) AS [ViaRole],
+                    MAX(CASE WHEN g.[ApplicationId] = @PermissionApplicationId
+                               OR (g.[ApplicationId] IS NULL AND @PermissionApplicationId IS NULL)
+                        THEN 1 ELSE 0 END) AS [AtItsOwnScope]
+                FROM ({UserAccessSql.PermissionGrants}) g
+                GROUP BY g.[UserId]
+            ) f ON f.[UserId] = u.[Id]
             WHERE u.[IsDeleted] = 0
               AND {UserSearchSql.Matches("u")}
-              AND (f.[ViaDirect] = 1 OR f.[ViaOrganization] = 1 OR f.[ViaRole] = 1)";
+              {UserListFilterSql.AndStatus(statuses)}";
 
         var sql = $@"
             SELECT COUNT(1) {fromClause};
@@ -835,36 +810,43 @@ public class PermissionRepository : IPermissionRepository
                     SELECT STRING_AGG(x.[Name], ', ') WITHIN GROUP (ORDER BY x.[Name])
                     FROM (
                         SELECT DISTINCT r.[Name]
-                        FROM [dbo].[RolePermissions] rp
-                        INNER JOIN [dbo].[Roles] r ON rp.[RoleId] = r.[Id]
-                        WHERE rp.[PermissionId] = @PermissionId
-                          AND (
-                              EXISTS (
-                                  SELECT 1 FROM [dbo].[UserRoles] ur
-                                  WHERE ur.[UserId] = u.[Id]
-                                    AND ur.[RoleId] = rp.[RoleId]
-                                    AND ur.[IsActive] = 1
-                                    AND (ur.[ExpiresAt] IS NULL OR ur.[ExpiresAt] > GETUTCDATE()))
-                              OR EXISTS (
-                                  SELECT 1 FROM [dbo].[OrganizationUserRoles] our
-                                  WHERE our.[UserId] = u.[Id]
-                                    AND our.[RoleId] = rp.[RoleId]
-                                    AND our.[IsActive] = 1
-                                    AND (our.[ExpiresAt] IS NULL OR our.[ExpiresAt] > GETUTCDATE()))
-                          )
+                        FROM ({UserAccessSql.PermissionGrants}) g
+                        INNER JOIN [dbo].[Roles] r ON r.[Id] = g.[RoleId]
+                        WHERE g.[UserId] = u.[Id]
                     ) x
-                ) AS [RoleNames]
+                ) AS [RoleNames],
+                (
+                    SELECT STRING_AGG(x.[Code], ', ') WITHIN GROUP (ORDER BY x.[Code])
+                    FROM (
+                        SELECT DISTINCT w.[Code]
+                        FROM ({UserAccessSql.PermissionGrants}) g
+                        INNER JOIN [dbo].[Permissions] w ON w.[Id] = g.[PermissionId]
+                        WHERE g.[UserId] = u.[Id]
+                          AND g.[PermissionId] <> @PermissionId
+                    ) x
+                ) AS [WildcardCodes],
+                CASE WHEN f.[AtItsOwnScope] = 1 THEN NULL ELSE (
+                    SELECT STRING_AGG(x.[Name], ', ') WITHIN GROUP (ORDER BY x.[Name])
+                    FROM (
+                        SELECT DISTINCT a.[Name]
+                        FROM ({UserAccessSql.PermissionGrants}) g
+                        INNER JOIN [dbo].[Applications] a ON a.[Id] = g.[ApplicationId]
+                        WHERE g.[UserId] = u.[Id]
+                    ) x
+                ) END AS [OnlyInApplications]
             {fromClause}
             ORDER BY {orderBy}
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;";
 
-        using var multi = await connection.QueryMultipleAsync(sql, new
-        {
-            PermissionId = permissionId,
-            SearchPattern = searchPattern,
-            Offset = offset,
-            PageSize = pageSize
-        });
+        var parameters = new DynamicParameters();
+        UserListFilterSql.AddCoverage(parameters, coverage);
+        parameters.Add("SearchPattern", string.IsNullOrEmpty(searchTerm) ? null : $"%{searchTerm}%");
+        parameters.Add("Statuses", UserListFilterSql.StatusValues(statuses));
+        parameters.Add("Offset", (pageNumber - 1) * pageSize);
+        parameters.Add("PageSize", pageSize);
+
+        using var multi = await connection.QueryMultipleAsync(
+            new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
 
         var totalCount = await multi.ReadSingleAsync<int>();
         var users = (await multi.ReadAsync<PermissionUserRow>()).ToList();

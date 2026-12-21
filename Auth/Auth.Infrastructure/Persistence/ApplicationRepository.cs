@@ -938,29 +938,16 @@ public class ApplicationRepository : IApplicationRepository
         // same row was tested up to six times, and worse, the two copies could
         // be edited apart until a user was listed with every label reading
         // "no". One source, one evaluation, no way to disagree.
-        const string attachmentSources = @"
+        //
+        // The three live in UserAccessSql, shared with the users page's
+        // application filter, which must never miss someone this tab lists.
+        var attachmentSources = $@"
                 CROSS APPLY (VALUES (
-                    CAST(CASE WHEN EXISTS (
-                        SELECT 1 FROM [dbo].[ApplicationUserAccess] aua
-                        WHERE aua.[UserId] = u.[Id]
-                          AND aua.[ApplicationId] = @ApplicationId
-                          AND aua.[IsActive] = 1
-                          AND aua.[RevokedAt] IS NULL
-                          AND (aua.[ExpiresAt] IS NULL OR aua.[ExpiresAt] > GETUTCDATE()))
+                    CAST(CASE WHEN {UserAccessSql.IsInvitedToApplication("u")}
                         THEN 1 ELSE 0 END AS BIT),
-                    CAST(CASE WHEN EXISTS (
-                        SELECT 1 FROM [dbo].[UserRoles] ur
-                        WHERE ur.[UserId] = u.[Id]
-                          AND ur.[ApplicationId] = @ApplicationId
-                          AND ur.[IsActive] = 1
-                          AND (ur.[ExpiresAt] IS NULL OR ur.[ExpiresAt] > GETUTCDATE()))
+                    CAST(CASE WHEN {UserAccessSql.HoldsApplicationRoleDirectly("u")}
                         THEN 1 ELSE 0 END AS BIT),
-                    CAST(CASE WHEN EXISTS (
-                        SELECT 1 FROM [dbo].[OrganizationUserRoles] our
-                        WHERE our.[UserId] = u.[Id]
-                          AND our.[ApplicationId] = @ApplicationId
-                          AND our.[IsActive] = 1
-                          AND (our.[ExpiresAt] IS NULL OR our.[ExpiresAt] > GETUTCDATE()))
+                    CAST(CASE WHEN {UserAccessSql.HoldsApplicationRoleThroughOrganization("u")}
                         THEN 1 ELSE 0 END AS BIT)
                 )) AS src ([ViaGrant], [ViaDirect], [ViaOrganization])";
 

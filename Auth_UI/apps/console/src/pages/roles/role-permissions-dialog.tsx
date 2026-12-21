@@ -92,6 +92,7 @@ export function RolePermissionsDialog({
       onOpenChange={onOpenChange}
       title={t("users.managePermissions")}
       description={roleName}
+      confirmAdditions
       items={items}
       loading={allQuery.isLoading}
       emptyLabel={t("common.empty")}

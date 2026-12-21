@@ -297,6 +297,46 @@ describe("DataTable", () => {
     expect(nameColumnOrder()).toEqual(["Charlie", "Alice", "Bob"])
   })
 
+  it("shows what the server answered when it does the filtering, and counts nothing", async () => {
+    // The page holds one page of the answer. Filtering it again could only drop
+    // rows the server had already matched, and a count would be of this page.
+    const user = userEvent.setup()
+    const filterable: ColumnDef<Person, unknown>[] = [
+      {
+        ...columns[0],
+        filterFn: "faceted" as never,
+        meta: {
+          label: "Name",
+          filterVariant: "faceted",
+          filterOptions: [{ value: "Alice", label: "Only Alice" }],
+        },
+      },
+      columns[1],
+    ]
+    const table = (serverFiltering: boolean) => (
+      <DataTable
+        columns={filterable}
+        data={data}
+        serverFiltering={serverFiltering}
+        initialColumnFilters={[{ id: "name", value: ["Alice"] }]}
+      />
+    )
+    const local = render(table(false))
+    expect(nameColumnOrder()).toEqual(["Alice"])
+    await user.click(screen.getByRole("button", { name: /Name.*Only Alice/ }))
+    expect(
+      await screen.findByRole("option", { name: /Only Alice/ })
+    ).toHaveTextContent("Only Alice1")
+    local.unmount()
+
+    render(table(true))
+    expect(nameColumnOrder()).toEqual(["Charlie", "Alice", "Bob"])
+    await user.click(screen.getByRole("button", { name: /Name.*Only Alice/ }))
+    expect(
+      (await screen.findByRole("option", { name: /Only Alice/ })).textContent
+    ).toBe("Only Alice")
+  })
+
   it("lets the keyboard drive the column resize handle", async () => {
     const user = userEvent.setup()
     render(<DataTable columns={columns} data={data} />)

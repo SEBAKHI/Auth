@@ -3046,6 +3046,12 @@
       "source": "catalog"
     },
     {
+      "code": "User.BulkSelectionOutOfRange",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/userIds"
+    },
+    {
       "code": "User.CannotDeleteOrganizationOwner",
       "status": 409,
       "source": "catalog"

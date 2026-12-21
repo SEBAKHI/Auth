@@ -140,6 +140,13 @@ interface DataTableProps<TData> {
    */
   columnFilters?: ColumnFiltersState
   onColumnFiltersChange?: (filters: ColumnFiltersState) => void
+  /**
+   * The page sends the controlled column filters to the API. The table then
+   * stops filtering the loaded page a second time and stops showing how many
+   * rows of that page carry each value, a number that reads as the whole list's.
+   * Every faceted column of the table must be one the API filters by.
+   */
+  serverFiltering?: boolean
   searchPlaceholder?: string
   /** Page-owned filter controls to merge into the toolbar. */
   toolbarExtras?: React.ReactNode
@@ -297,6 +304,7 @@ export function DataTable<TData>({
   onSortingChange: onControlledSortingChange,
   columnFilters: controlledColumnFilters,
   onColumnFiltersChange: onControlledColumnFiltersChange,
+  serverFiltering = false,
   globalFilter: controlledGlobalFilter,
   onGlobalFilterChange: onControlledGlobalFilterChange,
   fillHeight = false,
@@ -511,6 +519,7 @@ export function DataTable<TData>({
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
     manualSorting: isManualSorting,
+    manualFiltering: serverFiltering,
     onSortingChange: handleSortingChange,
     onColumnFiltersChange: handleColumnFiltersChange,
     onColumnVisibilityChange: (updater) =>

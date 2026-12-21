@@ -101,6 +101,13 @@ public class UserDto
     public DateTime? DeletedAt { get; set; }
 
     public IReadOnlyList<string> Roles { get; set; } = [];
+
+    /// <summary>
+    /// The names of <see cref="Roles"/>, in the same order, for a list to show. Null where not
+    /// read: only the users list fills it.
+    /// </summary>
+    public IReadOnlyList<string>? RoleNames { get; set; }
+
     public IReadOnlyList<string> Permissions { get; set; } = [];
 
     /// <summary>

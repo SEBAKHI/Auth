@@ -187,6 +187,20 @@ public static class SharedValidationRules
     }
 
     /// <summary>
+    /// How many accounts one request may give a role or a permission to: a page of the largest
+    /// size a list serves, so everything a picker can show fits in one request.
+    /// </summary>
+    public const int MaxBulkAccounts = 100;
+
+    public static IRuleBuilderOptions<T, IReadOnlyList<Guid>> IsValidBulkSelection<T>(
+        this IRuleBuilder<T, IReadOnlyList<Guid>> ruleBuilder)
+    {
+        return ruleBuilder
+            .Must(ids => ids.Count is >= 1 and <= MaxBulkAccounts)
+            .WithErrorCode(UserErrors.BulkSelectionOutOfRange.Code);
+    }
+
+    /// <summary>
     /// Upper bound on an application's redirect-URI allowlist. Deliberately
     /// small: the allowlist is a security boundary, not a URL directory, and a
     /// short list keeps the delete-and-reinsert sync cheap.
