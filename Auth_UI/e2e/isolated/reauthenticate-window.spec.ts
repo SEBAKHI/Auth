@@ -17,7 +17,7 @@ const STALE = {
   title: "Refused",
   status: 403,
   code: "Auth.ReauthenticationRequired",
-  detail: "For your security, sign in again to change two-factor authentication.",
+  detail: "For your security, this needs you to confirm it's you.",
 }
 
 interface Server {

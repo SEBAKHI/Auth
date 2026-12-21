@@ -580,6 +580,8 @@ export const fr: TranslationResources = {
     reauthenticateTitle: "Reconnectez-vous pour continuer",
     reauthenticateBody:
       "Pour votre sécurité, modifier votre validation en deux étapes exige une connexion récente. Déconnectez-vous puis reconnectez-vous : vous reviendrez sur cette page. Si vous étiez en train de configurer une application d'authentification, recommencez : le code QR que vous avez scanné ne fonctionnera plus.",
+    reauthenticateActBody:
+      "Pour votre sécurité, cette action exige une connexion récente. Déconnectez-vous puis reconnectez-vous : vous reviendrez sur cette page et pourrez la redemander. Rien n'a été modifié.",
     reauthenticateAction: "Se reconnecter",
     mfaRequiredTitle: "Authentification à deux facteurs requise",
     mfaRequiredSubtitle: "Les administrateurs de la plateforme doivent prouver un second facteur avant de pouvoir gérer la plateforme.",
@@ -975,6 +977,8 @@ export const fr: TranslationResources = {
     initialRolePlaceholder: "Aucun rôle",
     initialRoleNotAssigned:
       "Le rôle « {{role}} » n’a pas été attribué : {{reason}}",
+    initialRoleNeedsProof:
+      "Le rôle « {{role}} » n’est pas encore attribué : vous devez confirmer votre identité, ce qui vous sera demandé à la fermeture de cette fenêtre.",
     filters: {
       role: "Rôle",
       permission: "Permission",
@@ -1718,6 +1722,8 @@ export const fr: TranslationResources = {
       organizationAppRoleAssigned: "Rôle applicatif attribué dans une organisation",
       organizationAppRoleRemoved: "Rôle applicatif retiré dans une organisation",
       organizationMemberRemoved: "Membre retiré d'une organisation",
+      organizationMemberRoleChanged: "Rôle d'un membre modifié dans une organisation",
+      organizationMemberPermissionGranted: "Permission accordée à un membre d'une organisation",
       passwordCreated: "Mot de passe ajouté à un compte qui n'en avait pas",
       passwordChanged: "Mot de passe modifié",
       passwordRemoved: "Mot de passe supprimé",
@@ -1743,6 +1749,10 @@ export const fr: TranslationResources = {
       webhookkeyRevoked: "Clé de webhook révoquée",
       userCreated: "Utilisateur créé",
       userAccountTypeChanged: "Type de compte modifié",
+      userUpdated: "Informations d'un utilisateur modifiées",
+      userProfileImageChanged: "Photo d'un utilisateur modifiée",
+      userActivated: "Utilisateur activé",
+      userDeactivated: "Utilisateur désactivé",
       userDeleted: "Utilisateur supprimé",
       userHarddeleted: "Utilisateur détruit définitivement",
       userDeletionRequested: "Suppression de compte demandée",
@@ -1787,6 +1797,7 @@ export const fr: TranslationResources = {
       organizationOwnershipTransferred: "Propriété d'organisation transférée",
       organizationProvisionedForApplication:
         "Organisation configurée depuis une application",
+      organizationDeleted: "Organisation supprimée",
       apikeyCreated: "Clé d'API créée",
       apikeyRevoked: "Clé d'API révoquée",
       apikeyRotated: "Clé d'API renouvelée",
@@ -2231,6 +2242,7 @@ export const fr: TranslationResources = {
       signInNoAccount: "Tentative de connexion avec une adresse sans compte",
       passwordRemoved: "Mot de passe supprimé",
       unusualSignIn: "Connexion inhabituelle",
+      accountChangedByAdmin: "Compte modifié par un administrateur",
     },
     application: "Application",
     global: "Global",
@@ -2748,7 +2760,7 @@ export const fr: TranslationResources = {
       rpId: "ID RP (domaine des clés d’accès)",
       rpIdHint: "Identifiant de la partie de confiance (relying party ID) : le domaine auquel chaque clé d’accès est liée, comme example.com pour des applications sur console.example.com et accounts.example.com, ou localhost en développement. Il doit couvrir l’origine de chaque application de la plateforme. Il est lu au démarrage : redémarrez l’API après l’avoir changé. Il ne peut pas être changé tant que des clés d’accès sont liées à la valeur actuelle, car elles cesseraient de fonctionner ; retirez-les d’abord avec l’outil d’installation (--retire-passkey-rp-id). Une valeur vide désactive les clés d’accès.",
       codeSignInProofMinutes: "Connexion par code comme preuve d’e-mail pour une clé d’accès (minutes)",
-      codeSignInProofMinutesHint: "Preuve de la boîte mail (mailbox proof) : durée pendant laquelle une connexion avec un code envoyé par e-mail prouve aussi que la personne possède la boîte mail, quand elle ajoute une clé d’accès. Pendant cette durée, aucun deuxième code n’est envoyé ; un compte avec mot de passe donne toujours d’abord son mot de passe. Un compte qui administre la plateforme reçoit le code à chaque fois. La fenêtre de réauthentification (Authentification à deux facteurs › Connexion récente pour modifier la double authentification) reste la limite extérieure : une fenêtre de 5 avec 15 ici vaut 5. Une durée plus longue est plus simple pour les personnes, et pour quelqu’un qui a volé une session. Recommandé : 5.",
+      codeSignInProofMinutesHint: "Preuve de la boîte mail (mailbox proof) : durée pendant laquelle une connexion avec un code envoyé par e-mail prouve aussi que la personne possède la boîte mail, quand elle ajoute une clé d’accès. Pendant cette durée, aucun deuxième code n’est envoyé ; un compte avec mot de passe donne toujours d’abord son mot de passe. Un compte qui administre la plateforme reçoit le code à chaque fois. La fenêtre de réauthentification (Authentification à deux facteurs › Connexion récente pour les modifications sensibles) reste la limite extérieure : une fenêtre de 5 avec 15 ici vaut 5. Une durée plus longue est plus simple pour les personnes, et pour quelqu’un qui a volé une session. Recommandé : 5.",
     },
     title: "Paramètres système",
     subtitle:
@@ -2953,9 +2965,9 @@ export const fr: TranslationResources = {
       description:
         "Ce dont une session a besoin avant de modifier son second facteur, si les administrateurs de la plateforme doivent en prouver un, et combien de temps un code de connexion envoyé par e-mail reste valide. Un code d'application d'authentification n'est toujours accepté qu'une seule fois, et le premier second facteur d'un compte exige toujours un code envoyé à son adresse e-mail tant que l'envoi d'e-mails est activé ; aucun des deux n'a de réglage.",
       reauthenticationMaxAgeMinutes:
-        "Connexion récente pour modifier la double authentification (minutes)",
+        "Connexion récente pour les modifications sensibles (minutes)",
       reauthenticationMaxAgeMinutesHint:
-        "Fenêtre de réauthentification (re-authentication window) : ancienneté maximale de la connexion pour qu'une session puisse configurer, activer ou désactiver la double authentification. Une session plus ancienne doit d'abord se reconnecter ; ainsi une session restée ouverte, ou un jeton volé, ne peut pas modifier le second facteur. Aucune valeur ne désactive ce contrôle. Recommandé : 15.",
+        "Fenêtre de réauthentification (re-authentication window) : ancienneté maximale de la connexion pour qu'une session puisse configurer, activer ou désactiver la double authentification, et pour qu'un administrateur puisse supprimer un compte, donner une autorité sur la plateforme ou enregistrer les paramètres d'e-mail et de double authentification. Une session plus ancienne doit d'abord confirmer son identité ; ainsi une session restée ouverte, ou un jeton volé, ne peut rien faire de tout cela. Aucune valeur ne désactive ce contrôle. Recommandé : 15.",
       enforceForPlatformAdmins: "Exiger l'authentification à deux facteurs pour les administrateurs de la plateforme",
       enforceForPlatformAdminsHint:
         "Obligation MFA (MFA enforcement) : ne concerne que les administrateurs de la plateforme, c'est-à-dire quiconque détient une permission de la plateforme. Tant qu'elle est activée, une session d'administrateur qui n'a pas prouvé de second facteur ne reçoit aucune permission de la plateforme et est d'abord dirigée vers la configuration d'un facteur ou la saisie d'un code. Les utilisateurs des applications, les équipes et les rôles d'organisation ne sont jamais concernés. Ne l'activez qu'une fois que chaque administrateur a un second facteur. Recommandé : activé, une fois tous les administrateurs inscrits.",

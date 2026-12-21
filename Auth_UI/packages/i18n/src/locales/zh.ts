@@ -566,6 +566,8 @@ export const zh: TranslationResources = {
     reauthenticateTitle: "请重新登录以继续",
     reauthenticateBody:
       "为了您的安全，更改两步验证需要最近的登录。请退出登录后重新登录，您将返回此页面。如果您正在设置验证器应用，请重新开始：您扫描过的二维码将不再有效。",
+    reauthenticateActBody:
+      "为了您的安全，此操作需要最近的登录。请退出登录后重新登录：您将返回此页面，并可再次提出请求。未作任何更改。",
     reauthenticateAction: "重新登录",
     mfaRequiredTitle: "需要双重认证",
     mfaRequiredSubtitle: "平台管理员必须先证明第二因素，才能管理平台。",
@@ -933,6 +935,8 @@ export const zh: TranslationResources = {
     initialRole: "角色（可选）",
     initialRolePlaceholder: "无角色",
     initialRoleNotAssigned: "未能分配角色“{{role}}”：{{reason}}",
+    initialRoleNeedsProof:
+      "角色“{{role}}”尚未分配：需要您确认是本人，关闭此窗口时会要求确认。",
     filters: {
       role: "角色",
       permission: "权限",
@@ -1632,6 +1636,8 @@ export const zh: TranslationResources = {
       organizationAppRoleAssigned: "在组织中分配应用角色",
       organizationAppRoleRemoved: "在组织中移除应用角色",
       organizationMemberRemoved: "从组织中移除成员",
+      organizationMemberRoleChanged: "更改组织成员角色",
+      organizationMemberPermissionGranted: "授予组织成员权限",
       passwordCreated: "为原本没有密码的账户添加密码",
       passwordChanged: "更改密码",
       passwordRemoved: "移除密码",
@@ -1657,6 +1663,10 @@ export const zh: TranslationResources = {
       webhookkeyRevoked: "吊销 Webhook 密钥",
       userCreated: "创建用户",
       userAccountTypeChanged: "更改账户类型",
+      userUpdated: "更改用户资料",
+      userProfileImageChanged: "更改用户头像",
+      userActivated: "启用用户",
+      userDeactivated: "停用用户",
       userDeleted: "删除用户",
       userHarddeleted: "永久销毁用户",
       userDeletionRequested: "请求删除账户",
@@ -1695,6 +1705,7 @@ export const zh: TranslationResources = {
       organizationOwnershipTransferInitiated: "发起组织所有权转移",
       organizationOwnershipTransferred: "转移组织所有权",
       organizationProvisionedForApplication: "从应用设置组织",
+      organizationDeleted: "删除组织",
       apikeyCreated: "创建 API 密钥",
       apikeyRevoked: "吊销 API 密钥",
       apikeyRotated: "轮换 API 密钥",
@@ -2100,6 +2111,7 @@ export const zh: TranslationResources = {
       signInNoAccount: "使用无账户地址的登录尝试",
       passwordRemoved: "已移除密码",
       unusualSignIn: "异常登录",
+      accountChangedByAdmin: "管理员更改了账户",
     },
     application: "应用程序",
     global: "全局",
@@ -2575,7 +2587,7 @@ export const zh: TranslationResources = {
       rpId: "RP ID（通行密钥域名）",
       rpIdHint: "依赖方标识（relying party ID）：每个通行密钥绑定的域名，例如应用位于 console.example.com 和 accounts.example.com 时为 example.com，开发环境中为 localhost。它必须覆盖平台每个应用的源。它在启动时读取，因此更改后请重启 API。当有通行密钥绑定到当前值时无法更改，否则它们会失效；请先使用安装工具（--retire-passkey-rp-id）将其停用。空值会关闭通行密钥。",
       codeSignInProofMinutes: "添加通行密钥时，验证码登录作为邮箱证明的时长（分钟）",
-      codeSignInProofMinutesHint: "邮箱证明（mailbox proof）：使用邮件验证码登录后，在此时长内添加通行密钥时，该登录也算作本人拥有该邮箱的证明，因此不会再发送第二个验证码；有密码的账户仍需先输入密码。管理平台的账户每次都会收到验证码。重新认证时限（双因素身份验证 › 更改双重认证所需的最近登录时间）始终是上限：时限为 5 而此处为 15 时，按 5 计算。时长越长，对用户越方便，对窃取会话的人也越方便。建议：5。",
+      codeSignInProofMinutesHint: "邮箱证明（mailbox proof）：使用邮件验证码登录后，在此时长内添加通行密钥时，该登录也算作本人拥有该邮箱的证明，因此不会再发送第二个验证码；有密码的账户仍需先输入密码。管理平台的账户每次都会收到验证码。重新认证时限（双因素身份验证 › 敏感更改所需的最近登录时间）始终是上限：时限为 5 而此处为 15 时，按 5 计算。时长越长，对用户越方便，对窃取会话的人也越方便。建议：5。",
     },
     title: "系统设置",
     subtitle: "配置平台的行为方式——密码策略、令牌、会话等——无需修改配置文件。",
@@ -2764,9 +2776,9 @@ export const zh: TranslationResources = {
       title: "双因素身份验证",
       description:
         "会话在更改其第二因素之前需要满足的条件、平台管理员是否必须证明第二因素，以及通过邮件发送的登录验证码的有效时长。身份验证器应用的验证码始终只接受一次；在邮件发送开启期间，账户绑定第一个第二因素时始终需要发送到其邮箱的验证码；二者均无设置项。",
-      reauthenticationMaxAgeMinutes: "更改双重认证所需的最近登录时间（分钟）",
+      reauthenticationMaxAgeMinutes: "敏感更改所需的最近登录时间（分钟）",
       reauthenticationMaxAgeMinutesHint:
-        "重新认证窗口（re-authentication window）：会话在设置、开启或关闭双重认证之前，其登录必须发生在多久之内。较早的会话需要先重新登录，因此遗留未关闭的会话或被盗的访问令牌都无法更改第二因素。任何取值都无法关闭此检查。建议值：15。",
+        "重新认证窗口（re-authentication window）：会话在设置、开启或关闭双重认证之前，以及管理员在删除账户、授予平台权限或保存电子邮件和双重认证设置之前，其登录必须发生在多久之内。较早的会话需要先确认身份，因此遗留未关闭的会话或被盗的访问令牌都无法执行这些操作。任何取值都无法关闭此检查。建议值：15。",
       enforceForPlatformAdmins: "要求平台管理员使用双重认证",
       enforceForPlatformAdminsHint:
         "MFA 强制（MFA enforcement）：仅适用于平台管理员，即持有任何平台权限的人。开启后，尚未证明第二因素的管理员会话不会获得任何平台权限，并会先被引导去设置第二因素或输入验证码。应用用户、团队和组织角色永远不受影响。仅在每位管理员都有第二因素后才开启。建议：所有管理员完成注册后开启。",

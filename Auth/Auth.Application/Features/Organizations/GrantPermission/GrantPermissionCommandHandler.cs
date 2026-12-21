@@ -3,6 +3,7 @@ using Auth.Domain.Interfaces.Repositories;
 using Auth.Application.Common;
 using Auth.Application.DTOs;
 using Auth.Domain.Errors;
+using Auth.Domain.Events;
 using ErrorOr;
 using MediatR;
 
@@ -18,6 +19,7 @@ public class GrantPermissionCommandHandler : IRequestHandler<GrantPermissionComm
     private readonly IPermissionRepository _permissionRepository;
     private readonly IUserRepository _userRepository;
     private readonly OrganizationGrantGuard _grantGuard;
+    private readonly IPublisher _publisher;
     private readonly ILogger<GrantPermissionCommandHandler> _logger;
 
     public GrantPermissionCommandHandler(
@@ -26,6 +28,7 @@ public class GrantPermissionCommandHandler : IRequestHandler<GrantPermissionComm
         IPermissionRepository permissionRepository,
         IUserRepository userRepository,
         OrganizationGrantGuard grantGuard,
+        IPublisher publisher,
         ILogger<GrantPermissionCommandHandler> logger)
     {
         _organizationRepository = organizationRepository;
@@ -33,6 +36,7 @@ public class GrantPermissionCommandHandler : IRequestHandler<GrantPermissionComm
         _permissionRepository = permissionRepository;
         _userRepository = userRepository;
         _grantGuard = grantGuard;
+        _publisher = publisher;
         _logger = logger;
     }
 
@@ -128,6 +132,18 @@ public class GrantPermissionCommandHandler : IRequestHandler<GrantPermissionComm
             request.ExpiresAt);
 
         await _organizationRepository.GrantPermissionAsync(grant, cancellationToken);
+
+        // A direct grant leaves no trace in the member's roles, so this is its only record.
+        await _publisher.Publish(
+            new OrganizationMemberPermissionGrantedEvent(
+                request.OrganizationId,
+                request.UserId,
+                request.ApplicationId,
+                request.PermissionId,
+                permission.Code.Value,
+                request.ExpiresAt,
+                request.GrantedBy),
+            CancellationToken.None);
 
         // Get granter info
         var grantedByUser = await _userRepository.GetByIdAsync(request.GrantedBy, cancellationToken);

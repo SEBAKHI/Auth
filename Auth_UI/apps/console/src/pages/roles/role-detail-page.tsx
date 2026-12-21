@@ -23,6 +23,7 @@ import {
   toNumber,
 } from "@authsystem/api/helpers"
 import { useAuth } from "@authsystem/auth/auth-context"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import { usePageBreadcrumb } from "@authsystem/ui/crumbs"
 import { PERMISSIONS, DEFAULT_PAGE_SIZE } from "@/lib/constants"
 import { SORTABLE_COLUMNS } from "@/lib/sortable-columns"
@@ -76,6 +77,7 @@ function RoleUsersTab({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const { hasPermission } = useAuth()
   const [addOpen, setAddOpen] = React.useState(false)
   const {
@@ -322,11 +324,13 @@ function RoleUsersTab({
         }
         without={{ withoutRoleId: roleId }}
         submit={(body) =>
-          unwrap(
-            api.POST("/api/v1/Roles/{id}/users", {
-              params: { path: { id: roleId } },
-              body,
-            })
+          withRecentProof(() =>
+            unwrap(
+              api.POST("/api/v1/Roles/{id}/users", {
+                params: { path: { id: roleId } },
+                body,
+              })
+            )
           )
         }
         onApplied={() => {

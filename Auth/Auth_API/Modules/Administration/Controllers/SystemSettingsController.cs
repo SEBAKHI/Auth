@@ -84,7 +84,10 @@ public class SystemSettingsController : ApiController
             request.Overrides,
             request.RowVersion,
             GetUserId(),
-            RequestOrigin());
+            RequestOrigin())
+        {
+            ActorSessionId = GetCurrentSessionId()
+        };
 
         var result = await _sender.Send(command, cancellationToken);
 
@@ -109,7 +112,10 @@ public class SystemSettingsController : ApiController
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Reset(string sectionKey, CancellationToken cancellationToken)
     {
-        var result = await _sender.Send(new ResetSystemSettingsCommand(sectionKey, GetUserId(), RequestOrigin()), cancellationToken);
+        var result = await _sender.Send(new ResetSystemSettingsCommand(sectionKey, GetUserId(), RequestOrigin())
+        {
+            ActorSessionId = GetCurrentSessionId()
+        }, cancellationToken);
 
         return result.Match(
             section => Ok(section),

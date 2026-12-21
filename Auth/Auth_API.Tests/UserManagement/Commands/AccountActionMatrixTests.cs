@@ -395,17 +395,17 @@ public class AccountActionMatrixTests
     {
         var ordinary = _target != WellKnownUserIds.System
             && !(await _permissions.Object.GetUserEffectivePermissionsAsync(_target, CancellationToken.None)).Any();
-        var guard = new OwnedOrganizationDeletionGuard(_organizations.Object, Mock.Of<ILogger<OwnedOrganizationDeletionGuard>>());
+        var guard = new OwnedOrganizationDeletionGuard(_organizations.Object, _publisher.Object, Mock.Of<ILogger<OwnedOrganizationDeletionGuard>>());
         var ct = CancellationToken.None;
 
         return action switch
         {
             "Update" => await new UpdateUserCommandHandler(
-                    _users.Object, _roles.Object, _permissions.Object, _policy, Mock.Of<ILogger<UpdateUserCommandHandler>>())
+                    _users.Object, _roles.Object, _permissions.Object, _policy, _publisher.Object, Mock.Of<ILogger<UpdateUserCommandHandler>>())
                 .Handle(new UpdateUserCommand(_target, "First", "Last") { ModifiedBy = _actor }, ct),
-            "SetProfileImage" => await new SetProfileImageCommandHandler(_users.Object, _policy, _storage.Object, _uploads.Object)
+            "SetProfileImage" => await new SetProfileImageCommandHandler(_users.Object, _policy, _storage.Object, _uploads.Object, _publisher.Object)
                 .Handle(new SetProfileImageCommand(_target, "images/new.png", _actor), ct),
-            "RemoveProfileImage" => await new RemoveProfileImageCommandHandler(_users.Object, _policy, _storage.Object)
+            "RemoveProfileImage" => await new RemoveProfileImageCommandHandler(_users.Object, _policy, _storage.Object, _publisher.Object)
                 .Handle(new RemoveProfileImageCommand(_target, _actor), ct),
             "Delete" => await new DeleteUserCommandHandler(
                     _users.Object, _policy, guard, _revocation.Object, _publisher.Object, Mock.Of<ILogger<DeleteUserCommandHandler>>())
@@ -429,10 +429,10 @@ public class AccountActionMatrixTests
             "Unlock" => await new UnlockAccountCommandHandler(
                     _users.Object, _policy, _dispatcher.Object, Mock.Of<ILogger<UnlockAccountCommandHandler>>())
                 .Handle(new UnlockAccountCommand(_target, _actor), ct),
-            "Activate" => await new ActivateAccountCommandHandler(_users.Object, _policy, Mock.Of<ILogger<ActivateAccountCommandHandler>>())
+            "Activate" => await new ActivateAccountCommandHandler(_users.Object, _policy, _dispatcher.Object, Mock.Of<ILogger<ActivateAccountCommandHandler>>())
                 .Handle(new ActivateAccountCommand(_target, _actor), ct),
             "Deactivate" => await new DeactivateAccountCommandHandler(
-                    _users.Object, _policy, _revocation.Object, Mock.Of<ILogger<DeactivateAccountCommandHandler>>())
+                    _users.Object, _policy, _dispatcher.Object, _revocation.Object, Mock.Of<ILogger<DeactivateAccountCommandHandler>>())
                 .Handle(new DeactivateAccountCommand(_target, _actor), ct),
             "RequestOwnDeletion" => await new AccountDeletionRequestor(
                     _deletionRequests.Object, _users.Object, _policy, guard, _revocation.Object, _publisher.Object,

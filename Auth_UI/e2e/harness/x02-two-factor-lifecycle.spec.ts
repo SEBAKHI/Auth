@@ -57,7 +57,7 @@ const CODE_ALREADY_USED =
 
 /** The English sentence of Auth.ReauthenticationRequired (DomainErrors.resx). */
 const REAUTHENTICATION_REQUIRED =
-  "For your security, sign in again to change two-factor authentication."
+  "For your security, this needs you to confirm it's you."
 
 interface LifecycleServer {
   disables: unknown[]

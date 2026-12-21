@@ -77,6 +77,7 @@ public class PublicDeletionFlowTests
             AccountRules.Policy(users: _userRepositoryMock),
             new OwnedOrganizationDeletionGuard(
                 _organizationRepositoryMock.Object,
+                Mock.Of<IPublisher>(),
                 new Mock<ILogger<OwnedOrganizationDeletionGuard>>().Object),
             new Mock<ICredentialRevocationService>().Object,
             new Mock<IPublisher>().Object,

@@ -705,7 +705,7 @@ Asymmetric (RS256):
 
 - **‏`super-admin`** يحمل `*`. وهو وحده يحمل `secrets.manage` و`system-settings:manage` و`privacy-policy:manage`، إذ تُحجب عن `admin` عمداً.
 - **‏`admin`** يحمل أحرف البدل السبعة للمجالات، ومعها `organizations:read` و`organizations:manage` و`platform-settings:manage` و`notification-templates:*` و`notification-layouts:manage` و`privacy-policy:read`.
-- **‏`user-manager`** يحمل `users:*` و`roles:read`؛ و**`auditor`** يحمل `auditlogs:read` و`users:read` (دون `auditlogs:export`)؛ و**`user`** لا يحمل شيئاً.
+- **‏`user-manager`** يحمل `users:read` و`users:create` و`users:update` و`users:delete` و`users:manage` و`users:reset-two-factor` و`roles:read`، رمزًا رمزًا ولا يحمل `users:*` أبدًا، فهو يضيف منح الأدوار والصلاحيات وإتلاف الحسابات؛ و**`auditor`** يحمل `auditlogs:read` و`users:read` (دون `auditlogs:export`)؛ و**`user`** لا يحمل شيئاً.
 
 ‏ويُبقي `PermissionSeedCoverageTests` الطرفين متطابقين: لكل رمز مفروض صفٌّ مبذور، وكل رمز مبذور غير حرف بدل مفروضٌ في موضع ما، ولا يعطّل أيُّ بذرٍ صلاحية.
 

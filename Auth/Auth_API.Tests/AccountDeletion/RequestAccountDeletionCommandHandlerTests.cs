@@ -53,6 +53,7 @@ public class RequestAccountDeletionCommandHandlerTests
             AccountRules.Policy(users: _userRepositoryMock),
             new OwnedOrganizationDeletionGuard(
                 _organizationRepositoryMock.Object,
+                Mock.Of<IPublisher>(),
                 new Mock<ILogger<OwnedOrganizationDeletionGuard>>().Object),
             _credentialRevocationMock.Object,
             new Mock<IPublisher>().Object,

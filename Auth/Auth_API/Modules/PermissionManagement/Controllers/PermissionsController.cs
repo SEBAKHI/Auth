@@ -135,7 +135,8 @@ public class PermissionsController : ApiController
     {
         var command = new GrantPermissionToUsersCommand(id, request.UserIds ?? [], request.ExpiresAt)
         {
-            GrantedBy = GetCurrentUserId()
+            GrantedBy = GetCurrentUserId(),
+            ActorSessionId = GetCurrentSessionId()
         };
         var result = await _sender.Send(command, cancellationToken);
 

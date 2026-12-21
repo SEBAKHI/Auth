@@ -241,7 +241,7 @@ public class UsersController : ApiController
     public async Task<IActionResult> DeleteUser(Guid id, CancellationToken cancellationToken)
     {
         var userId = GetCurrentUserId();
-        var command = new DeleteUserCommand(id) { DeletedBy = userId };
+        var command = new DeleteUserCommand(id) { DeletedBy = userId, ActorSessionId = GetCurrentSessionId() };
         var result = await _sender.Send(command, cancellationToken);
 
         return result.Match<IActionResult>(
@@ -256,7 +256,7 @@ public class UsersController : ApiController
     /// only applies to accounts that were already deleted.
     /// </summary>
     [HttpDelete("{id:guid}/permanent")]
-    [RequirePermission(PermissionCodes.Users.Manage)]
+    [RequirePermission(PermissionCodes.Users.Purge)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -265,7 +265,7 @@ public class UsersController : ApiController
     public async Task<IActionResult> HardDeleteUser(Guid id, CancellationToken cancellationToken)
     {
         var userId = GetCurrentUserId();
-        var command = new HardDeleteUserCommand(id) { DeletedBy = userId };
+        var command = new HardDeleteUserCommand(id) { DeletedBy = userId, ActorSessionId = GetCurrentSessionId() };
         var result = await _sender.Send(command, cancellationToken);
 
         return result.Match<IActionResult>(
@@ -288,7 +288,8 @@ public class UsersController : ApiController
         var userId = GetCurrentUserId();
         var command = new AssignRoleCommand(id, request.RoleId, request.ExpiresAt)
         {
-            AssignedBy = userId
+            AssignedBy = userId,
+            ActorSessionId = GetCurrentSessionId()
         };
 
         var result = await _sender.Send(command, cancellationToken);
@@ -456,7 +457,8 @@ public class UsersController : ApiController
         var userId = GetCurrentUserId();
         var command = new GrantUserPermissionCommand(id, request.PermissionId, request.ApplicationId, request.ExpiresAt)
         {
-            GrantedBy = userId
+            GrantedBy = userId,
+            ActorSessionId = GetCurrentSessionId()
         };
 
         var result = await _sender.Send(command, cancellationToken);

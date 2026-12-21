@@ -73,7 +73,7 @@
     <value>A new login was detected from another device. This session has been terminated.</value>
   </data>
   <data name="Auth.ReauthenticationRequired" xml:space="preserve">
-    <value>For your security, sign in again to change two-factor authentication.</value>
+    <value>For your security, this needs you to confirm it's you.</value>
   </data>
   <data name="Auth.PasskeyRequired" xml:space="preserve">
     <value>This account signs in with its passkey. Use your passkey to continue.</value>

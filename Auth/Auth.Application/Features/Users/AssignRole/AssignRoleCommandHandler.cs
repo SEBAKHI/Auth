@@ -21,6 +21,7 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
     private readonly IPermissionRepository _permissionRepository;
     private readonly PermissionGrantGuard _grantGuard;
     private readonly PlatformGrantFactorGuard _factorGuard;
+    private readonly PlatformGrantProof _grantProof;
     private readonly ApplicationAccessWriter _accessWriter;
     private readonly IPublisher _publisher;
     private readonly ILogger<AssignRoleCommandHandler> _logger;
@@ -32,6 +33,7 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
         IPermissionRepository permissionRepository,
         PermissionGrantGuard grantGuard,
         PlatformGrantFactorGuard factorGuard,
+        PlatformGrantProof grantProof,
         ApplicationAccessWriter accessWriter,
         IPublisher publisher,
         ILogger<AssignRoleCommandHandler> logger)
@@ -42,6 +44,7 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
         _permissionRepository = permissionRepository;
         _grantGuard = grantGuard;
         _factorGuard = factorGuard;
+        _grantProof = grantProof;
         _accessWriter = accessWriter;
         _publisher = publisher;
         _logger = logger;
@@ -148,6 +151,15 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
             return factorReady.Errors;
         }
 
+        // Last of the checks: whoever gives authority over the platform has just proved who they are.
+        // Before it, so nobody is asked to only to be refused; after it, only the write.
+        var proved = await _grantProof.EnsureProvedAsync(
+            request.AssignedBy, request.ActorSessionId, atPlatformScope: scope is null, rolePermissions, cancellationToken);
+        if (proved.IsError)
+        {
+            return proved.Errors;
+        }
+
         // Every check is done. A role inside an application carries access to it,
         // or a Restricted application never lets the user sign in to use it.
         var accessWritten = application is not null
@@ -183,12 +195,13 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
         if (accessWritten)
         {
             await _accessWriter.PublishGrantedAsync(
-                application!, request.UserId, request.ExpiresAt, request.AssignedBy, cancellationToken);
+                application!, request.UserId, request.ExpiresAt, request.AssignedBy, CancellationToken.None);
         }
 
+        // Nor does either wait on the caller, whose leaving must not leave them unrecorded.
         await _publisher.Publish(
             new RoleAssignedEvent(request.UserId, request.RoleId, role.Name, request.AssignedBy, scope),
-            cancellationToken);
+            CancellationToken.None);
 
         return Result.Success;
     }

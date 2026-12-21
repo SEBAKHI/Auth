@@ -2166,7 +2166,7 @@ A signed-in person whose change was answered `Auth.ReauthenticationRequired` pro
 | POST | `/api/v1/Users` | Create a user as an administrator | `users:create` |
 | PUT | `/api/v1/Users/{id}` | Update a user's profile | `users:update` |
 | DELETE | `/api/v1/Users/{id}` | Soft-delete: the row stays, marked deleted | `users:delete` |
-| DELETE | `/api/v1/Users/{id}/permanent` | **Irreversible.** Purge an already soft-deleted account and everything attached to it | `users:manage` |
+| DELETE | `/api/v1/Users/{id}/permanent` | **Irreversible.** Purge an already soft-deleted account and everything attached to it | `users:purge` |
 | POST | `/api/v1/Users/{id}/roles` | Give a user a role | `users:manage-roles` |
 | GET | `/api/v1/Users/{id}/roles` | The roles a user holds | `users:read` |
 | DELETE | `/api/v1/Users/{id}/roles/{roleId}` | Take a role away | `users:manage-roles` |
@@ -4264,7 +4264,7 @@ Thirty-four endpoints, and they fall into two groups that are easy to confuse.
 
 **The actions they cover:** `PUT /{id}`, `PUT /{id}/account-type`, `PUT` and `DELETE /{id}/profile-image`, `DELETE /{id}`, `DELETE /{id}/permanent`, `DELETE /{id}/roles/{roleId}`, `DELETE /{id}/permissions/{permissionId}`, `POST /{id}/lock`, `/unlock`, `/activate` and `/deactivate`, and the account's own deletion (`POST /me/deletion`, and the public `POST /api/v1/auth/deletion/confirm`, which shares its pipeline). Rule 2 never refuses an action on one's own account. Unlocking and activating are covered too: re-enabling an account that someone stronger disabled is the same overreach as disabling it.
 
-**What rule 2 means in practice.** A user manager (`users:*`) acts on every account below its authority — every application user and every organization owner included, whose grants are not platform permissions — including removing their application roles, but on no account holding a permission it lacks, such as `*`. The rules only ever refuse; the grant paths (`POST /{id}/roles`, `POST /{id}/permissions`) keep their own no-amplification rule.
+**What rule 2 means in practice.** A user manager (the seeded `user-manager` role) acts on every account below its authority — every application user and every organization owner included, whose grants are not platform permissions — but gives and takes no role and no permission, and touches no account holding a permission it lacks, such as `*`. The rules only ever refuse; the grant paths (`POST /{id}/roles`, `POST /{id}/permissions`) keep their own no-amplification rule.
 
 **What rule 3 counts.** A *full administrator* is an account that holds `*` through a platform-scoped role or a direct platform grant, and that can sign in now: not deleted or waiting for deletion, not inactive or pending, not under an administrator's lock, and with its email address confirmed. Two more conditions are stricter than signing in, on purpose: the account has a password or a linked external sign-in, and its `*` has no end date. An account with neither credential, such as a seeded one nobody has set up, cannot be the one who remains; and a `*` that ends at a date, even one still ahead, leaves the platform without a full administrator when it ends. A linked sign-in counts even if its provider has been turned off, and a password counts even if it can no longer be verified: both recover through the forgotten-password link. An automatic lock — the timed and hard locks that wrong passwords raise — does not stop an account counting: its owner still signs in from a known device or renews the session, and a password reset lifts it. Counting it out would let anyone who knows an administrator's address stop that administrator, by typing wrong passwords, from acting on the other one. An account that does not count cannot be the last: acting on a deleted, inactive, administrator-locked or unconfirmed holder of `*`, one with no way to authenticate, or one that holds `*` only until a date, is never refused by rule 3. Only the actions that can take a full administrator away are subject — a lock, a deactivation, a delete or permanent delete, the account's own deletion, and the removal of a platform `*` role or a direct platform `*` — and only when the account holds `*`. Removing `*` from a platform role is subject too, since it takes `*` from every holder of the role at once (`DELETE /api/v1/roles/{id}/permissions/{permissionId}`). The count is the one *after* the action: removing one of two `*` roles from an account that keeps the other is allowed.
 
@@ -4280,7 +4280,24 @@ Thirty-four endpoints, and they fall into two groups that are easy to confuse.
 - The list computes them for the whole page from three reads, whatever the page size.
 - **A field that is absent means allowed.** Every other response that carries a `UserDto` leaves them out, and so does an API older than these fields, so a client treats a missing answer as "allowed" and the API still refuses.
 
-*In code:* the rules are `Auth/Auth.Application/Common/AccountActionPolicy.cs`; the lock is `AccountAuthorityLockSql` and `BeginAuthorityChangeAsync` in `Auth/Auth.Infrastructure/Persistence/UserRepository.cs`; who holds `*` is `FullAdministratorGrantsSql` in `Auth/Auth.Infrastructure/Persistence/PermissionRepository.cs`. `AccountActionPolicyGuardTests` fails the build when a new endpoint that changes another account does not ask the rules.
+#### What an administrator proves first, what is recorded, and who is told
+
+**Some acts need a recent proof of who is asking**, on top of the permission and the account rules: a session left open, or stolen, must not be enough for them. The caller signed in, or [proved themself in place](#proving-the-person-in-place--4-endpoints), within `TwoFactor:ReauthenticationMaxAgeMinutes` (15 by default); otherwise the answer is **403 `Auth.ReauthenticationRequired`**, nothing has been done, and the same request can be sent again after the proof. The proof is the one a sign-in of that account asks for: nobody is asked for a second factor they do not have.
+
+| Act | When the proof is asked |
+|---|---|
+| `DELETE /users/{id}`, `DELETE /users/{id}/permanent` | First, before the account is read |
+| `POST /users/{id}/roles`, `POST /users/{id}/permissions`, `POST /roles/{id}/permissions` | Last, after the rules that say whether the caller may give it, and only when the grant reaches the platform and carries a permission. A role or a permission inside an application asks for nothing |
+| `POST /roles/{id}/users`, `POST /permissions/{id}/users` | Once for the whole request, on the same condition |
+| Saving or resetting the `Email` and `TwoFactor` sections of the system settings | First, before anything is read |
+
+**A script that signs in once and works for longer than the window has to sign in again** before one of these: refreshing its token does not count, since the token belongs to the same old session.
+
+**Every act on somebody else's account leaves an audit row**: who, on whom, when, and what. A change of details (`user.updated`) holds each value before and after, a phone number only by its last three digits, since the store keeps it encrypted. A lock holds the reason typed for it.
+
+**And the person is told by email** (`account-changed-by-admin`): a lock and its end, a deactivation and its end, a deletion, a change of name, phone, language, time zone or picture, a role or a permission given or taken, on the platform or in an application. The email says "an administrator", never which one, and never the reason of a lock. It is not sent for an act on one's own account, for what the platform does by itself (an application's default role), or to an address nobody has confirmed, which may be a stranger's: an account an administrator has just created is confirmed by its first sign-in. The two-factor reset, the emailed password link and the permanent deletion keep the emails they had.
+
+*In code:* the proof is `Auth/Auth.Application/Behaviors/RecentSignInBehavior.cs` and `Auth/Auth.Application/Common/PlatformGrantProof.cs`; the email is `Auth/Auth_API/Modules/UserManagement/EventHandlers/AccountChangedByAdministratorNotificationEventHandler.cs`; the rules above are `Auth/Auth.Application/Common/AccountActionPolicy.cs`; the lock is `AccountAuthorityLockSql` and `BeginAuthorityChangeAsync` in `Auth/Auth.Infrastructure/Persistence/UserRepository.cs`; who holds `*` is `FullAdministratorGrantsSql` in `Auth/Auth.Infrastructure/Persistence/PermissionRepository.cs`. `AccountActionPolicyGuardTests` fails the build when a new endpoint that changes another account does not ask the rules.
 
 #### GET `/api/v1/users`
 
@@ -4395,6 +4412,8 @@ Update a user's profile information.
 }
 ```
 
+A `preferredLanguage`, `timeZone` or `theme` left out keeps the person's own. A `phoneNumber` left out clears it.
+
 **Response (200):** `UserDto`, without `allowedActions`.
 
 **Refusals:** the account rules (rules 1 and 2): `User.CannotModifySystemUser`, `User.AuthorityNotCovered`.
@@ -4427,7 +4446,7 @@ Soft-delete a user. **Nothing is destroyed.** The row stays, marked deleted with
 
 **Irreversible.** This destroys the account. There is no undo inside the system.
 
-**Permission:** `users:manage` — deliberately a stronger code than the `users:delete` that the soft delete needs.
+**Permission:** `users:purge`, a code of its own: whoever locks accounts every day (`users:manage`) does not destroy them unless given this one too. It also needs [a recent proof](#what-an-administrator-proves-first-what-is-recorded-and-who-is-told) of who is asking.
 
 **The account must already be soft-deleted.** Calling this on a live account returns an error whose code is `User.NotSoftDeleted`; use the ordinary delete first. The account rules apply too, before the account is read: `User.CannotDeleteSystemUser` and `User.AuthorityNotCovered`. Rule 3 never refuses it: a deleted account does not count, so purging it takes no full administrator away. The same owned-organization rule applies.
 
@@ -4446,7 +4465,7 @@ Soft-delete a user. **Nothing is destroyed.** The row stays, marked deleted with
 
 Assign a role to a user.
 
-**Permission:** `users:manage-roles`
+**Permission:** `users:manage-roles`. A grant that reaches the platform and carries a permission also needs [a recent proof](#what-an-administrator-proves-first-what-is-recorded-and-who-is-told) of who is asking (403 `Auth.ReauthenticationRequired` otherwise).
 
 **Request:**
 
@@ -4584,7 +4603,7 @@ Get all permissions for a user (direct + inherited from roles).
 
 Grant a permission directly to a user.
 
-**Permission:** `users:manage-permissions`
+**Permission:** `users:manage-permissions`. A grant that reaches the platform and carries a permission also needs [a recent proof](#what-an-administrator-proves-first-what-is-recorded-and-who-is-told) of who is asking (403 `Auth.ReauthenticationRequired` otherwise).
 
 **Request:**
 
@@ -5041,7 +5060,7 @@ Delete a role.
 
 Add a permission to a role.
 
-**Permission:** `roles:update`
+**Permission:** `roles:update`. A grant that reaches the platform and carries a permission also needs [a recent proof](#what-an-administrator-proves-first-what-is-recorded-and-who-is-told) of who is asking (403 `Auth.ReauthenticationRequired` otherwise).
 
 **Request:** `{ "permissionId": "permission-guid" }`
 
@@ -8724,13 +8743,13 @@ dotnet run --launch-profile https
 
 **Two rules refuse it.** The built-in system account cannot be deleted. And an account that owns an organization with other members in it cannot be deleted until that organization is transferred or emptied — an owned organization with no other members is deleted along with the account.
 
-**Step 2 — Permanent deletion, which is optional and irreversible.** `DELETE /api/v1/users/{id}/permanent`. Permission: **`users:manage`**, deliberately a stronger code than the `users:delete` that the soft delete needs. **The account must already be soft-deleted**; calling this on a live account returns the error code `User.NotSoftDeleted`.
+**Step 2 — Permanent deletion, which is optional and irreversible.** `DELETE /api/v1/users/{id}/permanent`. Permission: **`users:purge`**, a code of its own, apart from the `users:delete` of the soft delete and the `users:manage` that locks accounts. **The account must already be soft-deleted**; calling this on a live account returns the error code `User.NotSoftDeleted`.
 
 **What "permanent" means here, precisely — three kinds of data are treated three different ways.** A tombstone is written **first**, before anything is destroyed, so that a failure part-way through cannot lose the record that a deletion happened. Credentials and personal data are then deleted outright. The audit trail and the sign-in history are **anonymized, never deleted**: those rows survive with the identity stripped, and anything the deleted account performed is re-attributed to the built-in system account, so the security record stays intact while the person does not.
 
 **The email address can never be registered again.** The tombstone holds a keyed hash of it, and every path that creates a user checks that registry. A re-registration attempt returns the ordinary "email already taken" conflict — byte for byte the same answer as any duplicate — so nothing about the deletion leaks. The tombstone is kept for `AccountDeletion:IdentifierReservationDays`, shipped as 1095 days. **This is why `AccountDeletion:IdentifierHmacKeyPlain` must never be rotated** ([3.3](#33-first-startup-and-secret-generation)): replacing it orphans every reservation at once.
 
-**In the console:** **Users**, then the row's action menu for the soft delete. To reach the permanent one, turn on **Show deleted** — the toggle appears only for callers holding `users:manage` — and the deleted row's single available action is **Delete permanently**, which makes you type the account's email address to confirm.
+**In the console:** **Users**, then the row's action menu for the soft delete. To reach the permanent one, turn on **Show deleted** — the toggle appears only for callers holding `users:manage` — and the deleted row's single available action, for a holder of `users:purge`, is **Delete permanently**, which makes you type the account's email address to confirm.
 
 ---
 
@@ -9299,9 +9318,10 @@ A permission code is enforced when an endpoint is marked with it; a code is *see
 | `users:create` | Create a user | `admin`, `user-manager` |
 | `users:update` | Update a user, and set or remove another user's profile image | `admin`, `user-manager` |
 | `users:delete` | Soft-delete a user | `admin`, `user-manager` |
-| `users:manage` | Permanently delete, lock, unlock, activate and deactivate a user | `admin`, `user-manager` |
-| `users:manage-roles` | Assign and remove a user's roles | `admin`, `user-manager` |
-| `users:manage-permissions` | Grant and revoke a user's permissions directly | `admin`, `user-manager` |
+| `users:manage` | Lock, unlock, activate and deactivate a user | `admin`, `user-manager` |
+| `users:purge` | Permanently delete a deleted user | `admin` |
+| `users:manage-roles` | Assign and remove a user's roles | `admin` |
+| `users:manage-permissions` | Grant and revoke a user's permissions directly | `admin` |
 
 **`org:permissions:manage` is seeded on its own**, so it can be granted narrowly. `org-admin` and `org-owner` satisfy it through `org:permissions:*` and `org:*`, because a check compares the *claim strings* in a token rather than looking at rows.
 
@@ -9315,7 +9335,7 @@ Publishing the database creates eight roles. The platform grants are in `18_Plat
 |---|---|---|
 | `super-admin` | the global `*` | **Everything.** The only seeded role holding `secrets.manage`, `system-settings:manage` and `privacy-policy:manage`. |
 | `admin` | `users:*`, `roles:*`, `permissions:*`, `applications:*`, `auditlogs:*`, `apikeys:*`, `webhookkeys:*`, `organizations:read`, `organizations:manage`, `platform-settings:manage`, `notification-templates:*`, `notification-layouts:manage`, `privacy-policy:read` | Run the platform day to day. Secrets, system settings and publishing the privacy policy are withheld on purpose. |
-| `user-manager` | `users:*`, `roles:read` | Manage users, including their roles; `roles:read` makes the role picker usable. Not create or edit roles or permissions. |
+| `user-manager` | `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage`, `users:reset-two-factor`, `roles:read` | Manage accounts: create, edit, lock, deactivate, delete, reset two-factor; `roles:read` shows which roles they hold. Not give or take roles or permissions, not destroy an account for good (`users:purge`), and not create or edit roles. |
 | `auditor` | `auditlogs:read`, `users:read` | Read the audit log, with actor names resolved. Not export it. |
 | `user` | nothing | **Nothing gated.** The profile endpoints only require a signed-in user. |
 | `org-owner` | `org:*` | Every organization endpoint: update, members read/invite/manage, applications read/manage, member permissions read/manage. |

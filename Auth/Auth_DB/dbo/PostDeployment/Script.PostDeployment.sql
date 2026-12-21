@@ -377,6 +377,7 @@ GO
 PRINT '';
 PRINT 'Step 13: Creating platform permissions and role grants...';
 
+:r ..\Scripts\Upgrades\2026-12-21_NarrowUserManagerRole.sql
 :r ..\Scripts\SeedData\18_PlatformPermissions.sql
 GO
 

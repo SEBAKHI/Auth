@@ -55,6 +55,46 @@ describe("AssignmentDialog", () => {
     expect(onAdd).toHaveBeenCalledTimes(1)
   })
 
+  it("stops at the first one nobody proved who they are for, and keeps the rest to try again", async () => {
+    const refused = { status: 403, code: "Auth.ReauthenticationRequired" }
+    onAdd.mockRejectedValueOnce(refused)
+    render(
+      <AssignmentDialog<string>
+        open
+        onOpenChange={onOpenChange}
+        title="Roles"
+        items={[]}
+        emptyLabel="None"
+        assignedLabel="Assigned"
+        picker={({ add }) =>
+          ["a", "b", "c"].map((key) => (
+            <button
+              key={key}
+              onClick={() => add({ key, label: `Role ${key}`, draft: key })}
+            >
+              {`Pick ${key}`}
+            </button>
+          ))
+        }
+        onAdd={onAdd}
+        onRemove={onRemove}
+        onApplied={() => {}}
+      />
+    )
+    const user = userEvent.setup()
+    for (const key of ["a", "b", "c"])
+      await user.click(screen.getByText(`Pick ${key}`))
+    await user.click(save(3))
+
+    // One question, one answer: the window was not opened once for each.
+    await waitFor(() => expect(save(3)).toBeEnabled())
+    expect(onAdd.mock.calls).toEqual([["a"]])
+
+    await user.click(save(3))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(onAdd.mock.calls).toEqual([["a"], ["a"], ["b"], ["c"]])
+  })
+
   it("asks first when something is taken away", async () => {
     const user = renderEditor()
     await user.click(screen.getByRole("button", { name: en.common.remove }))

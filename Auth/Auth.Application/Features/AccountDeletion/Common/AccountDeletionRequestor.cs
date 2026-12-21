@@ -118,7 +118,7 @@ public class AccountDeletionRequestor
             // request stands while the account is not hidden: a retry answers
             // DeletionAlreadyRequested, and the grace-period worker executes the request
             // when the grace ends (OI-225 item 10).
-            var organizationsResult = await _organizationGuard.EnsureDeletableAsync(user.Id, cancellationToken);
+            var organizationsResult = await _organizationGuard.EnsureDeletableAsync(user.Id, user.Id, cancellationToken);
             if (organizationsResult.IsError)
             {
                 return organizationsResult.Errors;

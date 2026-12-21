@@ -24,20 +24,28 @@ public class RoleAssignedAuditEventHandler : INotificationHandler<RoleAssignedEv
 
     public async Task Handle(RoleAssignedEvent notification, CancellationToken cancellationToken)
     {
-        // Serialized, never interpolated: a role name is free text, and one holding
-        // a quote or a backslash wrote malformed JSON into the audit row.
-        var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
-            actionType: AuditActionTypes.Authorization,
-            action: AuditActions.RoleAssigned,
-            userId: notification.UserId,
-            performedBy: notification.AssignedBy,
-            applicationId: notification.ApplicationId,
-            entityType: "UserRole",
-            entityId: notification.UserId,
-            additionalData: JsonSerializer.Serialize(new { roleId = notification.RoleId, roleName = notification.RoleName }));
+        try
+        {
+            // Serialized, never interpolated: a role name is free text, and one holding
+            // a quote or a backslash wrote malformed JSON into the audit row.
+            var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
+                actionType: AuditActionTypes.Authorization,
+                action: AuditActions.RoleAssigned,
+                userId: notification.UserId,
+                performedBy: notification.AssignedBy,
+                applicationId: notification.ApplicationId,
+                entityType: "UserRole",
+                entityId: notification.UserId,
+                additionalData: JsonSerializer.Serialize(new { roleId = notification.RoleId, roleName = notification.RoleName }));
 
-        await _auditLogRepository.CreateAsync(log, cancellationToken);
-        _logger.LogDebug("Audit log created for RoleAssignedEvent: User {UserId}, Role {RoleId}",
-            notification.UserId, notification.RoleId);
+            await _auditLogRepository.CreateAsync(log, cancellationToken);
+            _logger.LogDebug("Audit log created for RoleAssignedEvent: User {UserId}, Role {RoleId}",
+                notification.UserId, notification.RoleId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Best-effort: the change has committed, and a failure here must not skip the handler that tells the person.
+            _logger.LogError(ex, "Failed to write the audit row for RoleAssignedEvent: {UserId}", notification.UserId);
+        }
     }
 }

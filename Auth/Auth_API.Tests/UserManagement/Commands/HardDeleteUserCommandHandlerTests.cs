@@ -41,6 +41,7 @@ public class HardDeleteUserCommandHandlerTests
             AccountRules.Policy(),
             new OwnedOrganizationDeletionGuard(
                 _organizationRepositoryMock.Object,
+                Mock.Of<IPublisher>(),
                 new Mock<ILogger<OwnedOrganizationDeletionGuard>>().Object),
             _credentialRevocationMock.Object,
             _publisherMock.Object,
@@ -114,6 +115,7 @@ public class HardDeleteUserCommandHandlerTests
             AccountRules.Policy(users: _userRepositoryMock),
             new OwnedOrganizationDeletionGuard(
                 organizationRepository.Object,
+                Mock.Of<IPublisher>(),
                 new Mock<ILogger<OwnedOrganizationDeletionGuard>>().Object),
             new Mock<ICredentialRevocationService>().Object,
             _publisherMock.Object,

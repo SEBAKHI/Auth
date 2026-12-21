@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Auth.Application.DTOs;
+using Auth.Application.Interfaces;
+using Auth.Application.SystemSettings;
 using ErrorOr;
 using MediatR;
 
@@ -24,4 +26,15 @@ public record UpdateSystemSettingsCommand(
     JsonElement Overrides,
     string? RowVersion,
     Guid UpdatedBy,
-    string? RequestOrigin = null) : IRequest<ErrorOr<SystemSettingsSectionDto>>;
+    string? RequestOrigin = null) : IRequest<ErrorOr<SystemSettingsSectionDto>>, INeedsRecentSignIn
+{
+    /// <summary>
+    /// The session the administrator's token belongs to: some sections change only after a recent
+    /// proof of who they are.
+    /// </summary>
+    public Guid? ActorSessionId { get; init; }
+
+    Guid INeedsRecentSignIn.ActorId => UpdatedBy;
+
+    bool INeedsRecentSignIn.NeedsRecentSignIn => SystemSettingsRegistry.NeedsRecentSignIn(SectionKey);
+}

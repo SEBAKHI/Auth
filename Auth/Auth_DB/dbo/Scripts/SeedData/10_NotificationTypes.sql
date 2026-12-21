@@ -596,4 +596,24 @@ BEGIN
         1, GETUTCDATE(), @SystemUserId);
     PRINT 'Created unusual-sign-in notification type';
 END
+
+-- account-changed-by-admin (notice, 2026-12-21)
+-- An administrator locked, unlocked, deactivated, activated or deleted the account, changed its
+-- details, or gave or took a role or a permission. One type for all of them, worded by
+-- ChangeKind. No secret; it says "an administrator", never which one, and never the reason of a
+-- lock, which is written for colleagues and kept in the audit log.
+IF NOT EXISTS (SELECT 1 FROM [dbo].[NotificationTypes] WHERE [Id] = '40000000-0000-0000-0000-000000000029')
+BEGIN
+    INSERT INTO [dbo].[NotificationTypes] ([Id], [Code], [Name], [Description], [IsSystem], [VariablesJson], [SampleDataJson], [IsActive], [CreatedAt], [CreatedBy])
+    VALUES (
+        '40000000-0000-0000-0000-000000000029',
+        N'account-changed-by-admin',
+        N'Account Changed by Administrator',
+        N'Tells a person what an administrator did to their account: locked, unlocked, deactivated, activated or deleted it, changed its details, or gave or took a role or a permission',
+        1,
+        N'[{"name":"UserName","description":"Recipient display name","example":"Jane Doe","required":true},{"name":"ChangeKind","description":"What was done: locked, unlocked, deactivated, activated, deleted, updated, role-given, role-removed, permission-given or permission-removed","example":"role-given","required":true},{"name":"OccurredAtUtc","description":"When it was done (UTC, yyyy-MM-dd HH:mm:ssZ)","example":"2026-12-21 18:05:00Z","required":true},{"name":"LockedUntilUtc","description":"When a lock ends by itself (UTC); empty when it has no end, and for every other kind","example":"2026-12-22 18:05:00Z","required":false},{"name":"NameChanged","description":"true when the name was among the details changed","example":"false","required":true},{"name":"PhoneChanged","description":"true when the phone number was among them","example":"false","required":true},{"name":"LanguageChanged","description":"true when the language was among them","example":"false","required":true},{"name":"TimeZoneChanged","description":"true when the time zone was among them","example":"false","required":true},{"name":"PictureChanged","description":"true when the picture was set or removed","example":"false","required":true},{"name":"RoleName","description":"The role given or taken; empty for every other kind","example":"Auditor","required":false},{"name":"PermissionName","description":"The permission given or taken; empty for every other kind","example":"View Users","required":false},{"name":"ApplicationName","description":"The application the role or permission is for; empty when it is for the platform","example":"Example Shop","required":false},{"name":"AccountLink","description":"Absolute URL of the person''s own page; empty when they can no longer sign in","example":"https://example.com/profile","required":false}]',
+        N'{"UserName":"Jane Doe","ChangeKind":"role-given","OccurredAtUtc":"2026-12-21 18:05:00Z","LockedUntilUtc":null,"NameChanged":false,"PhoneChanged":false,"LanguageChanged":false,"TimeZoneChanged":false,"PictureChanged":false,"RoleName":"Auditor","PermissionName":null,"ApplicationName":"Example Shop","AccountLink":"https://example.com/profile"}',
+        1, GETUTCDATE(), @SystemUserId);
+    PRINT 'Created account-changed-by-admin notification type';
+END
 GO

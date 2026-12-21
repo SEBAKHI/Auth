@@ -94,6 +94,8 @@ export function ReauthenticateDialog({
   onOpenChange: (open: boolean) => void
   /** Why the proof is needed; the general sentence by default. */
   description?: string
+  /** What the way out says; the sentence about one's own two-step verification by default. */
+  signInAgainBody?: string
   /** This change needs two factors, and the account's second factor is a passkey. */
   passkey?: boolean
   /** This change needs the password itself. */
@@ -110,6 +112,7 @@ export function ReauthenticateDialog({
 function ReauthenticateWindow({
   onOpenChange,
   description,
+  signInAgainBody,
   passkey = false,
   passwordOnly = false,
   onProved,
@@ -117,6 +120,7 @@ function ReauthenticateWindow({
 }: {
   onOpenChange: (open: boolean) => void
   description?: string
+  signInAgainBody?: string
   passkey?: boolean
   passwordOnly?: boolean
   onProved?: (proof: ReauthenticationProof) => void
@@ -203,6 +207,7 @@ function ReauthenticateWindow({
       <DialogContent>
         {nothingHere ? (
           <SignInAgain
+            body={signInAgainBody}
             passkey={passkey}
             holdRef={holdRef}
             onCancel={() => onOpenChange(false)}
@@ -669,11 +674,13 @@ function SecretsForm({
  * The sign-out button is held until the sign-out has finished.
  */
 function SignInAgain({
+  body,
   passkey,
   holdRef,
   onCancel,
   onSignInAgain,
 }: {
+  body?: string
   passkey: boolean
   holdRef: React.RefObject<boolean>
   onCancel: () => void
@@ -706,7 +713,9 @@ function SignInAgain({
       <DialogHeader>
         <DialogTitle>{t("auth.reauthenticateTitle")}</DialogTitle>
         <DialogDescription>
-          {passkey ? t("auth.reauthenticatePasskeyBody") : t("auth.reauthenticateBody")}
+          {passkey
+            ? t("auth.reauthenticatePasskeyBody")
+            : (body ?? t("auth.reauthenticateBody"))}
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>

@@ -1,4 +1,5 @@
 using Auth.Application.Features.Users.SetProfileImage;
+using MediatR;
 using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
 using Auth.Domain.Interfaces.Repositories;
@@ -25,7 +26,7 @@ public class SetProfileImageCommandHandlerTests
 
     public SetProfileImageCommandHandlerTests()
     {
-        _handler = new SetProfileImageCommandHandler(_users.Object, AccountRules.Policy(), _storage.Object, _uploads.Object);
+        _handler = new SetProfileImageCommandHandler(_users.Object, AccountRules.Policy(), _storage.Object, _uploads.Object, new Mock<IPublisher>().Object);
     }
 
     [Fact]

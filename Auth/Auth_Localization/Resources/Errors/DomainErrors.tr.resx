@@ -73,7 +73,7 @@
     <value>Başka bir cihazdan yeni bir giriş tespit edildi. Bu oturum sonlandırıldı.</value>
   </data>
   <data name="Auth.ReauthenticationRequired" xml:space="preserve">
-    <value>Güvenliğiniz için, iki faktörlü kimlik doğrulamayı değiştirmek üzere tekrar giriş yapın.</value>
+    <value>Güvenliğiniz için bu işlem kimliğinizi doğrulamanızı gerektiriyor.</value>
   </data>
   <data name="Auth.PasskeyRequired" xml:space="preserve">
     <value>Bu hesap geçiş anahtarıyla giriş yapar. Devam etmek için geçiş anahtarınızı kullanın.</value>

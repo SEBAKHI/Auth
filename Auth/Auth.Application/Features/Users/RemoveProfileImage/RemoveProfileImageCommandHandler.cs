@@ -1,6 +1,7 @@
 using Auth.Application.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
+using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
 using MediatR;
@@ -13,15 +14,18 @@ public class RemoveProfileImageCommandHandler : IRequestHandler<RemoveProfileIma
     private readonly IUserRepository _userRepository;
     private readonly AccountActionPolicy _accountActionPolicy;
     private readonly IImageStorageService _imageStorage;
+    private readonly IPublisher _publisher;
 
     public RemoveProfileImageCommandHandler(
         IUserRepository userRepository,
         AccountActionPolicy accountActionPolicy,
-        IImageStorageService imageStorage)
+        IImageStorageService imageStorage,
+        IPublisher publisher)
     {
         _userRepository = userRepository;
         _accountActionPolicy = accountActionPolicy;
         _imageStorage = imageStorage;
+        _publisher = publisher;
     }
 
     public async Task<ErrorOr<Success>> Handle(
@@ -44,6 +48,13 @@ public class RemoveProfileImageCommandHandler : IRequestHandler<RemoveProfileIma
         var oldKey = user.ProfileImageUrl;
         user.RemoveProfileImage(request.ActingUserId);
         await _userRepository.UpdateAsync(user, cancellationToken);
+
+        // Somebody else's picture is an administrator's act: recorded, and its owner told. One's own is neither.
+        if (request.ActingUserId != user.Id && !string.IsNullOrEmpty(oldKey))
+        {
+            await _publisher.Publish(
+                new UserProfileImageChangedEvent(user.Id, Removed: true, request.ActingUserId), CancellationToken.None);
+        }
 
         await _imageStorage.DeleteImageAsync(oldKey, cancellationToken);
 

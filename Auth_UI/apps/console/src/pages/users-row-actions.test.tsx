@@ -55,9 +55,12 @@ vi.mock("@authsystem/api/client", () => {
   }
 })
 
+/** The one permission this viewer lacks. */
+let withheld: string | undefined
+
 vi.mock("@authsystem/auth/auth-context", () => ({
   useAuth: () => ({
-    hasPermission: () => true,
+    hasPermission: (code: string) => code !== withheld,
     user: { id: "99999999-9999-9999-9999-999999999999" },
   }),
 }))
@@ -222,6 +225,30 @@ describe("user row actions", () => {
       )
       expect(labels).not.toContain(label)
       expect(labels.length).toBeGreaterThan(4)
+    },
+    20_000
+  )
+
+  // What cannot be undone has a permission of its own: whoever locks accounts
+  // every day sees the deleted ones, and may not destroy them.
+  // Deliberate break, verified red: users:manage asked for instead.
+  it.each([
+    [undefined, 1],
+    ["users:purge", 0],
+    ["users:manage", 1],
+  ])(
+    "offers a deleted account its permanent removal by users:purge alone (without %s)",
+    async (code, offered) => {
+      withheld = code
+      try {
+        row = { ...ROW, isDeleted: true }
+        renderUsers()
+
+        await screen.findByText("Row Person")
+        expect(screen.queryAllByRole("button", { name: /actions/i })).toHaveLength(offered)
+      } finally {
+        withheld = undefined
+      }
     },
     20_000
   )

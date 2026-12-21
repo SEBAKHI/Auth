@@ -144,6 +144,10 @@ public static class AuditActions
     /// for the organization's applications carry.
     /// </summary>
     public const string OrganizationMemberRemoved = "organization.member_removed";
+    /// <summary>A member's membership role changed. Filed under Authorization beside its removal.</summary>
+    public const string OrganizationMemberRoleChanged = "organization.member_role_changed";
+    /// <summary>A member was given an application's permission directly, outside any role.</summary>
+    public const string OrganizationMemberPermissionGranted = "organization.member_permission_granted";
 
     // Security
     public const string PasswordCreated = "password.created";
@@ -216,6 +220,14 @@ public static class AuditActions
 
     /// <summary>An account moved between the team and the people who use the applications.</summary>
     public const string UserAccountTypeChanged = "user.account-type-changed";
+    /// <summary>An administrator changed an account's details; the row holds each value before and after.</summary>
+    public const string UserUpdated = "user.updated";
+    /// <summary>An administrator set or removed the picture of somebody else's account.</summary>
+    public const string UserProfileImageChanged = "user.profile-image-changed";
+    /// <summary>An administrator brought an account back to active.</summary>
+    public const string UserActivated = "user.activated";
+    /// <summary>An administrator made an account inactive.</summary>
+    public const string UserDeactivated = "user.deactivated";
     public const string UserDeleted = "user.deleted";
 
     /// <summary>An administrator destroyed the account outright rather than
@@ -266,6 +278,8 @@ public static class AuditActions
     public const string OrganizationOwnershipTransferInitiated = "organization.ownership_transfer_initiated";
     public const string OrganizationOwnershipTransferred = "organization.ownership_transferred";
     public const string OrganizationProvisionedForApplication = "organization.provisioned_for_application";
+    /// <summary>An organization was deleted, with every membership in it.</summary>
+    public const string OrganizationDeleted = "organization.deleted";
 
     // ApiKeyManagement
     public const string ApiKeyCreated = "apikey.created";
@@ -313,6 +327,8 @@ public static class AuditActions
             [OrganizationAppRoleAssigned] = AuditActionTypes.Authorization,
             [OrganizationAppRoleRemoved] = AuditActionTypes.Authorization,
             [OrganizationMemberRemoved] = AuditActionTypes.Authorization,
+            [OrganizationMemberRoleChanged] = AuditActionTypes.Authorization,
+            [OrganizationMemberPermissionGranted] = AuditActionTypes.Authorization,
 
             [PasswordCreated] = AuditActionTypes.Security,
             [PasswordChanged] = AuditActionTypes.Security,
@@ -340,6 +356,10 @@ public static class AuditActions
 
             [UserCreated] = AuditActionTypes.UserManagement,
             [UserAccountTypeChanged] = AuditActionTypes.UserManagement,
+            [UserUpdated] = AuditActionTypes.UserManagement,
+            [UserProfileImageChanged] = AuditActionTypes.UserManagement,
+            [UserActivated] = AuditActionTypes.UserManagement,
+            [UserDeactivated] = AuditActionTypes.UserManagement,
             [UserDeleted] = AuditActionTypes.UserManagement,
             [UserHardDeleted] = AuditActionTypes.UserManagement,
             [UserDeletionRequested] = AuditActionTypes.UserManagement,
@@ -381,6 +401,7 @@ public static class AuditActions
             [OrganizationOwnershipTransferInitiated] = AuditActionTypes.OrganizationManagement,
             [OrganizationOwnershipTransferred] = AuditActionTypes.OrganizationManagement,
             [OrganizationProvisionedForApplication] = AuditActionTypes.OrganizationManagement,
+            [OrganizationDeleted] = AuditActionTypes.OrganizationManagement,
 
             [ApiKeyCreated] = AuditActionTypes.ApiKeyManagement,
             [ApiKeyRevoked] = AuditActionTypes.ApiKeyManagement,

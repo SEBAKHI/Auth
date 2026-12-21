@@ -73,7 +73,7 @@ public class LockAccountCommandHandler : IRequestHandler<LockAccountCommand, Err
         {
             // The lock columns only, decided by the account and written by one
             // statement, never by a whole-row update from this read.
-            var change = user.Lock(lockoutEnd, request.LockedBy);
+            var change = user.Lock(lockoutEnd, request.LockedBy, request.Reason);
             await authorityChange.SetAccountStatusAsync(user.Id, change, request.LockedBy, cancellationToken);
             authorityChange.Commit();
         }
@@ -88,61 +88,67 @@ public class LockAccountCommandHandler : IRequestHandler<LockAccountCommand, Err
         var recentRevoked = 0;
         try
         {
-            // An administrator locking an account is usually answering an incident, so
-            // the already-issued access tokens are the point. Ending the session rows
-            // leaves them working for their full lifetime, and leaves the refresh
-            // token able to mint more. Replaces the direct TerminateAllForUserAsync —
-            // appending to it would find no active sessions left to blacklist.
-            await _credentialRevocation.RevokeAllCredentialsAsync(
+            try
+            {
+                // An administrator locking an account is usually answering an incident, so
+                // the already-issued access tokens are the point. Ending the session rows
+                // leaves them working for their full lifetime, and leaves the refresh
+                // token able to mint more. Replaces the direct TerminateAllForUserAsync —
+                // appending to it would find no active sessions left to blacklist.
+                await _credentialRevocation.RevokeAllCredentialsAsync(
+                    request.UserId,
+                    request.LockedBy,
+                    revocationReason,
+                    CancellationToken.None);
+            }
+            finally
+            {
+                // S20 (D-T19 D): a lock answers an incident, and a passkey registered in the 72
+                // hours before it may be the intruder's door; it goes, the older ones stay, and
+                // the owner is told which one and why (REVIEW 150 F12).
+                recentRevoked = await _recentPasskeys.RevokeRecentAsync(
+                    user, passkeyCutoff, PasskeyRemovalReasons.AdminLock, request.LockedBy);
+            }
+
+            // Write, then read, on both sides (REVIEW 151 F2): a passkey sign-in in flight with one
+            // of those passkeys writes its session, then reads the passkey again. One whose session
+            // was written after the sweep above is ended by this second one; a later one finds the
+            // passkey revoked and ends its own.
+            if (recentRevoked > 0)
+            {
+                await _credentialRevocation.RevokeAllCredentialsAsync(
+                    request.UserId,
+                    request.LockedBy,
+                    revocationReason,
+                    CancellationToken.None);
+            }
+
+            // REVIEW-FIXES 150 F18 (g): a lock leaves the password as it was, so an emailed code to
+            // bind a factor, asked for before it, must not bind one once the lock is lifted. Never
+            // failing the lock, which is set.
+            try
+            {
+                await _bindCodes.InvalidateOutstandingForUserAsync(request.UserId, CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex,
+                    "User {UserId} was locked, but the outstanding codes to bind a second factor could not be ended",
+                    request.UserId);
+            }
+
+            _logger.LogInformation(
+                "User {UserId} account locked by {LockedBy}. Reason: {Reason}. Lock ends: {LockoutEnd}",
                 request.UserId,
                 request.LockedBy,
-                revocationReason,
-                CancellationToken.None);
+                request.Reason,
+                lockoutEnd?.ToString() ?? "Indefinite");
         }
         finally
         {
-            // S20 (D-T19 D): a lock answers an incident, and a passkey registered in the 72
-            // hours before it may be the intruder's door; it goes, the older ones stay, and
-            // the owner is told which one and why (REVIEW 150 F12).
-            recentRevoked = await _recentPasskeys.RevokeRecentAsync(
-                user, passkeyCutoff, PasskeyRemovalReasons.AdminLock, request.LockedBy);
+            // The lock is set whatever the steps above did: it is recorded, and the person told.
+            await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
         }
-
-        // Write, then read, on both sides (REVIEW 151 F2): a passkey sign-in in flight with one
-        // of those passkeys writes its session, then reads the passkey again. One whose session
-        // was written after the sweep above is ended by this second one; a later one finds the
-        // passkey revoked and ends its own.
-        if (recentRevoked > 0)
-        {
-            await _credentialRevocation.RevokeAllCredentialsAsync(
-                request.UserId,
-                request.LockedBy,
-                revocationReason,
-                CancellationToken.None);
-        }
-
-        // REVIEW-FIXES 150 F18 (g): a lock leaves the password as it was, so an emailed code to
-        // bind a factor, asked for before it, must not bind one once the lock is lifted. Never
-        // failing the lock, which is set.
-        try
-        {
-            await _bindCodes.InvalidateOutstandingForUserAsync(request.UserId, CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex,
-                "User {UserId} was locked, but the outstanding codes to bind a second factor could not be ended",
-                request.UserId);
-        }
-
-        _logger.LogInformation(
-            "User {UserId} account locked by {LockedBy}. Reason: {Reason}. Lock ends: {LockoutEnd}",
-            request.UserId,
-            request.LockedBy,
-            request.Reason,
-            lockoutEnd?.ToString() ?? "Indefinite");
-
-        await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
 
         return Result.Success;
     }

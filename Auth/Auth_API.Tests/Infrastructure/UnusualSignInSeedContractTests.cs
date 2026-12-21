@@ -47,7 +47,7 @@ public class UnusualSignInSeedContractTests
         var ids = Regex.Matches(seed, @"IF NOT EXISTS \(SELECT 1 FROM \[dbo\]\.\[NotificationTypes\] WHERE \[Id\] = '40000000-0000-0000-0000-0000000000(\d\d)'")
             .Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
 
-        ids.Max().Should().Be(28, "the next free id after OI-215's 0027");
+        ids.Should().Contain(28, "the next free id after OI-215's 0027");
         ids.Should().OnlyHaveUniqueItems();
 
         var block = TypeBlock(seed);

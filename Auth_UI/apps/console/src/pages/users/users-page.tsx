@@ -189,6 +189,7 @@ export function UsersPage() {
   const canManageRoles = hasPermission(PERMISSIONS.users.manageRoles)
   const canManagePerms = hasPermission(PERMISSIONS.users.managePermissions)
   const canManage = hasPermission(PERMISSIONS.users.manage)
+  const canPurge = hasPermission(PERMISSIONS.users.purge)
 
   // What the bar shows is what is asked: both read the same object.
   const filters = effectiveUserFilters(urlFilters, canManage)
@@ -415,9 +416,9 @@ export function UsersPage() {
           const showActivate = canManage && allows("activate")
           const showDeactivate = canManage && allows("deactivate")
           // A deleted account supports exactly one action: permanent
-          // removal, offered only to user managers.
+          // removal, which takes a permission of its own.
           if (user.isDeleted) {
-            if (!canManage || !allows("permanentDelete")) return null
+            if (!canPurge || !allows("permanentDelete")) return null
             return (
               <div className="text-end">
                 <DropdownMenu>

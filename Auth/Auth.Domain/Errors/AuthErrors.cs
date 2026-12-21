@@ -92,14 +92,15 @@ public static class AuthErrors
 
     /// <summary>
     /// The session is older than <c>TwoFactor:ReauthenticationMaxAgeMinutes</c>, or
-    /// it has no session row to measure, so a change to two-factor authentication
-    /// first asks the user to sign in again. Forbidden, never Unauthorized: a 401
+    /// it has no session row to measure, so what needs a recent proof of who is asking
+    /// (a change to two-factor authentication, an administrator's act that cannot be taken
+    /// back) first asks the user to sign in again. Forbidden, never Unauthorized: a 401
     /// makes the client refresh the token and replay the request, and a refreshed
     /// token belongs to the same old session.
     /// </summary>
     public static readonly Error ReauthenticationRequired = Error.Forbidden(
         code: "Auth.ReauthenticationRequired",
-        description: "For your security, sign in again to change two-factor authentication.");
+        description: "For your security, this needs you to confirm it's you.");
 
     /// <summary>
     /// An account that administers the platform and whose only usable second factor is a

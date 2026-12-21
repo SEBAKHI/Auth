@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { api } from "@authsystem/api/client"
 import { getErrorMessage } from "@authsystem/api/errors"
 import type { Schemas } from "@authsystem/api/types"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 
 import { ACCOUNT_TYPE_CODES, type AccountTypeKey } from "./account-type"
 
@@ -37,6 +38,7 @@ export function useUserActions(options?: {
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
 
   const invalidateUsers = () =>
     queryClient.invalidateQueries({ queryKey: ["users"] })
@@ -106,12 +108,13 @@ export function useUserActions(options?: {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await api.DELETE("/api/v1/Users/{id}", {
-        params: { path: { id } },
-      })
-      if (error) throw error
-    },
+    mutationFn: (id: string) =>
+      withRecentProof(async () => {
+        const { error } = await api.DELETE("/api/v1/Users/{id}", {
+          params: { path: { id } },
+        })
+        if (error) throw error
+      }),
     onSuccess: () => {
       options?.onDeleted?.()
       void invalidateUsers()
@@ -121,12 +124,13 @@ export function useUserActions(options?: {
   })
 
   const hardDeleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await api.DELETE("/api/v1/Users/{id}/permanent", {
-        params: { path: { id } },
-      })
-      if (error) throw error
-    },
+    mutationFn: (id: string) =>
+      withRecentProof(async () => {
+        const { error } = await api.DELETE("/api/v1/Users/{id}/permanent", {
+          params: { path: { id } },
+        })
+        if (error) throw error
+      }),
     onSuccess: () => {
       options?.onHardDeleted?.()
       void invalidateUsers()

@@ -59,7 +59,7 @@ public class UnlockAccountCommandHandler : IRequestHandler<UnlockAccountCommand,
             request.UserId,
             request.UnlockedBy);
 
-        await _eventDispatcher.DispatchEventsAsync(user, cancellationToken);
+        await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
 
         return Result.Success;
     }

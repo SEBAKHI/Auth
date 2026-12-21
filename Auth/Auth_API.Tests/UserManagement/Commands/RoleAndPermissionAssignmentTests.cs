@@ -65,6 +65,7 @@ public class AssignRoleCommandHandlerTests
             _permissionRepositoryMock.Object,
             new PermissionGrantGuard(_permissionRepositoryMock.Object),
             TestHelpers.CreatePlatformGrantFactorGuard(),
+            GrantProofs.Given(),
             TestHelpers.CreateApplicationAccessWriter(_accessRepositoryMock, _publisherMock),
             _publisherMock.Object,
             new Mock<ILogger<AssignRoleCommandHandler>>().Object);
@@ -502,6 +503,7 @@ public class GrantUserPermissionCommandHandlerTests
             _applicationRepositoryMock.Object,
             new PermissionGrantGuard(_permissionRepositoryMock.Object),
             TestHelpers.CreatePlatformGrantFactorGuard(),
+            GrantProofs.Given(),
             TestHelpers.CreateApplicationAccessWriter(_accessRepositoryMock, _publisherMock),
             _publisherMock.Object,
             new Mock<ILogger<GrantUserPermissionCommandHandler>>().Object);

@@ -9,6 +9,7 @@ import {
 import { endOfPickedDay } from "@authsystem/ui/common/date-picker"
 import { SearchableSelect } from "@authsystem/ui/common/searchable-select"
 import { api } from "@authsystem/api/client"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import { unwrap } from "@authsystem/api/helpers"
 import type { Schemas } from "@authsystem/api/types"
 
@@ -35,6 +36,7 @@ export function UserPermissionsDialog({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const userId = user.id as string
   const [selected, setSelected] = React.useState<string>()
   const [expiresAt, setExpiresAt] = React.useState("")
@@ -151,16 +153,18 @@ export function UserPermissionsDialog({
           </AssignmentPicker>
         )
       }}
-      onAdd={async (draft) => {
-        const { error } = await api.POST("/api/v1/Users/{id}/permissions", {
-          params: { path: { id: userId } },
-          body: {
-            permissionId: draft.permissionId,
-            expiresAt: draft.expiresAt,
-          },
+      onAdd={(draft) =>
+        withRecentProof(async () => {
+          const { error } = await api.POST("/api/v1/Users/{id}/permissions", {
+            params: { path: { id: userId } },
+            body: {
+              permissionId: draft.permissionId,
+              expiresAt: draft.expiresAt,
+            },
+          })
+          if (error) throw error
         })
-        if (error) throw error
-      }}
+      }
       onRemove={async (key) => {
         const { id: permissionId, applicationId } =
           parseScopedAssignmentKey(key)

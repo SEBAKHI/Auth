@@ -136,7 +136,8 @@ public class RolesController : ApiController
     {
         var command = new AssignRoleToUsersCommand(id, request.UserIds ?? [], request.ExpiresAt)
         {
-            AssignedBy = GetCurrentUserId()
+            AssignedBy = GetCurrentUserId(),
+            ActorSessionId = GetCurrentSessionId()
         };
         var result = await _sender.Send(command, cancellationToken);
 
@@ -264,7 +265,8 @@ public class RolesController : ApiController
     {
         var command = new GrantRolePermissionCommand(id, request.PermissionId)
         {
-            GrantedBy = GetCurrentUserId()
+            GrantedBy = GetCurrentUserId(),
+            ActorSessionId = GetCurrentSessionId()
         };
         var result = await _sender.Send(command, cancellationToken);
 

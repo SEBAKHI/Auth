@@ -64,7 +64,7 @@ public class DeleteUserCommandHandler : IRequestHandler<DeleteUserCommand, Error
             // on its own connection, committed at once. If the soft delete below then
             // fails, the account stays and its sole-member organizations stay deleted
             // (OI-225 item 10).
-            var organizationsResult = await _organizationGuard.EnsureDeletableAsync(request.Id, cancellationToken);
+            var organizationsResult = await _organizationGuard.EnsureDeletableAsync(request.Id, request.DeletedBy, cancellationToken);
             if (organizationsResult.IsError)
             {
                 return organizationsResult.Errors;
@@ -78,16 +78,24 @@ public class DeleteUserCommandHandler : IRequestHandler<DeleteUserCommand, Error
         // IsDeleted flag only blocks NEW logins, so without this wipe the
         // account's existing sessions, refresh tokens and SSO cookies would
         // keep working until they expire.
-        await _credentialRevocation.RevokeAllCredentialsAsync(
-            request.Id, request.DeletedBy, "Account deleted", cancellationToken);
+        // The delete is committed: nothing from here waits on the caller, and the
+        // record and the person's notice go out even when the revocation throws,
+        // since a second request answers 404.
+        try
+        {
+            await _credentialRevocation.RevokeAllCredentialsAsync(
+                request.Id, request.DeletedBy, "Account deleted", CancellationToken.None);
+        }
+        finally
+        {
+            _logger.LogInformation(
+                "User deleted: {UserId} by {DeletedBy}",
+                request.Id, request.DeletedBy);
 
-        _logger.LogInformation(
-            "User deleted: {UserId} by {DeletedBy}",
-            request.Id, request.DeletedBy);
-
-        await _publisher.Publish(
-            new UserDeletedEvent(request.Id, user.Email, request.DeletedBy),
-            cancellationToken);
+            await _publisher.Publish(
+                new UserDeletedEvent(request.Id, user.Email, request.DeletedBy),
+                CancellationToken.None);
+        }
 
         return Result.Success;
     }

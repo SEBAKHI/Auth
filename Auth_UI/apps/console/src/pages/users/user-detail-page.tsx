@@ -1187,6 +1187,7 @@ export function UserDetailPage() {
           if (!open) setResetNeeds(undefined)
         }}
         description={t("users.resetTwoFactorNeedsRecentSignIn")}
+        signInAgainBody={t("auth.reauthenticateActBody")}
         onProved={() => {
           const confirmed = resetNeeds?.userId
           setResetNeeds(undefined)

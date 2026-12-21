@@ -688,7 +688,8 @@ users:read              Read any user
 users:create            Create users
 users:update            Update users
 users:delete            Soft-delete a user
-users:manage            Lock, unlock, activate, deactivate, permanently purge
+users:manage            Lock, unlock, activate, deactivate
+users:purge             Permanently delete a deleted user
 users:manage-roles      Assign and remove a user's roles
 users:manage-permissions Grant and revoke a user's individual permissions
 users:*                 All of the above
@@ -697,13 +698,13 @@ users:*                 All of the above
 
 <div dir="rtl" lang="ar">
 
-### رموز الصلاحيات الخمسون التي يفحصها هذا النظام فعلياً
+### رموز الصلاحيات الواحد والخمسون التي يفحصها هذا النظام فعلياً
 
 من يقيّم النظام ويخطط لتصميم الأدوار يحتاج إلى القائمة الحقيقية، لا إلى مثال توضيحي. وهذه هي الرموز الدقيقة المفروضة على نقاط النهاية، مجموعةً بحسب ما تحكمه.
 
 | ‏الرموز | ‏المجال |
 |--------|--------|
-| ‏`users:read`، `users:create`، `users:update`، `users:delete`، `users:manage`، `users:manage-roles`، `users:manage-permissions` | ‏المستخدمون |
+| ‏`users:read`، `users:create`، `users:update`، `users:delete`، `users:manage`، `users:purge`، `users:manage-roles`، `users:manage-permissions` | ‏المستخدمون |
 | ‏`roles:read`، `roles:create`، `roles:update`، `roles:delete` | ‏الأدوار |
 | ‏`permissions:read`، `permissions:create`، `permissions:update`، `permissions:delete`، `permissions:manage` | ‏الصلاحيات |
 | ‏`applications:read`، `applications:create`، `applications:update`، `applications:delete` | ‏التطبيقات |
@@ -736,7 +737,7 @@ users:*                 All of the above
 
 - ‏`super-admin` يحمل `*`. وهو الدور المبذور الوحيد الذي يحمل `secrets.manage` و`system-settings:manage` و`privacy-policy:manage`.
 - ‏`admin` يحمل أحرف البدل لمجالات المستخدمين والأدوار والصلاحيات والتطبيقات وسجل التدقيق ومفاتيح API ومفاتيح webhook، ومعها رموز المؤسسات وإعدادات المنصة والإشعارات وقراءة سياسة الخصوصية.
-- ‏`user-manager` يحمل `users:*` و`roles:read`، و`auditor` يحمل `auditlogs:read` و`users:read`.
+- ‏`user-manager` يدير الحسابات ولا يمنح أحدًا سلطة: `users:read` و`users:create` و`users:update` و`users:delete` و`users:manage` و`users:reset-two-factor` و`roles:read`، و`auditor` يحمل `auditlogs:read` و`users:read`.
 - ‏`user` لا يحمل شيئاً: فنقاط نهاية الملف الشخصي لا تشترط إلا مستخدماً مسجَّل الدخول.
 
 ‏ويفشل اختبار (`PermissionSeedCoverageTests`) إن فحصت الواجهة البرمجية رمزاً لا يُنشئه البذر، أو أنشأ البذر رمزاً لا يفحصه شيء. وقاعدة البيانات المنشأة من إصدار أقدم من الـcommit `8ae40fbe` تحتاج أولاً إلى مسار الترقية الموصوف في `Auth/Auth_DB/README.md`.

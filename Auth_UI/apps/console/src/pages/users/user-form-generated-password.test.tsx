@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { PasswordPolicy } from "@authsystem/api/password-policy"
+import { RecentProofContext } from "@authsystem/auth/recent-proof"
 import { en } from "@authsystem/i18n/locales/en"
 
 import { UserFormDialog } from "./user-form-dialog"
@@ -31,6 +32,8 @@ vi.mock("@authsystem/api/password-policy", async (importOriginal) => {
   }
 })
 
+const proof = vi.fn<(send: () => Promise<unknown>) => Promise<unknown>>()
+
 const LONG_MINIMUM: PasswordPolicy = {
   minimumLength: 32,
   requireUppercase: true,
@@ -49,12 +52,14 @@ function renderDialog(
   const onOpenChange = vi.fn()
   const tree = () => (
     <QueryClientProvider client={queryClient}>
-      <UserFormDialog
-        open
-        onOpenChange={onOpenChange}
-        canAssignRole={canAssignRole}
-        defaultAccountType={defaultAccountType}
-      />
+      <RecentProofContext value={proof as never}>
+        <UserFormDialog
+          open
+          onOpenChange={onOpenChange}
+          canAssignRole={canAssignRole}
+          defaultAccountType={defaultAccountType}
+        />
+      </RecentProofContext>
     </QueryClientProvider>
   )
   const { rerender } = render(tree())
@@ -90,6 +95,7 @@ function sentBody() {
 describe("UserFormDialog with a generated password", () => {
   beforeEach(() => {
     post.mockReset()
+    proof.mockReset()
     // What an API that knows requirePasswordChange answers for a ticked box.
     post.mockResolvedValue({
       data: { mustChangePassword: true },
@@ -299,6 +305,46 @@ describe("UserFormDialog with a generated password", () => {
         params: { path: { id: "u-1" } },
         body: { roleId: "r-support" },
       })
+    }, 10_000)
+
+    it("hands over the password before it asks who is assigning the role", async () => {
+      // The window that asks may end in a sign-out: opened first, it would take with it
+      // the only copy of the password of an account that exists.
+      let proved = false
+      post.mockImplementation((path: string) =>
+        Promise.resolve(
+          path === "/api/v1/Users"
+            ? { data: createdUser }
+            : proved
+              ? {}
+              : {
+                  error: { status: 403, code: "Auth.ReauthenticationRequired" },
+                }
+        )
+      )
+      proof.mockImplementation((send) => {
+        proved = true
+        return send()
+      })
+
+      const reveal = await createWithSupport()
+
+      expect(proof).not.toHaveBeenCalled()
+      expect(within(reveal).getByRole("textbox")).toHaveDisplayValue(/.{20}/)
+      expect(reveal).toHaveTextContent(
+        en.users.initialRoleNeedsProof.replace("{{role}}", "Support")
+      )
+
+      const [close] = within(reveal).getAllByRole("button", {
+        name: en.common.close,
+      })
+      await userEvent.setup().click(close)
+      await waitFor(() => expect(proof).toHaveBeenCalledTimes(1))
+      expect(post.mock.calls.map(([path]) => path)).toEqual([
+        "/api/v1/Users",
+        "/api/v1/Users/{id}/roles",
+        "/api/v1/Users/{id}/roles",
+      ])
     }, 10_000)
 
     it("still hands over the password when the role is refused, and says why", async () => {

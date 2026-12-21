@@ -73,7 +73,7 @@
     <value>تم اكتشاف تسجيل دخول جديد من جهاز آخر. تم إنهاء هذه الجلسة.</value>
   </data>
   <data name="Auth.ReauthenticationRequired" xml:space="preserve">
-    <value>حفاظًا على أمانك، سجّل الدخول مجددًا لتغيير المصادقة الثنائية.</value>
+    <value>حفاظًا على الأمان، يلزم تأكيد هويتك أولًا.</value>
   </data>
   <data name="Auth.PasskeyRequired" xml:space="preserve">
     <value>يسجّل هذا الحساب الدخول بمفتاح المرور الخاص به. استخدم مفتاح المرور للمتابعة.</value>

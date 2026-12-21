@@ -73,7 +73,7 @@
     <value>ورود جدیدی از دستگاه دیگری شناسایی شد. این نشست پایان یافته است.</value>
   </data>
   <data name="Auth.ReauthenticationRequired" xml:space="preserve">
-    <value>برای امنیت شما، برای تغییر احراز هویت دو مرحله‌ای دوباره وارد شوید.</value>
+    <value>برای امنیت شما، این کار به تأیید هویت نیاز دارد.</value>
   </data>
   <data name="Auth.PasskeyRequired" xml:space="preserve">
     <value>این حساب با کلید عبور خود وارد می‌شود. برای ادامه از کلید عبور خود استفاده کنید.</value>

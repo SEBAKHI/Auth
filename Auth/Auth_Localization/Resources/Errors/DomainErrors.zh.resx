@@ -73,7 +73,7 @@
     <value>检测到来自其他设备的新登录，此会话已被终止。</value>
   </data>
   <data name="Auth.ReauthenticationRequired" xml:space="preserve">
-    <value>为了您的安全，请重新登录后再更改双因素身份验证。</value>
+    <value>为了您的安全，此操作需要确认您的身份。</value>
   </data>
   <data name="Auth.PasskeyRequired" xml:space="preserve">
     <value>此账户使用通行密钥登录。请使用您的通行密钥继续。</value>
