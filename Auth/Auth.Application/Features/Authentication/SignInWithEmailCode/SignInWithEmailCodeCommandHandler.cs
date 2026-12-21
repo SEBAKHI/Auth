@@ -29,9 +29,9 @@ namespace Auth.Application.Features.Authentication.SignInWithEmailCode;
 /// an administrator's lock refuse.</item>
 /// <item>The code, spent: checked once more under the lock without a charge and stamped
 /// consumed, so it signs in once.</item>
-/// <item>The first confirmation (D-215-5 (a)): an address proven here for the first
-/// time retires a password set before that proof, and every other credential of the
-/// account.</item>
+/// <item>The first confirmation: an address proven here for the first time is confirmed,
+/// and a password the account already has stays (owner, 2026-12-21, reversing
+/// D-215-5).</item>
 /// <item>The decision: an administrator whose only usable second factor is a passkey is refused
 /// (D-S20-4 (ii-s)); a password account holding platform authority, or asked for full
 /// proof, continues with the ordinary password sign-in; an account with the
@@ -49,7 +49,6 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
     private readonly ILoginAttemptRepository _loginAttemptRepository;
     private readonly EmailCodeFullProofRule _fullProof;
     private readonly ITwoFactorChallengeService _twoFactorChallengeService;
-    private readonly ICredentialRevocationService _credentialRevocation;
     private readonly ILoginResponseBuilder _loginResponseBuilder;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
@@ -65,7 +64,6 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
         ILoginAttemptRepository loginAttemptRepository,
         EmailCodeFullProofRule fullProof,
         ITwoFactorChallengeService twoFactorChallengeService,
-        ICredentialRevocationService credentialRevocation,
         ILoginResponseBuilder loginResponseBuilder,
         IDomainEventDispatcher eventDispatcher,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
@@ -82,7 +80,6 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
         _loginAttemptRepository = loginAttemptRepository;
         _fullProof = fullProof;
         _twoFactorChallengeService = twoFactorChallengeService;
-        _credentialRevocation = credentialRevocation;
         _loginResponseBuilder = loginResponseBuilder;
         _eventDispatcher = eventDispatcher;
         _logger = logger;
@@ -166,17 +163,8 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
             return EmailVerificationErrors.InvalidOrExpiredOtp;
         }
 
-        // 5. The first confirmation of the address.
-        if (!user.EmailConfirmed)
-        {
-            var confirmed = await ConfirmAddressAsync(user, cancellationToken);
-            if (confirmed.IsError)
-            {
-                return confirmed.Errors;
-            }
-
-            user = confirmed.Value;
-        }
+        // 5. The first confirmation of the address, which touches nothing else.
+        await AuthenticationHelper.ConfirmAddressAsync(_userRepository, user, "a sign-in code", _logger, cancellationToken);
 
         // 6. The decision. What the code proved: the mailbox, and for an account
         // without a password its first factor (D-215-1).
@@ -232,61 +220,5 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
         await _eventDispatcher.DispatchEventsAsync(user, cancellationToken);
 
         return loginResponse;
-    }
-
-    /// <summary>
-    /// The address proven for the first time (D-215-5 (a)): confirmed, a password set
-    /// before the proof removed in the same statement, and every other credential of
-    /// the account revoked through the revocation service, before this sign-in mints
-    /// its own. The removal is announced at once: the sign-in may stop at a challenge
-    /// below, and the owner must hear of it either way.
-    /// </summary>
-    private async Task<ErrorOr<User>> ConfirmAddressAsync(User user, CancellationToken cancellationToken)
-    {
-        var readHash = user.PasswordHash;
-        var removed = user.ConfirmEmailBySignInCode(user.Id);
-
-        if (!await _userRepository.ConfirmEmailBySignInCodeAsync(user.Id, readHash, cancellationToken))
-        {
-            // Confirmed, or given another password, between the read and the write:
-            // judge the account as it is now.
-            var current = await _userRepository.GetByIdAsync(user.Id, cancellationToken);
-            if (current is null || !current.EmailConfirmed)
-            {
-                return EmailVerificationErrors.InvalidOrExpiredOtp;
-            }
-
-            return current;
-        }
-
-        _logger.LogInformation(
-            removed
-                ? "Address of user {UserId} confirmed by a sign-in code; the password set before it was removed"
-                : "Address of user {UserId} confirmed by a sign-in code",
-            user.Id);
-
-        if (removed)
-        {
-            // Whoever set that password may hold a session or a refresh token
-            // through it. Never the session repository alone: that evicts nobody.
-            await _credentialRevocation.RevokeCredentialsAsync(
-                user.Id,
-                exceptSessionId: null,
-                exceptIdpSessionToken: null,
-                revokedBy: user.Id,
-                "Password set before the address was proven was removed",
-                cancellationToken);
-        }
-
-        try
-        {
-            await _eventDispatcher.DispatchEventsAsync(user, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex, "Events of the first confirmation of user {UserId} were not dispatched", user.Id);
-        }
-
-        return user;
     }
 }

@@ -1498,11 +1498,12 @@ public class ExternalLoginCommandHandlerTests
 
     #region OI-326 B1: the sign-in allowance
 
-    private (ExternalLoginCommand Command, User User) ArrangeExistingExternalLogin()
+    private (ExternalLoginCommand Command, User User) ArrangeExistingExternalLogin(
+        User? account = null, string providerAddress = "external@test.com")
     {
         var command = CreateCommand();
-        var user = TestHelpers.CreateUser();
-        var externalUser = CreateExternalUserInfo();
+        var user = account ?? TestHelpers.CreateUser();
+        var externalUser = CreateExternalUserInfo(email: providerAddress);
         var externalLogin = TestHelpers.CreateUserExternalLogin(userId: user.Id);
         _providerFactoryMock.Setup(f => f.GetProvider(command.Provider)).Returns(_providerMock.Object);
         _providerMock
@@ -1516,6 +1517,93 @@ public class ExternalLoginCommandHandlerTests
             .Setup(b => b.BuildAsync(It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
             .ReturnsAsync(CreateLoginResponse());
         return (command, user);
+    }
+
+    /// <summary>
+    /// The provider verified this very address, the proof that confirms an account created from it
+    /// (<see cref="User.CreateFromExternalProvider"/>), so an account an administrator created is
+    /// confirmed by it too, with its password left alone.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the confirmation dropped.</remarks>
+    [Fact]
+    public async Task Handle_LinkingToAnUnconfirmedAccount_ConfirmsItsAddress_AndKeepsItsPassword()
+    {
+        var user = TestHelpers.CreateUser(email: "shared@test.com", emailConfirmed: false);
+        user.RequirePasswordChange(Guid.NewGuid());
+        var command = ArrangeLinkToExistingAccount(user);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        user.EmailConfirmed.Should().BeTrue();
+        user.PasswordHash.Should().Be("TestPasswordHash");
+        user.MustChangePassword.Should().BeTrue();
+        _userRepositoryMock.Verify(r => r.ConfirmEmailAsync(user.Id, user.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_LinkingToAnUnconfirmedAccountWithTwoFactor_ConfirmsItsAddress_BeforeTheSecondStep()
+    {
+        var user = TestHelpers.CreateUser(email: "shared@test.com", emailConfirmed: false, twoFactorEnabled: true);
+        var command = ArrangeLinkToExistingAccount(user);
+        _twoFactorChallengeServiceMock
+            .Setup(s => s.CreateChallengeAsync(
+                user, command.IpAddress, command.UserAgent, It.IsAny<AuthenticationMethods>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IssuedTwoFactorChallenge("challenge-token", null));
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.Value.RequiresTwoFactor.Should().BeTrue();
+        _userRepositoryMock.Verify(r => r.ConfirmEmailAsync(user.Id, user.Id, It.IsAny<CancellationToken>()), Times.Once,
+            "the mailbox was proven whether or not the second step follows");
+    }
+
+    /// <summary>
+    /// A returning sign-in finds its account by the link, not by the address, and the address at the
+    /// provider may have changed since: only the account's own address, written any way, confirms it.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the comparison dropped.</remarks>
+    [Theory]
+    [InlineData("shared@test.com", true)]
+    [InlineData(" Shared@Test.com ", true)]
+    [InlineData("moved@test.com", false)]
+    [InlineData("shared+other@test.com", false)]
+    public async Task Handle_ReturningToAnUnconfirmedAccount_ConfirmsItOnlyWithTheAccountsOwnAddress(
+        string providerAddress, bool confirms)
+    {
+        var (command, user) = ArrangeExistingExternalLogin(
+            TestHelpers.CreateUser(email: "shared@test.com", emailConfirmed: false), providerAddress);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse("the link still signs in");
+        user.EmailConfirmed.Should().Be(confirms);
+        _userRepositoryMock.Verify(r => r.ConfirmEmailAsync(user.Id, user.Id, It.IsAny<CancellationToken>()),
+            confirms ? Times.Once() : Times.Never());
+    }
+
+    /// <remarks>Deliberate break, verified red: the confirmation moved before the lock is judged.</remarks>
+    [Fact]
+    public async Task Handle_ASignInTheLockRefuses_ConfirmsNothing()
+    {
+        var (command, user) = ArrangeExistingExternalLogin(
+            TestHelpers.CreateUser(email: "shared@test.com", emailConfirmed: false, status: UserStatus.Locked), "shared@test.com");
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        user.EmailConfirmed.Should().BeFalse();
+        _userRepositoryMock.Verify(r => r.ConfirmEmailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_SigningInToAConfirmedAccount_WritesNoConfirmation()
+    {
+        var (command, _) = ArrangeExistingExternalLogin(TestHelpers.CreateUser(email: "shared@test.com"), "shared@test.com");
+
+        await _handler.Handle(command, CancellationToken.None);
+
+        _userRepositoryMock.Verify(r => r.ConfirmEmailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

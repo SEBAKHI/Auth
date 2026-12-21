@@ -158,9 +158,10 @@ public static class TwoFactorErrors
     /// <summary>
     /// The account has no confirmed address to send the code to, so a code is
     /// never sent to an address nobody proved. A password sign-in requires a
-    /// confirmed address, but a provider sign-in that linked an existing account
-    /// does not, so this is reachable: the security tab offers to confirm the
-    /// address first.
+    /// confirmed address, and a sign-in by code or by a provider that verified the
+    /// account's own address confirms it; a provider whose address differs from the
+    /// account's does neither, so this is reachable: the security tab offers to
+    /// confirm the address first.
     /// </summary>
     public static readonly Error EmailCodeRecipientUnavailable = Error.Conflict(
         code: "TwoFactor.EmailCodeRecipientUnavailable",

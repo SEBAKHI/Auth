@@ -168,9 +168,9 @@ export function TwoFactorEnrollment({
   // two latches also keep each other out.
   const sendingEmailCode = React.useRef(false)
   const enabling = React.useRef(false)
-  // The code goes only to a confirmed address. A provider sign-in can link an
-  // account whose own address was never confirmed, so the step offers to
-  // confirm it first rather than a send that can only be refused.
+  // The code goes only to a confirmed address. A provider sign-in whose address
+  // differs from the account's leaves the account's own unconfirmed, so the step
+  // offers to confirm it first rather than a send that can only be refused.
   const [recipientUnavailable, setRecipientUnavailable] = React.useState(false)
   const [confirmAddressOpen, setConfirmAddressOpen] = React.useState(false)
   const addressUnconfirmed =

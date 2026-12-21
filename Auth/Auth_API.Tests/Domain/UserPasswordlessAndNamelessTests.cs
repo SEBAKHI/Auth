@@ -8,8 +8,8 @@ namespace Auth_API.Tests.Domain;
 
 /// <summary>
 /// OI-215 T6, T9, T10: an account may have no name and no password. Its name to show is
-/// its address, never a space; its password goes only by its owner's removal or by the
-/// first confirmation of its address, each announced.
+/// its address, never a space; its password goes only by its owner's removal, which is
+/// announced, and never by the confirmation of its address.
 /// </summary>
 public class UserPasswordlessAndNamelessTests
 {
@@ -96,31 +96,22 @@ public class UserPasswordlessAndNamelessTests
         user.PasswordHash.Should().NotBeNull("the code that would let it back in goes to an address nobody proved");
     }
 
-    // ── T6: the first confirmation by code ───────────────────────────────────
+    // ── T6: the first confirmation ───────────────────────────────────────────
 
     [Fact]
-    public void ConfirmEmailBySignInCode_RetiresAPasswordSetBeforeTheProof()
+    public void ConfirmEmail_LeavesThePasswordAndItsForcedChange_AndAnnouncesNothing()
     {
         var user = TestHelpers.CreateUser(emailConfirmed: false);
+        user.RequirePasswordChange(Guid.NewGuid());
+        user.ClearDomainEvents();
         var stamp = user.PasswordChangedAt;
 
-        var removed = user.ConfirmEmailBySignInCode(user.Id);
+        user.ConfirmEmail(user.Id);
 
-        removed.Should().BeTrue();
         user.EmailConfirmed.Should().BeTrue();
-        user.PasswordHash.Should().BeNull();
-        user.PasswordChangedAt.Should().Be(stamp, "the mailbox was proven, never a password");
-        user.DomainEvents.OfType<PasswordRemovedEvent>().Should().ContainSingle()
-            .Which.Reason.Should().Be(PasswordRemovalReasons.SetBeforeAddressProven);
-    }
-
-    [Fact]
-    public void ConfirmEmailBySignInCode_OnAConfirmedAddress_ChangesNothing()
-    {
-        var user = TestHelpers.CreateUser(emailConfirmed: true);
-
-        user.ConfirmEmailBySignInCode(user.Id).Should().BeFalse();
         user.PasswordHash.Should().Be("TestPasswordHash");
+        user.MustChangePassword.Should().BeTrue();
+        user.PasswordChangedAt.Should().Be(stamp);
         user.DomainEvents.Should().BeEmpty();
     }
 }

@@ -758,29 +758,30 @@ person needed the password reset, which changes the password and so is noticed. 
 the app still need it.
 
 **A platform administrator without a password.** Such an account signs in by code, so its mailbox is its first
-factor and its authenticator app its only second proof. With the app bound, the app is still asked. Four ways
+factor and its authenticator app its only second proof. With the app bound, the app is still asked. Three ways
 lead to one that has neither a password nor the app:
 
 1. platform authority granted to an account that has no password and no app;
-2. the first code confirmation of an account whose address was never confirmed (one an administrator
-   created, or a sign-up from before verify-first), which retires its unproven password (below), while it has
-   no app;
-3. the owner removes the password (allowed only with the app bound) and then switches the app off, which is
+2. the owner removes the password (allowed only with the app bound) and then switches the app off, which is
    refused only while `TwoFactor:EnforceForPlatformAdmins` is on;
-4. another administrator resets the account's app, which checks that administrator's grants and the account's
+3. another administrator resets the account's app, which checks that administrator's grants and the account's
    lock, never whether the account has a password.
 
 Without the app, whoever holds the mailbox holds the account, and with `TwoFactor:EnforceForPlatformAdmins` on,
 the code session is sent to enrol an app, which the mailbox holder can do. Wherever administrators without a
-password exist: keep `TwoFactor:EnforceForPlatformAdmins` on (it refuses way 3), give such accounts the
+password exist: keep `TwoFactor:EnforceForPlatformAdmins` on (it refuses way 2), give such accounts the
 authenticator app before the authority, and before resetting such an administrator's app, confirm who is
 asking through a channel other than that mailbox.
 
-**The first confirmation by code retires an unproven password.** An address confirmed by a sign-in code for
-the first time, on an account that already has a password (an administrator-created one, or a sign-up from
-before verify-first), loses that password in the same statement — whoever typed it never proved the mailbox —
-with the forced-change flag, an emailed notice, an audit entry, and every other credential revoked through the
-credential-revocation service. The sign-in continues as one without a password.
+**Proving the mailbox confirms the address and touches nothing else.** Three proofs do it for an account whose
+address was not confirmed yet (one an administrator created, or a sign-up from before verify-first): a
+sign-in by emailed code, a password set through the emailed reset link, and a Google or Apple sign-in whose
+verified address is the account's own. All three go through one method
+(`AuthenticationHelper.ConfirmAddressAsync`) and one statement that names no password column. A password the
+account already has stays, with the change an administrator may have asked for at the first sign-in; a
+platform administrator who signs in by code is therefore asked for that password too. What stays open, known
+and accepted by the owner: an account that signed up before verify-first with someone else's address, and was
+never confirmed, keeps the password it was made with.
 
 **Removing a password** is the owner's own action, under six conditions: a recent sign-in that proved the
 password (and the app when it is on — an emailed code never suffices); email on and the address confirmed; a

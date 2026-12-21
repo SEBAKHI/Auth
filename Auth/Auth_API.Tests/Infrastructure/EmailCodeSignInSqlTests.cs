@@ -10,15 +10,15 @@ namespace Auth_API.Tests.Infrastructure;
 /// <summary>
 /// OI-215 V5, V6, V11: the statements behind the sign-in by emailed code. A code is
 /// spent under the row's lock, re-checked without a charge, so it signs in once; the
-/// first confirmation and the owner's removal each write only over the state their
-/// request read. The SQL is the unit under test. The race on a real engine (one code,
+/// confirmation writes the confirmation alone; and the owner's removal writes only over
+/// the state its request read. The SQL is the unit under test. The race on a real engine (one code,
 /// two sign-ins at once: exactly one wins) was run against throwaway LocalDB with a
 /// scratch console over the real repository in REVIEW 110 (F7), with its deliberate
 /// breaks; it is not committed.
 /// </summary>
 /// <remarks>
-/// Deliberate break: drop <c>[ConsumedAt] IS NULL</c> from the consume's read, or the
-/// <c>[IsEmailConfirmed] = 0</c> guard from the confirmation.
+/// Deliberate break: drop <c>[ConsumedAt] IS NULL</c> from the consume's read, or add a
+/// password column to the confirmation.
 /// </remarks>
 public class EmailCodeSignInSqlTests
 {
@@ -71,28 +71,22 @@ public class EmailCodeSignInSqlTests
         db.Commands.Should().ContainSingle();
     }
 
+    /// <summary>
+    /// One statement confirms an address, whatever proved it, and it names no password column: a
+    /// reset that lands at the same moment is never written over (D-215-5 as reversed).
+    /// </summary>
     [Fact]
-    public async Task ConfirmEmailBySignInCode_WritesOnlyOverTheStateTheSignInRead_AndLeavesTheChangeStamp()
+    public async Task ConfirmEmail_WritesTheConfirmationAlone_AndNoPasswordColumn()
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var userId = Guid.NewGuid();
 
-        var confirmed = await Users(db).ConfirmEmailBySignInCodeAsync(Guid.NewGuid(), "read-hash", CancellationToken.None);
+        await Users(db).ConfirmEmailAsync(userId, userId, CancellationToken.None);
 
-        confirmed.Should().BeTrue();
         var sql = db.LastCommand!.CommandText;
-        sql.Should().Contain("[IsEmailConfirmed] = 1").And.Contain("[PasswordHash] = NULL").And.Contain("[MustChangePassword] = 0");
-        sql.Should().Contain("[IsEmailConfirmed] = 0", "only the first confirmation retires a password");
-        sql.Should().Contain("[PasswordHash] = @ReadPasswordHash").And.Contain("[PasswordHash] IS NULL AND @ReadPasswordHash IS NULL");
-        sql.Should().NotContain("[LastPasswordChangeUtc]", "the mailbox was proven, never a password");
-        db.LastCommand.Parameters["ReadPasswordHash"].Should().Be("read-hash");
-    }
-
-    [Fact]
-    public async Task ConfirmEmailBySignInCode_WhenTheRowChanged_AnswersFalse()
-    {
-        var db = new RecordingDbConnectionFactory(affectedRows: 0);
-
-        (await Users(db).ConfirmEmailBySignInCodeAsync(Guid.NewGuid(), null, CancellationToken.None)).Should().BeFalse();
+        sql.Should().Contain("[IsEmailConfirmed] = 1").And.Contain("WHERE [Id] = @UserId");
+        sql.Should().NotContain("Password", "neither the hash, its expiry, its change stamp nor the forced change");
+        db.LastCommand.Parameters["UserId"].Should().Be(userId);
     }
 
     [Fact]

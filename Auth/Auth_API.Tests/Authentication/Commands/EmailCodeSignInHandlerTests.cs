@@ -376,8 +376,14 @@ public class EmailCodeSignInHandlerTests
 
     // ── V6: the first confirmation ───────────────────────────────────────────
 
+    /// <summary>
+    /// D-215-5 as reversed on 2026-12-21: the code proves the mailbox, so it confirms the address
+    /// and touches nothing else. The password an administrator handed over still works, and the
+    /// change they asked for at the first sign-in is still asked.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the password cleared with the confirmation.</remarks>
     [Fact]
-    public async Task SignIn_ConfirmingTheAddressForTheFirstTime_RetiresAPasswordSetBeforeIt()
+    public async Task SignIn_ConfirmingTheAddressForTheFirstTime_KeepsThePasswordAndItsForcedChange()
     {
         var user = TestHelpers.CreateUser(email: Address, emailConfirmed: false);
         user.RequirePasswordChange(Guid.NewGuid());
@@ -386,32 +392,63 @@ public class EmailCodeSignInHandlerTests
         var result = await scenario.SignInAsync();
 
         result.IsError.Should().BeFalse();
-        scenario.Users.Verify(u => u.ConfirmEmailBySignInCodeAsync(user.Id, "TestPasswordHash", It.IsAny<CancellationToken>()), Times.Once);
+        scenario.Users.Verify(u => u.ConfirmEmailAsync(user.Id, user.Id, It.IsAny<CancellationToken>()), Times.Once);
         user.EmailConfirmed.Should().BeTrue();
-        user.PasswordHash.Should().BeNull();
-        user.MustChangePassword.Should().BeFalse("a forced change would ask for a password that no longer exists");
-        scenario.Revocation.Verify(r => r.RevokeCredentialsAsync(user.Id, null, null, user.Id, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        scenario.DispatchedEvents.OfType<PasswordRemovedEvent>().Should().ContainSingle()
-            .Which.Reason.Should().Be(PasswordRemovalReasons.SetBeforeAddressProven);
-        scenario.BuiltMethods.Should().Be(AuthenticationMethods.ForEmailCodeSignIn(accountHasPassword: false),
-            "the sign-in continues as a passwordless one");
+        user.PasswordHash.Should().Be("TestPasswordHash");
+        user.MustChangePassword.Should().BeTrue();
+        scenario.DispatchedEvents.OfType<PasswordRemovedEvent>().Should().BeEmpty();
+        scenario.BuiltMethods.Should().Be(AuthenticationMethods.ForEmailCodeSignIn(accountHasPassword: true),
+            "the session is a password account's, whose code is never a factor (D-215-1)");
+    }
+
+    /// <summary>
+    /// The mailbox alone never opens an account that administers the platform: with the password
+    /// kept, the first sign-in by code of an administrator-created administrator asks for it too.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the password cleared with the confirmation.</remarks>
+    [Fact]
+    public async Task SignIn_FirstConfirmationOfAPlatformAdministrator_ConfirmsTheAddress_ThenAsksForThePassword()
+    {
+        var user = TestHelpers.CreateUser(email: Address, emailConfirmed: false);
+        var scenario = new Scenario().WithAccount(user).WithPlatformPermission();
+
+        var result = await scenario.SignInAsync();
+
+        result.Value.NextStep.Should().Be(EmailCodeNextStep.PasswordRequiredToFinish);
+        result.Value.Token.Should().BeNull("no token before the password");
+        scenario.Builder.Invocations.Should().BeEmpty();
+        scenario.Users.Verify(u => u.ConfirmEmailAsync(user.Id, user.Id, It.IsAny<CancellationToken>()), Times.Once,
+            "the code proved the mailbox whatever comes next, so the password sign-in is not sent to confirm it again");
     }
 
     [Fact]
-    public async Task SignIn_ConfirmingAnAddressWithoutAPassword_RevokesNothing()
+    public async Task SignIn_ConfirmingAnAddressWithoutAPassword_ContinuesAsAPasswordlessOne()
     {
         var user = TestHelpers.CreateUser(email: Address, emailConfirmed: false, passwordHash: null);
         var scenario = new Scenario().WithAccount(user);
 
         await scenario.SignInAsync();
 
+        scenario.Users.Verify(u => u.ConfirmEmailAsync(user.Id, user.Id, It.IsAny<CancellationToken>()), Times.Once);
         user.EmailConfirmed.Should().BeTrue();
-        scenario.Revocation.Invocations.Should().BeEmpty();
-        scenario.DispatchedEvents.OfType<PasswordRemovedEvent>().Should().BeEmpty();
+        scenario.BuiltMethods.Should().Be(AuthenticationMethods.ForEmailCodeSignIn(accountHasPassword: false));
+    }
+
+    /// <remarks>Deliberate break, verified red: the confirmation moved before the code is spent.</remarks>
+    [Fact]
+    public async Task SignIn_WithACodeAlreadySpent_ConfirmsNothing()
+    {
+        var user = TestHelpers.CreateUser(email: Address, emailConfirmed: false);
+        var scenario = new Scenario().WithAccount(user).ConsumeAnswers(false);
+
+        await scenario.SignInAsync();
+
+        scenario.Users.Verify(u => u.ConfirmEmailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        user.EmailConfirmed.Should().BeFalse();
     }
 
     [Fact]
-    public async Task SignIn_ForAConfirmedAddress_TouchesNeitherThePasswordNorTheCredentials()
+    public async Task SignIn_ForAConfirmedAddress_WritesNoConfirmation()
     {
         var user = TestHelpers.CreateUser(email: Address);
         var scenario = new Scenario().WithAccount(user);
@@ -419,8 +456,7 @@ public class EmailCodeSignInHandlerTests
         await scenario.SignInAsync();
 
         user.PasswordHash.Should().Be("TestPasswordHash");
-        scenario.Users.Verify(u => u.ConfirmEmailBySignInCodeAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
-        scenario.Revocation.Invocations.Should().BeEmpty();
+        scenario.Users.Verify(u => u.ConfirmEmailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ── V9: the grace period ─────────────────────────────────────────────────
@@ -598,7 +634,6 @@ public class EmailCodeSignInHandlerTests
         public Mock<ILoginAttemptRepository> Attempts { get; } = new();
         public Mock<ITokenClaimsResolver> Claims { get; } = new();
         public Mock<ITwoFactorChallengeService> Challenges { get; } = new();
-        public Mock<ICredentialRevocationService> Revocation { get; } = new();
         public Mock<ILoginResponseBuilder> Builder { get; } = new();
         public Mock<IDomainEventDispatcher> Events { get; } = new();
         public Mock<ISecondFactorVerifier> SecondFactors { get; } = new();
@@ -652,7 +687,6 @@ public class EmailCodeSignInHandlerTests
 
             Users.Setup(u => u.GetByEmailAsync(Address, It.IsAny<CancellationToken>())).ReturnsAsync(() => _live);
             Users.Setup(u => u.GetByEmailIncludeDeletedAsync(Address, It.IsAny<CancellationToken>())).ReturnsAsync(() => _live ?? _deleted);
-            Users.Setup(u => u.ConfirmEmailBySignInCodeAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
             Users.Setup(u => u.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _deleted is null ? _live : Restored());
             Requests.Setup(r => r.GetActiveByUserIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _request);
             Requests.Setup(r => r.UpdateAsync(It.IsAny<AccountDeletionRequest>(), It.IsAny<AccountDeletionStatus>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
@@ -718,7 +752,7 @@ public class EmailCodeSignInHandlerTests
         public Task<ErrorOr<LoginResponse>> SignInAsync(bool requireFullProof = false, bool staySignedIn = false) =>
             new SignInWithEmailCodeCommandHandler(
                 CodeCheck(), Accounts(), PendingRepository, Users.Object, Lockout.Object, Attempts.Object,
-                new EmailCodeFullProofRule(Claims.Object), Challenges.Object, Revocation.Object, Builder.Object,
+                new EmailCodeFullProofRule(Claims.Object), Challenges.Object, Builder.Object,
                 Events.Object, PasskeyRule, SignInAllowance, Logger)
                 .Handle(new SignInWithEmailCodeCommand(Handle, Code, requireFullProof, staySignedIn, "device", "203.0.113.7", "TestAgent/1.0"),
                     CancellationToken.None);

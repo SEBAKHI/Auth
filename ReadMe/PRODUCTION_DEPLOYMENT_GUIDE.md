@@ -1077,11 +1077,12 @@ application on the new API keeps its screens, and a newer application is never d
 Check on a test account that the sign-in page offers the code, that one message arrives, and that a platform
 administrator with a password signing in by code is asked for the password. A platform administrator without
 a password signs in with the mailbox and the authenticator app only, and without the app the mailbox alone
-opens it. Four ways lead there: authority granted to an account with no password and no app; the first code
-confirmation, without the app, of an account whose address was never confirmed (one an administrator created,
-or a sign-up from before verify-first); the owner removing the password (refused
-until the app is bound) and then switching the app off, which is refused only while
-`TwoFactor:EnforceForPlatformAdmins` is on; and another administrator resetting the account's app. Wherever
+opens it. Three ways lead there: authority granted to an account with no password and no app; the owner
+removing the password (refused until the app is bound) and then switching the app off, which is refused only while
+`TwoFactor:EnforceForPlatformAdmins` is on; and another administrator resetting the account's app. A
+database that ran a build from between October and December 2026 may hold a fourth kind: that build removed
+the password of an account an administrator had created, at its first sign-in by code, and upgrading does not
+bring it back; look for platform administrators with neither a password nor the app. Wherever
 such administrators exist, keep `TwoFactor:EnforceForPlatformAdmins` on, give every such account the app
 before the authority, and confirm who is asking, through a channel other than that mailbox, before resetting
 such an administrator's app. API clients that call `registration/start` with email sending off now get

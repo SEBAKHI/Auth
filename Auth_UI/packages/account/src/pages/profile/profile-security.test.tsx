@@ -738,8 +738,8 @@ describe("the email code before the first second factor", () => {
   }, 15_000)
 
   it("offers to confirm an unconfirmed address instead of a send that must fail", async () => {
-    // A provider sign-in can link an account whose own address was never
-    // confirmed; the code goes only to a confirmed one (no dead end).
+    // A provider sign-in whose address differs from the account's leaves the
+    // account's own unconfirmed; the code goes only to a confirmed one (no dead end).
     givenApi({ ...SETUP, emailCodeRequired: true })
     const user = userEvent.setup()
     await startSetup(user, { emailConfirmed: false })

@@ -1,5 +1,6 @@
 using Auth.Application.Interfaces;
 using Auth.Application.Configuration;
+using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Features.Passkeys.Common;
 using Auth.Application.Validators;
 using Auth.Domain.Constants;
@@ -282,6 +283,24 @@ public class ResetPasswordCommandHandler : IRequestHandler<ResetPasswordCommand,
         {
             _logger.LogError(ex,
                 "Password reset for user {UserId} completed, but the emailed second factor's lock or send caps could not be cleared; they stay as they were",
+                user.Id);
+        }
+
+        // The link went to the account's own address and nowhere else, whoever asked for it, so
+        // whoever spent it holds that mailbox: the address is confirmed, and the new password is
+        // not followed by one more code to the mailbox it was just set from. Like the steps above,
+        // after the password and the sessions and never allowed to fail the reset: a failure costs
+        // that one code. Confirmed any earlier, a password write that then failed would leave the
+        // old password on an address it could now sign in to.
+        try
+        {
+            await AuthenticationHelper.ConfirmAddressAsync(
+                _userRepository, user, "a password reset link", _logger, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex,
+                "Password reset for user {UserId} completed, but the address could not be confirmed; the next sign-in asks for a code",
                 user.Id);
         }
 
