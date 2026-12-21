@@ -4940,11 +4940,12 @@ GO
 -- ============================================================
 -- Template 27: password-removed (global, Email channel, OI-215)
 --
--- Tells the owner that the account's password was removed: by them (Reason
--- owner), or because a sign-in by code proved the address for the first time and
--- the password had been set before that proof (set-before-address-proven).
--- From then on the account signs in with a code sent to this address. The
--- button goes to the ordinary security page, never a one-click undo.
+-- Tells the owner that the account's password was removed by them (Reason
+-- owner). The template's other branch, set-before-address-proven, is no longer
+-- reached: confirming an address keeps the password (owner, 2026-12-21), and a
+-- published version is not rewritten. From then on the account signs in with a
+-- code sent to this address. The button goes to the ordinary security page, never
+-- a one-click undo.
 -- ============================================================
 DECLARE @SystemUserId UNIQUEIDENTIFIER = '00000000-0000-0000-0000-000000000001';
 

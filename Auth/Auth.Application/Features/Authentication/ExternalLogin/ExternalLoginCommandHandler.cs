@@ -353,6 +353,18 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
             _accountLockout.ReportFamiliarAdmission(user.Id, lockKind, user.FailedLoginAttempts);
         }
 
+        // The provider verified its address (checked above). Where that is the account's own
+        // address, the mailbox is proven exactly as it is for an account created from this
+        // identity, so it is confirmed, before a second step that may stop the sign-in. Compared,
+        // never assumed: a returning person is found by the link, and the address they hold at the
+        // provider may have changed since.
+        if (Email.Create(externalUser.Email) is { IsError: false } providerAddress
+            && providerAddress.Value == user.Email)
+        {
+            await AuthenticationHelper.ConfirmAddressAsync(
+                _userRepository, user, request.Provider, _logger, cancellationToken);
+        }
+
         // D-S20-4 (ii-s): an administrator whose only usable second factor is a passkey
         // signs in with the passkey alone. Asked after the provider proved who the person is
         // and before any challenge or token.

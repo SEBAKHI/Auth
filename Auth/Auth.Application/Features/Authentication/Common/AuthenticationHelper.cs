@@ -61,6 +61,35 @@ internal static class AuthenticationHelper
     }
 
     /// <summary>
+    /// Confirms the account's address when its mailbox was just proven for the first time: by a
+    /// sign-in code or a reset link mailed to it, or by a provider that verified it. The three
+    /// confirm through here, so they mean the same. The verification code has its own endpoint, and
+    /// recovering an account that waits for deletion confirms nothing: its next sign-in does.
+    /// </summary>
+    /// <remarks>
+    /// It confirms and touches nothing else. The password stays, whoever set it (owner, 2026-12-21,
+    /// reversing D-215-5): a sign-up proves its address before it sets a password, so a password on
+    /// an unproven address is one an administrator chose. Only the change they may ask for at the
+    /// first sign-in replaces it, and that is one redirect no request enforces (OI-318). What stays
+    /// open, known and accepted: an account that signed up before verify-first, never confirmed,
+    /// with someone else's address.
+    /// </remarks>
+    /// <param name="provenBy">What proved the mailbox, for the log line.</param>
+    internal static async Task ConfirmAddressAsync(
+        IUserRepository users, User user, string provenBy, ILogger logger, CancellationToken cancellationToken)
+    {
+        if (user.EmailConfirmed)
+        {
+            return;
+        }
+
+        await users.ConfirmEmailAsync(user.Id, user.Id, cancellationToken);
+        user.ConfirmEmail(user.Id);
+
+        logger.LogInformation("Address of user {UserId} confirmed by {Proof}", user.Id, provenBy);
+    }
+
+    /// <summary>
     /// Checks whether the user's account status allows login: an error for Inactive or Pending.
     /// A Locked status passes on to the lock rules that follow, which ask <see cref="User.LockKind(DateTime)"/>.
     /// </summary>

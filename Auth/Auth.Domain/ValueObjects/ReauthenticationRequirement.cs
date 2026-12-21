@@ -10,8 +10,8 @@ namespace Auth.Domain.ValueObjects;
 /// <remarks>
 /// <list type="bullet">
 /// <item>A live passkey the account can use: alone, whatever else it holds (M3).</item>
-/// <item>A password, on a confirmed address: a password set on an address nobody proved may be a
-/// stranger's (D-215-5), so it proves nothing. Then the second step the sign-in would ask for.</item>
+/// <item>A password, on a confirmed address: a sign-in with a password stops at an address nobody
+/// proved, so here it proves nothing. Then the second step the sign-in would ask for.</item>
 /// <item>No password and email on, on a confirmed address: the emailed code, its first factor
 /// (D-215-1). An account whose second step is that same mailbox is asked for it once, as a sign-in
 /// by code is. An authenticator app still follows.</item>

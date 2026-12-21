@@ -856,6 +856,90 @@ public class ResetPasswordCommandHandlerTests
     }
 
     /// <summary>
+    /// The link went to the account's own mailbox and nowhere else, so whoever used it holds that
+    /// mailbox: the reset confirms the address, whatever the client does, and only once the new
+    /// password is written, so the old one never gains a sign-in.
+    /// </summary>
+    /// <remarks>
+    /// Deliberate breaks, each verified red: the confirmation dropped; the request's token passed on;
+    /// the confirmation moved before the password's write.
+    /// </remarks>
+    [Fact]
+    public async Task Handle_ResetOfAnUnconfirmedAccount_ConfirmsTheAddress()
+    {
+        var user = TestHelpers.CreateUser(email: "john@example.com", emailConfirmed: false);
+        var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
+        var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
+        SetupValidResetScenario(user, resetToken, command);
+        using var request = new CancellationTokenSource();
+        var order = new List<string>();
+        _userRepositoryMock
+            .Setup(r => r.UpdatePasswordAsync(user.Id, "NewHashedPassword", user.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("password written"))
+            .Returns(Task.CompletedTask);
+        _userRepositoryMock
+            .Setup(r => r.ConfirmEmailAsync(user.Id, user.Id, CancellationToken.None))
+            .Callback(() => order.Add("address confirmed"))
+            .Returns(Task.CompletedTask);
+
+        var result = await _handler.Handle(command, request.Token);
+
+        result.IsError.Should().BeFalse();
+        user.EmailConfirmed.Should().BeTrue();
+        order.Should().Equal("password written", "address confirmed");
+    }
+
+    /// <remarks>Deliberate break, verified red: the confirmation's failure let through.</remarks>
+    [Fact]
+    public async Task Handle_WhenTheAddressCannotBeConfirmed_TheResetStillCompletes()
+    {
+        var user = TestHelpers.CreateUser(email: "john@example.com", emailConfirmed: false);
+        var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
+        var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
+        SetupValidResetScenario(user, resetToken, command);
+        _userRepositoryMock
+            .Setup(r => r.ConfirmEmailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse("the password is changed; the next sign-in asks for one code");
+        user.EmailConfirmed.Should().BeFalse();
+        _dispatchedEvents.OfType<PasswordChangedEvent>().Should().ContainSingle("the owner is still told");
+    }
+
+    /// <remarks>Deliberate break, verified red: the confirmation moved before the link is spent.</remarks>
+    [Fact]
+    public async Task Handle_ALinkSpentByAnotherSubmission_ConfirmsNothing()
+    {
+        var user = TestHelpers.CreateUser(email: "john@example.com", emailConfirmed: false);
+        var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
+        var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
+        SetupValidResetScenario(user, resetToken, command);
+        _passwordResetTokenRepositoryMock
+            .Setup(r => r.MarkAsUsedAsync(resetToken.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeTrue();
+        _userRepositoryMock.Verify(r => r.ConfirmEmailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ResetOfAConfirmedAccount_WritesNoConfirmation()
+    {
+        var user = TestHelpers.CreateUser(email: "john@example.com");
+        var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
+        var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
+        SetupValidResetScenario(user, resetToken, command);
+
+        await _handler.Handle(command, CancellationToken.None);
+
+        _userRepositoryMock.Verify(r => r.ConfirmEmailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
     /// REVIEW 150 F1, F2 and REVIEW-FIXES 150 F14: once the link is spent, a client that
     /// disconnects cannot skip any step. The link goes before the password is written, and
     /// every step after it — the sessions, the passkeys and their list, the lock, the other

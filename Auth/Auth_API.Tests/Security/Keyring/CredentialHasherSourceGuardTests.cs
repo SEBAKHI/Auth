@@ -54,7 +54,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:388 Hash RefreshToken",
-        App + "Authentication/ResetPassword/ResetPasswordCommandHandler.cs:79 Candidates PasswordReset",
+        App + "Authentication/ResetPassword/ResetPasswordCommandHandler.cs:80 Candidates PasswordReset",
         App + "Authentication/RevokeToken/RevokeTokenCommandHandler.cs:180 Candidates RefreshToken",
         // S24: the anonymous send of an emailed second-factor code, which finds its sign-in
         // challenge by the token exactly as verify does.
@@ -132,9 +132,9 @@ public class CredentialHasherSourceGuardTests
         "UserSessionRepository.cs [DeviceHash] @DeviceHash",
         // A password-hash concurrency guard on the Argon2id value the same request verified.
         "UserRepository.cs [PasswordHash] @VerifiedHash",
-        // OI-215: a password removed (by its owner, or retired by the first confirmation of
-        // the address) only while the stored Argon2id value is the one the same request
-        // read — a concurrency guard, never a lookup by a presented credential.
+        // OI-215: a password removed by its owner only while the stored Argon2id value is the
+        // one the same request read — a concurrency guard, never a lookup by a presented
+        // credential.
         "UserRepository.cs [PasswordHash] @ReadPasswordHash",
         // The webhook re-fingerprint (S11 PR B): a concurrency guard on the stored value the same
         // validation just matched, never a lookup by a presented key.

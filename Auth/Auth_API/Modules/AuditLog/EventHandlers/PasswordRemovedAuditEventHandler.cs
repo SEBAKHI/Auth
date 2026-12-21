@@ -8,8 +8,7 @@ namespace Auth_API.Modules.AuditLog.EventHandlers;
 
 /// <summary>
 /// Creates an audit log entry when an account's password was removed (OI-215); its
-/// details say why: by the owner, or retired when a sign-in by code proved the address
-/// for the first time.
+/// details say why.
 /// </summary>
 /// <remarks>
 /// A separate action from "password.changed": an account becoming code-only is the

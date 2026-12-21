@@ -129,7 +129,7 @@ public class ReauthenticationRequirementTests
     {
         var requirement = For(hasPassword: hasPassword, emailConfirmed: false);
 
-        requirement.Password.Should().BeFalse("a password set before the address was proved may be a stranger's (D-215-5)");
+        requirement.Password.Should().BeFalse("a sign-in with a password stops at an address nobody proved");
         requirement.EmailCode.Should().BeFalse("nothing is sent to an address nobody proved");
         requirement.CanProveInPlace.Should().BeFalse();
     }

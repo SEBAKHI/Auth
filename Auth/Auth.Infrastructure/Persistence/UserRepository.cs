@@ -1272,35 +1272,6 @@ public class UserRepository : IUserRepository
             });
     }
 
-    // The first confirmation by a sign-in code (OI-215, D-215-5 (a)): the address and
-    // the retirement of a password set before it was proven are one statement, so no
-    // reader sees a confirmed address that still carries that password. Only over the
-    // state the sign-in read: still unconfirmed, still the same hash (or none). The
-    // change stamp is left alone: the mailbox was proven, never a password.
-    internal const string ConfirmEmailBySignInCodeSql = @"
-            UPDATE [dbo].[Users] SET
-                [IsEmailConfirmed] = 1,
-                [PasswordHash] = NULL,
-                [MustChangePassword] = 0,
-                [PasswordExpiresUtc] = NULL,
-                [ModifiedAt] = GETUTCDATE(),
-                [ModifiedBy] = @UserId
-            WHERE [Id] = @UserId
-              AND [IsEmailConfirmed] = 0
-              AND (([PasswordHash] IS NULL AND @ReadPasswordHash IS NULL) OR [PasswordHash] = @ReadPasswordHash)";
-
-    /// <inheritdoc />
-    public async Task<bool> ConfirmEmailBySignInCodeAsync(
-        Guid userId, string? readPasswordHash, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        return await connection.ExecuteAsync(new CommandDefinition(
-            ConfirmEmailBySignInCodeSql,
-            new { UserId = userId, ReadPasswordHash = readPasswordHash },
-            cancellationToken: cancellationToken)) == 1;
-    }
-
     // The owner's removal (OI-215, D-215-3): only over the hash the handler read and
     // only on a confirmed address, with the change stamp a password change writes.
     internal const string RemovePasswordSql = @"

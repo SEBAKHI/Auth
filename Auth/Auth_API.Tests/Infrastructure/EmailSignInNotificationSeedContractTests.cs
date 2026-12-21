@@ -149,27 +149,23 @@ public class EmailSignInNotificationSeedContractTests
     }
 
     [Fact]
-    public void ThePasswordRemovedNotice_WordsEachReasonApart()
+    public void ThePasswordRemovedNotice_TellsTheOwnersRemoval_AndNeverTheRetiredStory()
     {
-        // The owner's own removal and the retirement of an unproven password are two
-        // different events for the reader; a template that rendered one text for both
-        // would tell the owner of an administrator-created account the wrong story.
+        // The published template still words the removal nothing causes any more, behind its own
+        // condition. The owner's notice must be the other branch, in every language.
+        PasswordRemovalReasons.Owner.Should().Be("owner", "the audit rows and the template's sample carry it");
         var renderer = new FluidTemplateRenderer(TimeProvider.System);
-        var sample = SampleModel(TypeBlock(File.ReadAllText(SeedPath(TypesSeed)), "40000000-0000-0000-0000-000000000027"));
+        var types = File.ReadAllText(SeedPath(TypesSeed));
+        var sample = SampleModel(TypeBlock(types, "40000000-0000-0000-0000-000000000027"));
 
         foreach (var (language, _, body) in Translations("0027"))
         {
+            body.Should().Contain("{% if Reason == \"set-before-address-proven\" %}", $"the {language} notice keeps the retired story behind its reason");
             var rendered = Models(NotificationTypeCodes.PasswordRemoved, sample)
                 .Select(model => renderer.RenderTracking(body, model, language, encodeHtml: true, out _).Value)
                 .ToList();
-
-            rendered.Should().HaveCount(2);
-            rendered[0].Should().NotBe(rendered[1], $"the {language} notice words the two reasons apart");
+            rendered[0].Should().NotBe(rendered[1], $"the owner's {language} notice is not the retired one");
         }
-
-        PasswordRemovalReasons.Owner.Should().Be("owner");
-        PasswordRemovalReasons.SetBeforeAddressProven.Should().Be("set-before-address-proven",
-            "the template's condition names this value");
     }
 
     [Fact]
@@ -217,22 +213,15 @@ public class EmailSignInNotificationSeedContractTests
             Unescape(row.Groups["body"].Value)));
     }
 
-    /// <summary>The models a template is rendered with: the sample, and for the removal notice each reason.</summary>
+    /// <summary>
+    /// The models a template is rendered with: the sample, and for the removal notice also the reason
+    /// nothing sends any more, whose branch the published template still holds and must still render.
+    /// </summary>
     private static IEnumerable<IReadOnlyDictionary<string, object?>> Models(
-        string code, IReadOnlyDictionary<string, object?> sample)
-    {
-        if (code != NotificationTypeCodes.PasswordRemoved)
-        {
-            return [sample];
-        }
-
-        return new[] { PasswordRemovalReasons.Owner, PasswordRemovalReasons.SetBeforeAddressProven }
-            .Select(reason => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(sample, StringComparer.Ordinal)
-            {
-                ["Reason"] = reason
-            })
-            .ToList();
-    }
+        string code, IReadOnlyDictionary<string, object?> sample) =>
+        code == NotificationTypeCodes.PasswordRemoved
+            ? [sample, new Dictionary<string, object?>(sample, StringComparer.Ordinal) { ["Reason"] = "set-before-address-proven" }]
+            : [sample];
 
     private static IReadOnlyDictionary<string, object?> SampleModel(string typeBlock)
     {

@@ -453,54 +453,15 @@ public class User : AggregateRoot
             return UserErrors.EmailNotConfirmed;
         }
 
-        RetirePassword();
+        // An account without a password has nothing to change or let expire: a forced
+        // change would ask for a password that no longer exists, a dead end.
+        PasswordHash = null;
+        MustChangePassword = false;
+        PasswordExpiresUtc = null;
         PasswordChangedAt = DateTime.UtcNow;
         SetModified(modifiedBy);
         RaiseDomainEvent(new PasswordRemovedEvent(Id, modifiedBy, Email, NameToShow, PasswordRemovalReasons.Owner));
         return Result.Success;
-    }
-
-    /// <summary>
-    /// Confirms the address through a sign-in by emailed code, the first proof that
-    /// whoever signs in holds the mailbox (OI-215, D-215-5 (a)). A password set before
-    /// that proof is removed with the confirmation: an administrator chose it, or a
-    /// stranger typed it before the address was proven, and either way its holder was
-    /// never shown to own the mailbox. The sign-in then continues as a passwordless one.
-    /// </summary>
-    /// <remarks>
-    /// The change stamp is left as it is: the person proved the mailbox, not a
-    /// password, and the stamp is what the administrator's reset of a locked second
-    /// factor reads as the owner's own password change.
-    /// </remarks>
-    /// <param name="modifiedBy">The account itself.</param>
-    /// <returns>Whether a password was removed; nothing changes for a confirmed address.</returns>
-    public bool ConfirmEmailBySignInCode(Guid modifiedBy)
-    {
-        if (EmailConfirmed)
-        {
-            return false;
-        }
-
-        EmailConfirmed = true;
-        var removed = PasswordHash is not null;
-        if (removed)
-        {
-            RetirePassword();
-            RaiseDomainEvent(new PasswordRemovedEvent(
-                Id, modifiedBy, Email, NameToShow, PasswordRemovalReasons.SetBeforeAddressProven));
-        }
-
-        SetModified(modifiedBy);
-        return removed;
-    }
-
-    // An account without a password has nothing to change or let expire: a forced
-    // change would ask for a password that no longer exists, a dead end.
-    private void RetirePassword()
-    {
-        PasswordHash = null;
-        MustChangePassword = false;
-        PasswordExpiresUtc = null;
     }
 
     /// <summary>
@@ -600,6 +561,10 @@ public class User : AggregateRoot
         return AccountStatusChange.Deactivate();
     }
 
+    /// <summary>
+    /// Records that whoever holds this account's mailbox was proven to: the address is
+    /// confirmed, and nothing else on the account changes. A password it already has stays.
+    /// </summary>
     public void ConfirmEmail(Guid modifiedBy)
     {
         EmailConfirmed = true;

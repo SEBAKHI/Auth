@@ -150,8 +150,8 @@ public static class AuditActions
     public const string PasswordChanged = "password.changed";
 
     /// <summary>
-    /// The account's password was removed (OI-215): by the owner, or retired when a sign-in by
-    /// code confirmed the address for the first time. The reason is in the details.
+    /// The account's password was removed by its owner (OI-215). The reason is in the details; rows
+    /// from before 2026-12-21 may carry a second one, set-before-address-proven.
     /// </summary>
     public const string PasswordRemoved = "password.removed";
 

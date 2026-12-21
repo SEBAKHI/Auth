@@ -9,9 +9,7 @@ using Microsoft.Extensions.Options;
 namespace Auth_API.Modules.Authentication.EventHandlers;
 
 /// <summary>
-/// Tells the account owner that the account's password was removed (OI-215), and why:
-/// they removed it, or a sign-in by code proved their address for the first time and
-/// the password set before that proof was retired.
+/// Tells the account owner that the account's password was removed (OI-215).
 /// </summary>
 /// <remarks>
 /// The quietest change an account can undergo is turning code-only: the owner can still

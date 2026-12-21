@@ -545,12 +545,10 @@ BEGIN
 END
 
 -- password-removed (security notice, OI-215)
--- Sent when an account's password was removed: by its owner from the profile
--- (Reason owner), or when a sign-in by emailed code confirmed the address for
--- the first time and the password had been set before that proof (Reason
--- set-before-address-proven). The account then signs in with a code sent to
--- this address. No secret; the link goes to the ordinary security page, never
--- to a one-click undo a mail scanner's prefetch could fire.
+-- Sent when an account's password was removed by its owner from the profile
+-- (Reason owner). The account then signs in with a code sent to this address. No
+-- secret; the link goes to the ordinary security page, never to a one-click undo a
+-- mail scanner's prefetch could fire.
 IF NOT EXISTS (SELECT 1 FROM [dbo].[NotificationTypes] WHERE [Id] = '40000000-0000-0000-0000-000000000027')
 BEGIN
     INSERT INTO [dbo].[NotificationTypes] ([Id], [Code], [Name], [Description], [IsSystem], [VariablesJson], [SampleDataJson], [IsActive], [CreatedAt], [CreatedBy])
@@ -558,13 +556,23 @@ BEGIN
         '40000000-0000-0000-0000-000000000027',
         N'password-removed',
         N'Password Removed',
-        N'Tells an account owner that the account''s password was removed, by the owner or because a sign-in by code proved the address for the first time, and that it now signs in with a code sent by email',
+        N'Tells an account owner that the account''s password was removed by its owner, and that it now signs in with a code sent by email',
         1,
-        N'[{"name":"UserName","description":"Recipient display name, or the address when the account has no name","example":"Jane Doe","required":true},{"name":"Reason","description":"Why the password was removed: owner (the owner removed it) or set-before-address-proven (set before the address was proven, retired by the first sign-in by code)","example":"owner","required":true},{"name":"RemovedAt","description":"UTC timestamp when the password was removed","example":"2026-10-26 09:14:00Z","required":true},{"name":"ManageSecurityLink","description":"Absolute URL of the profile security page","example":"https://example.com/profile?tab=security","required":true}]',
+        N'[{"name":"UserName","description":"Recipient display name, or the address when the account has no name","example":"Jane Doe","required":true},{"name":"Reason","description":"Why the password was removed: owner (the owner removed it)","example":"owner","required":true},{"name":"RemovedAt","description":"UTC timestamp when the password was removed","example":"2026-10-26 09:14:00Z","required":true},{"name":"ManageSecurityLink","description":"Absolute URL of the profile security page","example":"https://example.com/profile?tab=security","required":true}]',
         N'{"UserName":"Jane Doe","Reason":"owner","RemovedAt":"2026-10-26 09:14:00Z","ManageSecurityLink":"https://example.com/profile?tab=security"}',
         1, GETUTCDATE(), @SystemUserId);
     PRINT 'Created password-removed notification type';
 END
+
+-- A database seeded before 2026-12-21 describes a second Reason, sent when the first
+-- sign-in by code removed a password. Confirming an address keeps the password now, so
+-- nothing sends it. An update, not the guarded insert above, so a database that already
+-- holds the type stops describing it; idempotent, and only the seeded words are replaced.
+UPDATE [dbo].[NotificationTypes]
+SET [Description] = REPLACE([Description], N' was removed, by the owner or because a sign-in by code proved the address for the first time, and that', N' was removed by its owner, and that'),
+    [VariablesJson] = REPLACE([VariablesJson], N' or set-before-address-proven (set before the address was proven, retired by the first sign-in by code)', N'')
+WHERE [Id] = '40000000-0000-0000-0000-000000000027'
+  AND [VariablesJson] LIKE N'% or set-before-address-proven (set before the address was proven, retired by the first sign-in by code)%';
 
 -- unusual-sign-in (security notice, S25)
 -- Sent only while Risk:Mode is Notify, when a platform sign-in was unusual (a new

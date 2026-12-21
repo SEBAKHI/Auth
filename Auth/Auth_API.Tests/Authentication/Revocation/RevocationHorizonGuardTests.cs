@@ -129,7 +129,6 @@ public class RevocationHorizonGuardTests
             "RemovePasskeyCommandHandler.cs",
             "RemovePasswordCommandHandler.cs",
             "SecondFactorChangeRevocation.cs",
-            "SignInWithEmailCodeCommandHandler.cs",
             "TerminateAllSessionsCommandHandler.cs");
     }
 }

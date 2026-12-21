@@ -61,8 +61,8 @@ public class GetOrganizationSetupQueryHandler
 
         // An unproven address can do nothing here until it is confirmed: say so,
         // offer nothing that the step would refuse, and let the page send the
-        // user to confirm it (an account linked by Google or Apple, or created
-        // by an administrator, can arrive signed in and unconfirmed).
+        // user to confirm it (an account an administrator created can arrive signed
+        // in and unconfirmed through a provider whose address is not the account's).
         if (!user.EmailConfirmed)
         {
             return new OrganizationSetupStateResult(

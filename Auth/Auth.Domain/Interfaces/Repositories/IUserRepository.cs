@@ -249,24 +249,13 @@ public interface IUserRepository
     Task RehashPasswordAsync(Guid userId, string verifiedHash, string passwordHash, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Confirms a user's email address.
+    /// Confirms a user's email address, and writes nothing else: no password column, so a
+    /// reset landing at the same moment is never written over.
     /// </summary>
     /// <param name="userId">The user ID.</param>
     /// <param name="modifiedBy">Who confirmed the email.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task ConfirmEmailAsync(Guid userId, Guid modifiedBy, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Confirms an address through a sign-in by emailed code (OI-215, D-215-5 (a)), and
-    /// in the same statement removes a password set before that proof: only while the
-    /// address is still unconfirmed and the stored hash is still the one the caller read
-    /// (null for none). Clears <c>MustChangePassword</c> and the password expiry with
-    /// it; leaves the change stamp. <see cref="Entities.User.ConfirmEmailBySignInCode"/>
-    /// is the rule this writes.
-    /// </summary>
-    /// <param name="readPasswordHash">The hash the caller read, or null when the account had none.</param>
-    /// <returns>False when the row changed since it was read: confirmed, or given another password.</returns>
-    Task<bool> ConfirmEmailBySignInCodeAsync(Guid userId, string? readPasswordHash, CancellationToken cancellationToken);
 
     /// <summary>
     /// Removes the account's password at its owner's request (OI-215, D-215-3), only

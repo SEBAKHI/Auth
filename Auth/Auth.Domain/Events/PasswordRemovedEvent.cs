@@ -14,8 +14,7 @@ namespace Auth.Domain.Events;
 /// name so the notice does not load the user again.
 /// <para>
 /// <paramref name="Reason"/> is one of <see cref="PasswordRemovalReasons"/>.
-/// <paramref name="RemovedBy"/> is the account itself in both cases: the owner removed
-/// it, or the owner's sign-in by code confirmed the address and retired it.
+/// <paramref name="RemovedBy"/> is the account itself: only its owner removes it.
 /// </para>
 /// </remarks>
 public record PasswordRemovedEvent(

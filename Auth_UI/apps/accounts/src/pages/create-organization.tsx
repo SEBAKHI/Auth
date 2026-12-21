@@ -218,10 +218,11 @@ function OrganizationSetup({
               {t("auth.createOrganizationSignedInAs", { email: state?.email })}
             </p>
             {state && !state.emailConfirmed ? (
-              // No organization before the address is proven. An account
-              // linked by Google or Apple, or created by an administrator, can
-              // arrive here signed in and unconfirmed: offer the confirmation,
-              // which signs in again and comes back through the same request.
+              // No organization before the address is proven. An account an
+              // administrator created can arrive here signed in and unconfirmed,
+              // through a provider whose address is not the account's: offer the
+              // confirmation, which signs in again and comes back through the
+              // same request.
               <div className="flex flex-col gap-3">
                 <Alert>
                   <AlertDescription>

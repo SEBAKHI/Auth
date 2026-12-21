@@ -297,7 +297,7 @@ public class ReauthenticateCommandHandlerTests
 
         var result = await Handler().Handle(WithPassword(), CancellationToken.None);
 
-        result.FirstError.Code.Should().Be(UserErrors.InvalidCurrentPassword.Code, "it may be a stranger's (D-215-5)");
+        result.FirstError.Code.Should().Be(UserErrors.InvalidCurrentPassword.Code, "a sign-in with it would stop at the unconfirmed address");
         _hasher.Verify(h => h.VerifyPassword(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         VerifyNothingStamped();
     }

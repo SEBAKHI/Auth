@@ -11,12 +11,4 @@ public static class PasswordRemovalReasons
     /// The owner removed it from the profile, after a sign-in that proved it (D-215-3).
     /// </summary>
     public const string Owner = "owner";
-
-    /// <summary>
-    /// A sign-in by emailed code confirmed the account's address for the first time,
-    /// and the password had been set before anyone proved that address (D-215-5 (a)):
-    /// whoever typed it was never shown to hold the mailbox, so it does not survive
-    /// the proof.
-    /// </summary>
-    public const string SetBeforeAddressProven = "set-before-address-proven";
 }
