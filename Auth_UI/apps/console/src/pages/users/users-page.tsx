@@ -38,26 +38,59 @@ import { userHref } from "@/lib/record-hrefs"
 import { formatDateTime, fullName, userStatusMeta } from "@authsystem/ui/format"
 import { useDebouncedValue } from "@authsystem/ui/hooks/use-debounced-value"
 import {
-  booleanUrlFilter,
   useListUrlState,
   type ListUrlStateOptions,
 } from "@authsystem/ui/hooks/use-search-query"
 import type { Schemas } from "@authsystem/api/types"
 import { allowsAction, useUserActions } from "./use-user-actions"
+import { UserFilterBar } from "./user-filter-bar"
+import {
+  toUserQuery,
+  USER_FILTER_SCHEMA,
+  type UserListFilters,
+} from "./user-filters"
 import { UserFormDialog } from "./user-form-dialog"
 import { UserPermissionsDialog } from "./user-permissions-dialog"
 import { UserRolesDialog } from "./user-roles-dialog"
 
 type UserDto = Schemas["UserDto"]
 
-type UserListFilters = { includeDeleted: boolean }
-
 const USERS_LIST_URL_OPTIONS = {
   defaultPageSize: DEFAULT_PAGE_SIZE,
   sortableColumns: SORTABLE_COLUMNS.users,
   defaultSorting: [{ id: "createdAt", desc: true }],
-  filters: { includeDeleted: booleanUrlFilter() },
+  filters: USER_FILTER_SCHEMA,
 } satisfies ListUrlStateOptions<UserListFilters>
+
+/** The names where the API sends them; an older one sends the codes alone. */
+function roleNames(user: UserDto): string[] {
+  return user.roleNames ?? user.roles ?? []
+}
+
+/** How many roles a row spells out before it counts the rest. */
+const ROLES_IN_ROW = 2
+
+function RoleBadges({ names }: { names: string[] }) {
+  const { t } = useTranslation()
+  if (names.length === 0) {
+    return <span className="text-sm text-muted-foreground">—</span>
+  }
+  const rest = names.slice(ROLES_IN_ROW)
+  return (
+    <div className="flex flex-wrap gap-1">
+      {names.slice(0, ROLES_IN_ROW).map((name) => (
+        <Badge key={name} variant="outline">
+          {name}
+        </Badge>
+      ))}
+      {rest.length > 0 ? (
+        <Badge variant="secondary" title={rest.join(", ")}>
+          {t("users.rolesMore", { count: rest.length })}
+        </Badge>
+      ) : null}
+    </div>
+  )
+}
 
 export function UsersPage() {
   const { t } = useTranslation()
@@ -68,12 +101,12 @@ export function UsersPage() {
     pageSize,
     search: searchInput,
     sorting,
-    filters: { includeDeleted: showDeleted },
+    filters,
     setSearch: setSearchInput,
     setPageIndex: setPage,
     setPageSize,
     setSorting,
-    setFilter,
+    setFilters,
   } = useListUrlState(USERS_LIST_URL_OPTIONS)
   const search = useDebouncedValue(searchInput)
   const { sortBy, sortDirection } = toSortParams(sorting)
@@ -100,55 +133,67 @@ export function UsersPage() {
   const canManagePerms = hasPermission(PERMISSIONS.users.managePermissions)
   const canManage = hasPermission(PERMISSIONS.users.manage)
 
-  // Only users:manage callers may request deleted accounts; the API rejects
-  // the flag for anyone else, so it is simply never sent in that case.
-  const includeDeleted = (canManage && showDeleted) || undefined
+  // One object for the request, its cache key and the export, so the file holds
+  // the people the table shows. Serialized, because reading the URL builds a new
+  // filters object on every render.
+  const filterKey = JSON.stringify(toUserQuery(filters, canManage))
+  const narrowing = React.useMemo(
+    () => JSON.parse(filterKey) as ReturnType<typeof toUserQuery>,
+    [filterKey]
+  )
 
-  const query = useQuery({
-    queryKey: [
-      "users",
-      { page, pageSize, search, sortBy, sortDirection, includeDeleted },
-    ],
-    queryFn: () =>
+  // Every key is written out, not spread: the server ignores one it does not know
+  // and answers with everybody, and only a key in sight is held to the schema
+  // (query-params.test.ts).
+  const requestPage = React.useCallback(
+    (pageNumber: number, size: number) =>
       unwrap(
         api.GET("/api/v1/Users", {
           params: {
             query: {
-              pageNumber: page + 1,
-              pageSize,
+              pageNumber,
+              pageSize: size,
               searchTerm: search || undefined,
               sortBy,
               sortDirection,
-              includeDeleted,
+              includeDeleted: narrowing.includeDeleted,
+              onlyDeleted: narrowing.onlyDeleted,
+              status: narrowing.status,
+              roleId: narrowing.roleId,
+              permissionId: narrowing.permissionId,
+              applicationId: narrowing.applicationId,
+              organizationId: narrowing.organizationId,
+              twoFactorEnabled: narrowing.twoFactorEnabled,
+              neverSignedIn: narrowing.neverSignedIn,
+              lastLoginFrom: narrowing.lastLoginFrom,
+              lastLoginBefore: narrowing.lastLoginBefore,
+              createdFrom: narrowing.createdFrom,
+              createdBefore: narrowing.createdBefore,
             },
           },
         })
       ),
+    [search, sortBy, sortDirection, narrowing]
+  )
+
+  const query = useQuery({
+    queryKey: [
+      "users",
+      { page, pageSize, search, sortBy, sortDirection, ...narrowing },
+    ],
+    queryFn: () => requestPage(page + 1, pageSize),
   })
 
   const exportAll = React.useCallback(
     () =>
       collectAllPages<UserDto>(async (pageNumber, size) => {
-        const result = await unwrap(
-          api.GET("/api/v1/Users", {
-            params: {
-              query: {
-                pageNumber,
-                pageSize: size,
-                searchTerm: search || undefined,
-                sortBy,
-                sortDirection,
-                includeDeleted,
-              },
-            },
-          })
-        )
+        const result = await requestPage(pageNumber, size)
         return {
           items: result.users ?? [],
           totalCount: toNumber(result.totalCount),
         }
       }),
-    [search, sortBy, sortDirection, includeDeleted]
+    [requestPage]
   )
 
   const { statusAction, deleteMutation, hardDeleteMutation } = useUserActions({
@@ -213,22 +258,8 @@ export function UsersPage() {
       id: "status",
       accessorFn: (row) =>
         row.isDeleted ? "deleted" : userStatusMeta(row.status).key,
-      filterFn: "faceted",
       header: t("common.status"),
-      meta: {
-        label: t("common.status"),
-        covers: ["isDeleted"],
-        filterVariant: "faceted",
-        filterOptions: [
-          { value: "active", label: t("common.active") },
-          { value: "inactive", label: t("common.inactive") },
-          { value: "locked", label: t("common.locked") },
-          { value: "pending", label: t("common.pending") },
-          ...(showDeleted
-            ? [{ value: "deleted", label: t("users.deletedStatus") }]
-            : []),
-        ],
-      },
+      meta: { label: t("common.status"), covers: ["isDeleted"] },
       cell: ({ row }) => {
         if (row.original.isDeleted) {
           return <Badge variant="destructive">{t("users.deletedStatus")}</Badge>
@@ -239,20 +270,13 @@ export function UsersPage() {
     },
     {
       id: "roles",
-      // The API cannot order by a user's role count; offering the header would
-      // send a sortBy the endpoint rejects.
+      // The API cannot order by a user's roles; offering the header would send a
+      // sortBy the endpoint rejects.
       enableSorting: false,
-      accessorFn: (row) => row.roles?.length ?? 0,
+      accessorFn: (row) => roleNames(row).join(", "),
       header: t("users.roles"),
-      meta: { label: t("users.roles") },
-      cell: ({ row }) => {
-        const roles = row.original.roles ?? []
-        return (
-          <span className="text-sm text-muted-foreground">
-            {roles.length > 0 ? roles.length : "—"}
-          </span>
-        )
-      },
+      meta: { label: t("users.roles"), covers: ["roleNames"] },
+      cell: ({ row }) => <RoleBadges names={roleNames(row.original)} />,
     },
     {
       id: "lastLoginAt",
@@ -472,9 +496,14 @@ export function UsersPage() {
           <Field orientation="horizontal" className="w-auto">
             <Switch
               id="show-deleted-users"
-              checked={showDeleted}
+              checked={filters.includeDeleted}
               onCheckedChange={(checked) =>
-                setFilter("includeDeleted", checked)
+                setFilters({
+                  includeDeleted: checked,
+                  // "Deleted" is a choice only while they are listed; left
+                  // behind, it would come back on its own with the switch.
+                  status: filters.status.filter((key) => key !== "deleted"),
+                })
               }
             />
             <FieldLabel htmlFor="show-deleted-users">
@@ -496,6 +525,9 @@ export function UsersPage() {
         sorting={sorting}
         onSortingChange={setSorting}
         enableRowDetail={false}
+        toolbarExtras={
+          <UserFilterBar filters={filters} onChange={setFilters} />
+        }
         pagination={{
           pageIndex: page,
           pageSize,
@@ -510,6 +542,7 @@ export function UsersPage() {
         open={formOpen}
         onOpenChange={setFormOpen}
         user={editing}
+        canAssignRole={canManageRoles && hasPermission(PERMISSIONS.roles.read)}
       />
       {rolesUser ? (
         <UserRolesDialog

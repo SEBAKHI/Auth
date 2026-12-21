@@ -24,7 +24,13 @@ public class GetPermissionUsersQueryHandlerTests
             _permissionRepositoryMock.Object,
             Mock.Of<IImageUrlComposer>(),
             new Mock<ILogger<GetPermissionUsersQueryHandler>>().Object);
+        _permissionRepositoryMock
+            .Setup(r => r.GetAllAsync(null, SortDirection.Asc, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
     }
+
+    private static PermissionCoverage Covering(Guid permissionId) =>
+        It.Is<PermissionCoverage>(coverage => coverage.PermissionId == permissionId);
 
     [Fact]
     public async Task Handle_ValidPermission_ReturnsPagedUsersWithGrantSources()
@@ -43,7 +49,8 @@ public class GetPermissionUsersQueryHandlerTests
             ViaDirect = true,
             ViaOrganization = false,
             ViaRole = true,
-            RoleNames = "Administrator"
+            RoleNames = "Administrator",
+            WildcardCodes = "users:*"
         };
 
         _permissionRepositoryMock
@@ -51,7 +58,7 @@ public class GetPermissionUsersQueryHandlerTests
             .ReturnsAsync(permission);
 
         _permissionRepositoryMock
-            .Setup(r => r.GetUsersPagedAsync(permissionId, 1, 20, null, null, SortDirection.Asc, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetUsersPagedAsync(Covering(permissionId), 1, 20, null, It.Is<IReadOnlyList<UserStatus>>(s => s.Count == 0), null, SortDirection.Asc, It.IsAny<CancellationToken>()))
             .ReturnsAsync(([row], 1));
 
         // Act
@@ -67,6 +74,7 @@ public class GetPermissionUsersQueryHandlerTests
         dto.ViaOrganization.Should().BeFalse();
         dto.ViaRole.Should().BeTrue();
         dto.RoleNames.Should().Be("Administrator");
+        dto.WildcardCodes.Should().Be("users:*");
     }
 
     [Fact]
@@ -80,18 +88,18 @@ public class GetPermissionUsersQueryHandlerTests
             .ReturnsAsync(TestHelpers.CreatePermission(id: permissionId));
 
         _permissionRepositoryMock
-            .Setup(r => r.GetUsersPagedAsync(permissionId, 3, 50, "smith", "lastName", SortDirection.Desc, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetUsersPagedAsync(Covering(permissionId), 3, 50, "smith", It.Is<IReadOnlyList<UserStatus>>(s => s.SequenceEqual(new[] { UserStatus.Locked })), "lastName", SortDirection.Desc, It.IsAny<CancellationToken>()))
             .ReturnsAsync(([], 0));
 
         // Act
         var result = await _handler.Handle(
-            new GetPermissionUsersQuery(permissionId, PageNumber: 3, PageSize: 50, SearchTerm: "smith", SortBy: "lastName", SortDirection: SortDirection.Desc),
+            new GetPermissionUsersQuery(permissionId, PageNumber: 3, PageSize: 50, SearchTerm: "smith", SortBy: "lastName", SortDirection: SortDirection.Desc) { Statuses = [UserStatus.Locked] },
             CancellationToken.None);
 
         // Assert
         result.IsError.Should().BeFalse();
         _permissionRepositoryMock.Verify(
-            r => r.GetUsersPagedAsync(permissionId, 3, 50, "smith", "lastName", SortDirection.Desc, It.IsAny<CancellationToken>()),
+            r => r.GetUsersPagedAsync(Covering(permissionId), 3, 50, "smith", It.Is<IReadOnlyList<UserStatus>>(s => s.SequenceEqual(new[] { UserStatus.Locked })), "lastName", SortDirection.Desc, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -112,7 +120,7 @@ public class GetPermissionUsersQueryHandlerTests
         result.IsError.Should().BeTrue();
         result.FirstError.Type.Should().Be(ErrorType.NotFound);
         _permissionRepositoryMock.Verify(
-            r => r.GetUsersPagedAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()),
+            r => r.GetUsersPagedAsync(It.IsAny<PermissionCoverage>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<IReadOnlyList<UserStatus>>(), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 }

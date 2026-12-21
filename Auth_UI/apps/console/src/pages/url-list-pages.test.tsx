@@ -249,6 +249,81 @@ describe("URL-owned list page integration", () => {
     )
   })
 
+  // The server ignores a filter it was not sent and answers with everybody, so
+  // one dropped on the way looks like a filter that found nobody left out.
+  it("sends every filter in the address to the API, for the table and its export", async () => {
+    const id = (last: number) => `aaaaaaaa-0000-0000-0000-00000000000${last}`
+    const narrowing = {
+      status: [3, 4],
+      roleId: id(1),
+      permissionId: id(2),
+      applicationId: id(3),
+      organizationId: id(4),
+      twoFactorEnabled: false,
+      neverSignedIn: true,
+      createdFrom: new Date(2026, 11, 1).toISOString(),
+      createdBefore: new Date(2026, 11, 3).toISOString(),
+    }
+    renderRoute(
+      `/users?status=locked,pending&roleId=${id(1)}&permissionId=${id(2)}&applicationId=${id(3)}&organizationId=${id(4)}&twoFactor=off&lastLogin=never&createdFrom=2026-12-01&createdTo=2026-12-02`,
+      "/users",
+      <UsersPage />
+    )
+    const asked = () =>
+      mocks.apiCall.mock.calls
+        .filter(([path]) => path === "/api/v1/Users")
+        .map(([, options]) => options.params.query)
+
+    await waitFor(() => expect(asked()).toHaveLength(1))
+    expect(asked()[0]).toMatchObject({
+      pageNumber: 1,
+      pageSize: 20,
+      ...narrowing,
+    })
+
+    const { onExportAll } = mocks.tables.get("users") as {
+      onExportAll: () => Promise<unknown>
+    }
+    await act(() => onExportAll())
+    expect(asked().at(-1)).toMatchObject({ pageSize: 100, ...narrowing })
+  })
+
+  it.each([
+    [
+      "role-users",
+      "/roles/:id",
+      "/api/v1/Roles/{id}/users",
+      <RoleDetailPage />,
+    ],
+    [
+      "permission-users",
+      "/permissions/:id",
+      "/api/v1/Permissions/{id}/users",
+      <PermissionDetailPage />,
+    ],
+  ])(
+    "filters %s by status on the server, not on the loaded page",
+    async (tableId, route, endpoint, page) => {
+      renderRoute(
+        `${route.replace(":id", "11111111-1111-1111-1111-111111111111")}?users.status=locked`,
+        route,
+        page
+      )
+
+      await waitFor(() =>
+        expect(mocks.apiCall).toHaveBeenCalledWith(
+          endpoint,
+          expect.objectContaining({
+            params: expect.objectContaining({
+              query: expect.objectContaining({ status: [3] }),
+            }),
+          })
+        )
+      )
+      expect(mocks.tables.get(tableId)?.serverFiltering).toBe(true)
+    }
+  )
+
   it.each([
     ["applications", "/applications", <ApplicationsPage />],
     ["organizations-all", "/organizations", <OrganizationsAdminPage />],

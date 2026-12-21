@@ -2,6 +2,8 @@ using Asp.Versioning;
 using Auth_API.Authorization;
 using Auth_API.Common;
 using Auth_API.Modules.RoleManagement.Contracts;
+using Auth_API.Modules.UserManagement.Contracts;
+using Auth.Application.Features.Roles.AssignRoleToUsers;
 using Auth.Application.Features.Roles.CreateRole;
 using Auth.Application.Features.Roles.DeleteRole;
 using Auth.Application.Features.Roles.GetRoleApplications;
@@ -14,6 +16,7 @@ using Auth.Application.Features.Roles.UpdateRole;
 using Auth.Application.DTOs;
 using Auth.Domain.Constants;
 using Auth.Domain.Enums;
+using Auth.Shared.Http.ErrorContract;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -99,13 +102,46 @@ public class RolesController : ApiController
         [FromQuery] string? searchTerm = null,
         [FromQuery] string? sortBy = null,
         [FromQuery] SortDirection sortDirection = SortDirection.Asc,
+        [FromQuery] UserStatus[]? status = null,
         CancellationToken cancellationToken = default)
     {
-        var query = new GetRoleUsersQuery(id, pageNumber, pageSize, searchTerm, sortBy, sortDirection);
+        var query = new GetRoleUsersQuery(id, pageNumber, pageSize, searchTerm, sortBy, sortDirection)
+        {
+            Statuses = status ?? []
+        };
         var result = await _sender.Send(query, cancellationToken);
 
         return result.Match(
             users => Ok(users),
+            errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Assign the role to several users at once. Each account passes the checks of
+    /// <c>POST api/v1/users/{id}/roles</c> on its own: the response says how many received the role
+    /// and lists the refused ones with their reasons.
+    /// </summary>
+    [HttpPost("{id:guid}/users")]
+    [RequirePermission(PermissionCodes.Users.ManageRoles)]
+    [ProducesResponseType(typeof(BulkAssignmentResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> AssignRoleToUsers(
+        Guid id,
+        [FromBody] BulkAssignmentRequest request,
+        [FromServices] ProblemText problemText,
+        CancellationToken cancellationToken)
+    {
+        var command = new AssignRoleToUsersCommand(id, request.UserIds ?? [], request.ExpiresAt)
+        {
+            AssignedBy = GetCurrentUserId()
+        };
+        var result = await _sender.Send(command, cancellationToken);
+
+        return result.Match(
+            outcome => Ok(BulkAssignmentResponse.From(outcome, problemText)),
             errors => Problem(errors));
     }
 

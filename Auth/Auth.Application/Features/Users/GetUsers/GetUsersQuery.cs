@@ -23,4 +23,22 @@ public record GetUsersQuery(
     /// allowed.
     /// </summary>
     public Guid? ActorId { get; init; }
+
+    // What the list is narrowed by. UserListFilter says what each one means; these are the ids and
+    // values as asked for, and the handler resolves the permission to everything that covers it.
+
+    public bool OnlyDeleted { get; init; }
+    public IReadOnlyList<UserStatus> Statuses { get; init; } = [];
+    public Guid? RoleId { get; init; }
+    public Guid? PermissionId { get; init; }
+    public Guid? ApplicationId { get; init; }
+    public Guid? OrganizationId { get; init; }
+    public bool? TwoFactorEnabled { get; init; }
+    public bool? NeverSignedIn { get; init; }
+    public DateTime? LastLoginFrom { get; init; }
+    public DateTime? LastLoginBefore { get; init; }
+    public DateTime? CreatedFrom { get; init; }
+    public DateTime? CreatedBefore { get; init; }
+    public Guid? WithoutRoleId { get; init; }
+    public Guid? WithoutPermissionId { get; init; }
 }

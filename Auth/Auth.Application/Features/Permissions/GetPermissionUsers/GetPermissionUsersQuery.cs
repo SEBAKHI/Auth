@@ -14,4 +14,8 @@ public record GetPermissionUsersQuery(
     int PageSize = 20,
     string? SearchTerm = null,
     string? SortBy = null,
-    SortDirection SortDirection = SortDirection.Asc) : IRequest<ErrorOr<PagedPermissionUsersDto>>;
+    SortDirection SortDirection = SortDirection.Asc) : IRequest<ErrorOr<PagedPermissionUsersDto>>
+{
+    /// <summary>Users in any of these states; empty keeps every status.</summary>
+    public IReadOnlyList<UserStatus> Statuses { get; init; } = [];
+}

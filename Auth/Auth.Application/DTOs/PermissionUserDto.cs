@@ -3,8 +3,9 @@ using Auth.Domain.Enums;
 namespace Auth.Application.DTOs;
 
 /// <summary>
-/// One user granted a specific permission, directly, through an organization,
-/// and/or through a role containing the permission.
+/// One user who can use a specific permission: granted directly, through an
+/// organization, and/or through a role, as the permission itself or as a wildcard
+/// that covers it.
 /// </summary>
 public class PermissionUserDto
 {
@@ -26,6 +27,12 @@ public class PermissionUserDto
     /// Comma-separated names of the user's assigned roles that contain the permission.
     /// </summary>
     public string? RoleNames { get; set; }
+
+    /// <summary>
+    /// Comma-separated wildcard codes (<c>*</c>, <c>users:*</c>) the user can use the permission
+    /// through. Null when no wildcard is involved.
+    /// </summary>
+    public string? WildcardCodes { get; set; }
 }
 
 /// <summary>

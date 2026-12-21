@@ -1,4 +1,5 @@
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Application.Common;
 using Auth.Application.DTOs;
 using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
@@ -32,17 +33,18 @@ public class GetPermissionUsersQueryHandler : IRequestHandler<GetPermissionUsers
         CancellationToken cancellationToken)
     {
         // Verify permission exists
-        var permission = await _permissionRepository.GetByIdAsync(request.PermissionId, cancellationToken);
-        if (permission == null)
+        var coverage = await _permissionRepository.GetCoverageAsync(request.PermissionId, cancellationToken);
+        if (coverage == null)
         {
             return PermissionErrors.NotFound(request.PermissionId);
         }
 
         var (users, totalCount) = await _permissionRepository.GetUsersPagedAsync(
-            request.PermissionId,
+            coverage,
             request.PageNumber,
             request.PageSize,
             request.SearchTerm,
+            request.Statuses,
             request.SortBy,
             request.SortDirection,
             cancellationToken);
@@ -62,7 +64,8 @@ public class GetPermissionUsersQueryHandler : IRequestHandler<GetPermissionUsers
             ViaDirect = user.ViaDirect,
             ViaOrganization = user.ViaOrganization,
             ViaRole = user.ViaRole,
-            RoleNames = user.RoleNames
+            RoleNames = user.RoleNames,
+            WildcardCodes = user.WildcardCodes
         }).ToList();
 
         _logger.LogDebug(

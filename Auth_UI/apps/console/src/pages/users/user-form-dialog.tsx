@@ -1,7 +1,8 @@
 import { zodResolver } from "@hookform/resolvers/zod"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { CircleAlert, RotateCw } from "lucide-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { ChevronDown, CircleAlert, RotateCw } from "lucide-react"
 import * as React from "react"
+import { flushSync } from "react-dom"
 import { useForm } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -10,11 +11,17 @@ import { z } from "zod"
 import { Alert, AlertDescription, AlertTitle } from "@authsystem/ui/alert"
 import { Button } from "@authsystem/ui/button"
 import { Checkbox } from "@authsystem/ui/checkbox"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@authsystem/ui/collapsible"
 import { FormDialog } from "@authsystem/ui/common/form-dialog"
 import { LanguageSelect } from "@authsystem/ui/common/language-select"
+import { SearchableSelect } from "@authsystem/ui/common/searchable-select"
 import { SecretRevealDialog } from "@authsystem/ui/common/secret-reveal-dialog"
 import { TimeZoneSelect } from "@authsystem/ui/common/timezone-select"
-import { FieldContent } from "@authsystem/ui/field"
+import { FieldContent, FieldGroup } from "@authsystem/ui/field"
 import {
   FormControl,
   FormDescription,
@@ -28,10 +35,12 @@ import { Spinner } from "@authsystem/ui/spinner"
 import { api } from "@authsystem/api/client"
 import {
   getErrorFeedback,
+  getErrorMessage,
   getFieldErrors,
   type ApiErrorFeedback,
 } from "@authsystem/api/errors"
 import { generatePassword } from "@authsystem/api/password-generator"
+import { unwrap } from "@authsystem/api/helpers"
 import { usePasswordPolicy } from "@authsystem/api/password-policy"
 import type { Schemas } from "@authsystem/api/types"
 import { PasswordField } from "@authsystem/auth/password-field"
@@ -46,6 +55,10 @@ function emptyToNull(value: string | undefined): string | null {
   return value && value.trim().length > 0 ? value : null
 }
 
+function isDetailField(name: string): boolean {
+  return (DETAIL_FIELDS as readonly string[]).includes(name)
+}
+
 interface CreatedAccount {
   email: string
   password: string
@@ -54,12 +67,22 @@ interface CreatedAccount {
    * report it: an API from before `requirePasswordChange` skips the member.
    */
   changeNotRecorded: boolean
+  /** Why the role chosen with the account was not assigned; null when it was, or none was. */
+  roleProblem: string | null
 }
+
+/**
+ * The fields few accounts need at creation. Folded away there, so what has to be
+ * filled in is what is on screen; an edit is about exactly these, and shows them.
+ */
+const DETAIL_FIELDS = ["phoneNumber", "preferredLanguage", "timeZone"] as const
 
 export function UserFormDialog(props: {
   open: boolean
   onOpenChange: (open: boolean) => void
   user?: Schemas["UserDto"]
+  /** Offers a role to assign with a new account; for a viewer who may assign roles. */
+  canAssignRole?: boolean
 }) {
   const { t } = useTranslation()
   // The password of the account just created, shown once and then dropped.
@@ -81,6 +104,7 @@ export function UserFormDialog(props: {
             created.changeNotRecorded
               ? t("users.passwordChangeNotRecorded")
               : null,
+            created.roleProblem,
           ]
             .filter(Boolean)
             .join(" ")}
@@ -95,17 +119,32 @@ function UserForm({
   open,
   onOpenChange,
   user,
+  canAssignRole = false,
   onCreated,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   user?: Schemas["UserDto"]
+  canAssignRole?: boolean
   onCreated: (account: CreatedAccount) => void
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const isEdit = Boolean(user)
   const { policy } = usePasswordPolicy()
+  const [detailsOpen, setDetailsOpen] = React.useState(false)
+
+  const offersRole = !isEdit && canAssignRole
+  const rolesQuery = useQuery({
+    queryKey: ["roles", "all"],
+    enabled: open && offersRole,
+    queryFn: () => unwrap(api.GET("/api/v1/Roles", { params: { query: {} } })),
+  })
+  // Only what the server says this administrator may assign; absent (an older
+  // API) keeps every role, as on the user's page.
+  const roles = (rolesQuery.data ?? []).filter(
+    (role) => Boolean(role.id) && role.canGrant !== false
+  )
 
   const schema = React.useMemo(
     () =>
@@ -122,6 +161,7 @@ function UserForm({
           preferredLanguage: z.string().optional(),
           timeZone: z.string().optional(),
           requirePasswordChange: z.boolean(),
+          roleId: z.string().optional(),
         })
         .superRefine((values, ctx) => {
           if (!isEdit) {
@@ -168,6 +208,7 @@ function UserForm({
       preferredLanguage: "",
       timeZone: "",
       requirePasswordChange: true,
+      roleId: "",
     },
   })
   const [formFailure, setFormFailure] = React.useState<FormFailure | null>(null)
@@ -189,6 +230,7 @@ function UserForm({
       preferredLanguage: user?.preferredLanguage ?? "",
       timeZone: user?.timeZone ?? "",
       requirePasswordChange: true,
+      roleId: "",
     })
   }, [open, user, form])
 
@@ -201,6 +243,32 @@ function UserForm({
     if ((form.getValues("password") ?? "").length >= policy.minimumLength) return
     form.setValue("password", generatePassword(policy))
   }, [open, user, policy, form])
+
+  /**
+   * The role is assigned after the account exists, by the same request the user
+   * page sends. A refusal must not read as "the account was not created", or it
+   * is created again: it comes back as a sentence for the dialog that shows the
+   * password.
+   */
+  const assignFirstRole = async (
+    userId: string | undefined,
+    roleId: string | undefined
+  ): Promise<string | null> => {
+    if (!userId || !roleId) return null
+    try {
+      const { error } = await api.POST("/api/v1/Users/{id}/roles", {
+        params: { path: { id: userId } },
+        body: { roleId, expiresAt: null },
+      })
+      if (error) throw error
+      return null
+    } catch (error) {
+      return t("users.initialRoleNotAssigned", {
+        role: roles.find((role) => role.id === roleId)?.name ?? "",
+        reason: getErrorMessage(error),
+      })
+    }
+  }
 
   const mutation = useMutation({
     mutationFn: async (values: Values) => {
@@ -231,7 +299,10 @@ function UserForm({
         },
       })
       if (error) throw error
-      return data
+      return {
+        account: data,
+        roleProblem: await assignFirstRole(data?.id, values.roleId),
+      }
     },
     // Gone from the mutation cache as soon as nothing observes it: its
     // variables hold the new account's password (see onSuccess).
@@ -252,7 +323,9 @@ function UserForm({
         email: values.email ?? "",
         password: values.password ?? "",
         changeNotRecorded:
-          values.requirePasswordChange && data?.mustChangePassword !== true,
+          values.requirePasswordChange &&
+          data?.account?.mustChangePassword !== true,
+        roleProblem: data?.roleProblem ?? null,
       })
       // "Shown once": from here the reveal dialog holds the only copy.
       form.setValue("password", "")
@@ -290,6 +363,10 @@ function UserForm({
 
       if (invalidFields.length > 0) {
         setFormFailure(null)
+        // A folded field cannot show its error or take the focus.
+        if (invalidFields.some((field) => isDetailField(field))) {
+          flushSync(() => setDetailsOpen(true))
+        }
         for (const field of invalidFields) {
           form.setError(field, { type: "server", message: fieldErrors[field] })
         }
@@ -306,13 +383,61 @@ function UserForm({
     onOpenChange(nextOpen)
   }
 
+  const details = (
+    <>
+      <FormField
+        control={form.control}
+        name="phoneNumber"
+        render={({ field, fieldState }) => (
+          <FormItem data-invalid={fieldState.invalid}>
+            <FormLabel>{t("users.phoneNumber")}</FormLabel>
+            <FormControl>
+              <Input placeholder="+966 50 000 0000" dir="ltr" {...field} />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="preferredLanguage"
+        render={({ field, fieldState }) => (
+          <FormItem data-invalid={fieldState.invalid}>
+            <FormLabel>{t("users.preferredLanguage")}</FormLabel>
+            <FormControl>
+              <LanguageSelect
+                value={field.value}
+                onChange={field.onChange}
+                className="w-full"
+              />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="timeZone"
+        render={({ field, fieldState }) => (
+          <FormItem data-invalid={fieldState.invalid}>
+            <FormLabel>{t("users.timeZone")}</FormLabel>
+            <FormControl>
+              <TimeZoneSelect value={field.value} onChange={field.onChange} />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    </>
+  )
+
   return (
     <FormDialog
       open={open}
       onOpenChange={handleOpenChange}
       form={form}
       title={isEdit ? t("users.editTitle") : t("users.createTitle")}
-      description={t("users.subtitle")}
+      description={isEdit ? user?.email : t("users.createDescription")}
       formId="user-form"
       onSubmit={(values) => {
         setFormFailure(null)
@@ -349,6 +474,32 @@ function UserForm({
       ) : null}
 
       <div className="grid gap-7 sm:grid-cols-2">
+        <FormField
+          control={form.control}
+          name="firstName"
+          render={({ field, fieldState }) => (
+            <FormItem data-invalid={fieldState.invalid}>
+              <FormLabel>{t("users.firstName")}</FormLabel>
+              <FormControl>
+                <Input {...field} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="lastName"
+          render={({ field, fieldState }) => (
+            <FormItem data-invalid={fieldState.invalid}>
+              <FormLabel>{t("users.lastName")}</FormLabel>
+              <FormControl>
+                <Input {...field} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
         {!isEdit ? (
           <>
             <FormField
@@ -402,77 +553,60 @@ function UserForm({
             />
           </>
         ) : null}
-
-        <FormField
-          control={form.control}
-          name="firstName"
-          render={({ field, fieldState }) => (
-            <FormItem data-invalid={fieldState.invalid}>
-              <FormLabel>{t("users.firstName")}</FormLabel>
-              <FormControl>
-                <Input {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="lastName"
-          render={({ field, fieldState }) => (
-            <FormItem data-invalid={fieldState.invalid}>
-              <FormLabel>{t("users.lastName")}</FormLabel>
-              <FormControl>
-                <Input {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="phoneNumber"
-          render={({ field, fieldState }) => (
-            <FormItem data-invalid={fieldState.invalid}>
-              <FormLabel>{t("users.phoneNumber")}</FormLabel>
-              <FormControl>
-                <Input placeholder="+966 50 000 0000" dir="ltr" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="preferredLanguage"
-          render={({ field, fieldState }) => (
-            <FormItem data-invalid={fieldState.invalid}>
-              <FormLabel>{t("users.preferredLanguage")}</FormLabel>
-              <FormControl>
-                <LanguageSelect
-                  value={field.value}
-                  onChange={field.onChange}
-                  className="w-full"
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="timeZone"
-          render={({ field, fieldState }) => (
-            <FormItem data-invalid={fieldState.invalid}>
-              <FormLabel>{t("users.timeZone")}</FormLabel>
-              <FormControl>
-                <TimeZoneSelect value={field.value} onChange={field.onChange} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        {offersRole ? (
+          <FormField
+            control={form.control}
+            name="roleId"
+            render={({ field }) => (
+              <FormItem className="sm:col-span-2">
+                <FormLabel>{t("users.initialRole")}</FormLabel>
+                <FormControl>
+                  <SearchableSelect
+                    value={field.value || undefined}
+                    // Picking the chosen role again takes it back out.
+                    onChange={(id) =>
+                      field.onChange(id === field.value ? "" : (id ?? ""))
+                    }
+                    options={roles.map((role) => ({
+                      id: role.id,
+                      label: role.applicationName
+                        ? `${role.name} (${role.applicationName})`
+                        : role.name,
+                      description: role.description ?? undefined,
+                    }))}
+                    placeholder={t("users.initialRolePlaceholder")}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        ) : null}
+        {isEdit ? details : null}
       </div>
+      {isEdit ? null : (
+        <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
+          <FieldGroup>
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="group/details self-start"
+              >
+                {t("users.moreDetails")}
+                <ChevronDown
+                  data-icon="inline-end"
+                  className="transition-transform group-data-[state=open]/details:rotate-180"
+                />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="grid gap-7 sm:grid-cols-2">{details}</div>
+            </CollapsibleContent>
+          </FieldGroup>
+        </Collapsible>
+      )}
     </FormDialog>
   )
 }

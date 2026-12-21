@@ -3,6 +3,7 @@ using Auth.Application.Features.Users.GetUsers;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Infrastructure.Persistence;
 using Auth_API.Tests.Helpers;
 using Microsoft.Extensions.Logging;
@@ -35,7 +36,7 @@ public class UserListAllowedActionsReadCountTests
         var users = new Mock<IUserRepository>();
         var page = Enumerable.Range(0, pageSize).Select(_ => TestHelpers.CreateUser()).ToList();
         users
-            .Setup(r => r.GetPagedAsync(1, pageSize, null, null, It.IsAny<SortDirection>(), false, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetPagedAsync(1, pageSize, It.IsAny<UserListFilter>(), null, It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((page, pageSize));
 
         var result = await new GetUsersQueryHandler(users.Object, roles, permissions, policy, Mock.Of<IImageUrlComposer>())

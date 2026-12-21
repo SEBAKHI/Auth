@@ -1,4 +1,5 @@
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Application.Common;
 using Auth.Application.DTOs;
 using Auth.Application.Interfaces;
@@ -34,13 +35,44 @@ public class GetUsersQueryHandler : IRequestHandler<GetUsersQuery, ErrorOr<Paged
 
     public async Task<ErrorOr<PagedUsersDto>> Handle(GetUsersQuery request, CancellationToken cancellationToken)
     {
+        PermissionCoverage? permission = null;
+        if (request.PermissionId is { } permissionId)
+        {
+            permission = await _permissionRepository.GetCoverageAsync(permissionId, cancellationToken);
+            if (permission is null)
+            {
+                // Nobody can use a permission that no longer exists: an empty page, as for a
+                // deleted role or application, never the unfiltered list.
+                return new PagedUsersDto { PageNumber = request.PageNumber, PageSize = request.PageSize };
+            }
+        }
+
+        var filter = new UserListFilter
+        {
+            SearchTerm = request.SearchTerm,
+            IncludeDeleted = request.IncludeDeleted,
+            OnlyDeleted = request.OnlyDeleted,
+            Statuses = request.Statuses,
+            RoleId = request.RoleId,
+            Permission = permission,
+            ApplicationId = request.ApplicationId,
+            OrganizationId = request.OrganizationId,
+            TwoFactorEnabled = request.TwoFactorEnabled,
+            NeverSignedIn = request.NeverSignedIn,
+            LastLoginFrom = request.LastLoginFrom,
+            LastLoginBefore = request.LastLoginBefore,
+            CreatedFrom = request.CreatedFrom,
+            CreatedBefore = request.CreatedBefore,
+            WithoutRoleId = request.WithoutRoleId,
+            WithoutPermissionId = request.WithoutPermissionId
+        };
+
         var (users, totalCount) = await _userRepository.GetPagedAsync(
             request.PageNumber,
             request.PageSize,
-            request.SearchTerm,
+            filter,
             request.SortBy,
             request.SortDirection,
-            request.IncludeDeleted,
             cancellationToken);
 
         var userNames = await NameLookupHelper.UserNamesAsync(
@@ -100,6 +132,7 @@ public class GetUsersQueryHandler : IRequestHandler<GetUsersQuery, ErrorOr<Paged
                 IsDeleted = user.IsDeleted,
                 DeletedAt = user.DeletedAt,
                 Roles = roles.Select(r => r.Code).ToList(),
+                RoleNames = roles.Select(r => r.Name).ToList(),
                 Permissions = permissions.ToList(),
                 AllowedActions = decisions is null ? null : UserAllowedActionsDto.For(decisions, user.Id)
             });

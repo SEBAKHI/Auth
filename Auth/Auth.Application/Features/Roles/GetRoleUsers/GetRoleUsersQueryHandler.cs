@@ -43,6 +43,7 @@ public class GetRoleUsersQueryHandler : IRequestHandler<GetRoleUsersQuery, Error
             request.PageNumber,
             request.PageSize,
             request.SearchTerm,
+            request.Statuses,
             request.SortBy,
             request.SortDirection,
             cancellationToken);

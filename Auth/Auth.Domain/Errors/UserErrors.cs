@@ -334,6 +334,14 @@ public static class UserErrors
         code: "User.TimeZoneInvalid",
         description: "Time zone must be a valid IANA identifier (e.g. Asia/Riyadh).");
 
+    /// <summary>
+    /// A request that gives a role or a permission to several accounts named none, or more than one
+    /// request takes.
+    /// </summary>
+    public static readonly Error BulkSelectionOutOfRange = Error.Validation(
+        code: "User.BulkSelectionOutOfRange",
+        description: "Choose between 1 and 100 users.");
+
     public static Error RoleAlreadyAssigned(string roleName) => Error.Conflict(
         code: "User.RoleAlreadyAssigned",
         description: $"User already has role '{roleName}'.",

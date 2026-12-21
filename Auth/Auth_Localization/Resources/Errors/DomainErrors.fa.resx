@@ -104,6 +104,9 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>روی این سرور نمی‌توان از راه دعوت‌نامه حساب ساخت. از سازمانی که شما را دعوت کرده بخواهید به روش دیگری شما را اضافه کند.</value>
   </data>
+  <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
+    <value>بین ۱ تا ۱۰۰ کاربر انتخاب کنید.</value>
+  </data>
   <data name="User.AccountLocked" xml:space="preserve">
     <value>این حساب به دلیل تلاش‌های ناموفق متعدد برای ورود قفل شده است.</value>
   </data>

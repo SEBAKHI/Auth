@@ -98,13 +98,15 @@ public interface IRoleRepository
     /// Gets the distinct users holding an active assignment of the role
     /// (direct or through an organization), with pagination.
     /// <paramref name="sortBy"/> accepts the allow-listed field names in
-    /// <see cref="Constants.SortFields.RoleUsers"/>.
+    /// <see cref="Constants.SortFields.RoleUsers"/>. An empty
+    /// <paramref name="statuses"/> keeps every status.
     /// </summary>
     Task<(IReadOnlyList<ReadModels.Access.RoleUserRow> Users, int TotalCount)> GetUsersPagedAsync(
         Guid roleId,
         int pageNumber,
         int pageSize,
         string? searchTerm,
+        IReadOnlyList<Enums.UserStatus> statuses,
         string? sortBy,
         Enums.SortDirection sortDirection,
         CancellationToken cancellationToken);

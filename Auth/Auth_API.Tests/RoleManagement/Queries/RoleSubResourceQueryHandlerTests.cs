@@ -39,7 +39,7 @@ public class GetRoleUsersQueryHandlerTests
             .ReturnsAsync(role);
 
         _roleRepositoryMock
-            .Setup(r => r.GetUsersPagedAsync(roleId, 1, 20, null, null, SortDirection.Asc, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetUsersPagedAsync(roleId, 1, 20, null, It.Is<IReadOnlyList<UserStatus>>(s => s.Count == 0), null, SortDirection.Asc, It.IsAny<CancellationToken>()))
             .ReturnsAsync((
             [
                 new RoleUserRow

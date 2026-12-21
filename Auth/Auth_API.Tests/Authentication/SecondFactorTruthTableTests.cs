@@ -12,6 +12,7 @@ using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Domain.ReadModels.Dashboard;
 using Auth.Domain.ValueObjects;
 using Auth.Infrastructure.Persistence;
@@ -317,7 +318,7 @@ public class UserStatsMfaSplitTests
         // An authenticator account: "false" from either response would be a wrong answer.
         var user = TestHelpers.CreateUser(twoFactorEnabled: true);
         var users = new Mock<IUserRepository>();
-        users.Setup(u => u.GetPagedAsync(1, 20, null, It.IsAny<string?>(), It.IsAny<SortDirection>(), false, It.IsAny<CancellationToken>()))
+        users.Setup(u => u.GetPagedAsync(1, 20, It.IsAny<UserListFilter>(), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(([user], 1));
         users.Setup(u => u.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
         var roles = new Mock<IRoleRepository>();

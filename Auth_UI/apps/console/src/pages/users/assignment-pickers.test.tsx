@@ -195,8 +195,12 @@ describe("the user's permission picker", () => {
         name: en.common.saveWithCount.replace("{{count}}", "1"),
       })
     )
-    await api.click(await screen.findByRole("button", { name: en.common.save }))
+    // A save that only adds asks nothing further; taking one away still does
+    // (user-assignment-removal.test.tsx).
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    expect(
+      screen.queryByRole("alertdialog", { name: en.common.applyChangesTitle })
+    ).not.toBeInTheDocument()
     expect(post.mock.calls[0][1]).toMatchObject({
       body: { permissionId: "p-leads" },
     })

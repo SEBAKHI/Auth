@@ -8,6 +8,7 @@ using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Domain.Enums;
 using Auth_API.Tests.Helpers;
 using ErrorOr;
@@ -127,7 +128,7 @@ public class GetUsersQueryHandlerTests
     {
         var user = TestHelpers.CreateUser();
         _userRepositoryMock
-            .Setup(r => r.GetPagedAsync(1, 20, null, It.IsAny<string?>(), It.IsAny<SortDirection>(), false, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetPagedAsync(1, 20, It.Is<UserListFilter>(f => !f.IncludeDeleted), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<User> { user } as IReadOnlyList<User>, 1));
         _roleRepositoryMock
             .Setup(r => r.GetUserRolesForUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -151,7 +152,7 @@ public class GetUsersQueryHandlerTests
         var deletedAt = DateTime.UtcNow.AddDays(-1);
         var user = TestHelpers.CreateUser(isDeleted: true, deletedAt: deletedAt);
         _userRepositoryMock
-            .Setup(r => r.GetPagedAsync(1, 20, null, It.IsAny<string?>(), It.IsAny<SortDirection>(), true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetPagedAsync(1, 20, It.Is<UserListFilter>(f => f.IncludeDeleted), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<User> { user } as IReadOnlyList<User>, 1));
         _roleRepositoryMock
             .Setup(r => r.GetUserRolesForUsersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -183,7 +184,7 @@ public class GetUsersQueryHandlerTests
         var second = TestHelpers.CreateUser();
         var third = TestHelpers.CreateUser();
         _userRepositoryMock
-            .Setup(r => r.GetPagedAsync(1, 20, null, It.IsAny<string?>(), It.IsAny<SortDirection>(), false, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetPagedAsync(1, 20, It.Is<UserListFilter>(f => !f.IncludeDeleted), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<User> { first, second, third } as IReadOnlyList<User>, 3));
         var pageRoles = new Dictionary<Guid, IReadOnlyList<Role>>
         {

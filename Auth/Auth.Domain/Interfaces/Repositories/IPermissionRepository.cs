@@ -182,16 +182,19 @@ public interface IPermissionRepository
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets the distinct users granted the permission via a direct grant, an
-    /// organization grant, or a role containing the permission, with pagination.
+    /// Gets the distinct users who can use the permission, with pagination: by a
+    /// direct grant, through an organization, or through a role, of the permission
+    /// itself or of a wildcard that covers it (<paramref name="coverage"/>).
     /// <paramref name="sortBy"/> accepts the allow-listed field names in
-    /// <see cref="Constants.SortFields.PermissionUsers"/>.
+    /// <see cref="Constants.SortFields.PermissionUsers"/>. An empty
+    /// <paramref name="statuses"/> keeps every status.
     /// </summary>
     Task<(IReadOnlyList<ReadModels.Access.PermissionUserRow> Users, int TotalCount)> GetUsersPagedAsync(
-        Guid permissionId,
+        ReadModels.Access.PermissionCoverage coverage,
         int pageNumber,
         int pageSize,
         string? searchTerm,
+        IReadOnlyList<Enums.UserStatus> statuses,
         string? sortBy,
         Enums.SortDirection sortDirection,
         CancellationToken cancellationToken);

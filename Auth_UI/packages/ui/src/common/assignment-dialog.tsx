@@ -19,6 +19,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@authsystem/ui/field"
 import { useDirtyClose } from "@authsystem/ui/hooks/use-dirty-close"
 import { Skeleton } from "@authsystem/ui/skeleton"
+import { Spinner } from "@authsystem/ui/spinner"
 
 /** One assignment as it exists on the server. */
 export interface AssignmentItem {
@@ -85,10 +86,12 @@ interface AssignmentDialogProps<TDraft> {
  * and removing are staged locally and applied together.
  *
  * Nothing reaches the API until the user saves: chips are added and removed in
- * place, `Save` asks for confirmation with a summary of what will change, and
- * closing with pending edits warns before discarding them. That makes an
- * accidental click on a chip's ✕ harmless, which it was not while every click
- * fired its own request.
+ * place, `Save` asks for confirmation with a summary when something is taken
+ * away, and closing with pending edits warns before discarding them. That makes
+ * an accidental click on a chip's ✕ harmless, which it was not while every click
+ * fired its own request. A save that only adds goes straight through: each
+ * addition was picked and is already listed as a chip, so a second dialog would
+ * only repeat it.
  *
  * Additions and removals are applied one by one and independently: a single
  * rejected change (a role deleted by someone else, a permission conflict) leaves
@@ -123,6 +126,7 @@ function OpenAssignmentDialog<TDraft>({
   const [removed, setRemoved] = React.useState<string[]>([])
   const [confirmOpen, setConfirmOpen] = React.useState(false)
   const [applying, setApplying] = React.useState(false)
+  const inFlight = React.useRef(false)
 
   const isDirty = added.length > 0 || removed.length > 0
   const { requestOpenChange, discardDialog } = useDirtyClose({
@@ -154,6 +158,10 @@ function OpenAssignmentDialog<TDraft>({
     setAdded((current) => current.filter((item) => item.key !== key))
 
   const apply = async () => {
+    // `applying` reaches the button a render later; a double click is faster,
+    // and would send every addition twice.
+    if (inFlight.current) return
+    inFlight.current = true
     setApplying(true)
 
     const failures: unknown[] = []
@@ -183,6 +191,7 @@ function OpenAssignmentDialog<TDraft>({
     onApplied()
     setConfirmOpen(false)
     setApplying(false)
+    inFlight.current = false
 
     if (failures.length > 0) {
       setRemoved(stillRemoved)
@@ -266,7 +275,13 @@ function OpenAssignmentDialog<TDraft>({
               >
                 {t("common.cancel")}
               </Button>
-              <Button onClick={() => setConfirmOpen(true)} disabled={!isDirty}>
+              <Button
+                onClick={() =>
+                  removed.length > 0 ? setConfirmOpen(true) : void apply()
+                }
+                disabled={!isDirty || applying}
+              >
+                {applying ? <Spinner data-icon="inline-start" /> : null}
                 {t("common.saveWithCount", {
                   count: added.length + removed.length,
                 })}

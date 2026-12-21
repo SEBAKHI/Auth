@@ -8,13 +8,15 @@ import { en } from "@authsystem/i18n/locales/en"
 
 import { UserFormDialog } from "./user-form-dialog"
 
-const { post, policyState } = vi.hoisted(() => ({
+const { get, post, policyState } = vi.hoisted(() => ({
+  get: vi.fn(),
   post: vi.fn(),
   policyState: { current: undefined as PasswordPolicy | undefined },
 }))
 
 vi.mock("@authsystem/api/client", () => ({
   api: {
+    GET: (...args: unknown[]) => get(...args),
     POST: (...args: unknown[]) => post(...args),
     PUT: vi.fn(),
   },
@@ -37,14 +39,18 @@ const LONG_MINIMUM: PasswordPolicy = {
   requireSpecialCharacter: true,
 }
 
-function renderDialog() {
+function renderDialog(canAssignRole = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   const onOpenChange = vi.fn()
   const tree = () => (
     <QueryClientProvider client={queryClient}>
-      <UserFormDialog open onOpenChange={onOpenChange} />
+      <UserFormDialog
+        open
+        onOpenChange={onOpenChange}
+        canAssignRole={canAssignRole}
+      />
     </QueryClientProvider>
   )
   const { rerender } = render(tree())
@@ -213,5 +219,78 @@ describe("UserFormDialog with a generated password", () => {
     rerender()
 
     expect(passwordInput().value).toBe("Typed-by-hand-9!")
+  })
+
+  describe("with a role to assign", () => {
+    const roles = [
+      { id: "r-support", name: "Support", canGrant: true },
+      { id: "r-super", name: "Super Administrator", canGrant: false },
+    ]
+    const createdUser = { id: "u-1", mustChangePassword: true }
+
+    async function createWithSupport() {
+      get.mockReset().mockResolvedValue({ data: roles })
+      renderDialog(true)
+      const user = await fillTheRest()
+      await user.click(
+        screen.getByRole("combobox", { name: en.users.initialRole })
+      )
+      const options = await screen.findAllByRole("option")
+      expect(options.map((option) => option.textContent)).toEqual(["Support"])
+      await user.click(options[0])
+      await user.click(screen.getByRole("button", { name: en.common.create }))
+      return screen.findByRole("dialog", { name: en.users.created })
+    }
+
+    it("offers only roles this administrator may give, and assigns the chosen one after creating", async () => {
+      post.mockImplementation((path: string) =>
+        Promise.resolve(path === "/api/v1/Users" ? { data: createdUser } : {})
+      )
+
+      await createWithSupport()
+
+      expect(post.mock.calls.map(([path]) => path)).toEqual([
+        "/api/v1/Users",
+        "/api/v1/Users/{id}/roles",
+      ])
+      expect(post.mock.calls[1][1]).toMatchObject({
+        params: { path: { id: "u-1" } },
+        body: { roleId: "r-support" },
+      })
+    }, 10_000)
+
+    it("still hands over the password when the role is refused, and says why", async () => {
+      // The account exists. Reported as a failed creation, it would be created
+      // again, and its only password would never be shown.
+      post.mockImplementation((path: string) =>
+        Promise.resolve(
+          path === "/api/v1/Users"
+            ? { data: createdUser }
+            : { error: { status: 403 } }
+        )
+      )
+
+      const reveal = await createWithSupport()
+
+      expect(reveal).toHaveTextContent(
+        en.users.initialRoleNotAssigned
+          .replace("{{role}}", "Support")
+          .replace("{{reason}}", en.errors.feedback.authorization)
+      )
+      expect(within(reveal).getByRole("textbox")).toHaveDisplayValue(/.{20}/)
+    }, 10_000)
+  })
+
+  it("keeps the fields few accounts need folded, and opens them on demand", async () => {
+    renderDialog()
+    expect(
+      screen.queryByLabelText(en.users.phoneNumber)
+    ).not.toBeInTheDocument()
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: en.users.moreDetails }))
+
+    expect(screen.getByLabelText(en.users.phoneNumber)).toBeVisible()
   })
 })
