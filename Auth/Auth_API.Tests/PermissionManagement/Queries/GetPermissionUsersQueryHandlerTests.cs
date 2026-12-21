@@ -50,7 +50,8 @@ public class GetPermissionUsersQueryHandlerTests
             ViaOrganization = false,
             ViaRole = true,
             RoleNames = "Administrator",
-            WildcardCodes = "users:*"
+            WildcardCodes = "users:*",
+            OnlyInApplications = "CRM"
         };
 
         _permissionRepositoryMock
@@ -75,6 +76,7 @@ public class GetPermissionUsersQueryHandlerTests
         dto.ViaRole.Should().BeTrue();
         dto.RoleNames.Should().Be("Administrator");
         dto.WildcardCodes.Should().Be("users:*");
+        dto.OnlyInApplications.Should().Be("CRM");
     }
 
     [Fact]

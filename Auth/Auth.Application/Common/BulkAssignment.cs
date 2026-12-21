@@ -28,6 +28,13 @@ public sealed record BulkAssignmentFailure(Guid UserId, Error Error);
 /// </remarks>
 public static class BulkAssignment
 {
+    /// <param name="userIds">The accounts, each asked once.</param>
+    /// <param name="assign">
+    /// Sends the one-account command. It is given no way to be cancelled: the command writes the
+    /// assignment and then its audit entry, and a caller that goes away between the two would leave
+    /// authority nobody recorded.
+    /// </param>
+    /// <param name="cancellationToken">The request's, honoured between two accounts.</param>
     public static async Task<BulkAssignmentResult> RunAsync<T>(
         IEnumerable<Guid> userIds,
         Func<Guid, Task<ErrorOr<T>>> assign,

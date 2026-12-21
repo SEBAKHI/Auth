@@ -33,10 +33,24 @@ internal static class UserAccessSql
                       AND {Live("ur")})";
 
     public static string HoldsRoleThroughOrganization(string user) => $@"EXISTS (
-                    SELECT 1 FROM [dbo].[OrganizationUserRoles] our
-                    WHERE our.[UserId] = {user}.[Id]
-                      AND our.[RoleId] = @RoleId
-                      AND {Live("our")})";
+                    SELECT 1 FROM ({OrganizationRoleHoldings}) h
+                    WHERE h.[UserId] = {user}.[Id])";
+
+    /// <summary>
+    /// Everyone holding the role inside an organization, with the organization: as an application
+    /// role there, or as the role of the membership itself. The second is the only way
+    /// <c>org-owner</c> and its siblings are held, and without it their page says nobody has them.
+    /// </summary>
+    public static string OrganizationRoleHoldings { get; } = $@"
+                    SELECT our.[UserId], our.[OrganizationId]
+                    FROM [dbo].[OrganizationUserRoles] our
+                    WHERE our.[RoleId] = @RoleId
+                      AND {Live("our")}
+                    UNION ALL
+                    SELECT ou.[UserId], ou.[OrganizationId]
+                    FROM [dbo].[OrganizationUsers] ou
+                    WHERE ou.[RoleId] = @RoleId
+                      AND {Live("ou")}";
 
     /// <summary>
     /// Holds <c>@WithoutRoleId</c> by a direct assignment at the role's own scope: the row
@@ -63,49 +77,57 @@ internal static class UserAccessSql
     /// <summary>
     /// Every grant that lets anyone use the permission, one row each: the person
     /// (<c>UserId</c>), how it reaches them (<c>Via</c>: direct, organization or role), the role
-    /// that carries it, if one does (<c>RoleId</c>), and the permission row it is a grant of
-    /// (<c>PermissionId</c>), which is a wildcard's when that is what covers it.
+    /// that carries it, if one does (<c>RoleId</c>), the permission row it is a grant of
+    /// (<c>PermissionId</c>), which is a wildcard's when that is what covers it, and the
+    /// application it works inside (<c>ApplicationId</c>, null for the platform).
     /// </summary>
     /// <remarks>
     /// Read from the grants to the people, not asked of each person: few accounts hold a given
     /// permission and there may be many thousands to ask.
     /// <para>
-    /// The third branch mirrors GetMembershipPermissionCodesAsync: a membership yields <c>org:</c>
-    /// codes only, which <c>@MembershipIds</c> already is. In the fourth, a wildcard counts on the
-    /// platform only on an assignment without an application, the rule of
-    /// GetUserEffectivePermissionsAsync.
+    /// Each branch counts what the read that resolves authority counts, and nothing it would not:
     /// </para>
+    /// <list type="bullet">
+    /// <item>Direct, and through a role: both overloads of GetUserEffectivePermissionsAsync. A
+    /// role yields its application's authority, or the platform's when it has none and is assigned
+    /// without one; a platform role assigned inside an application yields nothing.</item>
+    /// <item>Granted or assigned inside an organization: only while the membership, the
+    /// organization and its subscription to the application are live
+    /// (<see cref="OrganizationRepository.LiveOrganizationRoleJoinsSql"/>).</item>
+    /// <item>By the role of a membership: GetMembershipPermissionCodesAsync, which yields
+    /// <c>org:</c> codes only; <c>@MembershipIds</c> already is.</item>
+    /// </list>
     /// </remarks>
     public static string PermissionGrants { get; } = $@"
-                SELECT up.[UserId], 'direct' AS [Via], CAST(NULL AS UNIQUEIDENTIFIER) AS [RoleId], up.[PermissionId]
+                SELECT up.[UserId], 'direct' AS [Via], CAST(NULL AS UNIQUEIDENTIFIER) AS [RoleId], up.[PermissionId], up.[ApplicationId]
                 FROM [dbo].[UserPermissions] up
                 WHERE {Covers("up.[PermissionId]", SameScope("up.[ApplicationId]", "@PermissionApplicationId"))}
                   AND {Live("up")}
                 UNION ALL
-                SELECT oup.[UserId], 'organization', NULL, oup.[PermissionId]
-                FROM [dbo].[OrganizationUserPermissions] oup
+                SELECT oup.[UserId], 'organization', NULL, oup.[PermissionId], oup.[ApplicationId]
+                FROM [dbo].[OrganizationUserPermissions] oup{OrganizationRepository.LiveOrganizationRoleJoinsSql.Replace("our.", "oup.")}
                 WHERE {Covers("oup.[PermissionId]", SameScope("oup.[ApplicationId]", "@PermissionApplicationId"))}
                   AND {Live("oup")}
                 UNION ALL
-                SELECT ou.[UserId], 'organization', NULL, rp.[PermissionId]
+                SELECT ou.[UserId], 'organization', NULL, rp.[PermissionId], NULL
                 FROM [dbo].[RolePermissions] rp
                 INNER JOIN [dbo].[OrganizationUsers] ou ON ou.[RoleId] = rp.[RoleId]
                 INNER JOIN [dbo].[Organizations] o ON o.[Id] = ou.[OrganizationId] AND o.[IsActive] = 1
                 WHERE rp.[PermissionId] IN @MembershipIds
                   AND {Live("ou")}
                 UNION ALL
-                SELECT ur.[UserId], 'role', rp.[RoleId], rp.[PermissionId]
+                SELECT ur.[UserId], 'role', rp.[RoleId], rp.[PermissionId], r.[ApplicationId]
                 FROM [dbo].[RolePermissions] rp
                 INNER JOIN [dbo].[Roles] r ON r.[Id] = rp.[RoleId]
                 INNER JOIN [dbo].[UserRoles] ur ON ur.[RoleId] = rp.[RoleId]
-                WHERE {Covers("rp.[PermissionId]", $@"r.[IsActive] = 1
-                        AND {SameScope("r.[ApplicationId]", "@PermissionApplicationId")}
-                        AND (@PermissionApplicationId IS NOT NULL OR ur.[ApplicationId] IS NULL)")}
+                WHERE {Covers("rp.[PermissionId]", SameScope("r.[ApplicationId]", "@PermissionApplicationId"))}
+                  AND r.[IsActive] = 1
+                  AND (r.[ApplicationId] IS NOT NULL OR ur.[ApplicationId] IS NULL)
                   AND {Live("ur")}
                 UNION ALL
-                SELECT our.[UserId], 'role', rp.[RoleId], rp.[PermissionId]
+                SELECT our.[UserId], 'role', rp.[RoleId], rp.[PermissionId], our.[ApplicationId]
                 FROM [dbo].[RolePermissions] rp
-                INNER JOIN [dbo].[OrganizationUserRoles] our ON our.[RoleId] = rp.[RoleId]
+                INNER JOIN [dbo].[OrganizationUserRoles] our ON our.[RoleId] = rp.[RoleId]{OrganizationRepository.LiveOrganizationRoleJoinsSql}
                 WHERE {Covers("rp.[PermissionId]", SameScope("our.[ApplicationId]", "@PermissionApplicationId"))}
                   AND {Live("our")}";
 

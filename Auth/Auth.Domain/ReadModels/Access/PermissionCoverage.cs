@@ -54,7 +54,7 @@ public sealed record PermissionCoverage
     public static PermissionCoverage Of(Permission permission, IEnumerable<Permission> activePermissions)
     {
         var wildcards = activePermissions
-            .Where(candidate => candidate.IsWildcard
+            .Where(candidate => candidate.Code.IsWildcard
                 && candidate.Id != permission.Id
                 && candidate.Code.Matches(permission.Code.Value))
             .ToList();

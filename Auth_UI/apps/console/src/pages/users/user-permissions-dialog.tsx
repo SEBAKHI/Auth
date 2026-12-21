@@ -6,6 +6,7 @@ import {
   AssignmentDialog,
   AssignmentPicker,
 } from "@authsystem/ui/common/assignment-dialog"
+import { endOfPickedDay } from "@authsystem/ui/common/date-picker"
 import { SearchableSelect } from "@authsystem/ui/common/searchable-select"
 import { api } from "@authsystem/api/client"
 import { unwrap } from "@authsystem/api/helpers"
@@ -125,9 +126,7 @@ export function UserPermissionsDialog({
                 label: permissionLabel(permission),
                 draft: {
                   permissionId: permission.id,
-                  expiresAt: expiresAt
-                    ? new Date(expiresAt).toISOString()
-                    : null,
+                  expiresAt: expiresAt ? endOfPickedDay(expiresAt) : null,
                 },
               })
               setSelected(undefined)

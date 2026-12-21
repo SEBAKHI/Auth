@@ -63,8 +63,11 @@ const ROLE_DETAIL_TABS = ["users", "applications", "permissions"] as const
 function RoleUsersTab({
   roleId,
   roleName,
+  organizationRole,
 }: {
   roleId: string
+  /** Carries `org:` permissions, which are meant to be held inside one organization. */
+  organizationRole: boolean
   /** Undefined until the role has loaded: people are not added to a role not yet known. */
   roleName: string | undefined
 }) {
@@ -113,7 +116,10 @@ function RoleUsersTab({
   const canAdd =
     mayAssign &&
     roleName !== undefined &&
-    catalogue.data?.find((role) => role.id === roleId)?.canGrant !== false
+    // Not before the answer: a button that shows and then goes is worse than
+    // one that comes.
+    catalogue.data !== undefined &&
+    catalogue.data.find((role) => role.id === roleId)?.canGrant !== false
 
   const query = useQuery({
     queryKey: [
@@ -305,6 +311,9 @@ function RoleUsersTab({
         onOpenChange={setAddOpen}
         title={t("users.bulkAdd.roleTitle", { name: roleName })}
         description={t("users.bulkAdd.roleDescription")}
+        notice={
+          organizationRole ? t("users.bulkAdd.organizationRole") : undefined
+        }
         without={{ withoutRoleId: roleId }}
         submit={(body) =>
           unwrap(
@@ -318,6 +327,8 @@ function RoleUsersTab({
           void queryClient.invalidateQueries({
             queryKey: ["role-users", roleId],
           })
+          // Whoever got the role got its permissions.
+          void queryClient.invalidateQueries({ queryKey: ["permission-users"] })
           void queryClient.invalidateQueries({ queryKey: ["users"] })
         }}
       />
@@ -564,7 +575,14 @@ export function RoleDetailPage() {
           <TabsTrigger value="permissions">{t("nav.permissions")}</TabsTrigger>
         </TabsList>
         <TabsContent value="users" className="mt-4">
-          <RoleUsersTab roleId={roleId} roleName={role?.name} />
+          <RoleUsersTab
+            roleId={roleId}
+            roleName={role?.name}
+            organizationRole={
+              role?.permissions?.some((code) => code.startsWith("org:")) ??
+              false
+            }
+          />
         </TabsContent>
         <TabsContent value="applications" className="mt-4">
           <RoleApplicationsTab roleId={roleId} />

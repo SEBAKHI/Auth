@@ -74,6 +74,12 @@ interface AssignmentDialogProps<TDraft> {
    */
   readOnly?: boolean
   /**
+   * Ask before a save that only adds, too. For a list whose additions reach
+   * further than what the dialog names: a permission put on a role is given at
+   * once to everyone who holds the role.
+   */
+  confirmAdditions?: boolean
+  /**
    * Read-only content below the assigned list: what else bears on these
    * assignments but is not edited here, such as the same kind of grant held from
    * another source. Never staged, never removed from this dialog.
@@ -119,6 +125,7 @@ function OpenAssignmentDialog<TDraft>({
   onRemove,
   onApplied,
   readOnly = false,
+  confirmAdditions = false,
   aside,
 }: AssignmentDialogProps<TDraft>) {
   const { t } = useTranslation()
@@ -129,10 +136,15 @@ function OpenAssignmentDialog<TDraft>({
   const inFlight = React.useRef(false)
 
   const isDirty = added.length > 0 || removed.length > 0
-  const { requestOpenChange, discardDialog } = useDirtyClose({
+  const { requestOpenChange: requestClose, discardDialog } = useDirtyClose({
     isDirty,
     onOpenChange,
   })
+  // While a save runs nothing may change under it (the fields are inert): what
+  // is staged now would not be sent, and the dialog would close saying it was.
+  const requestOpenChange = (next: boolean) => {
+    if (!applying) requestClose(next)
+  }
 
   const kept = items.filter((item) => !removed.includes(item.key))
   const assignedKeys = new Set([
@@ -217,7 +229,7 @@ function OpenAssignmentDialog<TDraft>({
           ) : null}
         </DialogHeader>
 
-        <FieldGroup>
+        <FieldGroup inert={applying}>
           {readOnly ? null : picker({ assignedKeys, add })}
 
           <Field>
@@ -277,7 +289,9 @@ function OpenAssignmentDialog<TDraft>({
               </Button>
               <Button
                 onClick={() =>
-                  removed.length > 0 ? setConfirmOpen(true) : void apply()
+                  removed.length > 0 || confirmAdditions
+                    ? setConfirmOpen(true)
+                    : void apply()
                 }
                 disabled={!isDirty || applying}
               >

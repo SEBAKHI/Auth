@@ -140,7 +140,7 @@ public class PermissionsController : ApiController
         var result = await _sender.Send(command, cancellationToken);
 
         return result.Match(
-            outcome => Ok(BulkAssignmentResponse.From(outcome, problemText)),
+            outcome => Ok(BulkAssignmentResponse.From(outcome, problemText, Response)),
             errors => Problem(errors));
     }
 

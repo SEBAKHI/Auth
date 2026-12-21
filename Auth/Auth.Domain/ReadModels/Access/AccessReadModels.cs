@@ -178,6 +178,13 @@ public sealed record PermissionUserRow
 
     /// <summary>The wildcard codes the user can use it through; null when only the permission's own row.</summary>
     public string? WildcardCodes { get; init; }
+
+    /// <summary>
+    /// The applications the user can use it inside, when none of their grants reaches the
+    /// permission's own scope; null when one does. A platform permission granted inside one
+    /// application opens nothing on the platform.
+    /// </summary>
+    public string? OnlyInApplications { get; init; }
 }
 
 /// <summary>

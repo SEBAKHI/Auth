@@ -308,6 +308,7 @@ export const ar: TranslationResources = {
     roleName: "الدور",
     roleNames: "الأدوار",
     wildcardCodes: "الصلاحية الشاملة التي تغطيها",
+    onlyInApplications: "تعمل داخل",
     roles: "الأدوار",
     scopes: "النطاقات",
     sentAt: "وقت الإرسال",
@@ -943,7 +944,6 @@ export const ar: TranslationResources = {
     initialRole: "الدور (اختياري)",
     initialRolePlaceholder: "بلا دور",
     initialRoleNotAssigned: "لم يُسنَد الدور «{{role}}»: {{reason}}",
-    rolesMore: "{{count}} أخرى",
     filters: {
       role: "الدور",
       permission: "الصلاحية",
@@ -976,6 +976,8 @@ export const ar: TranslationResources = {
       done: "تمت الإضافة: {{count}}",
       failedTitle: "لم تتم الإضافة: {{count}}",
       until: "تنتهي في (اختياري)",
+      organizationRole:
+        "هذا الدور مُعَدّ لمنظمة واحدة. إسناده من هنا يسري على كل المنظمات. لإسناده داخل منظمة واحدة، افتح أعضاء تلك المنظمة.",
     },
     showDeleted: "عرض المحذوفين",
     deletedStatus: "محذوف",
@@ -1058,6 +1060,7 @@ export const ar: TranslationResources = {
     },
     viaRoles: "عبر الأدوار",
     viaWildcard: "عبر {{codes}}",
+    onlyIn: "داخل {{names}} فقط",
     deleteTitle: "حذف الصلاحية",
     deleteBody: "سيؤدي هذا إلى حذف {{name}}. لا يمكن التراجع عن هذا الإجراء.",
     created: "تم إنشاء الصلاحية.",

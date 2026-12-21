@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { CircleAlert, X } from "lucide-react"
+import { CircleAlert, Info, X } from "lucide-react"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -13,7 +13,11 @@ import { Alert, AlertDescription, AlertTitle } from "@authsystem/ui/alert"
 import { Badge } from "@authsystem/ui/badge"
 import { Button } from "@authsystem/ui/button"
 import { Checkbox } from "@authsystem/ui/checkbox"
-import { DatePicker, monthsFromNow } from "@authsystem/ui/common/date-picker"
+import {
+  DatePicker,
+  endOfPickedDay,
+  monthsFromNow,
+} from "@authsystem/ui/common/date-picker"
 import { EntityAvatar } from "@authsystem/ui/common/entity-avatar"
 import { SearchInput } from "@authsystem/ui/common/search-input"
 import {
@@ -45,11 +49,31 @@ export interface BulkSelection {
   expiresAt: string | null
 }
 
+/** Refusals that say the person already has it: what was asked for is the case. */
+const ALREADY_HELD: readonly string[] = [
+  "User.RoleAlreadyAssigned",
+  "Permission.AlreadyGranted",
+]
+
+interface ChosenPerson {
+  name: string
+  email: string
+}
+
+/** Names repeat; the address does not. */
+function fullLabel({ name, email }: ChosenPerson): string {
+  return email && email !== name ? `${name} (${email})` : name
+}
+
 function nameOf(user: UserDto): string {
   return (
     user.displayName?.trim() ||
     fullName(user.firstName, user.lastName, user.email ?? "")
   )
+}
+
+function personOf(user: UserDto): ChosenPerson {
+  return { name: nameOf(user), email: user.email ?? "" }
 }
 
 /**
@@ -66,6 +90,8 @@ export function AddUsersDialog(props: {
   onOpenChange: (open: boolean) => void
   title: string
   description: string
+  /** Said before anyone is chosen: what giving it here means, when that is not obvious. */
+  notice?: string
   /** Leaves out who already has it, which the server would refuse. */
   without: { withoutRoleId?: string; withoutPermissionId?: string }
   submit: (
@@ -83,6 +109,7 @@ function OpenAddUsersDialog({
   onOpenChange,
   title,
   description,
+  notice,
   without,
   submit,
   onApplied,
@@ -93,20 +120,27 @@ function OpenAddUsersDialog({
   const search = useDebouncedValue(searchInput)
   const [applicationId, setApplicationId] = React.useState("")
   const [expiresAt, setExpiresAt] = React.useState("")
-  const [chosen, setChosen] = React.useState<ReadonlyMap<string, string>>(
+  const [chosen, setChosen] = React.useState<ReadonlyMap<string, ChosenPerson>>(
     new Map()
   )
   const [refused, setRefused] = React.useState<
-    { name: string; reason: string }[]
+    { id: string; label: string; reason: string }[]
   >([])
+  const refusedRef = React.useRef<HTMLDivElement>(null)
   const [pending, setPending] = React.useState(false)
   // `pending` reaches the button a render later; a double click is faster.
   const inFlight = React.useRef(false)
 
   const { requestOpenChange, discardDialog } = useDirtyClose({
-    isDirty: chosen.size > 0 && !pending,
+    isDirty: chosen.size > 0,
     onOpenChange,
   })
+
+  // The refusals are added at the top of a dialog scrolled to its end, by a
+  // button that was disabled while the request ran and so lost the focus.
+  React.useEffect(() => {
+    if (refused.length > 0) refusedRef.current?.focus()
+  }, [refused])
 
   const query = useQuery({
     queryKey: ["users", "bulk-picker", { search, applicationId, ...without }],
@@ -133,16 +167,24 @@ function OpenAddUsersDialog({
     (user): user is UserDto & { id: string } => Boolean(user.id)
   )
   const total = toNumber(query.data?.totalCount)
+  // The rows still on screen answer an earlier search, or none at all.
+  const outdated =
+    searchInput !== search || query.isPlaceholderData || query.isError
 
   const full = chosen.size >= MAX_PEOPLE
   const allShown =
     people.length > 0 && people.every((user) => chosen.has(user.id))
 
+  const names = [...chosen.values()].map((person) => person.name)
+  const repeatedNames = new Set(
+    names.filter((name, index) => names.indexOf(name) !== index)
+  )
+
   const toggle = (user: UserDto & { id: string }) =>
     setChosen((current) => {
       const next = new Map(current)
       if (!next.delete(user.id) && next.size < MAX_PEOPLE) {
-        next.set(user.id, nameOf(user))
+        next.set(user.id, personOf(user))
       }
       return next
     })
@@ -152,7 +194,7 @@ function OpenAddUsersDialog({
       const next = new Map(current)
       for (const user of people) {
         if (allShown) next.delete(user.id)
-        else if (next.size < MAX_PEOPLE) next.set(user.id, nameOf(user))
+        else if (next.size < MAX_PEOPLE) next.set(user.id, personOf(user))
       }
       return next
     })
@@ -164,31 +206,38 @@ function OpenAddUsersDialog({
     try {
       const result = await submit({
         userIds: [...chosen.keys()],
-        expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        expiresAt: expiresAt ? endOfPickedDay(expiresAt) : null,
       })
-      const succeeded = toNumber(result.succeededCount)
-      if (succeeded > 0) {
-        toast.success(t("users.bulkAdd.done", { count: succeeded }))
+      // Someone else may have added a person first, or this is a second try
+      // after a request that broke off part way. They have it: that is done.
+      const failures = result.failures.filter(
+        (failure) => !ALREADY_HELD.includes(failure.code)
+      )
+      const done =
+        toNumber(result.succeededCount) +
+        (result.failures.length - failures.length)
+      if (done > 0) {
+        toast.success(t("users.bulkAdd.done", { count: done }))
       }
       onApplied()
-      if (result.failures.length === 0) {
+      if (failures.length === 0) {
         // Done, and closing: the latch stays set, so nothing is sent again.
         onOpenChange(false)
         return
       }
       inFlight.current = false
+      const personFor = (id: string) =>
+        chosen.get(id) ?? { name: id, email: "" }
       setRefused(
-        result.failures.map((failure) => ({
-          name: chosen.get(failure.userId) ?? failure.userId,
+        failures.map((failure) => ({
+          id: failure.userId,
+          label: fullLabel(personFor(failure.userId)),
           reason: failure.detail ?? t("errors.feedback.unknown"),
         }))
       )
       setChosen(
         new Map(
-          result.failures.map((failure) => [
-            failure.userId,
-            chosen.get(failure.userId) ?? failure.userId,
-          ])
+          failures.map((failure) => [failure.userId, personFor(failure.userId)])
         )
       )
     } catch (error) {
@@ -202,16 +251,24 @@ function OpenAddUsersDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={requestOpenChange}>
+    // Not while the request runs: its answer names who was refused, and closing
+    // would throw that away. The fields are inert for as long, because a person
+    // chosen then would not be sent.
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!pending) requestOpenChange(next)
+      }}
+    >
       <DialogContent size="xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        <FieldGroup>
+        <FieldGroup inert={pending}>
           {refused.length > 0 ? (
-            <Alert variant="destructive">
+            <Alert variant="destructive" ref={refusedRef} tabIndex={-1}>
               <CircleAlert />
               <AlertTitle>
                 {t("users.bulkAdd.failedTitle", { count: refused.length })}
@@ -219,12 +276,19 @@ function OpenAddUsersDialog({
               <AlertDescription>
                 <ul className="flex max-h-32 w-full flex-col gap-1 overflow-y-auto">
                   {refused.map((entry) => (
-                    <li key={entry.name}>
-                      {entry.name}: {entry.reason}
+                    <li key={entry.id}>
+                      {entry.label}: {entry.reason}
                     </li>
                   ))}
                 </ul>
               </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {notice ? (
+            <Alert>
+              <Info />
+              <AlertDescription>{notice}</AlertDescription>
             </Alert>
           ) : null}
 
@@ -251,7 +315,7 @@ function OpenAddUsersDialog({
                   // Ticked only for all of them: the shared checkbox draws a
                   // partial choice with the same tick.
                   checked={allShown}
-                  disabled={people.length === 0}
+                  disabled={people.length === 0 || outdated}
                   onCheckedChange={toggleAll}
                 />
                 {t("users.bulkAdd.selectAll", { count: people.length })}
@@ -260,7 +324,8 @@ function OpenAddUsersDialog({
                 className="h-64 overflow-y-auto"
                 aria-busy={query.isFetching}
               >
-                {query.isLoading ? (
+                {query.isLoading ||
+                (people.length === 0 && outdated && !query.isError) ? (
                   <div className="flex flex-col gap-3 p-3">
                     {Array.from({ length: 5 }).map((_, index) => (
                       <Skeleton key={index} className="h-8 w-full" />
@@ -323,13 +388,15 @@ function OpenAddUsersDialog({
                 </Button>
               </div>
               <div className="flex max-h-20 flex-wrap gap-2 overflow-y-auto">
-                {[...chosen].map(([id, name]) => (
+                {[...chosen].map(([id, person]) => (
                   <Badge key={id} variant="secondary" className="gap-1 pe-1">
-                    {name}
+                    {repeatedNames.has(person.name)
+                      ? fullLabel(person)
+                      : person.name}
                     <button
                       type="button"
                       className="rounded-full p-0.5 hover:bg-foreground/10"
-                      aria-label={`${t("common.remove")}: ${name}`}
+                      aria-label={`${t("common.remove")}: ${fullLabel(person)}`}
                       onClick={() =>
                         setChosen((current) => {
                           const next = new Map(current)
@@ -406,7 +473,10 @@ function PersonRow({
           disabled={disabled}
           onCheckedChange={onToggle}
         />
-        <EntityAvatar src={user.profileImageUrl} name={name} size="sm" />
+        {/* The name follows in words; its initials would be read out before it. */}
+        <span aria-hidden>
+          <EntityAvatar src={user.profileImageUrl} name={name} size="sm" />
+        </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-sm font-medium">{name}</span>
           <span className="truncate text-xs text-muted-foreground">

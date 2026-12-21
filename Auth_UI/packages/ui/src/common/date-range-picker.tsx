@@ -57,7 +57,9 @@ export function DateRangePicker({
       ? `${formatDate(from)} – ${formatDate(to)}`
       : from
         ? formatDate(from)
-        : (placeholder ?? t("common.selectDateRange"))
+        : to
+          ? `– ${formatDate(to)}`
+          : (placeholder ?? t("common.selectDateRange"))
 
   return (
     <Popover>

@@ -289,6 +289,40 @@ describe("URL-owned list page integration", () => {
   })
 
   it.each([
+    ["lastLogin=recent", "lastLoginFrom"],
+    ["lastLogin=stale", "lastLoginBefore"],
+    ["includeDeleted=1&status=deleted", "onlyDeleted"],
+  ])("sends %s as %s", async (address, parameter) => {
+    renderRoute(`/users?${address}`, "/users", <UsersPage />)
+
+    await waitFor(() =>
+      expect(mocks.apiCall).toHaveBeenCalledWith(
+        "/api/v1/Users",
+        expect.objectContaining({
+          params: {
+            query: expect.objectContaining({ [parameter]: expect.anything() }),
+          },
+        })
+      )
+    )
+  })
+
+  it("asks again when a filter is chosen: the answer to another question is not this one's", async () => {
+    renderRoute("/users", "/users", <UsersPage />)
+    const asked = () =>
+      mocks.apiCall.mock.calls.filter(([path]) => path === "/api/v1/Users")
+    await waitFor(() => expect(asked()).toHaveLength(1))
+
+    const bar = mocks.tables.get("users")?.toolbarExtras as {
+      props: { onChange: (next: object) => void }
+    }
+    act(() => bar.props.onChange({ twoFactor: "on" }))
+
+    await waitFor(() => expect(asked()).toHaveLength(2))
+    expect(asked()[1][1].params.query).toMatchObject({ twoFactorEnabled: true })
+  })
+
+  it.each([
     [
       "role-users",
       "/roles/:id",

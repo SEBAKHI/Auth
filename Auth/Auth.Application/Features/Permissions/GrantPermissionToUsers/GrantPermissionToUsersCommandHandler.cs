@@ -40,7 +40,8 @@ public class GrantPermissionToUsersCommandHandler
                 {
                     GrantedBy = request.GrantedBy
                 },
-                cancellationToken),
+                // Not the request's token: see BulkAssignment.RunAsync.
+                CancellationToken.None),
             cancellationToken);
     }
 }

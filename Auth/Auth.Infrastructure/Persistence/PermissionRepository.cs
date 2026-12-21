@@ -779,7 +779,10 @@ public class PermissionRepository : IPermissionRepository
                 SELECT g.[UserId],
                     MAX(CASE WHEN g.[Via] = 'direct' THEN 1 ELSE 0 END) AS [ViaDirect],
                     MAX(CASE WHEN g.[Via] = 'organization' THEN 1 ELSE 0 END) AS [ViaOrganization],
-                    MAX(CASE WHEN g.[Via] = 'role' THEN 1 ELSE 0 END) AS [ViaRole]
+                    MAX(CASE WHEN g.[Via] = 'role' THEN 1 ELSE 0 END) AS [ViaRole],
+                    MAX(CASE WHEN g.[ApplicationId] = @PermissionApplicationId
+                               OR (g.[ApplicationId] IS NULL AND @PermissionApplicationId IS NULL)
+                        THEN 1 ELSE 0 END) AS [AtItsOwnScope]
                 FROM ({UserAccessSql.PermissionGrants}) g
                 GROUP BY g.[UserId]
             ) f ON f.[UserId] = u.[Id]
@@ -821,7 +824,16 @@ public class PermissionRepository : IPermissionRepository
                         WHERE g.[UserId] = u.[Id]
                           AND g.[PermissionId] <> @PermissionId
                     ) x
-                ) AS [WildcardCodes]
+                ) AS [WildcardCodes],
+                CASE WHEN f.[AtItsOwnScope] = 1 THEN NULL ELSE (
+                    SELECT STRING_AGG(x.[Name], ', ') WITHIN GROUP (ORDER BY x.[Name])
+                    FROM (
+                        SELECT DISTINCT a.[Name]
+                        FROM ({UserAccessSql.PermissionGrants}) g
+                        INNER JOIN [dbo].[Applications] a ON a.[Id] = g.[ApplicationId]
+                        WHERE g.[UserId] = u.[Id]
+                    ) x
+                ) END AS [OnlyInApplications]
             {fromClause}
             ORDER BY {orderBy}
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;";

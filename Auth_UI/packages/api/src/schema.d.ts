@@ -22536,6 +22536,7 @@ export interface components {
             viaRole?: boolean;
             roleNames?: null | string;
             wildcardCodes?: null | string;
+            onlyInApplications?: null | string;
         };
         PlatformBrandingDto: {
             platformName?: string;

@@ -309,7 +309,13 @@ function UserForm({
     gcTime: 0,
     onSuccess: (data, values) => {
       void queryClient.invalidateQueries({ queryKey: ["users"] })
+      if (values.roleId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["role-users", values.roleId],
+        })
+      }
       setFormFailure(null)
+      setDetailsOpen(false)
       onOpenChange(false)
       if (isEdit) {
         toast.success(t("users.updated"))
@@ -379,7 +385,10 @@ function UserForm({
   })
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) setFormFailure(null)
+    if (!nextOpen) {
+      setFormFailure(null)
+      setDetailsOpen(false)
+    }
     onOpenChange(nextOpen)
   }
 

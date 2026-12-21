@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  effectiveUserFilters,
   NO_USER_FILTERS,
   hasSecondaryUserFilters,
   hasUserFilters,
@@ -16,7 +17,12 @@ const set = (query: object) =>
     Object.entries(query).filter(([, value]) => value !== undefined)
   )
 const asked = (filters: Partial<UserListFilters>, canSeeDeleted = true) =>
-  set(toUserQuery({ ...none, ...filters }, canSeeDeleted, today))
+  set(
+    toUserQuery(
+      effectiveUserFilters({ ...none, ...filters }, canSeeDeleted),
+      today
+    )
+  )
 
 describe("toUserQuery", () => {
   it("asks for nothing when nothing is chosen", () => {
@@ -83,6 +89,26 @@ describe("toUserQuery", () => {
     it("are not asked for by a leftover choice once the switch is off", () => {
       expect(asked({ status: ["deleted"] })).toEqual({})
     })
+  })
+})
+
+describe("effectiveUserFilters", () => {
+  // The bar draws these. "Deleted" left in it, over a request that dropped it,
+  // is a filter shown as active above a list of everybody.
+  it("takes out what this viewer cannot ask for", () => {
+    const link: UserListFilters = {
+      ...none,
+      includeDeleted: true,
+      status: ["deleted", "locked"],
+    }
+    expect(effectiveUserFilters(link, false)).toEqual({
+      ...none,
+      status: ["locked"],
+    })
+    expect(effectiveUserFilters(link, true)).toEqual(link)
+    expect(
+      effectiveUserFilters({ ...link, includeDeleted: false }, true).status
+    ).toEqual(["locked"])
   })
 })
 

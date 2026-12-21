@@ -309,6 +309,7 @@ export const fa: TranslationResources = {
     roleName: "نقش",
     roleNames: "نقش‌ها",
     wildcardCodes: "مجوز فراگیر پوشش‌دهنده",
+    onlyInApplications: "فقط قابل استفاده در",
     roles: "نقش‌ها",
     scopes: "دامنه‌ها",
     sentAt: "زمان ارسال",
@@ -943,7 +944,6 @@ export const fa: TranslationResources = {
     initialRole: "نقش (اختیاری)",
     initialRolePlaceholder: "بدون نقش",
     initialRoleNotAssigned: "نقش «{{role}}» تخصیص داده نشد: {{reason}}",
-    rolesMore: "{{count}} مورد دیگر",
     filters: {
       role: "نقش",
       permission: "مجوز",
@@ -976,6 +976,8 @@ export const fa: TranslationResources = {
       done: "افزوده شد: {{count}}",
       failedTitle: "افزوده نشد: {{count}}",
       until: "پایان در (اختیاری)",
+      organizationRole:
+        "این نقش برای یک سازمان طراحی شده است. اگر از اینجا تخصیص داده شود، در همهٔ سازمان‌ها اعمال می‌شود. برای دادن آن در یک سازمان، اعضای همان سازمان را باز کنید.",
     },
     showDeleted: "نمایش حذف‌شده‌ها",
     deletedStatus: "حذف‌شده",
@@ -1057,6 +1059,7 @@ export const fa: TranslationResources = {
     },
     viaRoles: "از طریق نقش‌ها",
     viaWildcard: "از طریق {{codes}}",
+    onlyIn: "فقط داخل {{names}}",
     deleteTitle: "حذف مجوز",
     deleteBody: "این کار {{name}} را حذف می‌کند. این عمل قابل بازگشت نیست.",
     created: "مجوز ایجاد شد.",

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
 using Auth.Application.Common;
@@ -38,13 +39,15 @@ public class UserListAndBulkControllerTests
     private readonly Guid _actor = Guid.NewGuid();
     private readonly Mock<ISender> _sender = new();
 
-    private T WithRequest<T>(T controller) where T : ControllerBase
+    private T WithRequest<T>(T controller, params string[] permissions) where T : ControllerBase
     {
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
             {
-                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", _actor.ToString())], "test"))
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    [new Claim("sub", _actor.ToString()), .. permissions.Select(code => new Claim(JwtClaimNames.Permissions, code))],
+                    "test"))
             }
         };
         return controller;
@@ -61,7 +64,9 @@ public class UserListAndBulkControllerTests
         var ids = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
         var instants = Enumerable.Range(1, 4).Select(day => new DateTime(2026, 12, day, 0, 0, 0, DateTimeKind.Utc)).ToArray();
 
-        await WithRequest(new UsersController(_sender.Object)).GetUsers(
+        await WithRequest(new UsersController(_sender.Object), PermissionCodes.Applications.Read, PermissionCodes.Users.Manage).GetUsers(
+            includeDeleted: true,
+            onlyDeleted: true,
             status: [UserStatus.Locked, UserStatus.Pending],
             roleId: ids[0],
             permissionId: ids[1],
@@ -79,6 +84,8 @@ public class UserListAndBulkControllerTests
         sent.Should().BeEquivalentTo(new GetUsersQuery
         {
             ActorId = _actor,
+            IncludeDeleted = true,
+            OnlyDeleted = true,
             Statuses = [UserStatus.Locked, UserStatus.Pending],
             RoleId = ids[0],
             PermissionId = ids[1],
@@ -106,6 +113,22 @@ public class UserListAndBulkControllerTests
         controller.HttpContext.RequestServices = ControllerServices.Build();
 
         var response = await controller.GetUsers(includeDeleted: includeDeleted, onlyDeleted: onlyDeleted);
+
+        response.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        _sender.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// The application filter names the people of one application, whoever only signed in to it
+    /// included, which that application's own pages ask applications:read for.
+    /// </summary>
+    [Fact]
+    public async Task GetUsers_ByApplicationWithoutReadingApplications_IsRefusedBeforeTheQuery()
+    {
+        var controller = WithRequest(new UsersController(_sender.Object), PermissionCodes.Users.Read);
+        controller.HttpContext.RequestServices = ControllerServices.Build();
+
+        var response = await controller.GetUsers(applicationId: Guid.NewGuid());
 
         response.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         _sender.VerifyNoOtherCalls();
@@ -160,8 +183,12 @@ public class UserListAndBulkControllerTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((ErrorOr<BulkAssignmentResult>)new BulkAssignmentResult(3, [new(refused, UserErrors.RoleAlreadyAssigned("Support"))]));
 
-        var response = await WithRequest(new RolesController(_sender.Object))
+        var controller = WithRequest(new RolesController(_sender.Object));
+        var response = await controller
             .AssignRoleToUsers(role, new BulkAssignmentRequest([refused], until), Sentences(), CancellationToken.None);
+
+        controller.Response.Headers.ContentLanguage.ToString().Should().Be(CultureInfo.CurrentUICulture.Name,
+            "the refusals carry sentences in the request's language (ADR 0001)");
 
         response.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(new BulkAssignmentResponse(
             3, [new(refused, "User.RoleAlreadyAssigned", "User.RoleAlreadyAssigned: Support")]));
@@ -181,6 +208,16 @@ public class UserListAndBulkControllerTests
 
         sent!.UserIds.Should().BeEmpty();
         sent.GrantedBy.Should().Be(_actor);
+    }
+
+    /// <summary>A refusal with no catalog code is a programming error, never sent as it stands (ProblemMapping's rule).</summary>
+    [Fact]
+    public void ARefusalWithoutACatalogCode_IsNotSent()
+    {
+        var act = () => BulkAssignmentResponse.From(
+            new BulkAssignmentResult(0, [new(Guid.NewGuid(), Error.Failure())]), Sentences(), new DefaultHttpContext().Response);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*General.Failure*");
     }
 
     /// <summary>A localizer whose sentence for a code is the code itself, with room for one argument.</summary>

@@ -45,6 +45,7 @@ import type { Schemas } from "@authsystem/api/types"
 import { allowsAction, useUserActions } from "./use-user-actions"
 import { UserFilterBar } from "./user-filter-bar"
 import {
+  effectiveUserFilters,
   toUserQuery,
   USER_FILTER_SCHEMA,
   type UserListFilters,
@@ -71,7 +72,6 @@ function roleNames(user: UserDto): string[] {
 const ROLES_IN_ROW = 2
 
 function RoleBadges({ names }: { names: string[] }) {
-  const { t } = useTranslation()
   if (names.length === 0) {
     return <span className="text-sm text-muted-foreground">—</span>
   }
@@ -85,7 +85,8 @@ function RoleBadges({ names }: { names: string[] }) {
       ))}
       {rest.length > 0 ? (
         <Badge variant="secondary" title={rest.join(", ")}>
-          {t("users.rolesMore", { count: rest.length })}
+          <span aria-hidden>+{rest.length}</span>
+          <span className="sr-only">{rest.join(", ")}</span>
         </Badge>
       ) : null}
     </div>
@@ -101,7 +102,7 @@ export function UsersPage() {
     pageSize,
     search: searchInput,
     sorting,
-    filters,
+    filters: urlFilters,
     setSearch: setSearchInput,
     setPageIndex: setPage,
     setPageSize,
@@ -133,10 +134,12 @@ export function UsersPage() {
   const canManagePerms = hasPermission(PERMISSIONS.users.managePermissions)
   const canManage = hasPermission(PERMISSIONS.users.manage)
 
+  // What the bar shows is what is asked: both read the same object.
+  const filters = effectiveUserFilters(urlFilters, canManage)
   // One object for the request, its cache key and the export, so the file holds
   // the people the table shows. Serialized, because reading the URL builds a new
   // filters object on every render.
-  const filterKey = JSON.stringify(toUserQuery(filters, canManage))
+  const filterKey = JSON.stringify(toUserQuery(filters))
   const narrowing = React.useMemo(
     () => JSON.parse(filterKey) as ReturnType<typeof toUserQuery>,
     [filterKey]

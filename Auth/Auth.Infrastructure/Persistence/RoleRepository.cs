@@ -432,12 +432,9 @@ public class RoleRepository : IRoleRepository
                     SELECT STRING_AGG(x.[Name], ', ') WITHIN GROUP (ORDER BY x.[Name])
                     FROM (
                         SELECT DISTINCT og.[Name]
-                        FROM [dbo].[OrganizationUserRoles] our
-                        INNER JOIN [dbo].[Organizations] og ON our.[OrganizationId] = og.[Id]
-                        WHERE our.[UserId] = u.[Id]
-                          AND our.[RoleId] = @RoleId
-                          AND our.[IsActive] = 1
-                          AND (our.[ExpiresAt] IS NULL OR our.[ExpiresAt] > GETUTCDATE())
+                        FROM ({UserAccessSql.OrganizationRoleHoldings}) h
+                        INNER JOIN [dbo].[Organizations] og ON h.[OrganizationId] = og.[Id]
+                        WHERE h.[UserId] = u.[Id]
                     ) x
                 ) AS [OrganizationNames]
             {fromClause}

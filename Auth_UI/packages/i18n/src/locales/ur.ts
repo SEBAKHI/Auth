@@ -310,6 +310,7 @@ export const ur: TranslationResources = {
     roleName: "کردار",
     roleNames: "کردار",
     wildcardCodes: "اس کا احاطہ کرنے والی عمومی اجازت",
+    onlyInApplications: "صرف یہاں قابلِ استعمال",
     roles: "کردار",
     scopes: "دائرہ کار",
     sentAt: "ارسال کا وقت",
@@ -944,7 +945,6 @@ export const ur: TranslationResources = {
     initialRole: "کردار (اختیاری)",
     initialRolePlaceholder: "کوئی کردار نہیں",
     initialRoleNotAssigned: "کردار “{{role}}” تفویض نہیں ہوا: {{reason}}",
-    rolesMore: "مزید {{count}}",
     filters: {
       role: "کردار",
       permission: "اجازت",
@@ -977,6 +977,8 @@ export const ur: TranslationResources = {
       done: "شامل ہوئے: {{count}}",
       failedTitle: "شامل نہیں ہوئے: {{count}}",
       until: "اختتام کی تاریخ (اختیاری)",
+      organizationRole:
+        "یہ کردار ایک وقت میں ایک تنظیم کے لیے بنایا گیا ہے۔ یہاں سے تفویض کرنے پر یہ تمام تنظیموں پر لاگو ہوتا ہے۔ کسی ایک تنظیم میں دینے کے لیے اس تنظیم کے اراکین کھولیں۔",
     },
     showDeleted: "حذف شدہ دکھائیں",
     deletedStatus: "حذف شدہ",
@@ -1058,6 +1060,7 @@ export const ur: TranslationResources = {
     },
     viaRoles: "کرداروں کے ذریعے",
     viaWildcard: "{{codes}} کے ذریعے",
+    onlyIn: "صرف {{names}} کے اندر",
     deleteTitle: "اجازت حذف کریں",
     deleteBody: "یہ {{name}} کو حذف کر دے گا۔ یہ عمل واپس نہیں ہو سکتا۔",
     created: "اجازت بن گئی۔",

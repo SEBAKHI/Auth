@@ -167,6 +167,7 @@ export function UserFilterBar({
 /**
  * A filter by one record. Its choices are fetched when the menu is first opened,
  * or at once when a value is already set, whose name the button has to show.
+ * (Applications are the exception: their list is shared and cached.)
  */
 function useWanted(value: string) {
   const [opened, setOpened] = React.useState(false)
@@ -186,14 +187,14 @@ interface RecordFilterProps {
 function RecordFilter({
   title,
   options,
-  loading,
+  query,
   value,
   onChange,
   onOpenChange,
 }: RecordFilterProps & {
   title: string
   options: FilterOption[]
-  loading: boolean
+  query: { isLoading: boolean; isError: boolean }
   onOpenChange?: (open: boolean) => void
 }) {
   return (
@@ -201,7 +202,8 @@ function RecordFilter({
       title={title}
       multiple={false}
       options={options}
-      loading={loading}
+      loading={query.isLoading}
+      error={query.isError}
       selected={value ? [value] : []}
       onChange={([next = ""]) => onChange(next)}
       onOpenChange={onOpenChange}
@@ -225,7 +227,7 @@ function RoleFilter({ value, onChange }: RecordFilterProps) {
         label: role.name ?? "",
         description: role.applicationName ?? t("nav.platform"),
       }))}
-      loading={query.isLoading}
+      query={query}
       value={value}
       onChange={onChange}
       onOpenChange={onOpenChange}
@@ -250,7 +252,7 @@ function PermissionFilter({ value, onChange }: RecordFilterProps) {
         label: permission.code ?? "",
         description: permission.name ?? undefined,
       }))}
-      loading={query.isLoading}
+      query={query}
       value={value}
       onChange={onChange}
       onOpenChange={onOpenChange}
@@ -268,8 +270,9 @@ export function ApplicationFilter({ value, onChange }: RecordFilterProps) {
       options={(query.data?.applications ?? []).map((application) => ({
         value: application.id as string,
         label: application.name ?? "",
+        description: application.code ?? undefined,
       }))}
-      loading={query.isLoading}
+      query={query}
       value={value}
       onChange={onChange}
     />
@@ -305,8 +308,9 @@ function OrganizationFilter({ value, onChange }: RecordFilterProps) {
       options={(query.data ?? []).map((organization) => ({
         value: organization.id as string,
         label: organization.name ?? "",
+        description: organization.code ?? undefined,
       }))}
-      loading={query.isLoading}
+      query={query}
       value={value}
       onChange={onChange}
       onOpenChange={onOpenChange}

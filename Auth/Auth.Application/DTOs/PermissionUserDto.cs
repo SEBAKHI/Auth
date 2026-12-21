@@ -33,6 +33,13 @@ public class PermissionUserDto
     /// through. Null when no wildcard is involved.
     /// </summary>
     public string? WildcardCodes { get; set; }
+
+    /// <summary>
+    /// Comma-separated names of the applications the user can use the permission inside, when that
+    /// is the only place: a platform permission granted "only inside one application" opens nothing
+    /// on the platform. Null when they can use it at its own scope.
+    /// </summary>
+    public string? OnlyInApplications { get; set; }
 }
 
 /// <summary>

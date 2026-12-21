@@ -45,7 +45,7 @@ function answer(users: object[], totalCount = users.length) {
   )
 }
 
-function renderDialog() {
+function renderDialog(notice?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -54,6 +54,7 @@ function renderDialog() {
       <AddUsersDialog
         open
         onOpenChange={onOpenChange}
+        notice={notice}
         title="Assign"
         description="Choose"
         without={{ withoutRoleId: "role-1" }}
@@ -165,10 +166,177 @@ describe("AddUsersDialog", () => {
 
     const alert = await screen.findByRole("alert")
     expect(
-      within(alert).getByText("Grace Hopper: Turn on two-factor first.")
+      within(alert).getByText(
+        "Grace Hopper (grace@example.test): Turn on two-factor first."
+      )
     ).toBeVisible()
+    // The dialog is scrolled to its end, where the button is; the focus is what
+    // brings the refusals into view, and into a screen reader.
+    expect(alert).toHaveFocus()
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(onApplied).toHaveBeenCalledTimes(1)
     expect(addButton(1)).toBeEnabled()
+  })
+
+  it("counts a person who already has it as done, not as refused", async () => {
+    // Someone else was faster, or this is the second try after a request that
+    // broke off: either way they have what was asked for.
+    answer([ada, grace])
+    submit.mockResolvedValue({
+      succeededCount: 1,
+      failures: [
+        {
+          userId: "ada",
+          code: "User.RoleAlreadyAssigned",
+          detail: "Already has it.",
+        },
+      ],
+    })
+    const user = renderDialog()
+    await screen.findByText("Ada Lovelace")
+    await user.click(selectAll(2))
+    await user.click(addButton(2))
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("keeps the choice and reads the list again when the request breaks off", async () => {
+    answer([ada])
+    submit.mockRejectedValue(new TypeError("connection lost"))
+    const user = renderDialog()
+    await user.click(
+      await screen.findByRole("checkbox", { name: /Ada Lovelace/ })
+    )
+    await user.click(addButton(1))
+
+    await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1))
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(addButton(1)).toBeEnabled()
+  })
+
+  it("stays open until the answer is in, which names who was refused", async () => {
+    answer([ada])
+    let finish: (answer: unknown) => void = () => {}
+    submit.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const user = renderDialog()
+    await user.click(
+      await screen.findByRole("checkbox", { name: /Ada Lovelace/ })
+    )
+    await user.click(addButton(1))
+    await user.keyboard("{Escape}")
+
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    finish({ succeededCount: 1, failures: [] })
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it("asks before dropping a choice nobody has sent", async () => {
+    answer([ada])
+    const user = renderDialog()
+    await user.click(
+      await screen.findByRole("checkbox", { name: /Ada Lovelace/ })
+    )
+    await user.click(screen.getByRole("button", { name: en.common.cancel }))
+
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(await screen.findByRole("alertdialog")).toBeVisible()
+  })
+
+  it("stops at a hundred people, which is what one request takes", async () => {
+    const many = Array.from({ length: 100 }, (_, i) =>
+      person(`p${i}`, `Person ${i}`)
+    )
+    answer(many, 300)
+    const user = renderDialog()
+    await screen.findByText("Person 0")
+    await user.click(selectAll(100))
+
+    answer([ada, grace])
+    await user.type(screen.getByRole("searchbox"), "a")
+    // A role lookup over a hundred rows is slow; the text finds the new list first.
+    await screen.findByText("Ada Lovelace", {}, { timeout: 5000 })
+    expect(
+      screen.getByRole("checkbox", { name: /Ada Lovelace/ })
+    ).toBeDisabled()
+    await user.click(selectAll(2))
+
+    expect(addButton(100)).toBeEnabled()
+    expect(
+      screen.getByText(en.users.bulkAdd.limit.replace("{{max}}", "100"))
+    ).toBeVisible()
+  }, 20_000)
+
+  it("does not select everyone shown while they answer an earlier search", async () => {
+    answer([ada, grace])
+    const user = renderDialog()
+    await screen.findByText("Ada Lovelace")
+    expect(selectAll(2)).toBeEnabled()
+
+    get.mockReturnValue(new Promise(() => {}))
+    await user.type(screen.getByRole("searchbox"), "alan")
+
+    expect(selectAll(2)).toBeDisabled()
+  })
+
+  it("tells two chosen people of one name apart", async () => {
+    answer([person("ali1", "Mohammed Ali"), person("ali2", "Mohammed Ali")])
+    const user = renderDialog()
+    await screen.findAllByText("Mohammed Ali")
+    await user.click(selectAll(2))
+
+    expect(screen.getByText("Mohammed Ali (ali1@example.test)")).toBeVisible()
+    await user.click(
+      screen.getByRole("button", {
+        name: `${en.common.remove}: Mohammed Ali (ali2@example.test)`,
+      })
+    )
+    expect(addButton(1)).toBeEnabled()
+  })
+
+  it("narrows by application on the server", async () => {
+    get.mockImplementation((path: string) =>
+      Promise.resolve({
+        data:
+          path === "/api/v1/Users"
+            ? { users: [ada], totalCount: 1 }
+            : { applications: [{ id: "app-1", name: "CRM", code: "crm" }] },
+      })
+    )
+    const user = renderDialog()
+    await user.click(
+      await screen.findByRole("button", { name: en.users.filters.application })
+    )
+    await user.click(await screen.findByRole("option", { name: /CRM/ }))
+
+    await waitFor(() =>
+      expect(listQueries().at(-1)).toMatchObject({ applicationId: "app-1" })
+    )
+  })
+
+  it("sends the end of the day chosen as the end", async () => {
+    answer([ada])
+    const user = renderDialog()
+    await user.click(
+      await screen.findByRole("checkbox", { name: /Ada Lovelace/ })
+    )
+    await user.click(screen.getByLabelText(en.users.bulkAdd.until))
+    await user.click(await screen.findByRole("button", { name: /^Today/ }))
+    await user.click(addButton(1))
+
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    const end = new Date(submit.mock.calls[0][0].expiresAt!)
+    expect(end.toDateString()).toBe(new Date().toDateString())
+    expect(end.getTime()).toBeGreaterThan(Date.now())
+  })
+
+  it("says what giving it here means, when the page has something to say", async () => {
+    answer([ada])
+    renderDialog("It applies to every organization.")
+
+    expect(
+      await screen.findByText("It applies to every organization.")
+    ).toBeVisible()
   })
 })

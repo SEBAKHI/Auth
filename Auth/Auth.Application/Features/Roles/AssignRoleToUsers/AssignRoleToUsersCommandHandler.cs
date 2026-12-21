@@ -35,7 +35,8 @@ public class AssignRoleToUsersCommandHandler : IRequestHandler<AssignRoleToUsers
             request.UserIds,
             userId => _sender.Send(
                 new AssignRoleCommand(userId, request.RoleId, request.ExpiresAt) { AssignedBy = request.AssignedBy },
-                cancellationToken),
+                // Not the request's token: see BulkAssignment.RunAsync.
+                CancellationToken.None),
             cancellationToken);
     }
 }

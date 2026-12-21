@@ -28,6 +28,16 @@ export function monthsFromNow(yearsFromNow: number): Date {
 }
 
 /** Bounds shared by pickers that do not narrow the span themselves. */
+/**
+ * The instant a picked day ends, for a grant that "ends on" it: the day itself
+ * still counts. `new Date("2026-12-31")` is that day's first moment in UTC, so a
+ * grant until today had already ended, and any other lost its last day.
+ */
+export function endOfPickedDay(day: string): string {
+  const [year, month, date] = day.split("-").map(Number)
+  return new Date(year, month - 1, date, 23, 59, 59).toISOString()
+}
+
 export const DEFAULT_DATE_BOUNDS = {
   get startMonth() {
     return monthsFromNow(-DEFAULT_YEARS_BACK)

@@ -310,6 +310,7 @@ export const fr: TranslationResources = {
     roleName: "Rôle",
     roleNames: "Rôles",
     wildcardCodes: "Permission générique couvrante",
+    onlyInApplications: "Utilisable uniquement dans",
     roles: "Rôles",
     scopes: "Portées",
     sentAt: "Envoyé le",
@@ -964,8 +965,8 @@ export const fr: TranslationResources = {
     moreDetails: "Plus de détails (facultatif)",
     initialRole: "Rôle (facultatif)",
     initialRolePlaceholder: "Aucun rôle",
-    initialRoleNotAssigned: "Le rôle « {{role}} » n’a pas été attribué : {{reason}}",
-    rolesMore: "{{count}} de plus",
+    initialRoleNotAssigned:
+      "Le rôle « {{role}} » n’a pas été attribué : {{reason}}",
     filters: {
       role: "Rôle",
       permission: "Permission",
@@ -998,6 +999,8 @@ export const fr: TranslationResources = {
       done: "Ajoutés : {{count}}",
       failedTitle: "Non ajoutés : {{count}}",
       until: "Prend fin le (facultatif)",
+      organizationRole:
+        "Ce rôle est prévu pour une seule organisation. Attribué ici, il vaut pour toutes les organisations. Pour l’attribuer dans une seule, ouvrez les membres de cette organisation.",
     },
     showDeleted: "Afficher les supprimés",
     deletedStatus: "Supprimé",
@@ -1081,6 +1084,7 @@ export const fr: TranslationResources = {
     },
     viaRoles: "Via les rôles",
     viaWildcard: "via {{codes}}",
+    onlyIn: "uniquement dans {{names}}",
     deleteTitle: "Supprimer la permission",
     deleteBody: "Ceci supprime {{name}}. Cette action est irréversible.",
     created: "Permission créée.",

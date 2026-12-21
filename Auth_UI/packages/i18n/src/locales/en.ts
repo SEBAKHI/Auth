@@ -311,6 +311,7 @@ export const en = {
     roleName: "Role",
     roleNames: "Roles",
     wildcardCodes: "Covering wildcard",
+    onlyInApplications: "Usable only inside",
     roles: "Roles",
     scopes: "Scopes",
     sentAt: "Sent at",
@@ -956,7 +957,6 @@ export const en = {
     initialRole: "Role (optional)",
     initialRolePlaceholder: "No role",
     initialRoleNotAssigned: "The role “{{role}}” was not assigned: {{reason}}",
-    rolesMore: "{{count}} more",
     filters: {
       role: "Role",
       permission: "Permission",
@@ -989,6 +989,8 @@ export const en = {
       done: "Added: {{count}}",
       failedTitle: "Not added: {{count}}",
       until: "Ends on (optional)",
+      organizationRole:
+        "This role is made for one organization at a time. Assigned here, it applies to every organization. To give it in one organization, open that organization's members.",
     },
     showDeleted: "Show deleted",
     deletedStatus: "Deleted",
@@ -1070,6 +1072,7 @@ export const en = {
     },
     viaRoles: "Via roles",
     viaWildcard: "through {{codes}}",
+    onlyIn: "only inside {{names}}",
     deleteTitle: "Delete permission",
     deleteBody: "This deletes {{name}}. This action cannot be undone.",
     created: "Permission created.",

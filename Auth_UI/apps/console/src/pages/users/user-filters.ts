@@ -104,6 +104,25 @@ export function hasSecondaryUserFilters(filters: UserListFilters): boolean {
   )
 }
 
+/**
+ * The filters as this viewer can have them. "Deleted" is a status only while the
+ * deleted accounts are listed, and only for who may list them; a link can carry
+ * it past both. Left in, the bar would say "Deleted" over everybody.
+ */
+export function effectiveUserFilters(
+  filters: UserListFilters,
+  canSeeDeleted: boolean
+): UserListFilters {
+  const includeDeleted = canSeeDeleted && filters.includeDeleted
+  return {
+    ...filters,
+    includeDeleted,
+    status: includeDeleted
+      ? filters.status
+      : filters.status.filter((key) => key !== "deleted"),
+  }
+}
+
 /** The status filter of a list that serves live accounts only. */
 export function toStatusQuery(status: readonly UserStatusKey[]) {
   return status.length ? status.map((key) => STATUS_CODES[key]) : undefined
@@ -113,16 +132,14 @@ export function toStatusQuery(status: readonly UserStatusKey[]) {
  * URL state as the API's query parameters. `undefined`, never `""` or `false`,
  * for what is not set: the server would bind those as values.
  *
- * @param canSeeDeleted the API refuses the deleted accounts to anyone else, so
- * a link that asks for them simply shows the live ones.
+ * @param filters what the bar shows: {@link effectiveUserFilters}.
  */
 export function toUserQuery(
   filters: UserListFilters,
-  canSeeDeleted: boolean,
   today: Date = new Date()
 ) {
   const live = filters.status.filter((key) => key !== "deleted")
-  const withDeleted = canSeeDeleted && filters.includeDeleted
+  const withDeleted = filters.includeDeleted
   const deletedPicked = withDeleted && filters.status.includes("deleted")
 
   return {

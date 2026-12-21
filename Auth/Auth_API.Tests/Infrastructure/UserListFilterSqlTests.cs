@@ -50,16 +50,20 @@ public class UserListFilterSqlTests
         var id = Guid.NewGuid();
         var now = DateTime.UtcNow;
         var coverage = PermissionCoverage.Of(TestHelpers.CreatePermission(code: "users:read"), []);
+        // The space keeps "ur." from matching inside "our.".
         return new()
         {
             { "search", new() { SearchTerm = "mia" }, "u.[FullName] LIKE @SearchPattern", ["SearchPattern"] },
             { "status", new() { Statuses = [UserStatus.Locked] }, "u.[Status] IN @Statuses", ["Statuses"] },
-            { "role", new() { RoleId = id }, "[dbo].[UserRoles]", ["RoleId"] },
-            { "role through an organization", new() { RoleId = id }, "[dbo].[OrganizationUserRoles]", ["RoleId"] },
-            { "permission", new() { Permission = coverage }, "[dbo].[UserPermissions]", ["PermissionId", "PermissionApplicationId", "WildcardIds", "MembershipIds"] },
-            { "application", new() { ApplicationId = id }, "[dbo].[ApplicationUserAccess]", ["ApplicationId"] },
-            { "signed in to the application", new() { ApplicationId = id }, "[dbo].[UserSessions]", ["ApplicationId"] },
-            { "organization", new() { OrganizationId = id }, "[dbo].[OrganizationUsers]", ["OrganizationId"] },
+            { "role", new() { RoleId = id }, " ur.[RoleId] = @RoleId", ["RoleId"] },
+            { "role through an organization", new() { RoleId = id }, "our.[RoleId] = @RoleId", ["RoleId"] },
+            { "role of a membership", new() { RoleId = id }, "ou.[RoleId] = @RoleId", ["RoleId"] },
+            { "permission", new() { Permission = coverage }, "up.[PermissionId] = @PermissionId", ["PermissionId", "PermissionApplicationId", "WildcardIds", "MembershipIds"] },
+            { "application", new() { ApplicationId = id }, "aua.[ApplicationId] = @ApplicationId", ["ApplicationId"] },
+            { "role in the application", new() { ApplicationId = id }, " ur.[ApplicationId] = @ApplicationId", ["ApplicationId"] },
+            { "role in the application through an organization", new() { ApplicationId = id }, "our.[ApplicationId] = @ApplicationId", ["ApplicationId"] },
+            { "signed in to the application", new() { ApplicationId = id }, "us.[ApplicationId] = @ApplicationId", ["ApplicationId"] },
+            { "organization", new() { OrganizationId = id }, "ou.[OrganizationId] = @OrganizationId", ["OrganizationId"] },
             { "two-factor", new() { TwoFactorEnabled = false }, "u.[IsTwoFactorEnabled] = @TwoFactorEnabled", ["TwoFactorEnabled"] },
             { "never signed in", new() { NeverSignedIn = true }, "u.[LastLoginUtc] IS NULL", [] },
             { "signed in at some point", new() { NeverSignedIn = false }, "u.[LastLoginUtc] IS NOT NULL", [] },
@@ -80,6 +84,54 @@ public class UserListFilterSqlTests
 
         sql.Should().StartWith("WHERE u.[IsDeleted] = 0").And.Contain(predicate, $"the {filter} filter narrows by it");
         parameters.ParameterNames.Should().BeEquivalentTo(names);
+    }
+
+    /// <summary>
+    /// The two exclusions leave people out. Without the NOT they would offer only those who already
+    /// have it, each of whom the assignment then refuses.
+    /// </summary>
+    [Fact]
+    public void TheExclusions_AreNegated()
+    {
+        Where(new UserListFilter { WithoutRoleId = Guid.NewGuid() }).Sql
+            .Should().Contain($"AND NOT {UserAccessSql.HoldsRoleAtItsOwnScope("u")}");
+        Where(new UserListFilter { WithoutPermissionId = Guid.NewGuid() }).Sql
+            .Should().Contain($"AND NOT {UserAccessSql.HasPermissionAtItsOwnScope("u")}");
+    }
+
+    /// <summary>
+    /// The Users tab of a role and of a permission: the status filter reached neither the page nor
+    /// its count, so "Locked" searched the twenty rows on screen.
+    /// </summary>
+    [Theory]
+    [InlineData("role")]
+    [InlineData("permission")]
+    public async Task TheStatusFilterOfAUsersTab_IsInThePageAndInItsCount(string tab)
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 0);
+        IReadOnlyList<UserStatus> locked = [UserStatus.Locked];
+        var coverage = PermissionCoverage.Of(TestHelpers.CreatePermission(code: "users:read"), []);
+
+        // The recording connection serves no rows, so reading the count throws; the text is what is asked about.
+        try
+        {
+            if (tab == "role")
+            {
+                await new RoleRepository(db).GetUsersPagedAsync(
+                    Guid.NewGuid(), 1, 20, null, locked, null, SortDirection.Asc, CancellationToken.None);
+            }
+            else
+            {
+                await new PermissionRepository(db).GetUsersPagedAsync(
+                    coverage, 1, 20, null, locked, null, SortDirection.Asc, CancellationToken.None);
+            }
+        }
+        catch (InvalidOperationException) { }
+
+        var command = db.Commands.Should().ContainSingle().Subject;
+        command.CommandText.Split("u.[Status] IN").Should().HaveCount(3);
+        command.Parameters.Where(parameter => parameter.Key.StartsWith("Statuses", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Value.Should().Be((int)UserStatus.Locked);
     }
 
     /// <summary>A member added to the filter and forgotten here is a filter that silently does nothing.</summary>
@@ -164,7 +216,7 @@ public class UserListFilterSqlTests
                      (branches[0], "SELECT up.[ApplicationId] INTERSECT SELECT @PermissionApplicationId"),
                      (branches[1], "SELECT oup.[ApplicationId] INTERSECT SELECT @PermissionApplicationId"),
                      (branches[3], "SELECT r.[ApplicationId] INTERSECT SELECT @PermissionApplicationId"),
-                     (branches[3], "(@PermissionApplicationId IS NOT NULL OR ur.[ApplicationId] IS NULL)"),
+                     (branches[3], "(r.[ApplicationId] IS NOT NULL OR ur.[ApplicationId] IS NULL)"),
                      (branches[4], "SELECT our.[ApplicationId] INTERSECT SELECT @PermissionApplicationId"),
                  })
         {
@@ -174,5 +226,22 @@ public class UserListFilterSqlTests
         branches[2].Should().Contain("rp.[PermissionId] IN @MembershipIds")
             .And.NotContain("@WildcardIds", "a membership yields org: codes only, whatever its role carries");
         branches.Should().OnlyContain(branch => branch.Contains("[ExpiresAt] > GETUTCDATE()") && branch.Contains("[IsActive] = 1"));
+    }
+
+    /// <summary>
+    /// What an organization gives lasts as long as the membership, the organization and its
+    /// subscription do. Judged by the grant row alone, members of a deactivated organization stayed
+    /// listed as able to use what their tokens no longer carry. Deliberate break: drop the joins
+    /// from either branch, or the organization's state from the membership's.
+    /// </summary>
+    [Fact]
+    public void WhatAnOrganizationGives_CountsOnlyWhileTheOrganizationIsLive()
+    {
+        var branches = UserAccessSql.PermissionGrants.Split("UNION ALL");
+
+        branches[1].Should().Contain("FROM [dbo].[OrganizationUserPermissions] oup"
+            + OrganizationRepository.LiveOrganizationRoleJoinsSql.Replace("our.", "oup."));
+        branches[2].Should().Contain("INNER JOIN [dbo].[Organizations] o ON o.[Id] = ou.[OrganizationId] AND o.[IsActive] = 1");
+        branches[4].Should().Contain("ON our.[RoleId] = rp.[RoleId]" + OrganizationRepository.LiveOrganizationRoleJoinsSql);
     }
 }

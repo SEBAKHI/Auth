@@ -307,6 +307,7 @@ export const zh: TranslationResources = {
     roleName: "角色",
     roleNames: "角色",
     wildcardCodes: "覆盖它的通配权限",
+    onlyInApplications: "仅可用于",
     roles: "角色",
     scopes: "作用域",
     sentAt: "发送时间",
@@ -924,7 +925,6 @@ export const zh: TranslationResources = {
     initialRole: "角色（可选）",
     initialRolePlaceholder: "无角色",
     initialRoleNotAssigned: "未能分配角色“{{role}}”：{{reason}}",
-    rolesMore: "另外 {{count}} 个",
     filters: {
       role: "角色",
       permission: "权限",
@@ -957,6 +957,8 @@ export const zh: TranslationResources = {
       done: "已添加：{{count}}",
       failedTitle: "未添加：{{count}}",
       until: "结束日期（可选）",
+      organizationRole:
+        "此角色专为单个组织设计。在此处分配将适用于所有组织。若只想在一个组织中分配，请打开该组织的成员页。",
     },
     showDeleted: "显示已删除",
     deletedStatus: "已删除",
@@ -1038,6 +1040,7 @@ export const zh: TranslationResources = {
     },
     viaRoles: "通过角色",
     viaWildcard: "通过 {{codes}}",
+    onlyIn: "仅在 {{names}} 内",
     deleteTitle: "删除权限",
     deleteBody: "这将删除 {{name}}。此操作无法撤销。",
     created: "权限已创建。",

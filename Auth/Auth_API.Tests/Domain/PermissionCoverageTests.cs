@@ -47,6 +47,15 @@ public class PermissionCoverageTests
     }
 
     [Fact]
+    public void Of_ReadsAWildcardFromItsCode_NotFromTheStoredFlag()
+    {
+        // Every permission check reads the code; a row whose flag disagrees still grants.
+        var unflagged = TestHelpers.CreatePermission(code: "users:*", isWildcard: false);
+
+        PermissionCoverage.Of(Stored("users:read"), [unflagged]).WildcardIds.Should().Equal([unflagged.Id]);
+    }
+
+    [Fact]
     public void Of_KeepsThePermissionsOwnScope()
     {
         var application = Guid.NewGuid();

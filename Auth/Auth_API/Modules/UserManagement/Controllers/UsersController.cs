@@ -69,7 +69,8 @@ public class UsersController : ApiController
     /// the deleted ones are added to them.
     /// <paramref name="permissionId"/> keeps everyone who can use the permission, the holders of a
     /// wildcard that covers it included. <paramref name="applicationId"/> keeps the people attached
-    /// to the application and those who signed in to it. <paramref name="withoutRoleId"/> and
+    /// to the application and those who signed in to it, and requires <c>applications:read</c> on
+    /// top of read access. <paramref name="withoutRoleId"/> and
     /// <paramref name="withoutPermissionId"/> leave out the accounts that already hold it by a
     /// direct assignment, for a screen that is about to assign it.
     /// </remarks>
@@ -104,6 +105,13 @@ public class UsersController : ApiController
         if ((includeDeleted || onlyDeleted) && !HasPermissionClaim(PermissionCodes.Users.Manage))
         {
             return Problem([Auth.Domain.Errors.UserErrors.DeletedUsersViewNotAllowed]);
+        }
+
+        // Names the people of one application, those who only signed in to it included: what
+        // that application's own pages ask applications:read for.
+        if (applicationId is not null && !HasPermissionClaim(PermissionCodes.Applications.Read))
+        {
+            return Problem([Auth.Domain.Errors.AuthErrors.PermissionDenied(PermissionCodes.Applications.Read)]);
         }
 
         var query = new GetUsersQuery(pageNumber, pageSize, searchTerm, sortBy, sortDirection, includeDeleted)

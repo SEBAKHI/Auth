@@ -124,7 +124,10 @@ function PermissionUsersTab({
   const canAdd =
     mayGrant &&
     permissionCode !== undefined &&
-    catalogue.data?.find((permission) => permission.id === permissionId)
+    // Not before the answer: a button that shows and then goes is worse than
+    // one that comes.
+    catalogue.data !== undefined &&
+    catalogue.data.find((permission) => permission.id === permissionId)
       ?.canGrant !== false
 
   const query = useQuery({
@@ -227,11 +230,20 @@ function PermissionUsersTab({
           ...(row.wildcardCodes
             ? [t("permissions.viaWildcard", { codes: row.wildcardCodes })]
             : []),
+          ...(row.onlyInApplications
+            ? [t("permissions.onlyIn", { names: row.onlyInApplications })]
+            : []),
         ].join(", "),
       header: t("permissions.grantSource"),
       meta: {
         label: t("permissions.grantSource"),
-        covers: ["viaDirect", "viaOrganization", "viaRole", "wildcardCodes"],
+        covers: [
+          "viaDirect",
+          "viaOrganization",
+          "viaRole",
+          "wildcardCodes",
+          "onlyInApplications",
+        ],
       },
       cell: ({ row }) => (
         <div className="flex flex-wrap items-center gap-1">
@@ -244,6 +256,13 @@ function PermissionUsersTab({
             <span className="text-xs text-muted-foreground">
               {t("permissions.viaWildcard", {
                 codes: row.original.wildcardCodes,
+              })}
+            </span>
+          ) : null}
+          {row.original.onlyInApplications ? (
+            <span className="text-xs text-muted-foreground">
+              {t("permissions.onlyIn", {
+                names: row.original.onlyInApplications,
               })}
             </span>
           ) : null}

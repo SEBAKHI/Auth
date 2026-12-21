@@ -65,7 +65,8 @@ public class GetPermissionUsersQueryHandler : IRequestHandler<GetPermissionUsers
             ViaOrganization = user.ViaOrganization,
             ViaRole = user.ViaRole,
             RoleNames = user.RoleNames,
-            WildcardCodes = user.WildcardCodes
+            WildcardCodes = user.WildcardCodes,
+            OnlyInApplications = user.OnlyInApplications
         }).ToList();
 
         _logger.LogDebug(

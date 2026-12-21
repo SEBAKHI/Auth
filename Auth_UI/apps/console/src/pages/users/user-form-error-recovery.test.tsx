@@ -81,6 +81,29 @@ describe("UserFormDialog API recovery", () => {
     expect(screen.queryByText("raw backend validation")).not.toBeInTheDocument()
   }, 10_000)
 
+  it("opens the folded details for a field in them that was refused", async () => {
+    post.mockResolvedValue({
+      error: {
+        status: 400,
+        code: "PhoneNumber.TooLong",
+        errors: [
+          { code: "PhoneNumber.TooLong", pointer: "#/phoneNumber" },
+          { code: "User.TimeZoneInvalid", pointer: "#/timeZone" },
+        ],
+      },
+    })
+    renderDialog()
+    expect(
+      screen.queryByLabelText(en.users.phoneNumber)
+    ).not.toBeInTheDocument()
+
+    await submitValidForm()
+
+    const phone = await screen.findByLabelText(en.users.phoneNumber)
+    expect(phone).toHaveAttribute("aria-invalid", "true")
+    await waitFor(() => expect(document.activeElement).toBe(phone))
+  }, 10_000)
+
   it("offers a replay of the same values for a transient failure", async () => {
     const failure = { status: 503, detail: "raw infrastructure detail" }
     post.mockResolvedValue({ error: failure })

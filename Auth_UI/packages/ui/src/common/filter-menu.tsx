@@ -1,4 +1,5 @@
 import * as React from "react"
+import { defaultFilter } from "cmdk"
 import { PlusCircle } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
@@ -29,6 +30,16 @@ export interface FilterOption {
 const SHORT_LIST = 8
 
 /**
+ * Items are told apart by their value, not by their text: two organizations may
+ * share a name, and by text alone the arrow keys stop at the first. The search
+ * still reads only the words on screen, passed as keywords; an id matches
+ * almost anything typed.
+ */
+function matchWords(_value: string, search: string, words?: string[]): number {
+  return defaultFilter((words ?? []).join(" "), search)
+}
+
+/**
  * One filter of a list: a dashed button that names what it filters by and shows
  * what is chosen, over a searchable menu of the values.
  *
@@ -43,6 +54,7 @@ export function FilterMenu({
   multiple = true,
   counts,
   loading = false,
+  error = false,
   onOpenChange,
 }: {
   title: string
@@ -54,6 +66,8 @@ export function FilterMenu({
   /** How many rows each value has. Only for a list held in full: a page's own counts would mislead. */
   counts?: ReadonlyMap<string, number>
   loading?: boolean
+  /** The values could not be read, which is not the same as there being none. */
+  error?: boolean
   /** Lets a caller fetch the values when the menu is first opened. */
   onOpenChange?: (open: boolean) => void
 }) {
@@ -84,7 +98,9 @@ export function FilterMenu({
   }
 
   return (
-    <Popover open={open} onOpenChange={changeOpen}>
+    // Modal, as every searchable menu here is: opened inside a dialog, which
+    // locks scrolling outside itself, a menu that is not cannot be scrolled.
+    <Popover open={open} onOpenChange={changeOpen} modal>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm" className="border-dashed">
           <PlusCircle data-icon="inline-start" />
@@ -92,10 +108,16 @@ export function FilterMenu({
           {chosen.size > 0 ? (
             <>
               <Separator orientation="vertical" className="mx-2 h-4" />
-              <Badge variant="secondary" className="lg:hidden">
-                {chosen.size}
-              </Badge>
-              <div className="hidden gap-1 lg:flex">
+              {/* One value is always named; several are counted where the row is
+                  too narrow to name them. */}
+              {multiple ? (
+                <Badge variant="secondary" className="lg:hidden">
+                  {chosen.size}
+                </Badge>
+              ) : null}
+              <div
+                className={cn("gap-1", multiple ? "hidden lg:flex" : "flex")}
+              >
                 {summarize ? (
                   <Badge variant="secondary">
                     {t("common.selectedCount", { count: chosen.size })}
@@ -120,7 +142,7 @@ export function FilterMenu({
         className={cn("p-0", options.length > SHORT_LIST ? "w-72" : "w-52")}
         align="start"
       >
-        <Command>
+        <Command filter={matchWords}>
           <CommandInput placeholder={title} />
           {/* A handful of options in a narrow popover; a scrollbar there would
               be more chrome than the content. A long list keeps it. */}
@@ -128,7 +150,11 @@ export function FilterMenu({
             className={options.length > SHORT_LIST ? undefined : "no-scrollbar"}
           >
             <CommandEmpty>
-              {loading ? t("common.loading") : t("common.noResults")}
+              {loading
+                ? t("common.loading")
+                : error
+                  ? t("common.error")
+                  : t("common.noResults")}
             </CommandEmpty>
             <CommandGroup>
               {options.map((option) => {
@@ -136,7 +162,8 @@ export function FilterMenu({
                 return (
                   <CommandItem
                     key={option.value}
-                    value={`${option.label} ${option.description ?? ""}`}
+                    value={option.value}
+                    keywords={[option.label, option.description ?? ""]}
                     // cmdk owns `aria-selected` for the keyboard highlight, so
                     // the selected state rides on `aria-checked` — without it
                     // the tick is a purely visual cue.
