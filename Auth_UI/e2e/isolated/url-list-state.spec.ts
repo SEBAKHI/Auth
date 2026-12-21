@@ -8,7 +8,8 @@ async function installUsersApi(page: Page, requests: URL[]) {
     ["users:read", "users:manage"],
     async (route, url) => {
       if (url.pathname.toLowerCase() === "/api/v1/users") {
-        requests.push(new URL(url))
+        // The other tab's count is a single-row request beside the list's own.
+        if (url.searchParams.get("pageSize") !== "1") requests.push(new URL(url))
         await fulfillJson(route, {
           users: [],
           totalCount: 100,

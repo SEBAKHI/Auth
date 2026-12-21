@@ -175,10 +175,10 @@ export function UserPermissionsDialog({
         )
         if (error) throw error
       }}
+      // The whole of "users", not this account's permissions alone: a permission on
+      // the platform moves the account to the team, so both tabs and its page change.
       onApplied={() =>
-        void queryClient.invalidateQueries({
-          queryKey: ["users", userId, "permissions"],
-        })
+        void queryClient.invalidateQueries({ queryKey: ["users"] })
       }
     />
   )

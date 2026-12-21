@@ -75,6 +75,7 @@ export const AUDIT_ACTIONS: readonly AuditActionEntry[] = [
   { code: "webhookkey.created", actionType: "Security" },
   { code: "webhookkey.revoked", actionType: "Security" },
   { code: "user.created", actionType: "UserManagement" },
+  { code: "user.account-type-changed", actionType: "UserManagement" },
   { code: "user.deleted", actionType: "UserManagement" },
   { code: "user.harddeleted", actionType: "UserManagement" },
   { code: "user.deletion_requested", actionType: "UserManagement" },

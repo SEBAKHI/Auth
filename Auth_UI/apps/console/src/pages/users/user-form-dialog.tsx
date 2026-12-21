@@ -32,6 +32,7 @@ import {
 } from "@authsystem/ui/form"
 import { Input } from "@authsystem/ui/input"
 import { Spinner } from "@authsystem/ui/spinner"
+import { ToggleGroup, ToggleGroupItem } from "@authsystem/ui/toggle-group"
 import { api } from "@authsystem/api/client"
 import {
   getErrorFeedback,
@@ -48,6 +49,12 @@ import {
   applyPasswordServerErrors,
   passwordIssue,
 } from "@authsystem/auth/password-rules"
+
+import {
+  ACCOUNT_TYPE_CODES,
+  ACCOUNT_TYPES,
+  type AccountTypeKey,
+} from "./account-type"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -81,6 +88,8 @@ export function UserFormDialog(props: {
   open: boolean
   onOpenChange: (open: boolean) => void
   user?: Schemas["UserDto"]
+  /** What a new account starts as: the tab the page shows, so it appears where it was made. */
+  defaultAccountType?: AccountTypeKey
   /** Offers a role to assign with a new account; for a viewer who may assign roles. */
   canAssignRole?: boolean
 }) {
@@ -119,12 +128,14 @@ function UserForm({
   open,
   onOpenChange,
   user,
+  defaultAccountType = "team",
   canAssignRole = false,
   onCreated,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   user?: Schemas["UserDto"]
+  defaultAccountType?: AccountTypeKey
   canAssignRole?: boolean
   onCreated: (account: CreatedAccount) => void
 }) {
@@ -161,6 +172,7 @@ function UserForm({
           preferredLanguage: z.string().optional(),
           timeZone: z.string().optional(),
           requirePasswordChange: z.boolean(),
+          accountType: z.enum(ACCOUNT_TYPES),
           roleId: z.string().optional(),
         })
         .superRefine((values, ctx) => {
@@ -208,6 +220,7 @@ function UserForm({
       preferredLanguage: "",
       timeZone: "",
       requirePasswordChange: true,
+      accountType: defaultAccountType,
       roleId: "",
     },
   })
@@ -230,9 +243,10 @@ function UserForm({
       preferredLanguage: user?.preferredLanguage ?? "",
       timeZone: user?.timeZone ?? "",
       requirePasswordChange: true,
+      accountType: defaultAccountType,
       roleId: "",
     })
-  }, [open, user, form])
+  }, [open, user, defaultAccountType, form])
 
   // A minimum above the generator's twenty, known at opening or arriving
   // after it, lengthens a prefill nobody has touched; a typed password is
@@ -296,6 +310,7 @@ function UserForm({
           preferredLanguage: emptyToNull(values.preferredLanguage),
           timeZone: emptyToNull(values.timeZone),
           requirePasswordChange: values.requirePasswordChange,
+          accountType: ACCOUNT_TYPE_CODES[values.accountType],
         },
       })
       if (error) throw error
@@ -562,6 +577,37 @@ function UserForm({
             />
           </>
         ) : null}
+        {isEdit ? null : (
+          <FormField
+            control={form.control}
+            name="accountType"
+            render={({ field }) => (
+              <FormItem className="sm:col-span-2">
+                <FormLabel>{t("users.accountType")}</FormLabel>
+                <FormControl>
+                  <ToggleGroup
+                    type="single"
+                    spacing={0}
+                    variant="outline"
+                    // A label's htmlFor cannot name a group.
+                    aria-label={t("users.accountType")}
+                    value={field.value}
+                    // A second click on the chosen one clears the group; an
+                    // account always has a type.
+                    onValueChange={(next) => next && field.onChange(next)}
+                  >
+                    {ACCOUNT_TYPES.map((type) => (
+                      <ToggleGroupItem key={type} value={type}>
+                        {t(`users.accountTypes.${type}`)}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </FormControl>
+                <FormDescription>{t("users.accountTypeHint")}</FormDescription>
+              </FormItem>
+            )}
+          />
+        )}
         {offersRole ? (
           <FormField
             control={form.control}

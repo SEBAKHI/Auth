@@ -80,6 +80,7 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Error
             DisplayName = user.DisplayName,
             PhoneNumber = user.PhoneNumber,
             Status = user.Status,
+            AccountType = user.AccountType,
             EmailConfirmed = user.EmailConfirmed,
             PhoneConfirmed = user.PhoneConfirmed,
             TwoFactorEnabled = user.TwoFactorEnabled,

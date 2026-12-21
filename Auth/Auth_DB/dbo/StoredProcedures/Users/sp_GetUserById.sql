@@ -31,6 +31,7 @@ BEGIN
         [LastLoginIp],
         [LastPasswordChangeUtc] AS [PasswordChangedAt],
         [MustChangePassword],
+        [AccountType],
         [PasswordExpiresUtc],
         [SecurityStamp],
         [ConcurrencyStamp],

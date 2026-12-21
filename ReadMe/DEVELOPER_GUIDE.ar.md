@@ -2424,7 +2424,7 @@ Retry-After: 43
 | ‏مجهول الهوية، من `Origin` أوّلي وحده · `login` | ‏الدخول بمفتاح مرور إلى حسابٍ ينتظر الحذف، وإلغاء الحذف | ‏`/api/v1/auth/passkeys/assertion/recover` | ‏POST |
 | ‏مجهول الهوية، من `Origin` أوّلي وحده · `passkey-lookup` | ‏سؤال صفحة الدخول بعد العنوان (OI-280): `{ "passkey": true }` حين يكون للعنوان مفتاح مرورٍ حيّ هنا، و`{ "passkey": false }` لكل عنوانٍ آخر، معروفًا كان أو مجهولًا؛ والجوابان بالحالة نفسها والشكل نفسه والترويسات نفسها، ولا شيء غير ذلك | ‏`/api/v1/auth/passkeys/lookup` | ‏POST |
 
-#### ‏Users — 29 نقطة نهاية
+#### ‏Users — 34 نقطة نهاية
 
 | ‏الصلاحية | ‏ماذا تفعل | ‏المسار | ‏الطريقة |
 |---|---|---|---|
@@ -2439,17 +2439,22 @@ Retry-After: 43
 | ‏`users:manage-roles` | ‏نزع دور | ‏`/api/v1/Users/{id}/roles/{roleId}` | ‏DELETE |
 | ‏`users:read` | ‏المؤسسات التي ينتمي إليها مستخدم | ‏`/api/v1/Users/{id}/organizations` | ‏GET |
 | ‏`users:read` | ‏التطبيقات التي يستطيع مستخدم بلوغها | ‏`/api/v1/Users/{id}/applications` | ‏GET |
+| ‏`users:read` | ‏الأدوار التي يحملها مستخدم عبر المؤسّسات | ‏`/api/v1/Users/{id}/organization-roles` | ‏GET |
 | ‏`users:read` | ‏الصلاحيات الممنوحة للمستخدم مباشرة | ‏`/api/v1/Users/{id}/permissions` | ‏GET |
 | ‏`users:manage-permissions` | ‏منح صلاحية واحدة مباشرة | ‏`/api/v1/Users/{id}/permissions` | ‏POST |
 | ‏`users:manage-permissions` | ‏نزع ذلك المنح المباشر | ‏`/api/v1/Users/{id}/permissions/{permissionId}` | ‏DELETE |
 | ‏`users:manage` | ‏قفل حساب، بسبب ومدة اختيارية | ‏`/api/v1/Users/{id}/lock` | ‏POST |
 | ‏`users:manage` | ‏فتح قفله | ‏`/api/v1/Users/{id}/unlock` | ‏POST |
+| ‏`users:update` | ‏نقل الحساب بين الفريق ومستخدمي التطبيقات | ‏`/api/v1/Users/{id}/account-type` | ‏PUT |
+| ‏`users:reset-two-factor` | ‏إعادة ضبط العامل الثاني للحساب | ‏`/api/v1/Users/{id}/two-factor/reset` | ‏POST |
+| ‏`users:manage` | ‏إرسال رابط لضبط كلمة المرور إلى بريد الحساب | ‏`/api/v1/Users/{id}/password-reset` | ‏POST |
 | ‏`users:manage` | ‏نقل الحساب إلى الحالة Active | ‏`/api/v1/Users/{id}/activate` | ‏POST |
 | ‏`users:manage` | ‏نقل الحساب إلى الحالة Inactive | ‏`/api/v1/Users/{id}/deactivate` | ‏POST |
 | ‏مصادَق عليه | ‏ملف المنادي الكامل، مقروءاً من قاعدة البيانات | ‏`/api/v1/Users/me` | ‏GET |
 | ‏مصادَق عليه | ‏تحديث ملف المنادي نفسه | ‏`/api/v1/Users/me` | ‏PUT |
 | ‏مصادَق عليه | ‏ضبط صورة المرء من مفتاح صورة مرفوعة سلفاً | ‏`/api/v1/Users/me/profile-image` | ‏PUT |
 | ‏مصادَق عليه | ‏إزالة صورة المرء | ‏`/api/v1/Users/me/profile-image` | ‏DELETE |
+| ‏مصادَق عليه | ‏التطبيقات التي يستطيع المنادي بلوغها | ‏`/api/v1/Users/me/applications` | ‏GET |
 | ‏مصادَق عليه | ‏إعدادات عرض المرء، كخريطة مفتاح إلى قيمة | ‏`/api/v1/Users/me/ui-preferences` | ‏GET |
 | ‏مصادَق عليه | ‏تخزين إعداد عرض واحد | ‏`/api/v1/Users/me/ui-preferences/{key}` | ‏PUT |
 | ‏مصادَق عليه | ‏إزالة إعداد عرض واحد | ‏`/api/v1/Users/me/ui-preferences/{key}` | ‏DELETE |
@@ -4764,7 +4769,7 @@ token=<the token>&token_type_hint=access_token
 
 **‏المسار الأساسي:** `/api/v1/users`
 
-‏ثلاثون نقطة نهاية، وهي تنقسم إلى مجموعتين يسهل الخلط بينهما.
+‏أربع وثلاثون نقطة نهاية، وهي تنقسم إلى مجموعتين يسهل الخلط بينهما.
 
 **‏نقاط النهاية التي تحمل `/{id}` إدارية**: ‏فهي تتصرف في حساب شخص آخر، وكل واحدة منها تحتاج رمز صلاحية. **‏أما نقاط النهاية التي تحمل `/me` فهي خدمة ذاتية**: ‏تتصرف في حساب المنادي نفسه، ولا تحتاج إلا رمزاً صالحاً، بلا أي صلاحية على الإطلاق. وذلك مقصود — فلا بد أن يستطيع المرء تغيير اسمه المعروض دون أن يمنحه مسؤولٌ الصلاحية `users:update`.
 
@@ -4778,7 +4783,7 @@ token=<the token>&token_type_hint=access_token
 | ‏`User.AuthorityNotCovered` | ‏فعلٌ على حساب **آخر** يحمل صلاحية منصّة لا يحملها المنادي. ‏ويُقرأ الطرفان حيَّين، بمطابقة البدل نفسها التي يستعملها كل فحص صلاحية — وهي المقارنة التي يُجريها تصفير العامل الثاني | **‏2. لا يتصرّف إلا مسؤولٌ يغطّي الحساب** |
 | ‏`Role.CannotRemoveLastAdmin` في إزالة دور؛ و`User.LastFullAdministrator` في كل فعل آخر | ‏فعلٌ يترك المنصّة بلا حساب يستطيع تسجيل الدخول ويحمل البدل `*` على مستوى المنصّة | **‏3. لا تُترك المنصّة بلا مسؤول كامل** |
 
-**‏الأفعال التي تشملها:** ‏`PUT /{id}`، و`PUT` و`DELETE /{id}/profile-image`، و`DELETE /{id}`، و`DELETE /{id}/permanent`، و`DELETE /{id}/roles/{roleId}`، و`DELETE /{id}/permissions/{permissionId}`، و`POST /{id}/lock` و`/unlock` و`/activate` و`/deactivate`، وحذف المرء حسابه (`POST /me/deletion`، والنقطة العامة `POST /api/v1/auth/deletion/confirm` التي تشاركها مسارها). ‏والقاعدة 2 لا ترفض أبدًا فعلًا على حساب المنادي نفسه. ‏وفكّ القفل والتفعيل مشمولان أيضًا: فإعادة تمكين حسابٍ عطّله من هو أقوى تجاوزٌ كتعطيله.
+**‏الأفعال التي تشملها:** ‏`PUT /{id}`، و`PUT /{id}/account-type`، و`PUT` و`DELETE /{id}/profile-image`، و`DELETE /{id}`، و`DELETE /{id}/permanent`، و`DELETE /{id}/roles/{roleId}`، و`DELETE /{id}/permissions/{permissionId}`، و`POST /{id}/lock` و`/unlock` و`/activate` و`/deactivate`، وحذف المرء حسابه (`POST /me/deletion`، والنقطة العامة `POST /api/v1/auth/deletion/confirm` التي تشاركها مسارها). ‏والقاعدة 2 لا ترفض أبدًا فعلًا على حساب المنادي نفسه. ‏وفكّ القفل والتفعيل مشمولان أيضًا: فإعادة تمكين حسابٍ عطّله من هو أقوى تجاوزٌ كتعطيله.
 
 **‏ما تعنيه القاعدة 2 عمليًّا.** ‏مدير المستخدمين (`users:*`) يتصرّف في كل حساب دون سلطته — ومنها كل مستخدمي التطبيقات ومالكي المؤسّسات، فمنحُهم ليست صلاحيات منصّة — ومن ذلك إزالة أدوارهم في التطبيقات، ولا يتصرّف في حساب يحمل صلاحيةً لا يحملها هو، كـ`*`. ‏والقواعد لا تفعل إلا الرفض؛ أما مسارا المنح (`POST /{id}/roles` و`POST /{id}/permissions`) فلهما قاعدة «لا تمنح أكثر مما تملك» الخاصة بهما.
 
@@ -4814,11 +4819,15 @@ token=<the token>&token_type_hint=access_token
 | ‏أحد أسماء الحقول المسموح بها المذكورة في صدر [القسم 5](#5-مرجع-api). وما عداها يعيد 400 | ‏null | ‏string | ‏`sortBy` |
 | ‏`Asc` أو `Desc` | ‏`Asc` | ‏string | ‏`sortDirection` |
 | ‏تضمين الحسابات المحذوفة حذفاً ناعماً. انظر ما يلي | ‏`false` | ‏boolean | ‏`includeDeleted` |
+| ‏`1` ‏(`Team`) أو `2` ‏(`User`)؛ وإن غاب فالنوعان معًا. انظر ما يلي | ‏null | ‏رقم أو اسم | ‏`accountType` |
 
 **‏وكل صفّ يحمل `allowedActions`** ‏للمنادي: أيّ أفعال الحساب تسمح بها القواعد أعلاه عليه.
 
 **‏والمعامل `includeDeleted` محروس حراسةً منفصلة، ورفضه لا يشبه إخفاق صلاحية عادياً.** ‏فنقطة النهاية نفسها محكومة بـ`users:read`، لكن طلب الحسابات المحذوفة فعل ثانٍ أشدّ: إذ يقع فحص `users:manage` داخل الإجراء نفسه، فيتلقّى منادٍ يحمل `users:read` ولا يحمل `users:manage` رمزَ الحالة **403 وحقلُ `code` فيه `User.DeletedUsersViewNotAllowed`**، بدل `Http.Forbidden` الذي يصدره إطار العمل. فاقرأ ذلك الرمز على أنه: "لك أن تسرد المستخدمين، لا المحذوفين منهم".
-*‏في الشيفرة:* ‏الملف `Auth/Auth_API/Modules/UserManagement/Controllers/UsersController.cs:55-89`.
+*‏في الشيفرة:* ‏الملف `Auth/Auth_API/Modules/UserManagement/Controllers/UsersController.cs` (الإجراء `GetUsers`).
+
+**‏والحقل `accountType` يقول هل الحساب للفريق الذي يدير المنصّة أم لشخص يستعمل تطبيقاتها.** ‏فهو يفرز تبويبي لوحة التحكّم و**لا يمنح شيئًا**: لا يقرؤه أي فحص صلاحية، ولا ينبغي لتطبيقٍ أن يقرأه. ‏فالحساب الذي ينشئه مسؤول يكون `Team` ما لم يقل الطلب غير ذلك؛ والذي سجّل بنفسه أو قبِل دعوة أو جاء من Google أو Apple يكون `User`. ‏والحساب الذي يُمنح صلاحيةً على مستوى المنصّة، مباشرةً أو بدور يحمل صلاحية، ينتقل إلى `Team` من تلقاء نفسه لحظةَ المنح. ‏ونزعُ الصلاحية لا يعيد أحدًا، وإضافةُ صلاحيةٍ لاحقًا إلى دورٍ لا تنقل حامليه: فقد يكون الدور للجميع. ‏وينقل المسؤولُ الحساب بيده بـ`PUT /api/v1/users/{id}/account-type`. ‏وقيمةٌ غير هاتين تعيد 400.
+*‏في الشيفرة:* ‏الملف `Auth/Auth.Domain/Enums/AccountType.cs`؛ والنقل التلقائي في `Auth/Auth_API/Modules/UserManagement/EventHandlers/PlatformAuthorityAccountTypeEventHandler.cs`.
 
 **‏الاستجابة (200).** ‏ولاحظ أن المصفوفة اسمها `users` لا `items`:
 
@@ -4834,6 +4843,7 @@ token=<the token>&token_type_hint=access_token
       "lastName": "Doe",
       "displayName": "John Doe",
       "status": "Active",
+      "accountType": "User",
       "emailConfirmed": true,
       "twoFactorEnabled": false,
       "createdAt": "2026-01-01T00:00:00Z"
@@ -4883,12 +4893,15 @@ token=<the token>&token_type_hint=access_token
   "lastName": "Doe",
   "phoneNumber": "+1234567890",
   "preferredLanguage": "en",
-  "timeZone": "UTC"
+  "timeZone": "UTC",
+  "accountType": "Team"
 }
 ```
 
 </div>
 
+
+‏والحقل `accountType` اختياري، وقيمته `Team` إن غاب: فمن يضيفه المسؤول بيده زميلٌ في الغالب. ‏وعميلُ التزويد الذي ينشئ مستخدمي تطبيقٍ يرسل `"User"`.
 
 ‏يُنشأ الحساب بلا دور، ويُهمَل الحقل `roleIds` إن جاء في الطلب: فأسنِد الأدوار بعد ذلك بـ`POST /api/v1/users/{id}/roles` (`users:manage-roles`)، وهو يرفض أي دور لا يملك المنفّذ كل صلاحياته.
 
@@ -4921,6 +4934,19 @@ token=<the token>&token_type_hint=access_token
 **‏الاستجابة (200):** ‏كائن `UserDto`، بلا `allowedActions`.
 
 **‏الرفض:** ‏قاعدتا الحساب 1 و2: ‏`User.CannotModifySystemUser` و`User.AuthorityNotCovered`.
+
+#### PUT `/api/v1/users/{id}/account-type`
+
+‏نقل حساب بين الفريق ومستخدمي التطبيقات. ‏وهو يغيّر التبويب الذي يعرض الحساب في لوحة التحكّم، ولا يغيّر شيئًا مما يحقّ له.
+
+**‏الصلاحية:** ‏`users:update`
+
+**‏الطلب:** ‏`{ "accountType": "User" }` — إمّا `Team` وإمّا `User`.
+
+**‏الاستجابة:** ‏204 بلا محتوى، وكذلك حين يكون الحساب من ذلك النوع أصلًا: وعندئذٍ لا يُكتب شيء ولا يُدقَّق شيء. ‏والنقل يُدقَّق باسم `user.account-type-changed`، وفيه النوع قبل النقل وبعده.
+
+**‏الرفض:** ‏400 `User.AccountTypeInvalid` لرقمٍ ليس نوعًا أو لجسمٍ بلا قيمة، و`Http.BadRequest` لاسمٍ ليس نوعًا؛ و404 `User.NotFound`؛ وقاعدتا الحساب 1 و2: ‏`User.CannotModifySystemUser` و`User.AuthorityNotCovered`.
+*‏في الشيفرة:* ‏الملف `Auth/Auth.Application/Features/Users/SetAccountType/SetAccountTypeCommandHandler.cs`.
 
 #### DELETE `/api/v1/users/{id}`
 

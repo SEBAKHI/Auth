@@ -1676,6 +1676,9 @@
   <data name="User.PreferredLanguageNotSupported" xml:space="preserve">
     <value>不支持所选的首选语言。</value>
   </data>
+  <data name="User.AccountTypeInvalid" xml:space="preserve">
+    <value>请选择账户类型：团队或用户。</value>
+  </data>
   <data name="User.ThemeNotSupported" xml:space="preserve">
     <value>主题必须是以下之一：light、dark、system。</value>
   </data>

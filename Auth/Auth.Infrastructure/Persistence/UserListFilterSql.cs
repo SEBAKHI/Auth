@@ -63,6 +63,12 @@ internal static class UserListFilterSql
             parameters.Add("OrganizationId", organizationId);
         }
 
+        if (filter.AccountType is { } accountType)
+        {
+            And("u.[AccountType] = @AccountType");
+            parameters.Add("AccountType", (int)accountType);
+        }
+
         if (filter.TwoFactorEnabled is { } twoFactorEnabled)
         {
             And("u.[IsTwoFactorEnabled] = @TwoFactorEnabled");

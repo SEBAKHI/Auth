@@ -39,7 +39,8 @@ public static class TestHelpers
         int failedLoginAttempts = 0,
         DateTime? lockoutEnd = null,
         DateTime? passwordChangedAt = null,
-        bool passwordEverChanged = true)
+        bool passwordEverChanged = true,
+        AccountType accountType = AccountType.User)
     {
         var userId = id ?? Guid.NewGuid();
         var userEmail = email ?? $"user-{userId:N}@test.com";
@@ -71,7 +72,8 @@ public static class TestHelpers
             modifiedAt: null,
             modifiedBy: null,
             isDeleted: isDeleted,
-            deletedAt: deletedAt);
+            deletedAt: deletedAt,
+            accountType: accountType);
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 using Auth.Domain.ValueObjects;
 
 namespace Auth.Domain.Interfaces.Repositories;
@@ -220,6 +221,13 @@ public interface IUserRepository
     /// </summary>
     Task SetAccountStatusAsync(
         Guid userId, AccountStatusChange change, Guid modifiedBy, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Moves an account between the team and the people who use the applications: the type and the
+    /// modified stamps, no other column.
+    /// </summary>
+    /// <returns>False when the row holds that type already, or is gone: nothing changed.</returns>
+    Task<bool> SetAccountTypeAsync(Guid userId, AccountType accountType, Guid modifiedBy, CancellationToken cancellationToken);
 
     /// <summary>
     /// Opens a change that can take away the last full administrator: takes the one

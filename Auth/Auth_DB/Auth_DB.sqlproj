@@ -176,6 +176,7 @@
     <None Include="dbo\Scripts\Upgrades\2026-10-23_QualifyEnabledRecoveryCodes.sql" />
     <None Include="dbo\Scripts\Upgrades\2026-10-24_ScopeApplicationOwnedRoleAssignments.sql" />
     <None Include="dbo\Scripts\Upgrades\2026-10-31_MarkPublishedPolicyVersions.sql" />
+    <None Include="dbo\Scripts\Upgrades\2026-12-21_ClassifyAccountTypes.sql" />
   </ItemGroup>
   <ItemGroup>
     <PostDeploy Include="dbo\PostDeployment\Script.PostDeployment.sql" />

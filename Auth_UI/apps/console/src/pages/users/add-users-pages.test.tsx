@@ -43,13 +43,14 @@ const permission = {
   isActive: true,
 }
 let canGrant: boolean | undefined
+let applicationId: string | undefined
 
 function answers(path: string) {
   switch (path) {
     case "/api/v1/Roles/{id}":
-      return role
+      return { ...role, applicationId }
     case "/api/v1/Permissions/{id}":
-      return permission
+      return { ...permission, applicationId }
     case "/api/v1/Roles":
       return [{ ...role, canGrant }]
     case "/api/v1/Permissions":
@@ -113,6 +114,7 @@ function renderPage(route: string, page: ReactElement) {
 
 beforeEach(() => {
   canGrant = true
+  applicationId = undefined
   get
     .mockReset()
     .mockImplementation((path: string) =>
@@ -171,6 +173,24 @@ describe.each([
       )
       await waitFor(() => expect(reads()).toBeGreaterThan(before))
     }, 15_000)
+
+    it.each([
+      ["the platform", undefined, 1],
+      ["an application", "app-1", undefined],
+    ])(
+      "starts with the team only when it belongs to the platform (%s)",
+      async (_of, application, accountType) => {
+        applicationId = application
+        const user = renderPage(route, page)
+        await user.click(
+          await screen.findByRole("button", { name: en.users.bulkAdd.action })
+        )
+        await screen.findByRole("checkbox", { name: /Ada Lovelace/ })
+
+        const first = get.mock.calls.find(([path]) => path === "/api/v1/Users")
+        expect(first?.[1].params.query.accountType).toBe(accountType)
+      }
+    )
 
     it("is not offered to someone the server would refuse", async () => {
       canGrant = false

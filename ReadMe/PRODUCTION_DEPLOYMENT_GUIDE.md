@@ -5320,6 +5320,28 @@ the widened check accepts every operation the previous Auth API writes.
 
 ---
 
+## AB. Account types: the team and the people who use the applications
+
+The console's Users page lists the two in two tabs. The type sorts the lists and grants nothing. For each
+existing deployment, in this order:
+
+1. **The DACPAC.** It appends `Users.AccountType` with a named default (read the generated script first: it
+   must add the column in place, never rebuild the table) and then sorts the accounts that exist, once: an
+   account an administrator created, and one that holds a permission on the platform, joins the team; every
+   other account is a user. A later publish sorts nothing again, so what administrators moved by hand stays.
+2. **The Auth API.** It reads the column in every users list and writes it with every new account, and
+   answers 500 to both without it. An account created in the console between the two steps, or given its
+   first platform permission there, stays among the users: move it with **Move to the team** in its row's
+   menu.
+3. **The console.** On an older API its two tabs would list the same accounts, so it never goes first.
+
+Check that the Users page opens on **Team** with every administrator in it, and that both tabs show a number.
+
+**Rollback:** redeploy the previous console, then the previous Auth API. The column stays, unused; accounts
+created meanwhile arrive as users.
+
+---
+
 **The whole flow:** install the prerequisites → create the files the repository does not ship →
 build the two .NET projects → publish the database and give the seeded admin a password → write
 `appsettings.Production.json` → publish and upload the Auth API → publish and upload the Gateway →

@@ -73,8 +73,11 @@ function grantSources(
 function PermissionUsersTab({
   permissionId,
   permissionCode,
+  platformPermission,
 }: {
   permissionId: string
+  /** Belongs to no application, so whoever gets it is of the team as a rule. */
+  platformPermission: boolean
   /** Undefined until the permission has loaded: nobody is given one not yet known. */
   permissionCode: string | undefined
 }) {
@@ -347,6 +350,7 @@ function PermissionUsersTab({
         onOpenChange={setAddOpen}
         title={t("users.bulkAdd.permissionTitle", { name: permissionCode })}
         description={t("users.bulkAdd.permissionDescription")}
+        defaultAccountType={platformPermission ? "team" : undefined}
         without={{ withoutPermissionId: permissionId }}
         submit={(body) =>
           unwrap(
@@ -526,6 +530,7 @@ export function PermissionDetailPage() {
           <PermissionUsersTab
             permissionId={permissionId}
             permissionCode={permission?.code}
+            platformPermission={!permission?.applicationId}
           />
         </TabsContent>
         <TabsContent value="implications" className="mt-4">

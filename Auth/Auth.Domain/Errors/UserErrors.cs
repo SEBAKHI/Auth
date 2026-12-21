@@ -330,6 +330,10 @@ public static class UserErrors
         code: "User.ThemeNotSupported",
         description: "Theme must be one of: light, dark, system.");
 
+    public static readonly Error AccountTypeInvalid = Error.Validation(
+        code: "User.AccountTypeInvalid",
+        description: "Choose an account type: team or user.");
+
     public static readonly Error TimeZoneInvalid = Error.Validation(
         code: "User.TimeZoneInvalid",
         description: "Time zone must be a valid IANA identifier (e.g. Asia/Riyadh).");

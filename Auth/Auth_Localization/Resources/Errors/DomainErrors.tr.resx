@@ -1676,6 +1676,9 @@
   <data name="User.PreferredLanguageNotSupported" xml:space="preserve">
     <value>Tercih edilen dil desteklenmiyor.</value>
   </data>
+  <data name="User.AccountTypeInvalid" xml:space="preserve">
+    <value>Bir hesap türü seçin: ekip veya kullanıcı.</value>
+  </data>
   <data name="User.ThemeNotSupported" xml:space="preserve">
     <value>Tema şunlardan biri olmalıdır: light, dark, system.</value>
   </data>

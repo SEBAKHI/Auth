@@ -19,6 +19,7 @@ import {
   monthsFromNow,
 } from "@authsystem/ui/common/date-picker"
 import { EntityAvatar } from "@authsystem/ui/common/entity-avatar"
+import { FilterMenu } from "@authsystem/ui/common/filter-menu"
 import { SearchInput } from "@authsystem/ui/common/search-input"
 import {
   Dialog,
@@ -37,6 +38,11 @@ import { Spinner } from "@authsystem/ui/spinner"
 
 import { PERMISSIONS } from "@/lib/constants"
 
+import {
+  ACCOUNT_TYPE_CODES,
+  ACCOUNT_TYPES,
+  type AccountTypeKey,
+} from "./account-type"
 import { ApplicationFilter } from "./user-filter-bar"
 
 type UserDto = Schemas["UserDto"]
@@ -92,6 +98,11 @@ export function AddUsersDialog(props: {
   description: string
   /** Said before anyone is chosen: what giving it here means, when that is not obvious. */
   notice?: string
+  /**
+   * Who is listed at first; both types unless it says. Something of the platform is for the team,
+   * and starting with everybody buries a colleague among the people who use the applications.
+   */
+  defaultAccountType?: AccountTypeKey
   /** Leaves out who already has it, which the server would refuse. */
   without: { withoutRoleId?: string; withoutPermissionId?: string }
   submit: (
@@ -110,6 +121,7 @@ function OpenAddUsersDialog({
   title,
   description,
   notice,
+  defaultAccountType,
   without,
   submit,
   onApplied,
@@ -119,6 +131,9 @@ function OpenAddUsersDialog({
   const [searchInput, setSearchInput] = React.useState("")
   const search = useDebouncedValue(searchInput)
   const [applicationId, setApplicationId] = React.useState("")
+  const [accountType, setAccountType] = React.useState<AccountTypeKey | "">(
+    defaultAccountType ?? ""
+  )
   const [expiresAt, setExpiresAt] = React.useState("")
   const [chosen, setChosen] = React.useState<ReadonlyMap<string, ChosenPerson>>(
     new Map()
@@ -143,7 +158,11 @@ function OpenAddUsersDialog({
   }, [refused])
 
   const query = useQuery({
-    queryKey: ["users", "bulk-picker", { search, applicationId, ...without }],
+    queryKey: [
+      "users",
+      "bulk-picker",
+      { search, applicationId, accountType, ...without },
+    ],
     // The list stays up while the next search runs, instead of blinking.
     placeholderData: keepPreviousData,
     queryFn: () =>
@@ -156,6 +175,9 @@ function OpenAddUsersDialog({
               searchTerm: search || undefined,
               sortBy: "name",
               applicationId: applicationId || undefined,
+              accountType: accountType
+                ? ACCOUNT_TYPE_CODES[accountType]
+                : undefined,
               withoutRoleId: without.withoutRoleId,
               withoutPermissionId: without.withoutPermissionId,
             },
@@ -301,6 +323,18 @@ function OpenAddUsersDialog({
                 placeholder={t("users.searchPlaceholder")}
                 className="min-w-48 flex-1"
               />
+              <FilterMenu
+                title={t("users.accountType")}
+                multiple={false}
+                options={ACCOUNT_TYPES.map((type) => ({
+                  value: type,
+                  label: t(`users.accountTypes.${type}`),
+                }))}
+                selected={accountType ? [accountType] : []}
+                onChange={([next = ""]) =>
+                  setAccountType(next as AccountTypeKey | "")
+                }
+              />
               {hasPermission(PERMISSIONS.applications.read) ? (
                 <ApplicationFilter
                   value={applicationId}
@@ -343,9 +377,18 @@ function OpenAddUsersDialog({
                     </Button>
                   </div>
                 ) : people.length === 0 ? (
-                  <p className="p-6 text-center text-sm text-muted-foreground">
+                  <div className="flex flex-col items-center gap-3 p-6 text-center text-sm text-muted-foreground">
                     {t("users.bulkAdd.empty")}
-                  </p>
+                    {accountType ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setAccountType("")}
+                      >
+                        {t("users.bulkAdd.everyAccount")}
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : (
                   <ul>
                     {people.map((user) => (

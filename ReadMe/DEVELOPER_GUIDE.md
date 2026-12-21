@@ -2157,7 +2157,7 @@ A signed-in person whose change was answered `Auth.ReauthenticationRequired` pro
 | POST | `/api/v1/auth/passkeys/assertion/verify` | Sign in with a passkey: check the browser's answer and issue the session | Anonymous, first-party `Origin` only · `login` |
 | POST | `/api/v1/auth/passkeys/assertion/recover` | Sign in with a passkey to an account waiting for deletion, and cancel the deletion | Anonymous, first-party `Origin` only · `login` |
 
-#### Users — 29 endpoints
+#### Users — 34 endpoints
 
 | Method | Path | What it does | Permission |
 |---|---|---|---|
@@ -2170,6 +2170,7 @@ A signed-in person whose change was answered `Auth.ReauthenticationRequired` pro
 | POST | `/api/v1/Users/{id}/roles` | Give a user a role | `users:manage-roles` |
 | GET | `/api/v1/Users/{id}/roles` | The roles a user holds | `users:read` |
 | DELETE | `/api/v1/Users/{id}/roles/{roleId}` | Take a role away | `users:manage-roles` |
+| GET | `/api/v1/Users/{id}/organization-roles` | The roles a user holds through organizations | `users:read` |
 | GET | `/api/v1/Users/{id}/organizations` | The organizations a user belongs to | `users:read` |
 | GET | `/api/v1/Users/{id}/applications` | The applications a user may reach | `users:read` |
 | GET | `/api/v1/Users/{id}/permissions` | Permissions granted to the user directly | `users:read` |
@@ -2179,10 +2180,14 @@ A signed-in person whose change was answered `Auth.ReauthenticationRequired` pro
 | POST | `/api/v1/Users/{id}/unlock` | Unlock it | `users:manage` |
 | POST | `/api/v1/Users/{id}/activate` | Move the account to Active | `users:manage` |
 | POST | `/api/v1/Users/{id}/deactivate` | Move the account to Inactive | `users:manage` |
+| PUT | `/api/v1/Users/{id}/account-type` | Move the account between the team and the people who use the applications | `users:update` |
+| POST | `/api/v1/Users/{id}/two-factor/reset` | Reset the account's second factor | `users:reset-two-factor` |
+| POST | `/api/v1/Users/{id}/password-reset` | Email the account a link to set a password | `users:manage` |
 | GET | `/api/v1/Users/me` | The caller's own full profile, read from the database | Authenticated |
 | PUT | `/api/v1/Users/me` | Update the caller's own profile | Authenticated |
 | PUT | `/api/v1/Users/me/profile-image` | Set one's own picture from an already uploaded image key | Authenticated |
 | DELETE | `/api/v1/Users/me/profile-image` | Remove one's own picture | Authenticated |
+| GET | `/api/v1/Users/me/applications` | The applications the caller may reach | Authenticated |
 | GET | `/api/v1/Users/me/ui-preferences` | One's own display settings, as a key-to-value map | Authenticated |
 | PUT | `/api/v1/Users/me/ui-preferences/{key}` | Store one display setting | Authenticated |
 | DELETE | `/api/v1/Users/me/ui-preferences/{key}` | Remove one display setting | Authenticated |
@@ -4243,7 +4248,7 @@ Every page below renders **exactly as before while passkeys do not run**: it ask
 
 **Base route:** `/api/v1/users`
 
-Thirty endpoints, and they fall into two groups that are easy to confuse.
+Thirty-four endpoints, and they fall into two groups that are easy to confuse.
 
 **The `/{id}` endpoints are administrative**: they act on somebody else's account and each one needs a permission code. **The `/me` endpoints are self-service**: they act on the caller's own account and need only a valid token, no permission at all. That is deliberate — a person must be able to change their own display name without an administrator granting them `users:update`.
 
@@ -4257,7 +4262,7 @@ Thirty endpoints, and they fall into two groups that are easy to confuse.
 | **2. Only an administrator who covers the account** | An action on **another** account that holds a platform permission the caller does not hold. Both sides are read live, with the wildcard matching every permission check uses — the comparison the two-factor reset makes | `User.AuthorityNotCovered` |
 | **3. Never leave the platform without a full administrator** | An action that would leave no account that can sign in and holds the platform wildcard `*` | `Role.CannotRemoveLastAdmin` on a role removal; `User.LastFullAdministrator` on every other action |
 
-**The actions they cover:** `PUT /{id}`, `PUT` and `DELETE /{id}/profile-image`, `DELETE /{id}`, `DELETE /{id}/permanent`, `DELETE /{id}/roles/{roleId}`, `DELETE /{id}/permissions/{permissionId}`, `POST /{id}/lock`, `/unlock`, `/activate` and `/deactivate`, and the account's own deletion (`POST /me/deletion`, and the public `POST /api/v1/auth/deletion/confirm`, which shares its pipeline). Rule 2 never refuses an action on one's own account. Unlocking and activating are covered too: re-enabling an account that someone stronger disabled is the same overreach as disabling it.
+**The actions they cover:** `PUT /{id}`, `PUT /{id}/account-type`, `PUT` and `DELETE /{id}/profile-image`, `DELETE /{id}`, `DELETE /{id}/permanent`, `DELETE /{id}/roles/{roleId}`, `DELETE /{id}/permissions/{permissionId}`, `POST /{id}/lock`, `/unlock`, `/activate` and `/deactivate`, and the account's own deletion (`POST /me/deletion`, and the public `POST /api/v1/auth/deletion/confirm`, which shares its pipeline). Rule 2 never refuses an action on one's own account. Unlocking and activating are covered too: re-enabling an account that someone stronger disabled is the same overreach as disabling it.
 
 **What rule 2 means in practice.** A user manager (`users:*`) acts on every account below its authority — every application user and every organization owner included, whose grants are not platform permissions — including removing their application roles, but on no account holding a permission it lacks, such as `*`. The rules only ever refuse; the grant paths (`POST /{id}/roles`, `POST /{id}/permissions`) keep their own no-amplification rule.
 
@@ -4293,11 +4298,15 @@ List users with paging, search and sorting.
 | `sortBy` | string | null | One of the allowed field names listed at the top of [Section 5](#5-api-reference). Anything else returns 400 |
 | `sortDirection` | string | `Asc` | `Asc` or `Desc` |
 | `includeDeleted` | boolean | `false` | Include soft-deleted accounts. See below |
+| `accountType` | integer or name | null | `1` (`Team`) or `2` (`User`); left out, both. See below |
 
 **Each row carries `allowedActions`** for the caller: which of the account actions the rules above allow on it.
 
 **`includeDeleted` is guarded separately, and the refusal does not look like a normal permission failure.** The endpoint itself is gated by `users:read`, but asking for deleted accounts is a second, stricter act: the check for `users:manage` happens inside the action, so a caller who has `users:read` but not `users:manage` receives a **403 whose `code` is `User.DeletedUsersViewNotAllowed`**, rather than the framework's `Http.Forbidden`. Treat that code as "you may list users, but not deleted ones".
-*In code:* `Auth/Auth_API/Modules/UserManagement/Controllers/UsersController.cs:55-89`.
+*In code:* `Auth/Auth_API/Modules/UserManagement/Controllers/UsersController.cs` (`GetUsers`).
+
+**`accountType` says whether an account belongs to the team that administers the platform or to a person who uses its applications.** It sorts the console's two tabs and **grants nothing**: no permission check reads it, and an application must not either. An account an administrator creates is `Team` unless the request says otherwise; one that signed up, accepted an invitation or came from Google or Apple is `User`. An account that is given a permission on the platform, directly or through a role that carries one, moves to `Team` by itself, at the moment it is given. Taking the permission away moves nobody back, and neither does a permission added to a role later move the accounts that hold the role: such a role may be everybody's. An administrator moves an account by hand with [`PUT /api/v1/users/{id}/account-type`](#put-apiv1usersidaccount-type). A value that is neither gives 400.
+*In code:* `Auth/Auth.Domain/Enums/AccountType.cs`; the automatic move is `Auth/Auth_API/Modules/UserManagement/EventHandlers/PlatformAuthorityAccountTypeEventHandler.cs`.
 
 **Response (200).** Note the array is called `users`, not `items`:
 
@@ -4311,6 +4320,7 @@ List users with paging, search and sorting.
       "lastName": "Doe",
       "displayName": "John Doe",
       "status": "Active",
+      "accountType": "User",
       "emailConfirmed": true,
       "twoFactorEnabled": false,
       "createdAt": "2026-01-01T00:00:00Z"
@@ -4355,9 +4365,12 @@ Create a new user (admin-initiated).
   "lastName": "Doe",
   "phoneNumber": "+1234567890",
   "preferredLanguage": "en",
-  "timeZone": "UTC"
+  "timeZone": "UTC",
+  "accountType": "Team"
 }
 ```
+
+`accountType` is optional and `Team` when left out: whom an administrator adds by hand is a colleague as a rule. A provisioning client that creates the people who use an application sends `"User"`.
 
 The account is created with no role, and a `roleIds` member in the body is ignored: assign roles afterwards with `POST /api/v1/users/{id}/roles` (`users:manage-roles`), which refuses a role whose permissions the caller does not hold.
 
@@ -4385,6 +4398,19 @@ Update a user's profile information.
 **Response (200):** `UserDto`, without `allowedActions`.
 
 **Refusals:** the account rules (rules 1 and 2): `User.CannotModifySystemUser`, `User.AuthorityNotCovered`.
+
+#### PUT `/api/v1/users/{id}/account-type`
+
+Move an account between the team and the people who use the applications. It changes which of the console's two tabs lists the account, and nothing it may do.
+
+**Permission:** `users:update`
+
+**Request:** `{ "accountType": "User" }` — `Team` or `User`.
+
+**Response:** 204 No Content, also when the account has that type already: then nothing is written and nothing is audited. A move is audited as `user.account-type-changed`, with the type before and after.
+
+**Refusals:** 400 `User.AccountTypeInvalid` for a number that is no type or a body without one, and `Http.BadRequest` for a name that is no type; 404 `User.NotFound`; the account rules (rules 1 and 2): `User.CannotModifySystemUser`, `User.AuthorityNotCovered`.
+*In code:* `Auth/Auth.Application/Features/Users/SetAccountType/SetAccountTypeCommandHandler.cs`.
 
 #### DELETE `/api/v1/users/{id}`
 

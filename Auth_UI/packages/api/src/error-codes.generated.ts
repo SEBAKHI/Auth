@@ -552,6 +552,7 @@ export const PUBLISHED_ERROR_CODES = {
   "User.AccountLockedUntil": "catalog",
   "User.AccountPending": "catalog",
   "User.AccountPendingDeletion": "catalog",
+  "User.AccountTypeInvalid": "#/accountType",
   "User.AuthorityNotCovered": "catalog",
   "User.BulkSelectionOutOfRange": "#/userIds",
   "User.CannotDeleteOrganizationOwner": "catalog",

@@ -64,6 +64,7 @@ public class UserListFilterSqlTests
             { "role in the application through an organization", new() { ApplicationId = id }, "our.[ApplicationId] = @ApplicationId", ["ApplicationId"] },
             { "signed in to the application", new() { ApplicationId = id }, "us.[ApplicationId] = @ApplicationId", ["ApplicationId"] },
             { "organization", new() { OrganizationId = id }, "ou.[OrganizationId] = @OrganizationId", ["OrganizationId"] },
+            { "account type", new() { AccountType = AccountType.Team }, "u.[AccountType] = @AccountType", ["AccountType"] },
             { "two-factor", new() { TwoFactorEnabled = false }, "u.[IsTwoFactorEnabled] = @TwoFactorEnabled", ["TwoFactorEnabled"] },
             { "never signed in", new() { NeverSignedIn = true }, "u.[LastLoginUtc] IS NULL", [] },
             { "signed in at some point", new() { NeverSignedIn = false }, "u.[LastLoginUtc] IS NOT NULL", [] },

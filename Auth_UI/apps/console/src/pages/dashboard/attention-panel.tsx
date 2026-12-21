@@ -96,7 +96,7 @@ export function AttentionPanel({
       destructive: true,
       title: t("dashboard.alertLockedOut", { count: lockedOut }),
       description: t("dashboard.alertLockedOutBody"),
-      to: "/users",
+      to: "/users?status=locked",
       actionLabel: t("dashboard.reviewUsers"),
     })
   }

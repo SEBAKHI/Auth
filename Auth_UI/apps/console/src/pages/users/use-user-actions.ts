@@ -6,6 +6,8 @@ import { api } from "@authsystem/api/client"
 import { getErrorMessage } from "@authsystem/api/errors"
 import type { Schemas } from "@authsystem/api/types"
 
+import { ACCOUNT_TYPE_CODES, type AccountTypeKey } from "./account-type"
+
 export type UserStatusAction = "lock" | "unlock" | "activate" | "deactivate"
 
 /**
@@ -24,7 +26,8 @@ export function allowsAction(
 }
 
 /**
- * Shared user account mutations (lock/unlock/activate/deactivate and delete),
+ * Shared user account mutations (lock/unlock/activate/deactivate, the move
+ * between the team and the people who use the applications, and delete),
  * used by both the users list page and the user detail page.
  */
 export function useUserActions(options?: {
@@ -87,6 +90,21 @@ export function useUserActions(options?: {
     onError: (error) => toast.error(getErrorMessage(error)),
   })
 
+  const accountTypeMutation = useMutation({
+    mutationFn: async (input: { id: string; accountType: AccountTypeKey }) => {
+      const { error } = await api.PUT("/api/v1/Users/{id}/account-type", {
+        params: { path: { id: input.id } },
+        body: { accountType: ACCOUNT_TYPE_CODES[input.accountType] },
+      })
+      if (error) throw error
+    },
+    onSuccess: (_, { accountType }) => {
+      void invalidateUsers()
+      toast.success(t(`users.movedTo.${accountType}`))
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await api.DELETE("/api/v1/Users/{id}", {
@@ -117,5 +135,10 @@ export function useUserActions(options?: {
     onError: (error) => toast.error(getErrorMessage(error)),
   })
 
-  return { statusAction, deleteMutation, hardDeleteMutation }
+  return {
+    statusAction,
+    accountTypeMutation,
+    deleteMutation,
+    hardDeleteMutation,
+  }
 }

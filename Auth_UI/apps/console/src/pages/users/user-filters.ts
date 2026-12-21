@@ -7,6 +7,8 @@ import {
   stringUrlFilter,
 } from "@authsystem/ui/hooks/use-search-query"
 
+import { ACCOUNT_TYPE_CODES } from "./account-type"
+
 /**
  * What the users list can be narrowed by, and how that narrowing reaches the API.
  *
@@ -40,6 +42,8 @@ const RECENT_DAYS = 30
 const STALE_DAYS = 90
 
 export type UserListFilters = {
+  /** Which tab: the team unless the address says otherwise, so the page opens on it. */
+  accountType: "" | "user"
   includeDeleted: boolean
   /** "deleted" is no account status; it is offered only while deleted accounts are listed. */
   status: Array<UserStatusKey | "deleted">
@@ -62,6 +66,7 @@ const idFilter = () =>
   })
 
 export const USER_FILTER_SCHEMA = {
+  accountType: enumUrlFilter(["user"]),
   includeDeleted: booleanUrlFilter(),
   status: enumArrayUrlFilter([...USER_STATUS_KEYS, "deleted"]),
   roleId: idFilter(),
@@ -74,8 +79,11 @@ export const USER_FILTER_SCHEMA = {
   createdTo: dateUrlFilter(),
 }
 
-/** Every filter off. The deleted-accounts switch is a view of its own and stays as it is. */
-export const NO_USER_FILTERS: Omit<UserListFilters, "includeDeleted"> = {
+/** Every filter off. The tab and the deleted-accounts switch are views of their own and stay as they are. */
+export const NO_USER_FILTERS: Omit<
+  UserListFilters,
+  "accountType" | "includeDeleted"
+> = {
   status: [],
   roleId: "",
   permissionId: "",
@@ -151,6 +159,7 @@ export function toUserQuery(
         ? true
         : undefined,
     onlyDeleted: deletedPicked && live.length === 0 ? true : undefined,
+    accountType: ACCOUNT_TYPE_CODES[filters.accountType || "team"],
     status: toStatusQuery(live),
     roleId: filters.roleId || undefined,
     permissionId: filters.permissionId || undefined,

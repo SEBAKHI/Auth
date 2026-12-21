@@ -269,17 +269,24 @@ describe("URL-owned list page integration", () => {
       "/users",
       <UsersPage />
     )
-    const asked = () =>
+    const all = () =>
       mocks.apiCall.mock.calls
         .filter(([path]) => path === "/api/v1/Users")
         .map(([, options]) => options.params.query)
+    // The other tab's count is a single-row request beside the table's.
+    const asked = () => all().filter((query) => query.pageSize !== 1)
 
-    await waitFor(() => expect(asked()).toHaveLength(1))
+    await waitFor(() => expect(all()).toHaveLength(2))
+    expect(asked()).toHaveLength(1)
     expect(asked()[0]).toMatchObject({
       pageNumber: 1,
       pageSize: 20,
+      accountType: 1,
       ...narrowing,
     })
+    expect(all().filter((query) => query.pageSize === 1)).toEqual([
+      expect.objectContaining({ accountType: 2, ...narrowing }),
+    ])
 
     const { onExportAll } = mocks.tables.get("users") as {
       onExportAll: () => Promise<unknown>
@@ -310,7 +317,10 @@ describe("URL-owned list page integration", () => {
   it("asks again when a filter is chosen: the answer to another question is not this one's", async () => {
     renderRoute("/users", "/users", <UsersPage />)
     const asked = () =>
-      mocks.apiCall.mock.calls.filter(([path]) => path === "/api/v1/Users")
+      mocks.apiCall.mock.calls.filter(
+        ([path, options]) =>
+          path === "/api/v1/Users" && options.params.query.pageSize !== 1
+      )
     await waitFor(() => expect(asked()).toHaveLength(1))
 
     const bar = mocks.tables.get("users")?.toolbarExtras as {
