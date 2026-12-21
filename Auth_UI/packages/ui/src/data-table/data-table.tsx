@@ -106,6 +106,8 @@ interface DataTableProps<TData> {
   error?: unknown
   onRetry?: () => void
   emptyMessage?: string
+  /** What to do about an empty table, under its message: a button that leads to what it left out. */
+  emptyAction?: React.ReactNode
   /** Provide for server-paginated tables; omit for in-place arrays. */
   pagination?: DataTablePagination
   /**
@@ -278,6 +280,15 @@ function SortableHeader<TData>({ header }: { header: Header<TData, unknown> }) {
 const INTERACTIVE_IN_ROW =
   "a[href], button, input, select, textarea, label, [role='button'], [role='link'], [role='menuitem'], [role='checkbox'], [role='switch'], [contenteditable='true']"
 
+/**
+ * Holds a message that spans the table to the part of it on screen. A table wider than its
+ * scroller, as on a phone, centred the message in its full width and cut it, and its button, at
+ * the edge. The inset is the cell's own padding, and never wider than the cell: a scrollbar takes
+ * its width from the cell and not from the container, and the message would add a second one.
+ */
+const IN_VIEW =
+  "sticky start-3 w-[min(100%,calc(100cqw-1.5rem))] whitespace-normal"
+
 export function DataTable<TData>({
   columns,
   data,
@@ -285,6 +296,7 @@ export function DataTable<TData>({
   error,
   onRetry,
   emptyMessage,
+  emptyAction,
   pagination,
   tableId,
   enableToolbar = true,
@@ -765,7 +777,7 @@ export function DataTable<TData>({
 
       <div
         className={cn(
-          "rounded-lg border",
+          "@container rounded-lg border",
           fillHeight
             ? // The 160px floor belongs HERE, on the clipping wrapper, not on
               // the scroller inside it. With `min-h-0` here and `min-h-40`
@@ -930,7 +942,7 @@ export function DataTable<TData>({
             ) : error ? (
               <TableRow>
                 <TableCell colSpan={visibleColumnCount}>
-                  <Empty>
+                  <Empty className={IN_VIEW}>
                     <EmptyHeader>
                       <EmptyMedia variant="icon">
                         <TriangleAlert />
@@ -953,7 +965,7 @@ export function DataTable<TData>({
             ) : rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={visibleColumnCount}>
-                  <Empty>
+                  <Empty className={IN_VIEW}>
                     <EmptyHeader>
                       <EmptyMedia variant="icon">
                         <Inbox />
@@ -962,6 +974,9 @@ export function DataTable<TData>({
                         {emptyMessage ?? t("common.noResults")}
                       </EmptyTitle>
                     </EmptyHeader>
+                    {emptyAction ? (
+                      <EmptyContent>{emptyAction}</EmptyContent>
+                    ) : null}
                   </Empty>
                 </TableCell>
               </TableRow>

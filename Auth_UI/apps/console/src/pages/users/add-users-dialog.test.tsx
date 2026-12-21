@@ -45,7 +45,7 @@ function answer(users: object[], totalCount = users.length) {
   )
 }
 
-function renderDialog(notice?: string) {
+function renderDialog(notice?: string, defaultAccountType?: "team" | "user") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -55,6 +55,7 @@ function renderDialog(notice?: string) {
         open
         onOpenChange={onOpenChange}
         notice={notice}
+        defaultAccountType={defaultAccountType}
         title="Assign"
         description="Choose"
         without={{ withoutRoleId: "role-1" }}
@@ -99,6 +100,32 @@ describe("AddUsersDialog", () => {
     expect(addButton(0)).toBeDisabled()
     // A status that is not the ordinary one is said, so nobody is picked by mistake.
     expect(screen.getByText(en.common.locked)).toBeVisible()
+  })
+
+  it("starts with the team for something of the platform, and one click widens it to everybody", async () => {
+    answer([])
+    const user = renderDialog(undefined, "team")
+    await user.click(
+      await screen.findByRole("button", {
+        name: en.users.bulkAdd.everyAccount,
+      })
+    )
+
+    expect(listQueries()[0]).toMatchObject({ accountType: 1 })
+    await waitFor(() =>
+      expect(listQueries().at(-1).accountType).toBeUndefined()
+    )
+    expect(
+      screen.queryByRole("button", { name: en.users.bulkAdd.everyAccount })
+    ).toBeNull()
+  })
+
+  it("starts with everybody for something of an application", async () => {
+    answer([ada])
+    renderDialog()
+
+    await screen.findByText("Ada Lovelace")
+    expect(listQueries()[0].accountType).toBeUndefined()
   })
 
   it("keeps the chosen people while another search is on screen, and sends them all once", async () => {

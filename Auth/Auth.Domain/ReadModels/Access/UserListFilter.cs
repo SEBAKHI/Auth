@@ -44,6 +44,9 @@ public sealed record UserListFilter
 
     public bool? TwoFactorEnabled { get; init; }
 
+    /// <summary>The team, or the people who use the applications; null lists both.</summary>
+    public AccountType? AccountType { get; init; }
+
     /// <summary>True for accounts that never signed in, false for those that did.</summary>
     public bool? NeverSignedIn { get; init; }
 

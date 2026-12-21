@@ -10,25 +10,41 @@ import {
   type UserListFilters,
 } from "./user-filters"
 
-const none: UserListFilters = { includeDeleted: false, ...NO_USER_FILTERS }
+const none: UserListFilters = {
+  accountType: "",
+  includeDeleted: false,
+  ...NO_USER_FILTERS,
+}
 const today = new Date(2026, 11, 21, 15, 30)
 const set = (query: object) =>
   Object.fromEntries(
     Object.entries(query).filter(([, value]) => value !== undefined)
   )
-const asked = (filters: Partial<UserListFilters>, canSeeDeleted = true) =>
-  set(
+/** What the filters ask for beside the tab, which every request names. */
+const asked = (filters: Partial<UserListFilters>, canSeeDeleted = true) => {
+  const { accountType, ...rest } = set(
     toUserQuery(
       effectiveUserFilters({ ...none, ...filters }, canSeeDeleted),
       today
     )
   )
+  expect(accountType).toBe(filters.accountType === "user" ? 2 : 1)
+  return rest
+}
 
 describe("toUserQuery", () => {
   it("asks for nothing when nothing is chosen", () => {
     // Not false and not "": the server binds those, and "twoFactorEnabled=false"
     // would list only the accounts without a second factor.
     expect(asked({})).toEqual({})
+  })
+
+  it("opens on the team, and always says which of the two it lists", () => {
+    // Left out, the API would answer with both and the tab would lie.
+    expect(toUserQuery(none, today).accountType).toBe(1)
+    expect(
+      toUserQuery({ ...none, accountType: "user" }, today).accountType
+    ).toBe(2)
   })
 
   it("sends each filter under the name the API reads", () => {

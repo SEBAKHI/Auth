@@ -125,6 +125,12 @@ public class User : AggregateRoot
     public bool MustChangePassword { get; private set; }
 
     /// <summary>
+    /// Whose account it is, for the console's lists. Written by the insert and by
+    /// <see cref="ChangeAccountType"/>'s own statement, never by a save of the whole row.
+    /// </summary>
+    public AccountType AccountType { get; private set; } = AccountType.User;
+
+    /// <summary>
     /// Gets the user's preferred language code.
     /// </summary>
     public string? PreferredLanguage { get; private set; }
@@ -211,7 +217,8 @@ public class User : AggregateRoot
         DateTime? passwordExpiresUtc = null,
         string? theme = "system",
         bool isDeleted = false,
-        DateTime? deletedAt = null) : base(id)
+        DateTime? deletedAt = null,
+        AccountType accountType = AccountType.User) : base(id)
     {
         Email = Email.From(email);
         NormalizedEmail = normalizedEmail;
@@ -229,6 +236,7 @@ public class User : AggregateRoot
         LastLoginAt = lastLoginAt;
         PasswordChangedAt = passwordChangedAt;
         MustChangePassword = mustChangePassword;
+        AccountType = accountType;
         PreferredLanguage = preferredLanguage;
         TimeZone = timeZone;
         Metadata = metadata;
@@ -256,6 +264,10 @@ public class User : AggregateRoot
     /// first sign-in. It holds only with a password, since there is nothing to replace
     /// without one.
     /// </para>
+    /// <para>
+    /// <paramref name="accountType"/> is <see cref="AccountType.User"/> for every door a person
+    /// opens for themself; an administrator creating the account says which.
+    /// </para>
     /// </summary>
     public static User Create(
         string email,
@@ -267,7 +279,8 @@ public class User : AggregateRoot
         string preferredLanguage = "en",
         string timeZone = "UTC",
         string theme = "system",
-        bool mustChangePassword = false)
+        bool mustChangePassword = false,
+        AccountType accountType = AccountType.User)
     {
         var emailVo = Email.From(email.ToLowerInvariant());
         var user = new User
@@ -285,6 +298,7 @@ public class User : AggregateRoot
             TwoFactorEnabled = false,
             FailedLoginAttempts = 0,
             MustChangePassword = mustChangePassword && passwordHash is not null,
+            AccountType = accountType,
             PreferredLanguage = preferredLanguage,
             TimeZone = timeZone,
             Theme = theme,
@@ -559,6 +573,25 @@ public class User : AggregateRoot
         Status = UserStatus.Inactive;
         SetModified(modifiedBy);
         return AccountStatusChange.Deactivate();
+    }
+
+    /// <summary>
+    /// Moves the account between the team and the people who use the applications, and announces
+    /// it. It changes what lists show and nothing the account may do.
+    /// </summary>
+    /// <returns>False when it is that type already: nothing changed, nothing to announce.</returns>
+    public bool ChangeAccountType(AccountType accountType, Guid modifiedBy)
+    {
+        if (AccountType == accountType)
+        {
+            return false;
+        }
+
+        var previous = AccountType;
+        AccountType = accountType;
+        SetModified(modifiedBy);
+        RaiseDomainEvent(new AccountTypeChangedEvent(Id, previous, accountType, modifiedBy));
+        return true;
     }
 
     /// <summary>

@@ -18,7 +18,11 @@ vi.mock("@authsystem/auth/auth-context", () => ({
   }),
 }))
 
-const none: UserListFilters = { includeDeleted: false, ...NO_USER_FILTERS }
+const none: UserListFilters = {
+  accountType: "",
+  includeDeleted: false,
+  ...NO_USER_FILTERS,
+}
 const onChange = vi.fn()
 
 function renderBar(filters: Partial<UserListFilters> = {}) {
@@ -65,6 +69,7 @@ describe("UserFilterBar", () => {
 
     expect(onChange).toHaveBeenCalledWith(NO_USER_FILTERS)
     expect(NO_USER_FILTERS).not.toHaveProperty("includeDeleted")
+    expect(NO_USER_FILTERS).not.toHaveProperty("accountType")
     expect(
       Object.values(NO_USER_FILTERS).every((value) => value.length === 0)
     ).toBe(true)

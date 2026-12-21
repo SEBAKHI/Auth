@@ -1676,6 +1676,9 @@
   <data name="User.PreferredLanguageNotSupported" xml:space="preserve">
     <value>ترجیحی زبان معاون نہیں ہے۔</value>
   </data>
+  <data name="User.AccountTypeInvalid" xml:space="preserve">
+    <value>اکاؤنٹ کی قسم منتخب کریں: ٹیم یا صارف۔</value>
+  </data>
   <data name="User.ThemeNotSupported" xml:space="preserve">
     <value>تھیم ان میں سے ایک ہونی چاہیے: light، dark، system۔</value>
   </data>

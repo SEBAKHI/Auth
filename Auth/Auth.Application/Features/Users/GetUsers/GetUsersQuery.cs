@@ -33,6 +33,8 @@ public record GetUsersQuery(
     public Guid? PermissionId { get; init; }
     public Guid? ApplicationId { get; init; }
     public Guid? OrganizationId { get; init; }
+    public AccountType? AccountType { get; init; }
+
     public bool? TwoFactorEnabled { get; init; }
     public bool? NeverSignedIn { get; init; }
     public DateTime? LastLoginFrom { get; init; }

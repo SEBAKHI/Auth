@@ -19,5 +19,6 @@ public class CreateUserCommandValidator : AbstractValidator<CreateUserCommand>
         RuleFor(x => x.PreferredLanguage).IsValidPreferredLanguage().When(x => x.PreferredLanguage is not null);
         RuleFor(x => x.TimeZone).IsValidTimeZone(UserErrors.TimeZoneInvalid).When(x => x.TimeZone is not null);
         RuleFor(x => x.Theme).IsValidTheme().When(x => x.Theme is not null);
+        RuleFor(x => x.AccountType).IsInEnum().WithErrorCode(UserErrors.AccountTypeInvalid.Code);
     }
 }

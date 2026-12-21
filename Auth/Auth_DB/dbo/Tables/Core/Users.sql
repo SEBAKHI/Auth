@@ -44,15 +44,22 @@ CREATE TABLE [dbo].[Users]
     -- passkey registration and never changed; never the account id (WebAuthn L3 §14.6.1).
     -- Appended last, so the publish is a plain ALTER TABLE ADD.
     [WebAuthnUserHandle] VARBINARY(64) NULL,
+    -- Whose account it is: 1 the company's own team, 2 a person who uses the applications.
+    -- It sorts the console's lists and grants nothing. The default is the wider group, so an
+    -- account written by anything that does not say is never shown among the team.
+    -- Appended last, so the publish is a plain ALTER TABLE ADD.
+    [AccountType] TINYINT NOT NULL CONSTRAINT [DF_Users_AccountType] DEFAULT 2,
 
     CONSTRAINT [PK_Users] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Users_Username] UNIQUE ([Username]),
     CONSTRAINT [UQ_Users_NormalizedEmail] UNIQUE ([NormalizedEmail]),
-    CONSTRAINT [CK_Users_Status] CHECK ([Status] IN (1, 2, 3, 4))
+    CONSTRAINT [CK_Users_Status] CHECK ([Status] IN (1, 2, 3, 4)),
+    CONSTRAINT [CK_Users_AccountType] CHECK ([AccountType] IN (1, 2))
 );
 GO
 
 -- Status values: 1=Active, 2=Inactive, 3=Locked, 4=PendingVerification
+-- AccountType values: 1=Team, 2=User
 -- PreferredLanguage values: 'en', 'ar', 'tr', 'fr', 'zh', 'ur', 'fa'
 -- Theme values: 'light', 'dark', 'system'
 -- PhoneNumber holds v2-prefixed AES-256-GCM ciphertext under the per-user DEK
@@ -77,6 +84,13 @@ GO
 
 CREATE NONCLUSTERED INDEX [IX_Users_CreatedAt]
 ON [dbo].[Users] ([CreatedAt] DESC);
+GO
+
+-- The two tabs of the console's Users page: the team is a handful of rows among any number of
+-- people, newest first.
+CREATE NONCLUSTERED INDEX [IX_Users_AccountType]
+ON [dbo].[Users] ([AccountType], [CreatedAt] DESC)
+WHERE [IsDeleted] = 0;
 GO
 
 CREATE NONCLUSTERED INDEX [IX_Users_LastLoginUtc]

@@ -334,6 +334,7 @@ export interface paths {
                     permissionId?: string;
                     applicationId?: string;
                     organizationId?: string;
+                    accountType?: components["schemas"]["AccountType"];
                     twoFactorEnabled?: boolean;
                     neverSignedIn?: boolean;
                     lastLoginFrom?: string;
@@ -1825,6 +1826,91 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/Users/{id}/account-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetAccountTypeRequest"];
+                    "text/json": components["schemas"]["SetAccountTypeRequest"];
+                    "application/*+json": components["schemas"]["SetAccountTypeRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -20670,6 +20756,7 @@ export interface components {
             /** Format: date-time */
             graceEndsAtUtc: string;
         };
+        AccountType: number;
         AddImplicationRequest: {
             /** Format: uuid */
             impliedPermissionId: string;
@@ -21188,6 +21275,7 @@ export interface components {
             theme?: null | string;
             /** @default false */
             requirePasswordChange: boolean;
+            accountType?: components["schemas"]["AccountType"];
         };
         CreateWebhookKeyRequest: {
             /** Format: uuid */
@@ -23040,6 +23128,9 @@ export interface components {
             tokensRevokedInWindow?: number | string;
             revocationReasons?: components["schemas"]["ReasonCountDto"][];
         };
+        SetAccountTypeRequest: {
+            accountType: components["schemas"]["AccountType"];
+        };
         SetConnectionStringRequest: {
             value?: string;
             forceSave?: boolean;
@@ -23473,6 +23564,7 @@ export interface components {
             phoneNumber?: null | string;
             profileImageUrl?: null | string;
             status?: components["schemas"]["UserStatus"];
+            accountType?: components["schemas"]["AccountType"];
             emailConfirmed?: boolean;
             phoneConfirmed?: boolean;
             twoFactorEnabled?: boolean;

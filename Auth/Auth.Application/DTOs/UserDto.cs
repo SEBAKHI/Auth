@@ -19,6 +19,9 @@ public class UserDto
     public string? ProfileImageUrl { get; set; }
 
     public UserStatus Status { get; set; }
+
+    /// <summary>Whether the account belongs to the team or to a person who uses the applications. Sorts lists; grants nothing.</summary>
+    public AccountType AccountType { get; set; }
     public bool EmailConfirmed { get; set; }
     public bool PhoneConfirmed { get; set; }
     /// <summary>

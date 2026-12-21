@@ -25,6 +25,7 @@ using Auth.Application.Features.Users.RemoveUserRole;
 using Auth.Application.Features.Users.ResetUserTwoFactor;
 using Auth.Application.Features.Users.SendUserPasswordReset;
 using Auth.Application.Features.Users.RevokeUserPermission;
+using Auth.Application.Features.Users.SetAccountType;
 using Auth.Application.Features.Users.SetProfileImage;
 using Auth.Application.Features.Users.UiPreferences;
 using Auth.Application.Features.Users.UnlockAccount;
@@ -92,6 +93,7 @@ public class UsersController : ApiController
         [FromQuery] Guid? permissionId = null,
         [FromQuery] Guid? applicationId = null,
         [FromQuery] Guid? organizationId = null,
+        [FromQuery] AccountType? accountType = null,
         [FromQuery] bool? twoFactorEnabled = null,
         [FromQuery] bool? neverSignedIn = null,
         [FromQuery] DateTime? lastLoginFrom = null,
@@ -123,6 +125,7 @@ public class UsersController : ApiController
             PermissionId = permissionId,
             ApplicationId = applicationId,
             OrganizationId = organizationId,
+            AccountType = accountType,
             TwoFactorEnabled = twoFactorEnabled,
             NeverSignedIn = neverSignedIn,
             LastLoginFrom = lastLoginFrom,
@@ -182,7 +185,8 @@ public class UsersController : ApiController
             request.PreferredLanguage,
             request.TimeZone,
             request.Theme,
-            request.RequirePasswordChange)
+            request.RequirePasswordChange,
+            request.AccountType)
         {
             CreatedBy = userId
         };
@@ -639,6 +643,30 @@ public class UsersController : ApiController
     {
         var userId = GetCurrentUserId();
         var command = new DeactivateAccountCommand(id, userId);
+
+        var result = await _sender.Send(command, cancellationToken);
+
+        return result.Match<IActionResult>(
+            _ => NoContent(),
+            errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Move an account to the team or to the people who use the applications. It changes which list
+    /// shows the account and nothing it may do. An account given a permission on the platform joins
+    /// the team by itself; this moves any account either way.
+    /// </summary>
+    [HttpPut("{id:guid}/account-type")]
+    [RequirePermission(PermissionCodes.Users.Update)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> SetAccountType(
+        Guid id, [FromBody] SetAccountTypeRequest request, CancellationToken cancellationToken)
+    {
+        var command = new SetAccountTypeCommand(id, request.AccountType, GetCurrentUserId());
 
         var result = await _sender.Send(command, cancellationToken);
 

@@ -39,7 +39,10 @@ const LONG_MINIMUM: PasswordPolicy = {
   requireSpecialCharacter: true,
 }
 
-function renderDialog(canAssignRole = false) {
+function renderDialog(
+  canAssignRole = false,
+  defaultAccountType?: "team" | "user"
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -50,6 +53,7 @@ function renderDialog(canAssignRole = false) {
         open
         onOpenChange={onOpenChange}
         canAssignRole={canAssignRole}
+        defaultAccountType={defaultAccountType}
       />
     </QueryClientProvider>
   )
@@ -72,7 +76,13 @@ async function fillTheRest() {
 function sentBody() {
   const [, options] = post.mock.calls[0] as [
     string,
-    { body: { password: string; requirePasswordChange: boolean } },
+    {
+      body: {
+        password: string
+        requirePasswordChange: boolean
+        accountType: number
+      }
+    },
   ]
   return options.body
 }
@@ -96,6 +106,38 @@ describe("UserFormDialog with a generated password", () => {
     expect(
       screen.getByRole("checkbox", { name: en.users.requirePasswordChange })
     ).toBeChecked()
+  })
+
+  it.each([
+    [undefined, null, 1],
+    ["user", null, 2],
+    ["user", en.users.accountTypes.team, 1],
+  ] as const)(
+    "creates the account as what the open tab lists (%s), unless another type is chosen (%s)",
+    async (tab, chosen, sent) => {
+      renderDialog(false, tab)
+      const user = await fillTheRest()
+      if (chosen) {
+        await user.click(screen.getByRole("radio", { name: chosen }))
+      }
+      await user.click(screen.getByRole("button", { name: en.common.create }))
+
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+      expect(sentBody().accountType).toBe(sent)
+    }
+  )
+
+  it("keeps a type chosen when its button is pressed twice", async () => {
+    renderDialog()
+    // The choice says what it is of: a label cannot name a group by itself.
+    expect(
+      screen.getByRole("radiogroup", { name: en.users.accountType })
+    ).toBeVisible()
+    const user = userEvent.setup()
+    const team = screen.getByRole("radio", { name: en.users.accountTypes.team })
+    await user.click(team)
+
+    expect(team).toBeChecked()
   })
 
   it("sends that password with the change asked for, then shows it once to hand over", async () => {

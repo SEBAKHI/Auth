@@ -1676,6 +1676,9 @@
   <data name="User.PreferredLanguageNotSupported" xml:space="preserve">
     <value>La langue préférée n'est pas prise en charge.</value>
   </data>
+  <data name="User.AccountTypeInvalid" xml:space="preserve">
+    <value>Choisissez un type de compte : équipe ou utilisateur.</value>
+  </data>
   <data name="User.ThemeNotSupported" xml:space="preserve">
     <value>Le thème doit être l'un des suivants : light, dark, system.</value>
   </data>

@@ -213,6 +213,9 @@ public static class AuditActions
 
     // UserManagement
     public const string UserCreated = "user.created";
+
+    /// <summary>An account moved between the team and the people who use the applications.</summary>
+    public const string UserAccountTypeChanged = "user.account-type-changed";
     public const string UserDeleted = "user.deleted";
 
     /// <summary>An administrator destroyed the account outright rather than
@@ -336,6 +339,7 @@ public static class AuditActions
             [WebhookKeyRevoked] = AuditActionTypes.Security,
 
             [UserCreated] = AuditActionTypes.UserManagement,
+            [UserAccountTypeChanged] = AuditActionTypes.UserManagement,
             [UserDeleted] = AuditActionTypes.UserManagement,
             [UserHardDeleted] = AuditActionTypes.UserManagement,
             [UserDeletionRequested] = AuditActionTypes.UserManagement,

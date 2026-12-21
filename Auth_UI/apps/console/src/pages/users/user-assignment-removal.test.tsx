@@ -73,6 +73,7 @@ function renderWithQueries(node: ReactNode) {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   render(<QueryClientProvider client={client}>{node}</QueryClientProvider>)
+  return client
 }
 
 async function removeChipAndSave(label: string) {
@@ -102,6 +103,31 @@ beforeEach(() => {
             ? permissionRows
             : [],
     })
+  )
+})
+
+// A role or a permission on the platform moves the account to the team: the
+// lists, their counts and the account's own page are all out of date.
+it.each([
+  ["role", UserRolesDialog, "Store manager"],
+  ["permission", UserPermissionsDialog, "reports:read"],
+])("a changed %s reads every list of users again", async (_, Dialog, chip) => {
+  const client = renderWithQueries(
+    <Dialog open onOpenChange={vi.fn()} user={user} />
+  )
+  const stale = [
+    ["users", { page: 0 }],
+    ["users", "count", "team", "[]"],
+    ["users", userId],
+  ]
+  stale.forEach((key) => client.setQueryData(key, {}))
+
+  await removeChipAndSave(chip)
+
+  await waitFor(() =>
+    expect(
+      stale.map((key) => client.getQueryState(key)?.isInvalidated)
+    ).toEqual([true, true, true])
   )
 })
 

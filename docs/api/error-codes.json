@@ -3041,6 +3041,12 @@
       "source": "catalog"
     },
     {
+      "code": "User.AccountTypeInvalid",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/accountType"
+    },
+    {
       "code": "User.AuthorityNotCovered",
       "status": 403,
       "source": "catalog"

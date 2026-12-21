@@ -1676,6 +1676,9 @@
   <data name="User.PreferredLanguageNotSupported" xml:space="preserve">
     <value>زبان ترجیحی پشتیبانی نمی‌شود.</value>
   </data>
+  <data name="User.AccountTypeInvalid" xml:space="preserve">
+    <value>نوع حساب را انتخاب کنید: تیم یا کاربر.</value>
+  </data>
   <data name="User.ThemeNotSupported" xml:space="preserve">
     <value>پوسته باید یکی از این موارد باشد: light، dark، system.</value>
   </data>

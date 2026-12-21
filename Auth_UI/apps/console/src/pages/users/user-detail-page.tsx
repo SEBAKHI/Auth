@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef, ColumnFiltersState } from "@tanstack/react-table"
 import {
+  ArrowRightLeft,
   KeyRound,
   LockKeyhole,
   LockKeyholeOpen,
@@ -78,6 +79,7 @@ import {
   ActorBoundaryNotice,
   AuditParticipantFilter,
 } from "@/pages/audit-logs/audit-participant-filter"
+import { accountTypeOf, otherAccountType } from "./account-type"
 import { allowsAction, useUserActions } from "./use-user-actions"
 import { UserFormDialog } from "./user-form-dialog"
 import { OrganizationHeldRoles } from "./organization-held-roles"
@@ -723,7 +725,7 @@ export function UserDetailPage() {
   })
   const user: UserDto | undefined = detailQuery.data
 
-  const { statusAction, deleteMutation } = useUserActions({
+  const { statusAction, accountTypeMutation, deleteMutation } = useUserActions({
     onStatusChanged: () => {
       setLockOpen(false)
       setLockReason("")
@@ -794,6 +796,9 @@ export function UserDetailPage() {
   React.useEffect(() => {
     shownRef.current = { userId, offersReset: offersResetTwoFactor }
   }, [userId, offersResetTwoFactor])
+  // Absent on an API from before account types: nothing to show, nowhere to move.
+  const accountType = accountTypeOf(user)
+  const moveTo = accountType && otherAccountType(accountType)
   const userActions: PageAction[] = [
     ...(canUpdate && allows("update")
       ? [
@@ -823,6 +828,18 @@ export function UserDetailPage() {
             label: t("users.managePermissions"),
             icon: KeyRound,
             onAction: () => setPermsOpen(true),
+          },
+        ]
+      : []),
+    ...(moveTo && canUpdate && allows("update")
+      ? [
+          {
+            id: "account-type",
+            label: t(`users.moveTo.${moveTo}`),
+            icon: ArrowRightLeft,
+            pending: accountTypeMutation.isPending,
+            onAction: () =>
+              accountTypeMutation.mutate({ id: userId, accountType: moveTo }),
           },
         ]
       : []),
@@ -960,6 +977,14 @@ export function UserDetailPage() {
                   </Badge>
                 ),
               },
+              ...(accountType
+                ? [
+                    {
+                      label: t("users.accountType"),
+                      value: t(`users.accountTypes.${accountType}`),
+                    },
+                  ]
+                : []),
               {
                 label: t("users.emailConfirmed"),
                 value: user.emailConfirmed ? t("common.yes") : t("common.no"),

@@ -1,6 +1,7 @@
 using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
 using Auth.Application.Security;
+using Auth.Domain.Enums;
 using ErrorOr;
 using MediatR;
 
@@ -19,7 +20,8 @@ public record CreateUserCommand(
     string? PreferredLanguage = null,
     string? TimeZone = null,
     string? Theme = null,
-    bool RequirePasswordChange = false) : IRequest<ErrorOr<UserDto>>, IArgon2idWork, ICandidatePasswordRequest
+    bool RequirePasswordChange = false,
+    AccountType AccountType = AccountType.Team) : IRequest<ErrorOr<UserDto>>, IArgon2idWork, ICandidatePasswordRequest
 {
     string? ICandidatePasswordRequest.CandidatePassword => Password;
 

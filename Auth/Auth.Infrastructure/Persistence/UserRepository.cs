@@ -91,6 +91,7 @@ public class UserRepository : IUserRepository
                 [LastLoginUtc] AS [LastLoginAt],
                 [LastPasswordChangeUtc] AS [PasswordChangedAt],
                 [MustChangePassword],
+                [AccountType],
                 [ProfileImageUrl], [LastLoginIp], [PasswordExpiresUtc],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy],
                 [IsDeleted], [DeletedAt]
@@ -125,6 +126,7 @@ public class UserRepository : IUserRepository
                 [LastLoginUtc] AS [LastLoginAt],
                 [LastPasswordChangeUtc] AS [PasswordChangedAt],
                 [MustChangePassword],
+                [AccountType],
                 [ProfileImageUrl], [LastLoginIp], [PasswordExpiresUtc],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Users]
@@ -188,6 +190,7 @@ public class UserRepository : IUserRepository
                 [LastLoginUtc] AS [LastLoginAt],
                 [LastPasswordChangeUtc] AS [PasswordChangedAt],
                 [MustChangePassword],
+                [AccountType],
                 [ProfileImageUrl], [LastLoginIp], [PasswordExpiresUtc],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy],
                 [IsDeleted], [DeletedAt]
@@ -392,14 +395,14 @@ public class UserRepository : IUserRepository
                 [IsEmailConfirmed], [IsPhoneConfirmed], [IsTwoFactorEnabled],
                 [Status], [FailedLoginAttempts], [LockoutEndUtc], [LastLoginUtc],
                 [LastPasswordChangeUtc], [MustChangePassword], [ProfileImageUrl],
-                [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
+                [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy], [AccountType]
             ) VALUES (
                 @Id, @Username, @Email, @NormalizedEmail, @PasswordHash, @FirstName, @LastName,
                 @PhoneNumber, @PreferredLanguage, @TimeZone, @Theme,
                 @IsEmailConfirmed, @IsPhoneConfirmed, @IsTwoFactorEnabled,
                 @Status, @FailedLoginAttempts, @LockoutEndUtc, @LastLoginUtc,
                 @LastPasswordChangeUtc, @MustChangePassword, @ProfileImageUrl,
-                @CreatedAt, @CreatedBy, @ModifiedAt, @ModifiedBy
+                @CreatedAt, @CreatedBy, @ModifiedAt, @ModifiedBy, @AccountType
             )";
 
     private static object InsertUserParameters(User user) => new
@@ -437,7 +440,8 @@ public class UserRepository : IUserRepository
         user.CreatedAt,
         user.CreatedBy,
         user.ModifiedAt,
-        user.ModifiedBy
+        user.ModifiedBy,
+        AccountType = (int)user.AccountType
     };
 
     /// <inheritdoc />
@@ -466,6 +470,9 @@ public class UserRepository : IUserRepository
         // own them, and the new-device notice reads the previous sign-in back from
         // them. A copy loaded before an account's first sign-in and saved after it
         // would write NULL back, and the next new device would pass as the first.
+        //
+        // AccountType is absent as well: SetAccountTypeAsync owns it, so a profile or an
+        // avatar saved from an earlier read never undoes a move an administrator made.
         await connection.ExecuteAsync(@"
             UPDATE [dbo].[Users] SET
                 [Email] = @Email,
@@ -809,6 +816,7 @@ public class UserRepository : IUserRepository
                 [LastLoginUtc] AS [LastLoginAt],
                 [LastPasswordChangeUtc] AS [PasswordChangedAt],
                 [MustChangePassword],
+                [AccountType],
                 [ProfileImageUrl], [LastLoginIp], [PasswordExpiresUtc],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy],
                 [IsDeleted], [DeletedAt]
@@ -1272,6 +1280,26 @@ public class UserRepository : IUserRepository
             });
     }
 
+    internal const string SetAccountTypeSql = @"
+            UPDATE [dbo].[Users] SET
+                [AccountType] = @AccountType,
+                [ModifiedAt] = GETUTCDATE(),
+                [ModifiedBy] = @ModifiedBy
+            WHERE [Id] = @UserId
+              AND [AccountType] <> @AccountType";
+
+    /// <inheritdoc />
+    public async Task<bool> SetAccountTypeAsync(
+        Guid userId, AccountType accountType, Guid modifiedBy, CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        return await connection.ExecuteAsync(new CommandDefinition(
+            SetAccountTypeSql,
+            new { UserId = userId, AccountType = (int)accountType, ModifiedBy = modifiedBy },
+            cancellationToken: cancellationToken)) == 1;
+    }
+
     // The owner's removal (OI-215, D-215-3): only over the hash the handler read and
     // only on a confirmed address, with the change stamp a password change writes.
     internal const string RemovePasswordSql = @"
@@ -1616,6 +1644,7 @@ public class UserRepository : IUserRepository
         public DateTime? LastLoginAt { get; init; }
         public DateTime? PasswordChangedAt { get; init; }
         public bool MustChangePassword { get; init; }
+        public int AccountType { get; init; }
         public string? PreferredLanguage { get; init; }
         public string? TimeZone { get; init; }
         public string? Theme { get; init; }
@@ -1662,7 +1691,8 @@ public class UserRepository : IUserRepository
             PasswordExpiresUtc,
             Theme ?? "system",
             IsDeleted,
-            DeletedAt);
+            DeletedAt,
+            (AccountType)AccountType);
     }
 
     private record UserRoleInternalDto

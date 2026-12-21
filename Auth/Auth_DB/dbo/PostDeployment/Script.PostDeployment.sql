@@ -393,6 +393,10 @@ GO
 -- scope move to the role's application; the authority they carry does not change.
 -- 2026-10-31 (UI batch P2): privacy-policy revisions already published are marked
 -- FirstPublishedAtUtc, so a superseded one is never mistaken for a deletable draft.
+-- 2026-12-21 (account types): accounts an administrator created, or that hold a platform
+-- permission, become the team; everybody else stays a person who uses the applications.
+-- Also what classifies the seeded accounts of a fresh database, so it stays after every
+-- existing one ran it.
 PRINT '';
 PRINT 'Step 14: Upgrades for existing databases...';
 
@@ -406,6 +410,9 @@ GO
 GO
 
 :r ..\Scripts\Upgrades\2026-10-31_MarkPublishedPolicyVersions.sql
+GO
+
+:r ..\Scripts\Upgrades\2026-12-21_ClassifyAccountTypes.sql
 GO
 
 -- ============================================

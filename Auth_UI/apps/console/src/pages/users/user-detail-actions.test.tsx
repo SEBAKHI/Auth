@@ -25,6 +25,8 @@ const user = {
   createdAt: "2026-08-20T07:00:00Z",
   // What the API says this administrator may do here; absent = an older API.
   allowedActions: undefined as Record<string, boolean | null> | undefined,
+  // Absent = an API from before account types.
+  accountType: undefined as string | undefined,
 }
 
 vi.mock("@authsystem/api/client", () => {
@@ -352,6 +354,56 @@ describe("acting on a user's access", () => {
  * disabled; a response without the field (an older API) keeps every control.
  * Deliberate break: ignore one field in the page.
  */
+describe("moving the account between the team and the users", () => {
+  beforeEach(async () => {
+    apiCall.mockClear()
+    await i18n.changeLanguage("en")
+  })
+  afterEach(() => {
+    user.accountType = undefined
+    user.allowedActions = undefined
+  })
+
+  it.each([
+    ["User", "Move to the team", 1],
+    ["Team", "Move to users", 2],
+  ])(
+    "offers a %s account the other type, and sends it",
+    async (type, name, sent) => {
+      user.accountType = type
+      const api = userEvent.setup()
+      renderPage([PERMISSIONS.users.read, PERMISSIONS.users.update])
+      await screen.findByTestId("detail-list")
+
+      await clickAction(api, name)
+
+      expect(apiCall).toHaveBeenCalledWith("/api/v1/Users/{id}/account-type", {
+        params: { path: { id: user.id } },
+        body: { accountType: sent },
+      })
+    }
+  )
+
+  it.each([
+    ["on an API from before account types", undefined, undefined],
+    ["when the API would refuse it on this account", "Team", { update: false }],
+  ])("is not offered %s", async (_when, type, allowedActions) => {
+    user.accountType = type
+    user.allowedActions = allowedActions
+    const api = userEvent.setup()
+    renderPage([
+      PERMISSIONS.users.read,
+      PERMISSIONS.users.update,
+      PERMISSIONS.users.manageRoles,
+    ])
+    await screen.findByTestId("detail-list")
+
+    const offered = await actionLabels(api)
+    expect(offered).toContain("Manage roles")
+    expect(offered).not.toContain("Move to users")
+  })
+})
+
 describe("the account's allowed actions", () => {
   const ALL = [
     PERMISSIONS.users.update,

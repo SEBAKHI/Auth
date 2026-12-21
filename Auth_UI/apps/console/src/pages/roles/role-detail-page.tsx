@@ -64,8 +64,11 @@ function RoleUsersTab({
   roleId,
   roleName,
   organizationRole,
+  platformRole,
 }: {
   roleId: string
+  /** Belongs to no application, so whoever gets it is of the team as a rule. */
+  platformRole: boolean
   /** Carries `org:` permissions, which are meant to be held inside one organization. */
   organizationRole: boolean
   /** Undefined until the role has loaded: people are not added to a role not yet known. */
@@ -313,6 +316,9 @@ function RoleUsersTab({
         description={t("users.bulkAdd.roleDescription")}
         notice={
           organizationRole ? t("users.bulkAdd.organizationRole") : undefined
+        }
+        defaultAccountType={
+          platformRole && !organizationRole ? "team" : undefined
         }
         without={{ withoutRoleId: roleId }}
         submit={(body) =>
@@ -578,6 +584,7 @@ export function RoleDetailPage() {
           <RoleUsersTab
             roleId={roleId}
             roleName={role?.name}
+            platformRole={!role?.applicationId}
             organizationRole={
               role?.permissions?.some((code) => code.startsWith("org:")) ??
               false

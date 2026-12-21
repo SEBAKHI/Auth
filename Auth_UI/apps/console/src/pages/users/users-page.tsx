@@ -1,4 +1,8 @@
-import { useQuery } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { MoreHorizontal, Plus } from "lucide-react"
 import * as React from "react"
@@ -24,6 +28,7 @@ import {
 import { Field, FieldLabel } from "@authsystem/ui/field"
 import { Input } from "@authsystem/ui/input"
 import { Switch } from "@authsystem/ui/switch"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@authsystem/ui/tabs"
 import { api } from "@authsystem/api/client"
 import {
   collectAllPages,
@@ -35,13 +40,25 @@ import { useAuth } from "@authsystem/auth/auth-context"
 import { PERMISSIONS, DEFAULT_PAGE_SIZE } from "@/lib/constants"
 import { SORTABLE_COLUMNS } from "@/lib/sortable-columns"
 import { userHref } from "@/lib/record-hrefs"
-import { formatDateTime, fullName, userStatusMeta } from "@authsystem/ui/format"
+import {
+  formatDateTime,
+  fullName,
+  numberLocale,
+  userStatusMeta,
+} from "@authsystem/ui/format"
 import { useDebouncedValue } from "@authsystem/ui/hooks/use-debounced-value"
 import {
   useListUrlState,
   type ListUrlStateOptions,
 } from "@authsystem/ui/hooks/use-search-query"
 import type { Schemas } from "@authsystem/api/types"
+import {
+  ACCOUNT_TYPE_CODES,
+  ACCOUNT_TYPES,
+  accountTypeOf,
+  otherAccountType,
+  type AccountTypeKey,
+} from "./account-type"
 import { allowsAction, useUserActions } from "./use-user-actions"
 import { UserFilterBar } from "./user-filter-bar"
 import {
@@ -93,6 +110,41 @@ function RoleBadges({ names }: { names: string[] }) {
   )
 }
 
+const tabCountKey = (type: AccountTypeKey, asked: string) => [
+  "users",
+  "count",
+  type,
+  asked,
+]
+
+/**
+ * What a tab holds under the search and the filters in force. Without it a
+ * person looked for in the wrong tab reads as somebody with no account. Only the
+ * tab that is not open is asked about: the open one's list writes its own total
+ * here, and a search over a million accounts is not worth running twice.
+ */
+function useTabCount(
+  type: AccountTypeKey,
+  open: AccountTypeKey,
+  /** What the count depends on, as one string: the search and the filters. */
+  asked: string,
+  requestPage: (
+    pageNumber: number,
+    size: number,
+    accountType: Schemas["AccountType"]
+  ) => Promise<Schemas["PagedUsersDto"]>
+) {
+  return useQuery({
+    queryKey: tabCountKey(type, asked),
+    enabled: type !== open,
+    // The number stays up while the next one is counted, so the tabs do not
+    // shrink and grow at every letter of a search.
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      toNumber((await requestPage(1, 1, ACCOUNT_TYPE_CODES[type])).totalCount),
+  })
+}
+
 export function UsersPage() {
   const { t } = useTranslation()
   const { hasPermission } = useAuth()
@@ -113,6 +165,10 @@ export function UsersPage() {
   const { sortBy, sortDirection } = toSortParams(sorting)
 
   const [formOpen, setFormOpen] = React.useState(false)
+  // Taken from the tab as the form opens and kept: the browser's Back changes the
+  // tab behind an open form, and a default that followed it would empty the form.
+  const [newAccountType, setNewAccountType] =
+    React.useState<AccountTypeKey>("team")
   const [editing, setEditing] = React.useState<UserDto | undefined>()
   const [rolesUser, setRolesUser] = React.useState<UserDto | undefined>()
   const [permsUser, setPermsUser] = React.useState<UserDto | undefined>()
@@ -149,7 +205,7 @@ export function UsersPage() {
   // and answers with everybody, and only a key in sight is held to the schema
   // (query-params.test.ts).
   const requestPage = React.useCallback(
-    (pageNumber: number, size: number) =>
+    (pageNumber: number, size: number, accountType?: Schemas["AccountType"]) =>
       unwrap(
         api.GET("/api/v1/Users", {
           params: {
@@ -159,6 +215,7 @@ export function UsersPage() {
               searchTerm: search || undefined,
               sortBy,
               sortDirection,
+              accountType: accountType ?? narrowing.accountType,
               includeDeleted: narrowing.includeDeleted,
               onlyDeleted: narrowing.onlyDeleted,
               status: narrowing.status,
@@ -179,13 +236,39 @@ export function UsersPage() {
     [search, sortBy, sortDirection, narrowing]
   )
 
+  const queryClient = useQueryClient()
+  const tab: AccountTypeKey = filters.accountType || "team"
+  // The tab is not part of what is asked of both.
+  const asked = JSON.stringify([
+    search,
+    { ...narrowing, accountType: undefined },
+  ])
   const query = useQuery({
     queryKey: [
       "users",
       { page, pageSize, search, sortBy, sortDirection, ...narrowing },
     ],
-    queryFn: () => requestPage(page + 1, pageSize),
+    queryFn: async () => {
+      const result = await requestPage(page + 1, pageSize)
+      queryClient.setQueryData(
+        tabCountKey(tab, asked),
+        toNumber(result.totalCount)
+      )
+      return result
+    },
   })
+
+  const counts = {
+    team: useTabCount("team", tab, asked, requestPage),
+    user: useTabCount("user", tab, asked, requestPage),
+  }
+  const otherTab: AccountTypeKey = tab === "team" ? "user" : "team"
+  // A number held over from the last search is shown, never acted on.
+  const otherCount = counts[otherTab].isPlaceholderData
+    ? 0
+    : (counts[otherTab].data ?? 0)
+  const showTab = (next: AccountTypeKey) =>
+    setFilters({ accountType: next === "team" ? "" : next })
 
   const exportAll = React.useCallback(
     () =>
@@ -199,7 +282,12 @@ export function UsersPage() {
     [requestPage]
   )
 
-  const { statusAction, deleteMutation, hardDeleteMutation } = useUserActions({
+  const {
+    statusAction,
+    accountTypeMutation,
+    deleteMutation,
+    hardDeleteMutation,
+  } = useUserActions({
     onStatusChanged: () => {
       setLockUser(undefined)
       setLockReason("")
@@ -316,6 +404,8 @@ export function UsersPage() {
           const user = row.original
           const viewHref = userHref(user.id)
           const isLocked = userStatusMeta(user.status).key === "locked"
+          const type = accountTypeOf(user)
+          const moveTo = type && otherAccountType(type)
           // Each account action shows only when the API would accept it from
           // this administrator (the row's allowed actions): hidden, not disabled.
           const allows = (action: Parameters<typeof allowsAction>[1]) =>
@@ -394,6 +484,19 @@ export function UsersPage() {
                     {canManagePerms ? (
                       <DropdownMenuItem onClick={() => setPermsUser(user)}>
                         {t("users.managePermissions")}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {moveTo && canUpdate && allows("update") ? (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          user.id &&
+                          accountTypeMutation.mutate({
+                            id: user.id,
+                            accountType: moveTo,
+                          })
+                        }
+                      >
+                        {t(`users.moveTo.${moveTo}`)}
                       </DropdownMenuItem>
                     ) : null}
                   </DropdownMenuGroup>
@@ -478,6 +581,7 @@ export function UsersPage() {
             <Button
               onClick={() => {
                 setEditing(undefined)
+                setNewAccountType(tab)
                 setFormOpen(true)
               }}
             >
@@ -488,63 +592,99 @@ export function UsersPage() {
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <SearchInput
-          value={searchInput}
-          onChange={setSearchInput}
-          placeholder={t("users.searchPlaceholder")}
-          className="w-full max-w-sm"
-        />
-        {canManage ? (
-          <Field orientation="horizontal" className="w-auto">
-            <Switch
-              id="show-deleted-users"
-              checked={filters.includeDeleted}
-              onCheckedChange={(checked) =>
-                setFilters({
-                  includeDeleted: checked,
-                  // "Deleted" is a choice only while they are listed; left
-                  // behind, it would come back on its own with the switch.
-                  status: filters.status.filter((key) => key !== "deleted"),
-                })
-              }
+      <Tabs
+        value={tab}
+        onValueChange={(next) => showTab(next as AccountTypeKey)}
+        className="min-h-0 flex-1 gap-6"
+      >
+        <TabsList aria-label={t("users.accountType")}>
+          {ACCOUNT_TYPES.map((type) => (
+            <TabsTrigger key={type} value={type}>
+              {t(`users.tabs.${type}`)}{" "}
+              {counts[type].data === undefined ? null : (
+                <span className="tabular-nums">
+                  {counts[type].data.toLocaleString(numberLocale())}
+                </span>
+              )}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value={tab} className="flex min-h-0 flex-1 flex-col gap-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <SearchInput
+              value={searchInput}
+              onChange={setSearchInput}
+              placeholder={t("users.searchPlaceholder")}
+              className="w-full max-w-sm"
             />
-            <FieldLabel htmlFor="show-deleted-users">
-              {t("users.showDeleted")}
-            </FieldLabel>
-          </Field>
-        ) : null}
-      </div>
+            {canManage ? (
+              <Field orientation="horizontal" className="w-auto">
+                <Switch
+                  id="show-deleted-users"
+                  checked={filters.includeDeleted}
+                  onCheckedChange={(checked) =>
+                    setFilters({
+                      includeDeleted: checked,
+                      // "Deleted" is a choice only while they are listed; left
+                      // behind, it would come back on its own with the switch.
+                      status: filters.status.filter((key) => key !== "deleted"),
+                    })
+                  }
+                />
+                <FieldLabel htmlFor="show-deleted-users">
+                  {t("users.showDeleted")}
+                </FieldLabel>
+              </Field>
+            ) : null}
+          </div>
 
-      <DataTable
-        fillHeight
-        tableId="users"
-        columns={columns}
-        data={query.data?.users ?? []}
-        isLoading={query.isLoading}
-        error={query.isError ? query.error : undefined}
-        onRetry={() => query.refetch()}
-        onExportAll={exportAll}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        enableRowDetail={false}
-        toolbarExtras={
-          <UserFilterBar filters={filters} onChange={setFilters} />
-        }
-        pagination={{
-          pageIndex: page,
-          pageSize,
-          pageCount: toNumber(query.data?.totalPages),
-          totalCount: toNumber(query.data?.totalCount),
-          onPageChange: setPage,
-          onPageSizeChange: setPageSize,
-        }}
-      />
+          <DataTable
+            fillHeight
+            tableId="users"
+            columns={columns}
+            data={query.data?.users ?? []}
+            isLoading={query.isLoading}
+            error={query.isError ? query.error : undefined}
+            onRetry={() => query.refetch()}
+            onExportAll={exportAll}
+            sorting={sorting}
+            onSortingChange={setSorting}
+            enableRowDetail={false}
+            emptyAction={
+              // Not on a page past the last one, which is empty while the tab is not.
+              toNumber(query.data?.totalCount) === 0 && otherCount > 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => showTab(otherTab)}
+                >
+                  {t("users.foundInOther", {
+                    tab: t(`users.tabs.${otherTab}`),
+                    count: otherCount,
+                  })}
+                </Button>
+              ) : undefined
+            }
+            toolbarExtras={
+              <UserFilterBar filters={filters} onChange={setFilters} />
+            }
+            pagination={{
+              pageIndex: page,
+              pageSize,
+              pageCount: toNumber(query.data?.totalPages),
+              totalCount: toNumber(query.data?.totalCount),
+              onPageChange: setPage,
+              onPageSizeChange: setPageSize,
+            }}
+          />
+        </TabsContent>
+      </Tabs>
 
       <UserFormDialog
         open={formOpen}
         onOpenChange={setFormOpen}
         user={editing}
+        defaultAccountType={newAccountType}
         canAssignRole={canManageRoles && hasPermission(PERMISSIONS.roles.read)}
       />
       {rolesUser ? (
