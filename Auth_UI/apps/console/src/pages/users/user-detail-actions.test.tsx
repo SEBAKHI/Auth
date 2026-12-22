@@ -187,7 +187,7 @@ describe("UserDetailPage action surface", () => {
         "Send password reset email",
         "Resend confirmation email",
         "Lock",
-        "Deactivate",
+        "Deactivate account",
       ],
     ],
     [PERMISSIONS.users.delete, ["Delete"]],
@@ -228,7 +228,7 @@ describe("UserDetailPage action surface", () => {
       })
     )
     expect(apiCall).not.toHaveBeenCalledWith("/api/v1/Auth/forgot-password", expect.anything())
-    await clickAction(userEventApi, "Deactivate")
+    await clickAction(userEventApi, "Deactivate account")
     await waitFor(() =>
       expect(apiCall).toHaveBeenCalledWith(
         "/api/v1/Users/{id}/deactivate",
@@ -300,7 +300,7 @@ describe("acting on a user's access", () => {
     const userEventApi = userEvent.setup()
     await screen.findByText("Console Operator", { selector: "h1" })
 
-    await clickAction(userEventApi, "Activate")
+    await clickAction(userEventApi, "Activate account")
 
     await waitFor(() =>
       expect(apiCall).toHaveBeenCalledWith(
@@ -452,10 +452,10 @@ describe("the account's allowed actions", () => {
   it.each([
     ["update", "Active", "Edit"],
     ["lock", "Active", "Lock"],
-    ["deactivate", "Active", "Deactivate"],
+    ["deactivate", "Active", "Deactivate account"],
     ["delete", "Active", "Delete"],
     ["unlock", "Locked", "Unlock"],
-    ["activate", "Inactive", "Activate"],
+    ["activate", "Inactive", "Activate account"],
   ])(
     "hides %s alone when only it is refused",
     async (field, status, label) => {
@@ -494,7 +494,7 @@ describe("the account's allowed actions", () => {
       "Send password reset email",
       "Resend confirmation email",
       "Lock",
-      "Deactivate",
+      "Deactivate account",
       "Delete",
     ])
     expect(screen.getByTestId("avatar-menu")).toBeInTheDocument()

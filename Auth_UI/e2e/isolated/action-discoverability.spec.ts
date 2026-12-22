@@ -101,7 +101,7 @@ test("user detail promotes one action and keeps the rest reachable, danger apart
     "Send password reset email",
     "Resend confirmation email",
     "Lock",
-    "Deactivate",
+    "Deactivate account",
     "Delete",
   ]) {
     await expect(menu.getByRole("menuitem", { name: label })).toBeVisible()

@@ -261,7 +261,7 @@ test.describe("what a user manager is offered", () => {
     const labels = await pageActionLabels(page)
     expect(labels.length).toBeGreaterThan(1)
     expect(labels).toEqual(expect.arrayContaining(["Manage roles", "Manage permissions"]))
-    for (const refused of ["Edit", "Lock", "Deactivate", "Delete"]) {
+    for (const refused of ["Edit", "Lock", "Deactivate account", "Delete"]) {
       expect(labels).not.toContain(refused)
     }
     // The image menu (View, Change, Remove) opens from the avatar itself.
@@ -277,7 +277,7 @@ test.describe("what a user manager is offered", () => {
 
     const labels = await pageActionLabels(page)
     expect(labels).toEqual(
-      expect.arrayContaining(["Edit", "Manage roles", "Manage permissions", "Lock", "Deactivate", "Delete"])
+      expect.arrayContaining(["Edit", "Manage roles", "Manage permissions", "Lock", "Deactivate account", "Delete"])
     )
     await expect(page.getByRole("button", { name: "Avatar", exact: true })).toHaveCount(1)
     await expect(page.getByRole("button", { name: "Reset two-factor" })).toBeVisible()
@@ -286,7 +286,7 @@ test.describe("what a user manager is offered", () => {
     expect(await removeControls(page, "Manage permissions")).toBe(1)
 
     // One of them, end to end: deactivating acts on the click and sends its request.
-    await clickPageAction(page, "Deactivate")
+    await clickPageAction(page, "Deactivate account")
     await expect.poll(() => writes).toContain(`POST /api/v1/users/${MEMBER_ID}/deactivate`)
   })
 
@@ -306,10 +306,10 @@ test.describe("what a user manager is offered", () => {
     const member = await menuOf("Ordinary Member")
 
     expect(administrator.length).toBeGreaterThan(0)
-    expect(administrator).not.toContain("Deactivate")
+    expect(administrator).not.toContain("Deactivate account")
     expect(administrator).not.toContain("Lock")
     expect(administrator).not.toContain("Delete")
-    expect(member).toEqual(expect.arrayContaining(["Lock", "Deactivate", "Delete"]))
+    expect(member).toEqual(expect.arrayContaining(["Lock", "Deactivate account", "Delete"]))
   })
 
   test("on a member's roles tab: the roles held through organizations, read-only, linking to the organization", async ({ page }) => {
