@@ -73,6 +73,7 @@ public class NotificationTemplateCommandHandlerTests
             new Mock<IImageUrlComposer>().Object,
             new Mock<IImageStorageService>().Object,
             TestHelpers.CreateOptions(new EmailSettings()),
+            TestHelpers.CreateOptions(new ImageStorageSettings()),
             new Mock<ILogger<NotificationRenderingService>>().Object);
     }
 
@@ -544,10 +545,10 @@ public class NotificationTemplateCommandHandlerTests
         _templateRepoMock.Setup(r => r.GetByIdAsync(template.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(template);
         _typeRepoMock.Setup(r => r.GetByIdAsync(_typeId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateType());
+            .ReturnsAsync(CreateType(sampleDataJson: "{\"UserName\":\"Jane\"}"));
 
         var handler = new RollbackNotificationTemplateCommandHandler(
-            _templateRepoMock.Object, _typeRepoMock.Object, _appRepoMock.Object,
+            _templateRepoMock.Object, _typeRepoMock.Object, _appRepoMock.Object, CreateRealRenderer(),
             _cacheInvalidatorMock.Object, _eventDispatcherMock.Object,
             new Mock<ILogger<RollbackNotificationTemplateCommandHandler>>().Object);
 

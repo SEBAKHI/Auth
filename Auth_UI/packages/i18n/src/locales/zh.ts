@@ -1773,6 +1773,8 @@ export const zh: TranslationResources = {
       loginDesignActivated: "启用登录页设计",
       loginDesignDeactivated: "停用登录页设计",
       loginDesignDeleted: "删除登录页设计",
+      notificationTemplateTestSent: "从通知模板发送测试消息",
+      notificationLayoutPublished: "已发布通知布局",
       notificationLayoutDeleted: "已删除通知布局",
       privacyPolicyVersionDeleted: "已删除隐私政策版本",
       notificationTemplateUnpublished: "取消发布通知模板",

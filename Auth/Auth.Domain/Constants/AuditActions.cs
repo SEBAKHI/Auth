@@ -249,6 +249,8 @@ public static class AuditActions
     public const string NotificationTemplatePublished = "notification-template.published";
     public const string NotificationTemplateUnpublished = "notification-template.unpublished";
     public const string NotificationTemplateRolledBack = "notification-template.rolled-back";
+    public const string NotificationTemplateTestSent = "notification-template.test-sent";
+    public const string NotificationLayoutPublished = "notification-layout.published";
     public const string NotificationLayoutDeleted = "notification-layout.deleted";
     public const string PrivacyPolicyVersionDeleted = "privacy-policy-version.deleted";
     public const string LoginDesignCreated = "login-design.created";
@@ -375,6 +377,8 @@ public static class AuditActions
             [NotificationTemplatePublished] = AuditActionTypes.Administration,
             [NotificationTemplateUnpublished] = AuditActionTypes.Administration,
             [NotificationTemplateRolledBack] = AuditActionTypes.Administration,
+            [NotificationTemplateTestSent] = AuditActionTypes.Administration,
+            [NotificationLayoutPublished] = AuditActionTypes.Administration,
             [NotificationLayoutDeleted] = AuditActionTypes.Administration,
             [PrivacyPolicyVersionDeleted] = AuditActionTypes.Administration,
             [LoginDesignCreated] = AuditActionTypes.Administration,

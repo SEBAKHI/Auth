@@ -861,6 +861,9 @@
   <data name="Notification.RenderFailed" xml:space="preserve">
     <value>Bildirim işlenemedi: {0}</value>
   </data>
+  <data name="Notification.UnsafeContent" xml:space="preserve">
+    <value>'{0}' dilinde bu içerik {1} nedeniyle kullanılamaz (site: {2}). Mesajın kodu veya bağlantısı en az bir kez gösterilmeli ve yalnızca metinde tek başına ya da, bağlantıysa, bir bağlantı adresinin başında yer almalıdır. Onu değiştiren bir filtre olmadan, olduğu gibi yazdırılır. Başka bir siteden yalnızca sıradan bir görsel yüklenebilir. iframe, svg, link ve script gibi başka bir belge veya başka türde içerik barındıran etiketler kullanılamaz; her etiket, tırnak işareti ve yorum kapatılmalıdır. Bu içeriği ve onu çevreleyen düzeni kontrol edin.</value>
+  </data>
   <data name="Notification.ChannelNotSupported" xml:space="preserve">
     <value>'{0}' teslim kanalı için kayıtlı bir uygulama yok.</value>
   </data>

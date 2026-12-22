@@ -9,6 +9,7 @@ import { api } from "@authsystem/api/client"
 import { getErrorMessage } from "@authsystem/api/errors"
 import { unwrap } from "@authsystem/api/helpers"
 import { useAuth } from "@authsystem/auth/auth-context"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import { directionForLanguage, SUPPORTED_LANGUAGES } from "@authsystem/i18n"
 import { PageHeader } from "@authsystem/ui/common/page-header"
 import { ConfirmDialog } from "@authsystem/ui/common/confirm-dialog"
@@ -124,6 +125,7 @@ export function NotificationLayoutDetailPage() {
   const { t } = useTranslation()
   const { hasPermission } = useAuth()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const editorRef = React.useRef<ReactCodeMirrorRef>(null)
 
   const canManage = hasPermission(PERMISSIONS.notificationLayouts.manage)
@@ -371,11 +373,13 @@ export function NotificationLayoutDetailPage() {
 
   const publishMutation = useMutation({
     mutationFn: (expectedRevisionAt: string) =>
-      unwrap(
-        api.POST("/api/v1/notification-layouts/{id}/publish", {
-          params: { path: { id } },
-          body: { expectedRevisionAt },
-        })
+      withRecentProof(() =>
+        unwrap(
+          api.POST("/api/v1/notification-layouts/{id}/publish", {
+            params: { path: { id } },
+            body: { expectedRevisionAt },
+          })
+        )
       ),
     onSuccess: () => {
       setPublishTarget(null)

@@ -1835,6 +1835,8 @@ export const tr: TranslationResources = {
       loginDesignActivated: "Oturum açma sayfası tasarımı etkinleştirildi",
       loginDesignDeactivated: "Oturum açma sayfası tasarımı devre dışı bırakıldı",
       loginDesignDeleted: "Oturum açma sayfası tasarımı silindi",
+      notificationTemplateTestSent: "Bildirim şablonundan test mesajı gönderildi",
+      notificationLayoutPublished: "Bildirim düzeni yayınlandı",
       notificationLayoutDeleted: "Bildirim düzeni silindi",
       privacyPolicyVersionDeleted: "Gizlilik politikası sürümü silindi",
       notificationTemplateUnpublished: "Bildirim şablonu yayından kaldırıldı",

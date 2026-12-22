@@ -163,6 +163,18 @@ public static class NotificationErrors
         description: $"Rendering the notification failed: {details}",
         metadata: new() { ["args"] = new object[] { details } });
 
+    /// <param name="languageCode">The language whose content was refused.</param>
+    /// <param name="place">Where it stopped, as it is written there: a tag, a tag and its attribute, or a variable.</param>
+    /// <param name="host">The other site, empty when none is written.</param>
+    public static Error UnsafeContent(string languageCode, string place, string host)
+    {
+        var site = host.Length == 0 ? "-" : host;
+        return Error.Validation(
+            code: "Notification.UnsafeContent",
+            description: $"In language '{languageCode}', this content cannot be used because of {place} (site: {site}). A code or a link of the message must be shown at least once, and may stand only by itself in the text, or, for a link, at the start of a link's address. It is printed as it is, with no filter that changes it. From another site, a message may load only an ordinary image. Tags that hold another document or another kind of content, such as iframe, svg, link and script, cannot be used, and every tag, quote and comment must be closed. Check this content and the layout around it.",
+            metadata: new() { ["args"] = new object[] { languageCode, place, site } });
+    }
+
     public static Error ChannelNotSupported(string channel) => Error.Failure(
         code: "Notification.ChannelNotSupported",
         description: $"No delivery channel implementation is registered for '{channel}'.",

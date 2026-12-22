@@ -1821,6 +1821,8 @@ export const fa: TranslationResources = {
       loginDesignActivated: "طرح صفحهٔ ورود فعال شد",
       loginDesignDeactivated: "طرح صفحهٔ ورود غیرفعال شد",
       loginDesignDeleted: "طرح صفحهٔ ورود حذف شد",
+      notificationTemplateTestSent: "ارسال پیام آزمایشی از قالب اعلان",
+      notificationLayoutPublished: "طرح‌بندی اعلان منتشر شد",
       notificationLayoutDeleted: "طرح‌بندی اعلان حذف شد",
       privacyPolicyVersionDeleted: "نسخهٔ سیاست حریم خصوصی حذف شد",
       notificationTemplateUnpublished: "لغو انتشار قالب اعلان",

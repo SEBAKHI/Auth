@@ -1,16 +1,20 @@
+using Auth.Application.Configuration;
 using Auth.Application.Features.Notifications.Common;
 using Auth.Application.Interfaces;
 using Auth.Application.Notifications;
 using Auth.Domain.Errors;
+using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
 using MediatR;
+using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Notifications.SendTestNotification;
 
 /// <summary>
 /// Handler for test sends: renders the chosen version's translation with sample
-/// data and delivers it through the real channel strategy.
+/// data and delivers it through the real channel strategy. Every message that left is
+/// recorded: it carries the platform's name to an address the sender chose.
 /// </summary>
 public class SendTestNotificationCommandHandler
     : IRequestHandler<SendTestNotificationCommand, ErrorOr<Success>>
@@ -19,6 +23,9 @@ public class SendTestNotificationCommandHandler
     private readonly INotificationTypeRepository _typeRepository;
     private readonly INotificationRenderer _renderer;
     private readonly INotificationChannelFactory _channelFactory;
+    private readonly IOptionsSnapshot<EmailSettings> _emailSettings;
+    private readonly IPublisher _publisher;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<SendTestNotificationCommandHandler> _logger;
 
     public SendTestNotificationCommandHandler(
@@ -26,12 +33,18 @@ public class SendTestNotificationCommandHandler
         INotificationTypeRepository typeRepository,
         INotificationRenderer renderer,
         INotificationChannelFactory channelFactory,
+        IOptionsSnapshot<EmailSettings> emailSettings,
+        IPublisher publisher,
+        TimeProvider timeProvider,
         ILogger<SendTestNotificationCommandHandler> logger)
     {
         _templateRepository = templateRepository;
         _typeRepository = typeRepository;
         _renderer = renderer;
         _channelFactory = channelFactory;
+        _emailSettings = emailSettings;
+        _publisher = publisher;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -95,9 +108,21 @@ public class SendTestNotificationCommandHandler
             return NotificationErrors.ChannelNotSupported(template.Channel.ToString());
         }
 
+        // From here on the caller may leave: a message that went out always leaves its audit row.
         var sendResult = await channel.SendAsync(
             rendered.Value with { RecipientAddress = request.RecipientEmail },
-            cancellationToken);
+            CancellationToken.None);
+
+        // While sending is switched off the channel answers success, but nothing leaves.
+        if (!sendResult.IsError && _emailSettings.Value.Enabled)
+        {
+            await _publisher.Publish(
+                new NotificationTestSentEvent(
+                    Guid.NewGuid(), template.Id, template.ApplicationId, version.VersionNumber,
+                    translation.LanguageCode, request.RecipientEmail, rendered.Value.Subject,
+                    request.RequestedBy, _timeProvider.GetUtcNow()),
+                CancellationToken.None);
+        }
 
         if (!sendResult.IsError)
         {

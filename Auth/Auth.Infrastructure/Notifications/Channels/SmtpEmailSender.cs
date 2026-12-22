@@ -44,7 +44,8 @@ public class SmtpEmailSender
             message.To.Add(MailboxAddress.Parse(toEmail));
             message.Subject = subject;
 
-            var bodyBuilder = new BodyBuilder { HtmlBody = htmlBody };
+            // A message can go out as text alone: then it has no HTML part at all, not an empty one.
+            var bodyBuilder = new BodyBuilder { HtmlBody = string.IsNullOrEmpty(htmlBody) ? null : htmlBody };
             if (!string.IsNullOrEmpty(textBody))
             {
                 bodyBuilder.TextBody = textBody;

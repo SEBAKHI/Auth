@@ -5430,6 +5430,87 @@ previous API runs, permanently deleting an account deletes the views it shared t
 
 ---
 
+## AF. Codes and links in emails
+
+A sign-in code, or a link that opens an account, can no longer appear in an address on another site through the
+design of an email (developer guide, «No template and no layout ever holds a code or a link»). Shipped messages do
+not change. For each existing deployment, in this order:
+
+1. **Look at what you have published.** This only reads. No row with `yes` or `look` means nothing to do before
+   deploying.
+
+   ```sql
+   -- Read only: the usual ways in which what is published today differs from what the new check accepts.
+   WITH Published AS (
+       SELECT N'template' AS Kind, t.Id, y.Code AS Name, t.ApplicationId, r.LanguageCode,
+              CONCAT(r.Subject, N' ', r.BodyHtml, N' ', r.BodyText) AS Content, r.BodyHtml AS Html
+       FROM dbo.NotificationTemplates t
+       JOIN dbo.NotificationTypes y ON y.Id = t.NotificationTypeId
+       JOIN dbo.NotificationTemplateTranslations r ON r.VersionId = t.PublishedVersionId
+       UNION ALL
+       SELECT N'layout', l.Id, l.Name, l.ApplicationId, NULL, CONCAT(l.PublishedContent, N' ', l.PublishedStringsJson), l.PublishedContent
+       FROM dbo.NotificationLayouts l
+       WHERE l.PublishedContent IS NOT NULL
+   ),
+   Tight AS (
+       SELECT *, REPLACE(REPLACE(REPLACE(REPLACE(Content, N' ', N''), CHAR(9), N''), CHAR(10), N''), CHAR(13), N'') AS Packed FROM Published
+   ),
+   InQuotes AS ( -- each attribute by itself, to see a variable inside an address
+       SELECT p.*, s.value AS Attribute FROM Published p
+       CROSS APPLY STRING_SPLIT(REPLACE(REPLACE(REPLACE(p.Html, N' ', N''), N'{{-', N'{{'), N'''', N'"'), N'"') s
+       WHERE s.value NOT LIKE N'%[<>]%'
+   )
+   SELECT p.Kind, p.Id, p.Name, p.ApplicationId, p.LanguageCode, f.Finding, f.FixBeforeDeploying
+   FROM Tight p
+   CROSS JOIN (VALUES
+       (N'%OtpCode|%', N'a filter on the code', N'yes'), (N'%OtpCode.%', N'a filter on the code', N'yes'), (N'%OtpCode[[]%', N'a filter on the code', N'yes'),
+       (N'%ResetLink|%', N'a filter on the link', N'yes'), (N'%ResetLink.%', N'a filter on the link', N'yes'), (N'%ResetLink[[]%', N'a filter on the link', N'yes'),
+       (N'%InvitationLink|%', N'a filter on the link', N'yes'), (N'%InvitationLink.%', N'a filter on the link', N'yes'), (N'%InvitationLink[[]%', N'a filter on the link', N'yes'),
+       (N'%InvitationToken|%', N'a filter on the code', N'yes'), (N'%InvitationToken.%', N'a filter on the code', N'yes'), (N'%InvitationToken[[]%', N'a filter on the code', N'yes'),
+       (N'%=OtpCode%', N'the code given to assign', N'yes'), (N'%=ResetLink%', N'the link given to assign', N'yes'),
+       (N'%=InvitationLink%', N'the link given to assign', N'yes'), (N'%=InvitationToken%', N'the code given to assign', N'yes'), (N'%{[%]capture%', N'a capture', N'look'),
+       (N'%@import%', N'@import', N'no'), (N'%url(%', N'url( in a style', N'no'), (N'%background=%', N'background=', N'no'), (N'%refresh%', N'refresh', N'no'),
+       (N'%<iframe%', N'<iframe>', N'no'), (N'%<frame%', N'<frame>', N'no'), (N'%<object%', N'<object>', N'no'), (N'%<embed%', N'<embed>', N'no'),
+       (N'%<applet%', N'<applet>', N'no'), (N'%<template%', N'<template>', N'no'), (N'%<base%', N'<base>', N'no'), (N'%<link%', N'<link>', N'no'),
+       (N'%<script%', N'<script>', N'no'), (N'%<svg%', N'<svg>', N'no'), (N'%<math%', N'<math>', N'no'), (N'%<noscript%', N'<noscript>', N'no'),
+       (N'%<noframes%', N'<noframes>', N'no'), (N'%<noembed%', N'<noembed>', N'no'), (N'%<textarea%', N'<textarea>', N'no'), (N'%<xmp%', N'<xmp>', N'no'),
+       (N'%<plaintext%', N'<plaintext>', N'no'), (N'%<select%', N'<select>', N'no')
+   ) f (Pattern, Finding, FixBeforeDeploying)
+   WHERE (f.FixBeforeDeploying = N'no' AND p.Packed LIKE f.Pattern)
+      OR (f.FixBeforeDeploying <> N'no' AND p.Packed COLLATE Latin1_General_BIN2 LIKE f.Pattern) -- variables are written in one case only
+   GROUP BY p.Kind, p.Id, p.Name, p.ApplicationId, p.LanguageCode, f.Finding, f.FixBeforeDeploying
+   UNION
+   SELECT Kind, Id, Name, ApplicationId, LanguageCode, N'the code, the link or the message inside an address', N'no'
+   FROM InQuotes
+   WHERE Attribute LIKE N'%_{{OtpCode%' OR Attribute LIKE N'%_{{ResetLink%' OR Attribute LIKE N'%_{{InvitationLink%'
+      OR Attribute LIKE N'%_{{InvitationToken%' OR (Kind = N'layout' AND Attribute LIKE N'%_{{content%')
+   ORDER BY FixBeforeDeploying DESC, Kind, Name, LanguageCode;
+   ```
+
+   * **`yes`:** print the variable as it is, with no filter, and publish, before step 2. Otherwise people see
+     random letters there, and the code at the end of the message. (`escape`, `strip`, `downcase` and `append`
+     keep every letter: a row for one of these needs nothing.)
+   * **`look`:** a `capture` that holds the code or the link, and is printed through a filter, needs the same.
+   * **`no`:** correct it after step 3. Until then these messages arrive without the part that is not allowed.
+     The log line below finds what this query does not.
+2. **The Auth API.** No database change, and the Gateway needs nothing.
+3. **The console.** An older console shows the refusal of an act that needs a proof as a message and opens no
+   window: signing out and in again gets past it.
+
+**Tell your administrators:** publishing, unpublishing, rolling back or deleting a template, and publishing or
+deleting a layout, need a recent proof of who is asking. From another site an email loads ordinary images only.
+Publishing a layout and sending a test message leave an audit row.
+
+Check: sign in to a test account with an emailed code, and see that the message looks as before. Publish any
+template: the console asks who you are.
+
+**If the log shows `notification.foreign-link-removed`:** open the template or the layout that the line names,
+correct the place it names, and publish.
+
+**Rollback:** redeploy the previous console, then the previous Auth API.
+
+---
+
 **The whole flow:** install the prerequisites → create the files the repository does not ship →
 build the two .NET projects → publish the database and give the seeded admin a password → write
 `appsettings.Production.json` → publish and upload the Auth API → publish and upload the Gateway →

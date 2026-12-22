@@ -56,6 +56,7 @@ public class NotificationRenderBoundsTests
             new Mock<IImageUrlComposer>().Object,
             new Mock<IImageStorageService>().Object,
             TestHelpers.CreateOptions(new EmailSettings { SenderName = "Auth System" }),
+            TestHelpers.CreateOptions(new ImageStorageSettings()),
             new Mock<ILogger<NotificationRenderingService>>().Object);
     }
 

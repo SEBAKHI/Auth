@@ -72,33 +72,11 @@ public class PublishNotificationTemplateCommandHandler
             return NotificationErrors.NoDraftToPublish;
         }
 
-        // Publish gate: render EVERY draft translation with sample data; syntax
-        // errors and unknown variables block the publish for all languages.
-        var sampleData = NotificationMapping.ParseSampleData(type.SampleDataJson);
-        foreach (var translation in draft.Translations)
+        // Publish gate: render EVERY draft translation with sample data.
+        var gate = await NotificationTemplateGate.CheckAsync(_renderer, template, type, draft, cancellationToken);
+        if (gate.IsError)
         {
-            var rendered = await _renderer.RenderContentAsync(
-                new NotificationContentRenderRequest
-                {
-                    Channel = template.Channel,
-                    ApplicationId = template.ApplicationId,
-                    LanguageCode = translation.LanguageCode,
-                    Subject = translation.Subject,
-                    BodyHtml = translation.BodyHtml,
-                    BodyText = translation.BodyText,
-                    Variables = sampleData,
-                    FailOnUnknownVariables = true
-                },
-                cancellationToken);
-
-            if (rendered.IsError)
-            {
-                // Prefix the language so the editor can point at the failing tab.
-                return Error.Validation(
-                    code: rendered.FirstError.Code,
-                    description: $"[{translation.LanguageCode}] {rendered.FirstError.Description}",
-                    metadata: rendered.FirstError.Metadata is null ? null : new(rendered.FirstError.Metadata));
-            }
+            return gate.Errors;
         }
 
         var publishResult = template.Publish(

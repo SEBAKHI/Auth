@@ -198,7 +198,8 @@ public class NotificationTemplatesController : ApiController
             request.ExpectedDraftVersionId,
             request.ExpectedRevisionAt)
         {
-            PublishedBy = GetCurrentUserId()
+            PublishedBy = GetCurrentUserId(),
+            ActorSessionId = GetCurrentSessionId()
         };
         var result = await _sender.Send(command, cancellationToken);
         return result.Match(dto => Ok(dto), Problem);
@@ -219,7 +220,8 @@ public class NotificationTemplatesController : ApiController
     {
         var command = new UnpublishNotificationTemplateCommand(id, request.ExpectedPublishedVersionId)
         {
-            UnpublishedBy = GetCurrentUserId()
+            UnpublishedBy = GetCurrentUserId(),
+            ActorSessionId = GetCurrentSessionId()
         };
         var result = await _sender.Send(command, cancellationToken);
         return result.Match(dto => Ok(dto), Problem);
@@ -239,7 +241,8 @@ public class NotificationTemplatesController : ApiController
     {
         var command = new RollbackNotificationTemplateCommand(id, request.TargetVersionId)
         {
-            RolledBackBy = GetCurrentUserId()
+            RolledBackBy = GetCurrentUserId(),
+            ActorSessionId = GetCurrentSessionId()
         };
         var result = await _sender.Send(command, cancellationToken);
         return result.Match(dto => Ok(dto), Problem);
@@ -272,7 +275,7 @@ public class NotificationTemplatesController : ApiController
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> DeleteTemplate(Guid id, CancellationToken cancellationToken)
     {
-        var command = new DeleteNotificationTemplateCommand(id) { DeletedBy = GetCurrentUserId() };
+        var command = new DeleteNotificationTemplateCommand(id) { DeletedBy = GetCurrentUserId(), ActorSessionId = GetCurrentSessionId() };
         var result = await _sender.Send(command, cancellationToken);
         return result.Match(_ => NoContent(), Problem);
     }

@@ -1813,6 +1813,8 @@ export const ar: TranslationResources = {
       loginDesignActivated: "تفعيل قالب صفحة الدخول",
       loginDesignDeactivated: "إيقاف قالب صفحة الدخول",
       loginDesignDeleted: "حذف قالب صفحة الدخول",
+      notificationTemplateTestSent: "إرسال رسالة تجريبية من قالب إشعار",
+      notificationLayoutPublished: "نشر تخطيط إشعار",
       notificationLayoutDeleted: "حذف تخطيط إشعار",
       privacyPolicyVersionDeleted: "حذف إصدار من سياسة الخصوصية",
       notificationTemplateUnpublished: "إلغاء نشر قالب إشعار",

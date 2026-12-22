@@ -20,6 +20,13 @@ public interface ITemplateRenderer
     ErrorOr<Success> Validate(string source);
 
     /// <summary>
+    /// The variables that go through a filter which does not keep every letter of them, or of which only a
+    /// property is used. Read from how the source is written, whatever the values are. A variable is not
+    /// followed through <c>assign</c> or <c>capture</c>. Empty for a source that does not parse.
+    /// </summary>
+    IReadOnlyList<ChangedVariable> FindChangedVariables(string source);
+
+    /// <summary>
     /// Starts one render operation (one email, one sign-in page in one language): every render
     /// made through the session shares one budget of work and time, and each one's output is
     /// capped at <see cref="TemplateRenderLimits.MaxOutputBytes"/>.

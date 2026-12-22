@@ -47,7 +47,7 @@ public class FluidTemplateRenderer : ITemplateRenderer
 
     private static readonly BoundedFluidParser Parser = new();
 
-    private readonly ConcurrentDictionary<string, IFluidTemplate> _parsedCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ParsedTemplate> _parsedCache = new(StringComparer.Ordinal);
     private readonly TemplateOptions _options;
     private readonly TimeProvider _timeProvider;
     private long _cachedSourceChars;
@@ -77,18 +77,25 @@ public class FluidTemplateRenderer : ITemplateRenderer
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<ChangedVariable> FindChangedVariables(string source)
+    {
+        var parsed = Parse(source);
+        return parsed.IsError ? [] : parsed.Value.ChangedVariables;
+    }
+
+    /// <inheritdoc />
     public ITemplateRenderSession BeginSession(TemplateRenderLimits limits) =>
         new Session(this, new RenderBudget(limits, _timeProvider));
 
     /// <summary>The bounded template for the source, parsed and rewritten once and then cached.</summary>
-    private ErrorOr<IFluidTemplate> Parse(string source)
+    private ErrorOr<ParsedTemplate> Parse(string source)
     {
         if (_parsedCache.TryGetValue(source, out var cached))
         {
-            return ErrorOrFactory.From(cached);
+            return cached;
         }
 
-        IFluidTemplate template;
+        ParsedTemplate template;
         try
         {
             if (!Parser.TryParse(source, out var parsed, out var parseError))
@@ -96,7 +103,9 @@ public class FluidTemplateRenderer : ITemplateRenderer
                 return NotificationErrors.InvalidTemplateSyntax(parseError ?? string.Empty);
             }
 
-            template = RenderBoundsRewriter.Rewrite(parsed!);
+            // The rewriter goes first: it refuses a tree too deep to walk.
+            var bounded = RenderBoundsRewriter.Rewrite(parsed!);
+            template = new ParsedTemplate(bounded, ChangedVariableFinder.Find(parsed!));
         }
         catch (TemplateLimitException)
         {
@@ -113,7 +122,7 @@ public class FluidTemplateRenderer : ITemplateRenderer
         }
 
         _parsedCache[source] = template;
-        return ErrorOrFactory.From(template);
+        return template;
     }
 
     private static CultureInfo ResolveCulture(string languageCode)
@@ -127,6 +136,9 @@ public class FluidTemplateRenderer : ITemplateRenderer
             return CultureInfo.InvariantCulture;
         }
     }
+
+    /// <summary>What the cache keeps of a source: the template that renders, and what was read from how it is written.</summary>
+    private sealed record ParsedTemplate(IFluidTemplate Bounded, IReadOnlyList<ChangedVariable> ChangedVariables);
 
     /// <summary>One render operation: the renders it makes share one <see cref="RenderBudget"/>.</summary>
     private sealed class Session(FluidTemplateRenderer renderer, RenderBudget budget) : ITemplateRenderSession
@@ -179,7 +191,7 @@ public class FluidTemplateRenderer : ITemplateRenderer
 
                 var encoder = encodeHtml ? (TextEncoder)HtmlEncoder.Default : NullEncoder.Default;
                 using var writer = BoundedTextWriter.ForOutput(budget);
-                var render = template.Value.RenderAsync(writer, context, encoder);
+                var render = template.Value.Bounded.RenderAsync(writer, context, encoder);
                 if (!render.IsCompletedSuccessfully)
                 {
                     render.AsTask().GetAwaiter().GetResult();

@@ -863,6 +863,9 @@
   <data name="Notification.RenderFailed" xml:space="preserve">
     <value>Rendering the notification failed: {0}</value>
   </data>
+  <data name="Notification.UnsafeContent" xml:space="preserve">
+    <value>In language '{0}', this content cannot be used because of {1} (site: {2}). A code or a link of the message must be shown at least once, and may stand only by itself in the text, or, for a link, at the start of a link's address. It is printed as it is, with no filter that changes it. From another site, a message may load only an ordinary image. Tags that hold another document or another kind of content, such as iframe, svg, link and script, cannot be used, and every tag, quote and comment must be closed. Check this content and the layout around it.</value>
+  </data>
   <data name="Notification.ChannelNotSupported" xml:space="preserve">
     <value>No delivery channel implementation is registered for '{0}'.</value>
   </data>

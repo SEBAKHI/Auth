@@ -1846,6 +1846,8 @@ export const en = {
       loginDesignActivated: "Sign-in page design activated",
       loginDesignDeactivated: "Sign-in page design deactivated",
       loginDesignDeleted: "Sign-in page design deleted",
+      notificationTemplateTestSent: "Test message sent from a notification template",
+      notificationLayoutPublished: "Notification layout published",
       notificationLayoutDeleted: "Notification layout deleted",
       privacyPolicyVersionDeleted: "Privacy policy version deleted",
       notificationTemplateUnpublished: "Notification template unpublished",

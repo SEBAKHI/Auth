@@ -202,6 +202,7 @@ Ten of those `Auth/` entries are C# projects; `Auth_DB` is a SQL Server database
 | **Google.Apis.Auth 1.76.0** | External authentication | Official Google library for ID token validation |
 | **MailKit 4.18.0** | Sending email | SMTP delivery for verification, password-reset and notification email |
 | **Fluid.Core 2.40.0** | Email templating | Renders the Liquid templates that live in the database, inside a sandbox so a template cannot reach application state |
+| **AngleSharp 1.11.1** | Checking an email | Reads a finished email the way a browser does, so that a code or a link in it is found wherever it stands |
 | **SkiaSharp 4.152.1** | Image processing | Resizes and re-encodes uploaded avatars and logos |
 | **MaxMind.GeoIP2 6.1.0** | Approximate sign-in location | Reads a local GeoLite2 city database. **Off by default and no database file ships** — see [§3.4](#34-configuration-reference) |
 | **Asp.Versioning.Mvc 10.2.1** | Version management | URL-based versioning (`/api/v1/`) for clear API evolution without breaking existing consumers |
@@ -1745,7 +1746,11 @@ This is the path a message takes from the moment something decides to notify som
 
 **Every render is bounded while it runs, not measured after.** A notification renders at most 100,000 bytes of UTF-8 (`NotificationLimits.MaxRenderedBytes`, counted after encoding), the size past which Gmail clips an email; a sign-in design at most 256 KB (`LoginDesign.MaxRenderedBytes`). The writer refuses the write that would pass the cap, so a 59-byte loop that used to build 147 million characters stops at the cap instead (`Template.OutputTooLarge`; a design reports `LoginDesign.RenderedTooLarge`). The parts of one message (subject, body, the layout's strings, the layout, the text part) render through one session (`ITemplateRenderer.BeginSession`) and share one budget: what they build may total eight times the cap, no single string may be longer than the cap, a range is charged before it is built, and the render time is one second. Blocks may nest 24 deep and an expression 31 filters or operators deep, because Fluid parses and renders nesting by recursion and a deeper template ended the process with a stack overflow. Anything over these is `Template.TooComplex`. The five filters that can build far more than they are given (`date` with a width, `format_number`, `format_string`, `replace`, `join`) are estimated before they run.
 
-*In code:* `Auth/Auth.Infrastructure/Notifications/NotificationRenderingService.cs` and `FluidTemplateRenderer.cs`; the bounds live in `Auth/Auth.Infrastructure/Notifications/Liquid/`.
+**No template and no layout ever holds a code or a link that opens an account.** `OtpCode`, `ResetLink`, `InvitationLink` and `InvitationToken` (`SecretVariables`) reach Liquid as random letters, new for every message, and a layout is not given the message's variables at all, only its content. The values are put in at the end, in two places: the text a person reads, not joined to an address; and, for a link, the start of the `href` of an `<a>` or an `<area>`. From another site a message loads an ordinary `<img src>` and nothing else: no font, background, style sheet or frame. Tags that hold another document, or that programs read in two ways (`svg`, `select`, `noscript` and a few more), are not allowed.
+
+Publishing, rolling back, previewing and sending a test refuse what breaks these rules (`Notification.UnsafeContent`, with the language, the place and the site), and a filter that changes the code or the link, such as `split` or `slice`, because it would print random letters. To space out the digits of a code, use `letter-spacing` in a style. A message that is already published is never held back: what is wrong is taken out, the code or the link still arrives, on a line of its own at the end when it had no other place, and one Error line `notification.foreign-link-removed` names the template version or the layout to correct.
+
+*In code:* `Auth/Auth.Infrastructure/Notifications/NotificationRenderingService.cs` and `FluidTemplateRenderer.cs`; the bounds live in `Auth/Auth.Infrastructure/Notifications/Liquid/`, the check of the finished message in `Auth/Auth.Infrastructure/Notifications/Finishing/`.
 
 **Step 3 — the rendered message becomes one row in the outbox.** With `Notifications:UseOutbox` at its shipped default of `true`, the finished subject and both body versions are written to the `NotificationOutbox` table with status Pending, a signal is raised to wake the dispatcher, and the caller is told the send succeeded. **Because the row stores the already-rendered text, editing a template later never changes mail that is already queued.**
 
@@ -4298,6 +4303,7 @@ Thirty-four endpoints, and they fall into two groups that are easy to confuse.
 | `DELETE /users/{id}`, `DELETE /users/{id}/permanent` | First, before the account is read |
 | `POST /users/{id}/roles`, `POST /users/{id}/permissions`, `POST /roles/{id}/permissions` | Last, after the rules that say whether the caller may give it, and only when the grant reaches the platform and carries a permission. A role or a permission inside an application asks for nothing |
 | `POST /roles/{id}/users`, `POST /permissions/{id}/users` | Once for the whole request, on the same condition |
+| Publishing, unpublishing, rolling back or deleting a notification template; publishing or deleting a notification layout | First, before anything is read |
 | Saving or resetting the `Email` and `TwoFactor` sections of the system settings | First, before anything is read |
 
 **A script that signs in once and works for longer than the window has to sign in again** before one of these: refreshing its token does not count, since the token belongs to the same old session.

@@ -12,6 +12,7 @@ using Auth.Domain.ValueObjects;
 using Auth.Infrastructure.Notifications;
 using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
+using MediatR;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
@@ -30,6 +31,7 @@ public class NotificationLayoutCommandHandlerTests
     private readonly Mock<ITemplateCacheInvalidator> _cacheInvalidatorMock = new();
     private readonly Mock<IPlatformSettingsRepository> _platformRepoMock = new();
     private readonly Mock<IImageStorageService> _imageStorageMock = new();
+    private readonly Mock<IPublisher> _publisherMock = new();
     private readonly Guid _userId = Guid.NewGuid();
 
     // A layout whose dark card has its own colour and that shows the dark logo on it: the case where
@@ -54,6 +56,7 @@ public class NotificationLayoutCommandHandlerTests
             new Mock<IImageUrlComposer>().Object,
             _imageStorageMock.Object,
             TestHelpers.CreateOptions(new EmailSettings { SenderName = "Auth System" }),
+            TestHelpers.CreateOptions(new ImageStorageSettings()),
             new Mock<ILogger<NotificationRenderingService>>().Object);
 
         return new PublishNotificationLayoutCommandHandler(
@@ -66,6 +69,8 @@ public class NotificationLayoutCommandHandlerTests
                 _layoutRepoMock.Object,
                 _imageStorageMock.Object,
                 new Mock<ILogger<EmailLogoRenditions>>().Object),
+            _publisherMock.Object,
+            TimeProvider.System,
             new Mock<ILogger<PublishNotificationLayoutCommandHandler>>().Object);
     }
 

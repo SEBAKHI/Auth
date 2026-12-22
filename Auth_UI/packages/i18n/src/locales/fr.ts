@@ -1859,6 +1859,8 @@ export const fr: TranslationResources = {
       loginDesignActivated: "Modèle de page de connexion activé",
       loginDesignDeactivated: "Modèle de page de connexion désactivé",
       loginDesignDeleted: "Modèle de page de connexion supprimé",
+      notificationTemplateTestSent: "Message de test envoyé depuis un modèle de notification",
+      notificationLayoutPublished: "Mise en page de notification publiée",
       notificationLayoutDeleted: "Mise en page de notification supprimée",
       privacyPolicyVersionDeleted: "Version de la politique de confidentialité supprimée",
       notificationTemplateUnpublished: "Modèle de notification dépublié",

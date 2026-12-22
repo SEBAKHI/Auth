@@ -1824,6 +1824,8 @@ export const ur: TranslationResources = {
       loginDesignActivated: "سائن اِن صفحے کا ڈیزائن فعال کیا گیا",
       loginDesignDeactivated: "سائن اِن صفحے کا ڈیزائن غیر فعال کیا گیا",
       loginDesignDeleted: "سائن اِن صفحے کا ڈیزائن حذف کیا گیا",
+      notificationTemplateTestSent: "اطلاعی سانچے سے آزمائشی پیغام بھیجا گیا",
+      notificationLayoutPublished: "اطلاع کا لے آؤٹ شائع ہوا",
       notificationLayoutDeleted: "اطلاع کا لے آؤٹ حذف ہوا",
       privacyPolicyVersionDeleted: "رازداری پالیسی کا ورژن حذف ہوا",
       notificationTemplateUnpublished: "اطلاعی سانچے کی اشاعت واپس ہوئی",

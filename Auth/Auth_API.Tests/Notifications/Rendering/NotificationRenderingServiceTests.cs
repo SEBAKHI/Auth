@@ -53,6 +53,7 @@ public class NotificationRenderingServiceTests
             new Mock<IImageUrlComposer>().Object,
             new Mock<IImageStorageService>().Object,
             settings,
+            TestHelpers.CreateOptions(new ImageStorageSettings()),
             new Mock<ILogger<NotificationRenderingService>>().Object);
     }
 

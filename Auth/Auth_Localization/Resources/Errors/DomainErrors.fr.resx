@@ -861,6 +861,9 @@
   <data name="Notification.RenderFailed" xml:space="preserve">
     <value>Le rendu de la notification a échoué : {0}</value>
   </data>
+  <data name="Notification.UnsafeContent" xml:space="preserve">
+    <value>Dans la langue '{0}', ce contenu ne peut pas être utilisé à cause de {1} (site : {2}). Un code ou un lien du message doit être affiché au moins une fois, et ne peut figurer que seul dans le texte ou, pour un lien, au début de l'adresse d'un lien. Il est imprimé tel quel, sans filtre qui le modifie. Depuis un autre site, un message ne peut charger qu'une image ordinaire. Les balises qui contiennent un autre document ou un autre type de contenu, comme iframe, svg, link et script, ne peuvent pas être utilisées, et chaque balise, guillemet et commentaire doit être fermé. Vérifiez ce contenu et la mise en page qui l'entoure.</value>
+  </data>
   <data name="Notification.ChannelNotSupported" xml:space="preserve">
     <value>Aucune implémentation de canal de livraison n'est enregistrée pour '{0}'.</value>
   </data>
