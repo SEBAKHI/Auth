@@ -2157,13 +2157,18 @@ A signed-in person whose change was answered `Auth.ReauthenticationRequired` pro
 | POST | `/api/v1/auth/passkeys/assertion/verify` | Sign in with a passkey: check the browser's answer and issue the session | Anonymous, first-party `Origin` only · `login` |
 | POST | `/api/v1/auth/passkeys/assertion/recover` | Sign in with a passkey to an account waiting for deletion, and cancel the deletion | Anonymous, first-party `Origin` only · `login` |
 
-#### Users — 34 endpoints
+#### Users — 39 endpoints
 
 | Method | Path | What it does | Permission |
 |---|---|---|---|
 | GET | `/api/v1/Users` | Paged list of users | `users:read`; adding `includeDeleted=true` also needs `users:manage` |
 | GET | `/api/v1/Users/{id}` | One user | `users:read` |
 | POST | `/api/v1/Users` | Create a user as an administrator | `users:create` |
+| GET | `/api/v1/Users/creation-options` | Whether email sending is on, and how many people each batch takes | `users:create` |
+| POST | `/api/v1/Users/bulk/check` | Check up to 100 addresses before adding them | `users:create` |
+| POST | `/api/v1/Users/bulk/welcome` | Add up to 100 people without a password, and send each the welcome message | `users:create` |
+| POST | `/api/v1/Users/bulk` | Add up to 20 people by manual entry, each with a password | `users:create` |
+| POST | `/api/v1/Users/{id}/welcome` | Send the welcome message again | `users:create` |
 | PUT | `/api/v1/Users/{id}` | Update a user's profile | `users:update` |
 | DELETE | `/api/v1/Users/{id}` | Soft-delete: the row stays, marked deleted | `users:delete` |
 | DELETE | `/api/v1/Users/{id}/permanent` | **Irreversible.** Purge an already soft-deleted account and everything attached to it | `users:purge` |
@@ -4392,6 +4397,44 @@ Create a new user (admin-initiated).
 The account is created with no role, and a `roleIds` member in the body is ignored: assign roles afterwards with `POST /api/v1/users/{id}/roles` (`users:manage-roles`), which refuses a role whose permissions the caller does not hold.
 
 **Response (201):** `UserDto`
+
+#### Adding several people at once
+
+The console's **Add several users** page sends these. Each person passes the checks of `POST /api/v1/users`, and a role those of `POST /api/v1/users/{id}/roles`; one refusal leaves the others alone. **With email sending off (`Email:Enabled`) none of them adds anybody** and the answer is 409 `User.SignInNeedsEmailSending`: every account an administrator adds signs in the first time with a code sent to its address, which confirms it. A role given with the people also needs `users:manage-roles` (403 otherwise), and a role over the platform the role's own rules.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/v1/users/creation-options` | `{ emailSending, mostByHand, mostWithWelcome, platformRolesAtCreation }`: what the page needs before it offers anything. `platformRolesAtCreation` is false while `TwoFactor:EnforceForPlatformAdmins` is on: a new account has no second factor, so it cannot take a role over the platform |
+| POST | `/api/v1/users/bulk/check` | `{ "emails": [...] }`, up to 100: each address is `Available`, `Taken` (an account holds it, or held it and was destroyed) or `Invalid`. Reads only; saving checks again. Rate limited per network (`login` policy) |
+| POST | `/api/v1/users/bulk/welcome` | Up to **100** people **without a password**, each sent the welcome message (`account-created-by-admin`): the account is ready, and they sign in with a code sent to the address. The message holds no secret. A missing name stays empty for the person to fill in. Rate limited per network (`login` policy) |
+| POST | `/api/v1/users/bulk` | Up to **20** people by **manual entry**, each with the password the administrator hands over; `requirePasswordChange` is on when left out. One Argon2id permit for the whole request (about a second for twenty), each password asked about in the breach corpus before it; under load the answer may be 429 |
+| POST | `/api/v1/users/{id}/welcome` | The welcome message again, to the account's own address. Refused with 409 `User.WelcomeNeedsActiveAccount` for a locked or deactivated account, and with 409 `User.WelcomeNotAwaited` for one that has a password or whose owner has signed in: the message's words are not for them. Rate limited like the password link (`login` policy, per network) |
+
+All need `users:create`. A person of the two batches:
+
+```json
+{
+  "people": [
+    {
+      "email": "rana@example.com",
+      "firstName": "Rana",
+      "lastName": "Haddad",
+      "password": "only for POST /bulk",
+      "preferredLanguage": "ar",
+      "accountType": "Team",
+      "roleId": "role-guid"
+    }
+  ],
+  "requirePasswordChange": true
+}
+```
+
+**Response (200):** `{ "created": [{ "index", "userId", "roleError" }], "refused": [{ "index", "error": { "code", "detail" } }] }`. Each person is named by their place in the request. `roleError` is set when the account exists and its role was refused; `detail` is the code's sentence in the request's language.
+
+**What is refused for the whole request, before anybody is added:** 400 `User.BulkCreationOutOfRange` for none, or more than one request takes; 404 `Role.NotFound`; with the welcome message, 400 `User.WelcomeCannotGivePlatformAuthority` for a role that reaches the platform and carries a permission, since an account without a password opens with a code sent to its address and the mailbox alone would then hold that authority; with the manual entry, 409 `TwoFactor.RequiredForPlatformGrant` for such a role while `TwoFactor:EnforceForPlatformAdmins` is on, since a new account has no second factor, and 403 `Auth.ReauthenticationRequired` when such a role is given and the administrator's sign-in is not recent ([the proof](#what-an-administrator-proves-first-what-is-recorded-and-who-is-told)).
+
+**Recorded:** each account as `user.created`, each welcome message as `user.welcome-sent`. `GET /api/v1/users?hasPassword=false` lists the accounts with no password: added with the welcome message, from Google or Apple, or whose owner removed it.
+*In code:* `Auth/Auth.Application/Features/Users/CreateUsers/`, `Auth/Auth.Application/Features/Users/Common/NewAccountWriter.cs`, the message in `Auth/Auth_API/Modules/UserManagement/EventHandlers/WelcomeMessageNotificationEventHandler.cs`.
 
 #### PUT `/api/v1/users/{id}`
 

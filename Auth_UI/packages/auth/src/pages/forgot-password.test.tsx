@@ -1,3 +1,4 @@
+import { en } from "@authsystem/i18n/locales/en"
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -103,6 +104,12 @@ async function submitEmail(email = "john@example.com") {
 describe("ForgotPasswordPage", () => {
   beforeEach(() => {
     postMock.mockReset()
+  })
+
+  it("reminds that a code to the same address signs in too, without a password", () => {
+    renderPage()
+
+    expect(screen.getByText(en.auth.forgotCodeReminder)).toBeVisible()
   })
 
   it("reports that the link was sent instead of asking for a code", async () => {

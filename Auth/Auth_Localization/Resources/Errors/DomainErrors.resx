@@ -104,6 +104,21 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>Accounts cannot be created from invitations on this server. Ask the organization that invited you to add you another way.</value>
   </data>
+  <data name="User.BulkCreationOutOfRange" xml:space="preserve">
+    <value>Add at least one person, and at most 20 by manual entry or 100 with the welcome message.</value>
+  </data>
+  <data name="User.SignInNeedsEmailSending" xml:space="preserve">
+    <value>New accounts sign in with a code sent by email, and email sending is off on this server, so none was added.</value>
+  </data>
+  <data name="User.WelcomeCannotGivePlatformAuthority" xml:space="preserve">
+    <value>A role that gives authority over the platform needs a password: add these people by manual entry.</value>
+  </data>
+  <data name="User.WelcomeNeedsActiveAccount" xml:space="preserve">
+    <value>This account is locked or deactivated. Unlock or activate it before sending the welcome message.</value>
+  </data>
+  <data name="User.WelcomeNotAwaited" xml:space="preserve">
+    <value>This account has a password, or its owner has signed in already: the welcome message is not for it.</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>Choose between 1 and 100 users.</value>
   </data>

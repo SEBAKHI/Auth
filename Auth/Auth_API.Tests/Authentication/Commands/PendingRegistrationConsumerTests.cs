@@ -87,7 +87,12 @@ public class PendingRegistrationConsumerTests
 
             foreach (var field in repositoryFields)
             {
-                var create = source.IndexOf($"{field}.CreateAsync(", StringComparison.Ordinal);
+                // TryCreateAsync too: the insert the unique index may refuse is a door all the same.
+                var create = new[] { $"{field}.CreateAsync(", $"{field}.TryCreateAsync(" }
+                    .Select(call => source.IndexOf(call, StringComparison.Ordinal))
+                    .Where(index => index >= 0)
+                    .DefaultIfEmpty(-1)
+                    .Min();
                 if (create < 0) continue;
 
                 doors.Add(name);
@@ -119,8 +124,9 @@ public class PendingRegistrationConsumerTests
         }
 
         doors.Should().BeEquivalentTo(
-            ["ExternalLoginCommandHandler.cs", "RegisterWithInvitationCommandHandler.cs", "CreateUserCommandHandler.cs"],
-            "these are the three doors beside the verify-first completion; a fourth must be added here deliberately, with its consumer");
+            ["ExternalLoginCommandHandler.cs", "RegisterWithInvitationCommandHandler.cs", "NewAccountWriter.cs"],
+            "these are the three doors beside the verify-first completion (an administrator's one person, manual entry and "
+            + "welcome message all write through NewAccountWriter); a fourth must be added here deliberately, with its consumer");
         offenders.Should().BeEmpty();
     }
 

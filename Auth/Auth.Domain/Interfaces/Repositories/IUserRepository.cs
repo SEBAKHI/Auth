@@ -111,6 +111,13 @@ public interface IUserRepository
     Task<User> CreateAsync(User user, CancellationToken cancellationToken);
 
     /// <summary>
+    /// <see cref="CreateAsync"/>, unless an account already holds the address: false then, and nothing
+    /// written. The unique index decides, so two requests adding the same address at once leave one
+    /// account and one refusal, never an error.
+    /// </summary>
+    Task<bool> TryCreateAsync(User user, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Updates an existing user.
     /// </summary>
     Task UpdateAsync(User user, CancellationToken cancellationToken);

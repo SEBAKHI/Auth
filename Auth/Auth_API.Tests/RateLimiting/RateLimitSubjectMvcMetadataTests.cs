@@ -73,7 +73,10 @@ public sealed class RateLimitSubjectMvcMetadataTests : IAsyncLifetime
     private static readonly string[] CountedOnTheNetwork =
     [
         "UsersController.ResetTwoFactor",
-        "UsersController.SendPasswordReset"
+        "UsersController.SendPasswordReset",
+        "UsersController.SendWelcomeMessage",
+        "UsersController.CreateUsersWithWelcome",
+        "UsersController.CheckNewAddresses"
     ];
 
     private IHost _host = null!;
@@ -224,6 +227,9 @@ public sealed class RateLimitSubjectMvcMetadataTests : IAsyncLifetime
 
     [Theory]
     [InlineData(nameof(UsersController.SendPasswordReset))]
+    [InlineData(nameof(UsersController.SendWelcomeMessage))]
+    [InlineData(nameof(UsersController.CreateUsersWithWelcome))]
+    [InlineData(nameof(UsersController.CheckNewAddresses))]
     [InlineData(nameof(UsersController.ResetTwoFactor))]
     public void TheMarkedActions_CarryTheMarkerOnTheirRealEndpoints(string action)
     {

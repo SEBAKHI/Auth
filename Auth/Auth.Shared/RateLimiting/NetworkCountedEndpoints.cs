@@ -86,6 +86,10 @@ public static class NetworkCountedEndpoints
         // Signed-in actions whose mail reaches an address other than the caller's own
         // ([RateLimitByNetwork]): one owner of many accounts would multiply that mail.
         new("POST", "/api/v{version}/Users/{id:guid}/password-reset"),
+        new("POST", "/api/v{version}/Users/{id:guid}/welcome"),
+        new("POST", "/api/v{version}/Users/bulk/welcome"),
+        // Not mail, but one owner of many accounts would multiply what it tells about addresses.
+        new("POST", "/api/v{version}/Users/bulk/check"),
         new("POST", "/api/v{version}/Users/{id:guid}/two-factor/reset"),
 
         // Another scheme verifies them: an application's token (userinfo, the application's

@@ -85,6 +85,7 @@ export const AUDIT_ACTIONS: readonly AuditActionEntry[] = [
   { code: "user.profile-image-changed", actionType: "UserManagement" },
   { code: "user.activated", actionType: "UserManagement" },
   { code: "user.deactivated", actionType: "UserManagement" },
+  { code: "user.welcome-sent", actionType: "UserManagement" },
   { code: "user.deleted", actionType: "UserManagement" },
   { code: "user.harddeleted", actionType: "UserManagement" },
   { code: "user.deletion_requested", actionType: "UserManagement" },

@@ -104,6 +104,21 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>روی این سرور نمی‌توان از راه دعوت‌نامه حساب ساخت. از سازمانی که شما را دعوت کرده بخواهید به روش دیگری شما را اضافه کند.</value>
   </data>
+  <data name="User.BulkCreationOutOfRange" xml:space="preserve">
+    <value>دست‌کم یک نفر اضافه کنید، و حداکثر ۲۰ نفر با ورود دستی یا ۱۰۰ نفر با پیام خوش‌آمد.</value>
+  </data>
+  <data name="User.SignInNeedsEmailSending" xml:space="preserve">
+    <value>حساب‌های تازه با کدی که به ایمیل فرستاده می‌شود وارد می‌شوند، و ارسال ایمیل در این سرور خاموش است؛ پس کسی اضافه نشد.</value>
+  </data>
+  <data name="User.WelcomeCannotGivePlatformAuthority" xml:space="preserve">
+    <value>نقشی که روی پلتفرم اختیار می‌دهد به گذرواژه نیاز دارد: این افراد را با ورود دستی اضافه کنید.</value>
+  </data>
+  <data name="User.WelcomeNeedsActiveAccount" xml:space="preserve">
+    <value>این حساب قفل یا غیرفعال است. پیش از فرستادن پیام خوش‌آمد، قفل آن را باز یا فعالش کنید.</value>
+  </data>
+  <data name="User.WelcomeNotAwaited" xml:space="preserve">
+    <value>این حساب گذرواژه دارد، یا صاحبش پیش‌تر وارد شده است: پیام خوش‌آمد برای آن نیست.</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>بین ۱ تا ۱۰۰ کاربر انتخاب کنید.</value>
   </data>

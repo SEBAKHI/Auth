@@ -174,6 +174,14 @@ public static class NotificationTypeCodes
     public const string AccountChangedByAdmin = "account-changed-by-admin";
 
     /// <summary>
+    /// Welcomes a person an administrator added to the platform without a password: the account is
+    /// ready, and they sign in with a code sent to this address. It carries a plain button to the
+    /// sign-in page and a link to the security page, and no secret: nothing in it signs anybody in.
+    /// Sent when the account is created and again on request.
+    /// </summary>
+    public const string AccountCreatedByAdmin = "account-created-by-admin";
+
+    /// <summary>
     /// System types that back critical auth flows; their global templates must
     /// always have a published version and cannot be unpublished or deleted.
     /// </summary>
@@ -236,7 +244,9 @@ public static class NotificationTypeCodes
             UnusualSignIn,
             // Whoever administers the platform could otherwise switch off the one message that
             // tells people what administrators do to their accounts.
-            AccountChangedByAdmin
+            AccountChangedByAdmin,
+            // The only way a person added without a password learns that the account exists.
+            AccountCreatedByAdmin
         ];
 
     /// <summary>

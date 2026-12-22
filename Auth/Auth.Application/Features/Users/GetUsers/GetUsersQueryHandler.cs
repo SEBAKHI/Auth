@@ -60,6 +60,7 @@ public class GetUsersQueryHandler : IRequestHandler<GetUsersQuery, ErrorOr<Paged
             AccountType = request.AccountType,
             TwoFactorEnabled = request.TwoFactorEnabled,
             NeverSignedIn = request.NeverSignedIn,
+            HasPassword = request.HasPassword,
             LastLoginFrom = request.LastLoginFrom,
             LastLoginBefore = request.LastLoginBefore,
             CreatedFrom = request.CreatedFrom,

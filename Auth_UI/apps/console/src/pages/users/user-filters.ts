@@ -53,6 +53,8 @@ export type UserListFilters = {
   organizationId: string
   /** Three states, so a string: "" does not narrow, which is not the same as "off". */
   twoFactor: "" | "on" | "off"
+  /** "none": no password (added with the welcome message, from Google or Apple, or removed by its owner). */
+  password: "" | "none" | "set"
   lastLogin: "" | LastLoginKey
   createdFrom: string
   createdTo: string
@@ -74,6 +76,7 @@ export const USER_FILTER_SCHEMA = {
   applicationId: idFilter(),
   organizationId: idFilter(),
   twoFactor: enumUrlFilter(["on", "off"]),
+  password: enumUrlFilter(["none", "set"]),
   lastLogin: enumUrlFilter(LAST_LOGIN_KEYS),
   createdFrom: dateUrlFilter(),
   createdTo: dateUrlFilter(),
@@ -90,6 +93,7 @@ export const NO_USER_FILTERS: Omit<
   applicationId: "",
   organizationId: "",
   twoFactor: "",
+  password: "",
   lastLogin: "",
   createdFrom: "",
   createdTo: "",
@@ -106,6 +110,7 @@ export function hasSecondaryUserFilters(filters: UserListFilters): boolean {
   return Boolean(
     filters.organizationId ||
     filters.twoFactor ||
+    filters.password ||
     filters.lastLogin ||
     filters.createdFrom ||
     filters.createdTo
@@ -167,6 +172,7 @@ export function toUserQuery(
     organizationId: filters.organizationId || undefined,
     twoFactorEnabled:
       filters.twoFactor === "" ? undefined : filters.twoFactor === "on",
+    hasPassword: filters.password === "" ? undefined : filters.password === "set",
     neverSignedIn: filters.lastLogin === "never" ? true : undefined,
     lastLoginFrom:
       filters.lastLogin === "recent"

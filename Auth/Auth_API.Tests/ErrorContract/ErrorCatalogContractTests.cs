@@ -1,5 +1,6 @@
 using Auth.Application.Behaviors;
 using Auth.Application.Features.Notifications.UpdateNotificationTemplateDraft;
+using Auth.Application.Features.Users.CreateUser;
 using Auth.Domain.Errors;
 using Auth_API.Common.Errors;
 using ErrorOr;
@@ -33,6 +34,8 @@ public class ErrorCatalogContractTests
     private static readonly Type[] ValidatorsWithChildRules =
     [
         typeof(UpdateNotificationTemplateDraftCommandValidator),
+        // The fields of a new account, shared with the manual entry (NewAccountFieldsValidator).
+        typeof(CreateUserCommandValidator),
     ];
 
     [Fact]
@@ -166,6 +169,32 @@ public class ErrorCatalogContractTests
                 NotificationErrors.TranslationLanguageRequired.Code,
             },
             failures.Select(failure => failure.ErrorCode).Distinct().Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// The form for one person reads its fields through the rules it shares with the manual entry: each code is a
+    /// published one, and each failure names the member it came in, so the pointer is that member's.
+    /// </summary>
+    [Fact]
+    public void CreateUser_SharedRules_ReturnPublishedCodes_UnderTheirOwnMembers()
+    {
+        var catalog = CatalogByCode();
+        var command = new CreateUserCommand("not an address", string.Empty, string.Empty, new string('l', 101));
+
+        var failures = new CreateUserCommandValidator().Validate(command).Errors;
+
+        Assert.All(failures, failure => Assert.True(
+            IsPublishedValidationCode(failure.ErrorCode, catalog),
+            $"{failure.PropertyName} -> '{failure.ErrorCode}'"));
+        Assert.Equal(
+            new[]
+            {
+                ("Email", EmailErrors.InvalidFormat.Code),
+                ("FirstName", UserErrors.FirstNameRequired.Code),
+                ("LastName", UserErrors.LastNameTooLong.Code),
+                ("Password", PasswordErrors.Required.Code),
+            },
+            failures.Select(failure => (failure.PropertyName, failure.ErrorCode)).Order());
     }
 
     private static Dictionary<string, Error> CatalogByCode() =>

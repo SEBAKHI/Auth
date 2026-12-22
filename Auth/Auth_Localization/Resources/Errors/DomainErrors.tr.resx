@@ -104,6 +104,21 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>Bu sunucuda davetlerden hesap oluşturulamaz. Sizi davet eden kuruluştan sizi başka bir yolla eklemesini isteyin.</value>
   </data>
+  <data name="User.BulkCreationOutOfRange" xml:space="preserve">
+    <value>En az bir kişi ekleyin; elle girişle en fazla 20, hoş geldiniz mesajıyla en fazla 100 kişi.</value>
+  </data>
+  <data name="User.SignInNeedsEmailSending" xml:space="preserve">
+    <value>Yeni hesaplar e-postayla gönderilen bir kodla oturum açar ve bu sunucuda e-posta gönderimi kapalı; bu yüzden kimse eklenmedi.</value>
+  </data>
+  <data name="User.WelcomeCannotGivePlatformAuthority" xml:space="preserve">
+    <value>Platform üzerinde yetki veren bir rol parola gerektirir: bu kişileri elle girişle ekleyin.</value>
+  </data>
+  <data name="User.WelcomeNeedsActiveAccount" xml:space="preserve">
+    <value>Bu hesap kilitli veya devre dışı. Hoş geldiniz mesajını göndermeden önce kilidini açın veya etkinleştirin.</value>
+  </data>
+  <data name="User.WelcomeNotAwaited" xml:space="preserve">
+    <value>Bu hesabın parolası var ya da sahibi zaten giriş yaptı: hoş geldiniz mesajı ona göre değil.</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>1 ile 100 arasında kullanıcı seçin.</value>
   </data>

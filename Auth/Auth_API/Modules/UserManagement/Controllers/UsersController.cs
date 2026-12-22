@@ -1,4 +1,9 @@
 using Asp.Versioning;
+using Auth.Application.Features.Users.CheckNewAddresses;
+using Auth.Application.Features.Users.CreateUsers;
+using Auth.Application.Features.Users.GetUserCreationOptions;
+using Auth.Application.Features.Users.SendWelcomeMessage;
+using Auth.Shared.Http.ErrorContract;
 using Auth_API.Authorization;
 using Auth_API.Common;
 using Auth_API.Modules.UserManagement.Contracts;
@@ -96,6 +101,7 @@ public class UsersController : ApiController
         [FromQuery] AccountType? accountType = null,
         [FromQuery] bool? twoFactorEnabled = null,
         [FromQuery] bool? neverSignedIn = null,
+        [FromQuery] bool? hasPassword = null,
         [FromQuery] DateTime? lastLoginFrom = null,
         [FromQuery] DateTime? lastLoginBefore = null,
         [FromQuery] DateTime? createdFrom = null,
@@ -128,6 +134,7 @@ public class UsersController : ApiController
             AccountType = accountType,
             TwoFactorEnabled = twoFactorEnabled,
             NeverSignedIn = neverSignedIn,
+            HasPassword = hasPassword,
             LastLoginFrom = lastLoginFrom,
             LastLoginBefore = lastLoginBefore,
             CreatedFrom = createdFrom,
@@ -196,6 +203,134 @@ public class UsersController : ApiController
         return result.Match(
             user => CreatedAtAction(nameof(GetUser), new { id = user.Id }, user),
             errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// What the page that adds several people needs before it offers anything: whether email sending is
+    /// on, and the most people each way takes.
+    /// </summary>
+    [HttpGet("creation-options")]
+    [RequirePermission(PermissionCodes.Users.Create)]
+    [ProducesResponseType(typeof(UserCreationOptions), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetCreationOptions(CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(new GetUserCreationOptionsQuery(), cancellationToken);
+        return result.Match(options => Ok(options), errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Checks the addresses a batch is about to add, before anything is saved: free, taken, or not an
+    /// address. Saving checks them again.
+    /// </summary>
+    [HttpPost("bulk/check")]
+    [RequirePermission(PermissionCodes.Users.Create)]
+    [EnableRateLimiting("login")]
+    [RateLimitByNetwork]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType(typeof(IReadOnlyList<AddressCheck>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> CheckNewAddresses([FromBody] CheckNewAddressesRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(new CheckNewAddressesQuery(request.Emails ?? []), cancellationToken);
+        return result.Match(checks => Ok(checks), errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Adds up to 20 people by manual entry, each with the password the administrator hands over. Each
+    /// person passes the checks of <c>POST api/v1/users</c>, and the role those of
+    /// <c>POST api/v1/users/{id}/roles</c>; the response lists who was added and who was refused.
+    /// </summary>
+    [HttpPost("bulk")]
+    [RequirePermission(PermissionCodes.Users.Create)]
+    [ProducesResponseType(typeof(BulkCreationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CreateUsers(
+        [FromBody] BulkCreateUsersRequest request,
+        [FromServices] ProblemText problemText,
+        CancellationToken cancellationToken)
+    {
+        var people = request.ToAccounts();
+        if (people.Any(person => person.RoleId is not null) && !HasPermissionClaim(PermissionCodes.Users.ManageRoles))
+        {
+            return Problem([Auth.Domain.Errors.AuthErrors.PermissionDenied(PermissionCodes.Users.ManageRoles)]);
+        }
+
+        var result = await _sender.Send(
+            new CreateUsersCommand(people, request.RequirePasswordChange ?? true)
+            {
+                CreatedBy = GetCurrentUserId(),
+                ActorSessionId = GetCurrentSessionId()
+            },
+            cancellationToken);
+
+        return result.Match(outcome => Ok(BulkCreationResponse.From(outcome, problemText, Response)), errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Adds up to 100 people without a password, and sends each the welcome message: the account is
+    /// ready, and they sign in with a code sent to the address. A role that gives authority over the
+    /// platform is refused for the whole request.
+    /// </summary>
+    [HttpPost("bulk/welcome")]
+    [RequirePermission(PermissionCodes.Users.Create)]
+    [EnableRateLimiting("login")]
+    [RateLimitByNetwork]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType(typeof(BulkCreationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CreateUsersWithWelcome(
+        [FromBody] BulkCreateUsersRequest request,
+        [FromServices] ProblemText problemText,
+        CancellationToken cancellationToken)
+    {
+        var people = request.ToAccounts(withPasswords: false);
+        if (people.Any(person => person.RoleId is not null) && !HasPermissionClaim(PermissionCodes.Users.ManageRoles))
+        {
+            return Problem([Auth.Domain.Errors.AuthErrors.PermissionDenied(PermissionCodes.Users.ManageRoles)]);
+        }
+
+        var result = await _sender.Send(
+            new CreateUsersWithWelcomeCommand(people)
+            {
+                CreatedBy = GetCurrentUserId(),
+                ActorSessionId = GetCurrentSessionId()
+            },
+            cancellationToken);
+
+        return result.Match(outcome => Ok(BulkCreationResponse.From(outcome, problemText, Response)), errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Sends the welcome message again to an account's own address. It carries no secret.
+    /// </summary>
+    [HttpPost("{id:guid}/welcome")]
+    [RequirePermission(PermissionCodes.Users.Create)]
+    [EnableRateLimiting("login")]
+    [RateLimitByNetwork]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> SendWelcomeMessage(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new SendWelcomeMessageCommand(id) { RequestedBy = GetCurrentUserId() }, cancellationToken);
+        return result.Match<IActionResult>(_ => NoContent(), errors => Problem(errors));
     }
 
     /// <summary>

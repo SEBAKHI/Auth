@@ -3052,6 +3052,12 @@
       "source": "catalog"
     },
     {
+      "code": "User.BulkCreationOutOfRange",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/people"
+    },
+    {
       "code": "User.BulkSelectionOutOfRange",
       "status": 400,
       "source": "catalog",
@@ -3293,6 +3299,11 @@
       "source": "catalog"
     },
     {
+      "code": "User.SignInNeedsEmailSending",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
       "code": "User.ThemeNotSupported",
       "status": 400,
       "source": "catalog",
@@ -3318,6 +3329,22 @@
     {
       "code": "User.TwoFactorRequired",
       "status": 403,
+      "source": "catalog"
+    },
+    {
+      "code": "User.WelcomeCannotGivePlatformAuthority",
+      "status": 400,
+      "source": "catalog",
+      "pointer": null
+    },
+    {
+      "code": "User.WelcomeNeedsActiveAccount",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
+      "code": "User.WelcomeNotAwaited",
+      "status": 409,
       "source": "catalog"
     },
     {

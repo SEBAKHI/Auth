@@ -16,75 +16,39 @@ namespace Auth.Application.Features.Users.CreateUser;
 /// </summary>
 public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, ErrorOr<UserDto>>
 {
-    private readonly IUserRepository _userRepository;
     private readonly IPermissionRepository _permissionRepository;
-    private readonly IPasswordHasher _passwordHasher;
-    private readonly PasswordValidator _passwordValidator;
-    private readonly IPasswordBreachEvaluator _breachEvaluator;
-    private readonly IdentifierReservationGuard _reservationGuard;
-    private readonly IDomainEventDispatcher _eventDispatcher;
-    private readonly IPendingRegistrationConsumer _pendingRegistrationConsumer;
-    private readonly ILogger<CreateUserCommandHandler> _logger;
+    private readonly NewAccountPassword _password;
+    private readonly NewAccountWriter _writer;
 
     public CreateUserCommandHandler(
-        IUserRepository userRepository,
         IPermissionRepository permissionRepository,
-        IPasswordHasher passwordHasher,
-        PasswordValidator passwordValidator,
-        IPasswordBreachEvaluator breachEvaluator,
-        IdentifierReservationGuard reservationGuard,
-        IDomainEventDispatcher eventDispatcher,
-        IPendingRegistrationConsumer pendingRegistrationConsumer,
-        ILogger<CreateUserCommandHandler> logger)
+        NewAccountPassword password,
+        NewAccountWriter writer)
     {
-        _userRepository = userRepository;
         _permissionRepository = permissionRepository;
-        _passwordHasher = passwordHasher;
-        _passwordValidator = passwordValidator;
-        _breachEvaluator = breachEvaluator;
-        _reservationGuard = reservationGuard;
-        _eventDispatcher = eventDispatcher;
-        _pendingRegistrationConsumer = pendingRegistrationConsumer;
-        _logger = logger;
+        _password = password;
+        _writer = writer;
     }
 
     public async Task<ErrorOr<UserDto>> Handle(CreateUserCommand request, CancellationToken cancellationToken)
     {
-        // Check for duplicate email
-        if (await _userRepository.ExistsByEmailAsync(request.Email, cancellationToken))
+        // Before the password is hashed: a taken address costs nothing.
+        var free = await _writer.EnsureAddressFreeAsync(request.Email, cancellationToken);
+        if (free.IsError)
         {
-            return UserErrors.DuplicateEmail(request.Email);
+            return free.Errors;
         }
 
-        // The never-recycle policy: a permanently deleted identifier can never
-        // be registered again (same response as an ordinary duplicate).
-        var reservation = await _reservationGuard.EnsureNotReservedAsync(request.Email, cancellationToken);
-        if (reservation.IsError)
+        var passwordHash = await _password.HashAsync(request.Password, nameof(request.Password), cancellationToken);
+        if (passwordHash.IsError)
         {
-            return reservation.Errors;
+            return passwordHash.Errors;
         }
-
-        // Validate password
-        var passwordValidation = _passwordValidator.Validate(request.Password, nameof(request.Password));
-        if (passwordValidation.IsError)
-        {
-            return passwordValidation.Errors;
-        }
-
-        // Breached-password policy (no-op when disabled; may warn-and-allow or reject)
-        var breachResult = await _breachEvaluator.EvaluateAsync(request.Password, cancellationToken);
-        if (breachResult.IsError)
-        {
-            return breachResult.Errors;
-        }
-
-        // Hash password
-        var passwordHash = _passwordHasher.HashPassword(request.Password);
 
         // Create user
         var user = User.Create(
             email: request.Email,
-            passwordHash: passwordHash,
+            passwordHash: passwordHash.Value,
             firstName: request.FirstName,
             lastName: request.LastName,
             createdBy: request.CreatedBy,
@@ -95,17 +59,11 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Error
             mustChangePassword: request.RequirePasswordChange,
             accountType: request.AccountType);
 
-        await _userRepository.CreateAsync(user, cancellationToken);
-
-        // An administrator's policy, not a proof — but a Users row exists for
-        // the address now, so a verify-first row pending for it is moot.
-        await _pendingRegistrationConsumer.ConsumeAsync(user.Email.Value, cancellationToken);
-
-        _logger.LogInformation(
-            "User created: {UserId} ({Email}) by {CreatedBy}",
-            user.Id, EmailMasking.Mask(user.Email), request.CreatedBy);
-
-        await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
+        var written = await _writer.WriteAsync(user, cancellationToken);
+        if (written.IsError)
+        {
+            return written.Errors;
+        }
 
         // Get effective permissions for the user
         var permissions = await _permissionRepository.GetUserEffectivePermissionsAsync(user.Id, cancellationToken);

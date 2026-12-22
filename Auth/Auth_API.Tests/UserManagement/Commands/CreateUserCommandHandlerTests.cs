@@ -1,4 +1,5 @@
 using Auth.Application.DTOs;
+using Auth.Application.Features.Users.Common;
 using Auth.Application.Features.Users.CreateUser;
 using Auth.Application.Interfaces;
 using Auth.Application.Validators;
@@ -17,7 +18,6 @@ public class CreateUserCommandHandlerTests
     private readonly Mock<IPermissionRepository> _permissionRepositoryMock;
     private readonly Mock<IPasswordHasher> _passwordHasherMock;
     private readonly Mock<IDomainEventDispatcher> _eventDispatcherMock;
-    private readonly Mock<ILogger<CreateUserCommandHandler>> _loggerMock;
     private readonly PasswordValidator _passwordValidator;
     private readonly CreateUserCommandHandler _handler;
 
@@ -27,21 +27,24 @@ public class CreateUserCommandHandlerTests
         _permissionRepositoryMock = new Mock<IPermissionRepository>();
         _passwordHasherMock = new Mock<IPasswordHasher>();
         _eventDispatcherMock = new Mock<IDomainEventDispatcher>();
-        _loggerMock = new Mock<ILogger<CreateUserCommandHandler>>();
 
         _passwordValidator = new PasswordValidator(
             TestHelpers.CreateOptions(TestHelpers.CreatePasswordSettings()));
 
+        // The unique index lets the insert through unless a test says otherwise.
+        _userRepositoryMock
+            .Setup(r => r.TryCreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
         _handler = new CreateUserCommandHandler(
-            _userRepositoryMock.Object,
             _permissionRepositoryMock.Object,
-            _passwordHasherMock.Object,
-            _passwordValidator,
-            TestHelpers.CreatePassingBreachEvaluator(),
-            TestHelpers.CreatePassingReservationGuard(),
-            _eventDispatcherMock.Object,
-            new Mock<IPendingRegistrationConsumer>().Object,
-            _loggerMock.Object);
+            new NewAccountPassword(_passwordHasherMock.Object, _passwordValidator, TestHelpers.CreatePassingBreachEvaluator()),
+            new NewAccountWriter(
+                _userRepositoryMock.Object,
+                TestHelpers.CreatePassingReservationGuard(),
+                new Mock<IPendingRegistrationConsumer>().Object,
+                _eventDispatcherMock.Object,
+                Mock.Of<ILogger<NewAccountWriter>>()));
     }
 
     private static CreateUserCommand CreateCommand(
@@ -148,7 +151,7 @@ public class CreateUserCommandHandlerTests
         result.IsError.Should().BeFalse();
         result.Value.Roles.Should().BeEmpty();
         _userRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()),
+            r => r.TryCreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()),
             Times.Once());
         _userRepositoryMock.Verify(
             r => r.AssignRoleAsync(It.IsAny<UserRole>(), It.IsAny<CancellationToken>()),
@@ -172,9 +175,9 @@ public class CreateUserCommandHandlerTests
             .Setup(r => r.ExistsByEmailAsync(command.Email, It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
         _userRepositoryMock
-            .Setup(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.TryCreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
             .Callback<User, CancellationToken>((user, _) => stored = user)
-            .ReturnsAsync((User user, CancellationToken _) => user);
+            .ReturnsAsync(true);
         _passwordHasherMock.Setup(h => h.HashPassword(command.Password)).Returns("hashed");
         _permissionRepositoryMock
             .Setup(r => r.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))

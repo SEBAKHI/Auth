@@ -616,4 +616,23 @@ BEGIN
         1, GETUTCDATE(), @SystemUserId);
     PRINT 'Created account-changed-by-admin notification type';
 END
+
+-- account-created-by-admin (welcome, 2026-12-22)
+-- An administrator added the person without a password: the account is ready, and they sign in
+-- with a code sent to this address. A plain button to the sign-in page and a link to the security
+-- page; no secret, so nothing in it signs anybody in.
+IF NOT EXISTS (SELECT 1 FROM [dbo].[NotificationTypes] WHERE [Id] = '40000000-0000-0000-0000-000000000030')
+BEGIN
+    INSERT INTO [dbo].[NotificationTypes] ([Id], [Code], [Name], [Description], [IsSystem], [VariablesJson], [SampleDataJson], [IsActive], [CreatedAt], [CreatedBy])
+    VALUES (
+        '40000000-0000-0000-0000-000000000030',
+        N'account-created-by-admin',
+        N'Account Created by Administrator',
+        N'Welcomes a person an administrator added without a password: the account is ready, and they sign in with a code sent to this address',
+        1,
+        N'[{"name":"UserName","description":"Recipient display name, or the address when the account has no name yet","example":"Jane Doe","required":true},{"name":"SignInLink","description":"Absolute URL of the sign-in page","example":"https://example.com/login","required":true},{"name":"ManageSecurityLink","description":"Absolute URL of the security page, where a password or a passkey can be added","example":"https://example.com/profile?tab=security","required":true}]',
+        N'{"UserName":"Jane Doe","SignInLink":"https://example.com/login","ManageSecurityLink":"https://example.com/profile?tab=security"}',
+        1, GETUTCDATE(), @SystemUserId);
+    PRINT 'Created account-created-by-admin notification type';
+END
 GO

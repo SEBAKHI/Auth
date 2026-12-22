@@ -245,6 +245,22 @@ export const router = createBrowserRouter([
                 ),
                 handle: crumb("users", "/users", true),
               },
+              {
+                element: (
+                  <PermissionRoute permission={PERMISSIONS.users.create} />
+                ),
+                children: [
+                  {
+                    // Matched before users/:id: a fixed segment ranks above a parameter.
+                    path: "users/bulk",
+                    lazy: lazyRoute(
+                      () => import("@/pages/users/bulk-create-page"),
+                      (m) => m.BulkCreatePage
+                    ),
+                    handle: crumb("users", "/users", true),
+                  },
+                ],
+              },
             ],
           },
           {

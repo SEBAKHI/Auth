@@ -34,8 +34,11 @@ public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
     private readonly BreachedPasswordCheckSettings _settings;
     private readonly ILogger<PasswordBreachEvaluator> _logger;
 
-    /// <summary>The range service's answer for this request's password: its count, or the failure the caller did not cause.</summary>
-    private Answer? _answer;
+    /// <summary>
+    /// The range service's answer for each password of this request: its count, or the failure the caller did not
+    /// cause. One for every request but the manual entry, which sets one password per person.
+    /// </summary>
+    private readonly List<Answer> _answers = [];
 
     private const string BreachWarningMessage =
         "This password has appeared in a known data breach. For your security, consider choosing a different one.";
@@ -61,7 +64,11 @@ public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
             return;
         }
 
-        _answer = await AskAsync(password, cancellationToken);
+        var answer = await AskAsync(password, cancellationToken);
+        lock (_answers)
+        {
+            _answers.Add(answer);
+        }
     }
 
     /// <inheritdoc />
@@ -74,7 +81,15 @@ public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
         }
 
         // The answer the prefetch kept for this password, or one asked now.
-        var answer = AnswerFor(password) ?? (_answer = await AskAsync(password, cancellationToken));
+        var answer = AnswerFor(password);
+        if (answer is null)
+        {
+            answer = await AskAsync(password, cancellationToken);
+            lock (_answers)
+            {
+                _answers.Add(answer);
+            }
+        }
 
         if (answer.Failure is { } ex)
         {
@@ -126,8 +141,14 @@ public sealed class PasswordBreachEvaluator : IPasswordBreachEvaluator
         return UserErrors.PasswordBreached;
     }
 
-    private Answer? AnswerFor(string password) =>
-        _answer is { } answer && string.Equals(answer.Password, password, StringComparison.Ordinal) ? answer : null;
+    private Answer? AnswerFor(string password)
+    {
+        // Several passwords of one request are asked about at once (the manual entry).
+        lock (_answers)
+        {
+            return _answers.Find(answer => string.Equals(answer.Password, password, StringComparison.Ordinal));
+        }
+    }
 
     /// <summary>
     /// Asks the range service once. A failure the caller did not cause is kept for the evaluation to judge, a timeout

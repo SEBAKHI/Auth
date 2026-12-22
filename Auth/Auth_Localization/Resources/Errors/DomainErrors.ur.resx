@@ -104,6 +104,21 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>اس سرور پر دعوت ناموں سے اکاؤنٹ نہیں بنائے جا سکتے۔ جس تنظیم نے آپ کو دعوت دی ہے اس سے کہیں کہ آپ کو کسی اور طریقے سے شامل کرے۔</value>
   </data>
+  <data name="User.BulkCreationOutOfRange" xml:space="preserve">
+    <value>کم از کم ایک فرد شامل کریں، اور زیادہ سے زیادہ دستی اندراج سے 20 یا خوش آمدید کے پیغام سے 100۔</value>
+  </data>
+  <data name="User.SignInNeedsEmailSending" xml:space="preserve">
+    <value>نئے اکاؤنٹس ای میل سے بھیجے گئے کوڈ سے سائن اِن کرتے ہیں، اور اس سرور پر ای میل بھیجنا بند ہے، اس لیے کوئی شامل نہیں کیا گیا۔</value>
+  </data>
+  <data name="User.WelcomeCannotGivePlatformAuthority" xml:space="preserve">
+    <value>پلیٹ فارم پر اختیار دینے والے کردار کے لیے پاس ورڈ ضروری ہے: ان افراد کو دستی اندراج سے شامل کریں۔</value>
+  </data>
+  <data name="User.WelcomeNeedsActiveAccount" xml:space="preserve">
+    <value>یہ اکاؤنٹ مقفل یا غیر فعال ہے۔ خوش آمدید کا پیغام بھیجنے سے پہلے اسے کھولیں یا فعال کریں۔</value>
+  </data>
+  <data name="User.WelcomeNotAwaited" xml:space="preserve">
+    <value>اس اکاؤنٹ کا پاس ورڈ موجود ہے، یا اس کا مالک پہلے سائن اِن کر چکا ہے: خوش آمدید کا پیغام اس کے لیے نہیں۔</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>۱ سے ۱۰۰ تک صارفین منتخب کریں۔</value>
   </data>

@@ -1,5 +1,6 @@
 using Auth.Domain.Constants;
 using ErrorOr;
+using Auth.Application.Validators;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
@@ -45,7 +46,7 @@ public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
             .SelectMany(r => r.Errors)
             .Where(f => f is not null)
             .DistinctBy(f => (f.ErrorCode, f.PropertyName))
-            .Select(ToError)
+            .Select(ValidationFailures.ToError)
             .ToList();
 
         if (errors.Count > 0)
@@ -56,11 +57,4 @@ public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
         return await next();
     }
 
-    private static Error ToError(ValidationFailure failure) =>
-        Error.Validation(
-            code: failure.ErrorCode,
-            description: failure.ErrorMessage,
-            metadata: string.IsNullOrEmpty(failure.PropertyName)
-                ? null
-                : new Dictionary<string, object> { [ErrorMetadataKeys.Property] = failure.PropertyName });
 }

@@ -17,4 +17,10 @@ public interface ICandidatePasswordRequest
     /// sets none (a sign-up that asks for no password).
     /// </summary>
     string? CandidatePassword { get; }
+
+    /// <summary>
+    /// Every password the request sets: <see cref="CandidatePassword"/> alone, but for the manual entry, which sets
+    /// one per person.
+    /// </summary>
+    IEnumerable<string> CandidatePasswords => CandidatePassword is { } password ? [password] : [];
 }

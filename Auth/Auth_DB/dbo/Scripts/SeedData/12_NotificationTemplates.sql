@@ -5468,3 +5468,133 @@ BEGIN
     PRINT 'account-changed-by-admin template already exists';
 END
 GO
+
+-- ============================================================
+-- Template 30: account-created-by-admin (global, Email channel)
+--
+-- The welcome message of an account an administrator added without a password. The button opens the
+-- sign-in page and nothing else: no token, no code. The security page is a plain link in the text, so
+-- the one button is the next step. The name is isolated in its own run (dir="auto").
+-- ============================================================
+DECLARE @SystemUserId UNIQUEIDENTIFIER = '00000000-0000-0000-0000-000000000001';
+
+IF NOT EXISTS (SELECT 1 FROM [dbo].[NotificationTemplates] WHERE [Id] = '42000000-0000-0000-0000-000000000030')
+BEGIN
+    INSERT INTO [dbo].[NotificationTemplates] ([Id], [NotificationTypeId], [ApplicationId], [Channel], [DefaultLanguage], [CreatedAt], [CreatedBy])
+    VALUES ('42000000-0000-0000-0000-000000000030', '40000000-0000-0000-0000-000000000030', NULL, 1, N'en', GETUTCDATE(), @SystemUserId);
+
+    INSERT INTO [dbo].[NotificationTemplateVersions] ([Id], [TemplateId], [VersionNumber], [ChangeNote], [CreatedAt], [CreatedBy])
+    VALUES ('43000000-0000-0000-0000-000000000030', '42000000-0000-0000-0000-000000000030', 1, N'Initial version (default design)', GETUTCDATE(), @SystemUserId);
+
+    INSERT INTO [dbo].[NotificationTemplateTranslations] ([Id], [VersionId], [LanguageCode], [Subject], [BodyHtml])
+    VALUES
+    ('44000000-0000-0000-0030-000000000001', '43000000-0000-0000-0000-000000000030', N'en', N'Your account is ready',
+N'<div class="header">
+    <p class="eyebrow">Your account</p>
+    <h1>Your account on {{ Platform.Name }} is ready</h1>
+</div>
+<p class="message">Hello <span dir="auto">{{ UserName }}</span>,</p>
+<p class="message">We created an account for you with this address, and it is ready now. Open the sign-in page, type your address, then choose to sign in with a code sent to it.</p>
+<p class="message">You do not need a password. You can add one later from the <a href="{{ ManageSecurityLink }}">security page</a>.</p>
+<div class="button-container">
+    <a class="button" href="{{ SignInLink }}">Sign in</a>
+</div>
+<p class="link-fallback">If the button does not work, copy this link into your browser:</p>
+<div class="link-box"><a href="{{ SignInLink }}">{{ SignInLink }}</a></div>
+<p class="message">If you did not expect this message, you can ignore it: nobody can sign in to this account without the code sent to this address.</p>'),
+    ('44000000-0000-0000-0030-000000000002', '43000000-0000-0000-0000-000000000030', N'ar', N'حسابك جاهز',
+N'<div class="header">
+    <p class="eyebrow">حسابك</p>
+    <h1>حسابك على {{ Platform.Name }} جاهز</h1>
+</div>
+<p class="message">مرحبًا <span dir="auto">{{ UserName }}</span>،</p>
+<p class="message">أنشأنا لك حسابًا بهذا البريد، وهو جاهز الآن. افتح صفحة الدخول، واكتب بريدك، ثم اختر الدخول برمز يصلك على البريد.</p>
+<p class="message">لا تحتاج إلى كلمة مرور، ويمكنك إضافة واحدة لاحقًا من <a href="{{ ManageSecurityLink }}">صفحة الأمان</a>.</p>
+<div class="button-container">
+    <a class="button" href="{{ SignInLink }}">تسجيل الدخول</a>
+</div>
+<p class="link-fallback">إن لم يعمل الزر، فانسخ هذا الرابط والصقه في متصفحك:</p>
+<div class="link-box"><a href="{{ SignInLink }}">{{ SignInLink }}</a></div>
+<p class="message">إن لم تكن تتوقّع هذه الرسالة، فيمكنك تجاهلها: لا يستطيع أحد الدخول إلى هذا الحساب بلا الرمز الذي يصل إلى هذا البريد.</p>'),
+    ('44000000-0000-0000-0030-000000000003', '43000000-0000-0000-0000-000000000030', N'tr', N'Hesabınız hazır',
+N'<div class="header">
+    <p class="eyebrow">Hesabınız</p>
+    <h1>{{ Platform.Name }} hesabınız hazır</h1>
+</div>
+<p class="message">Merhaba <span dir="auto">{{ UserName }}</span>,</p>
+<p class="message">Bu adresle sizin için bir hesap oluşturduk ve hesabınız artık hazır. Giriş sayfasını açın, adresinizi yazın, ardından bu adrese gönderilen bir kodla giriş yapmayı seçin.</p>
+<p class="message">Parolaya ihtiyacınız yok. İsterseniz daha sonra <a href="{{ ManageSecurityLink }}">güvenlik sayfasından</a> bir parola ekleyebilirsiniz.</p>
+<div class="button-container">
+    <a class="button" href="{{ SignInLink }}">Giriş yap</a>
+</div>
+<p class="link-fallback">Düğme çalışmazsa bu bağlantıyı tarayıcınıza kopyalayın:</p>
+<div class="link-box"><a href="{{ SignInLink }}">{{ SignInLink }}</a></div>
+<p class="message">Bu mesajı beklemiyorduysanız yok sayabilirsiniz: bu adrese gönderilen kod olmadan kimse bu hesaba giriş yapamaz.</p>'),
+    ('44000000-0000-0000-0030-000000000004', '43000000-0000-0000-0000-000000000030', N'fr', N'Votre compte est prêt',
+N'<div class="header">
+    <p class="eyebrow">Votre compte</p>
+    <h1>Votre compte {{ Platform.Name }} est prêt</h1>
+</div>
+<p class="message">Bonjour <span dir="auto">{{ UserName }}</span>,</p>
+<p class="message">Nous vous avons créé un compte avec cette adresse, et il est prêt. Ouvrez la page de connexion, saisissez votre adresse, puis choisissez de vous connecter avec un code envoyé à cette adresse.</p>
+<p class="message">Vous n’avez pas besoin de mot de passe. Vous pourrez en ajouter un plus tard depuis la <a href="{{ ManageSecurityLink }}">page Sécurité</a>.</p>
+<div class="button-container">
+    <a class="button" href="{{ SignInLink }}">Se connecter</a>
+</div>
+<p class="link-fallback">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :</p>
+<div class="link-box"><a href="{{ SignInLink }}">{{ SignInLink }}</a></div>
+<p class="message">Si vous n’attendiez pas ce message, vous pouvez l’ignorer : personne ne peut se connecter à ce compte sans le code envoyé à cette adresse.</p>'),
+    ('44000000-0000-0000-0030-000000000005', '43000000-0000-0000-0000-000000000030', N'zh', N'您的账户已就绪',
+N'<div class="header">
+    <p class="eyebrow">您的账户</p>
+    <h1>您的 {{ Platform.Name }} 账户已就绪</h1>
+</div>
+<p class="message"><span dir="auto">{{ UserName }}</span>，您好：</p>
+<p class="message">我们已使用此邮箱为您创建了账户，现在即可使用。打开登录页面，输入您的邮箱，然后选择使用发送到该邮箱的验证码登录。</p>
+<p class="message">您不需要密码。以后可以在<a href="{{ ManageSecurityLink }}">安全页面</a>添加密码。</p>
+<div class="button-container">
+    <a class="button" href="{{ SignInLink }}">登录</a>
+</div>
+<p class="link-fallback">如果按钮无法使用，请将此链接复制到浏览器中：</p>
+<div class="link-box"><a href="{{ SignInLink }}">{{ SignInLink }}</a></div>
+<p class="message">如果您没有预料到这封邮件，可以忽略它：没有发送到此邮箱的验证码，任何人都无法登录此账户。</p>'),
+    ('44000000-0000-0000-0030-000000000006', '43000000-0000-0000-0000-000000000030', N'ur', N'آپ کا اکاؤنٹ تیار ہے',
+N'<div class="header">
+    <p class="eyebrow">آپ کا اکاؤنٹ</p>
+    <h1>{{ Platform.Name }} پر آپ کا اکاؤنٹ تیار ہے</h1>
+</div>
+<p class="message">السلام علیکم <span dir="auto">{{ UserName }}</span>،</p>
+<p class="message">ہم نے اس پتے سے آپ کے لیے ایک اکاؤنٹ بنایا ہے، اور وہ اب تیار ہے۔ سائن اِن کا صفحہ کھولیں، اپنا پتہ لکھیں، پھر اس پتے پر بھیجے گئے کوڈ سے سائن اِن کا انتخاب کریں۔</p>
+<p class="message">آپ کو پاس ورڈ کی ضرورت نہیں۔ آپ بعد میں <a href="{{ ManageSecurityLink }}">سیکیورٹی کے صفحے</a> سے پاس ورڈ شامل کر سکتے ہیں۔</p>
+<div class="button-container">
+    <a class="button" href="{{ SignInLink }}">سائن اِن کریں</a>
+</div>
+<p class="link-fallback">اگر بٹن کام نہ کرے تو یہ لنک اپنے براؤزر میں کاپی کریں:</p>
+<div class="link-box"><a href="{{ SignInLink }}">{{ SignInLink }}</a></div>
+<p class="message">اگر آپ کو اس پیغام کی توقع نہیں تھی تو اسے نظر انداز کر سکتے ہیں: اس پتے پر بھیجے گئے کوڈ کے بغیر کوئی اس اکاؤنٹ میں سائن اِن نہیں کر سکتا۔</p>'),
+    ('44000000-0000-0000-0030-000000000007', '43000000-0000-0000-0000-000000000030', N'fa', N'حساب شما آماده است',
+N'<div class="header">
+    <p class="eyebrow">حساب شما</p>
+    <h1>حساب شما در {{ Platform.Name }} آماده است</h1>
+</div>
+<p class="message">سلام <span dir="auto">{{ UserName }}</span>،</p>
+<p class="message">با این نشانی برای شما حسابی ساختیم و اکنون آماده است. صفحهٔ ورود را باز کنید، نشانی خود را بنویسید، سپس ورود با کدی را که به این نشانی فرستاده می‌شود انتخاب کنید.</p>
+<p class="message">به گذرواژه نیاز ندارید. بعدها می‌توانید از <a href="{{ ManageSecurityLink }}">صفحهٔ امنیت</a> گذرواژه‌ای اضافه کنید.</p>
+<div class="button-container">
+    <a class="button" href="{{ SignInLink }}">ورود</a>
+</div>
+<p class="link-fallback">اگر دکمه کار نکرد، این پیوند را در مرورگر خود رونوشت کنید:</p>
+<div class="link-box"><a href="{{ SignInLink }}">{{ SignInLink }}</a></div>
+<p class="message">اگر انتظار این پیام را نداشتید، می‌توانید آن را نادیده بگیرید: هیچ‌کس بدون کدی که به این نشانی فرستاده می‌شود نمی‌تواند وارد این حساب شود.</p>');
+
+    UPDATE [dbo].[NotificationTemplates]
+    SET [PublishedVersionId] = '43000000-0000-0000-0000-000000000030'
+    WHERE [Id] = '42000000-0000-0000-0000-000000000030';
+
+    PRINT 'Created account-created-by-admin template (v1 published, 7 translations)';
+END
+ELSE
+BEGIN
+    PRINT 'account-created-by-admin template already exists';
+END
+GO

@@ -37,6 +37,7 @@ public record GetUsersQuery(
 
     public bool? TwoFactorEnabled { get; init; }
     public bool? NeverSignedIn { get; init; }
+    public bool? HasPassword { get; init; }
     public DateTime? LastLoginFrom { get; init; }
     public DateTime? LastLoginBefore { get; init; }
     public DateTime? CreatedFrom { get; init; }

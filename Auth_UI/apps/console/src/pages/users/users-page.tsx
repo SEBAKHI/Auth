@@ -4,7 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { MoreHorizontal, Plus } from "lucide-react"
+import { MoreHorizontal, Plus, UsersRound } from "lucide-react"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router-dom"
@@ -59,7 +59,7 @@ import {
   otherAccountType,
   type AccountTypeKey,
 } from "./account-type"
-import { allowsAction, useUserActions } from "./use-user-actions"
+import { allowsAction, awaitsWelcome, useUserActions } from "./use-user-actions"
 import { UserFilterBar } from "./user-filter-bar"
 import {
   effectiveUserFilters,
@@ -288,6 +288,7 @@ export function UsersPage() {
     accountTypeMutation,
     deleteMutation,
     hardDeleteMutation,
+    welcomeMutation,
   } = useUserActions({
     onStatusChanged: () => {
       setLockUser(undefined)
@@ -487,6 +488,13 @@ export function UsersPage() {
                         {t("users.managePermissions")}
                       </DropdownMenuItem>
                     ) : null}
+                    {canCreate && awaitsWelcome(user) ? (
+                      <DropdownMenuItem
+                        onClick={() => user.id && welcomeMutation.mutate(user.id)}
+                      >
+                        {t("users.resendWelcome")}
+                      </DropdownMenuItem>
+                    ) : null}
                     {moveTo && canUpdate && allows("update") ? (
                       <DropdownMenuItem
                         onClick={() =>
@@ -579,16 +587,24 @@ export function UsersPage() {
         description={t("users.subtitle")}
         actions={
           canCreate ? (
-            <Button
-              onClick={() => {
-                setEditing(undefined)
-                setNewAccountType(tab)
-                setFormOpen(true)
-              }}
-            >
-              <Plus data-icon="inline-start" />
-              {t("users.newUser")}
-            </Button>
+            <>
+              <Button variant="outline" asChild>
+                <Link to={tab === "user" ? "/users/bulk?type=user" : "/users/bulk"}>
+                  <UsersRound data-icon="inline-start" />
+                  {t("users.bulkCreate.open")}
+                </Link>
+              </Button>
+              <Button
+                onClick={() => {
+                  setEditing(undefined)
+                  setNewAccountType(tab)
+                  setFormOpen(true)
+                }}
+              >
+                <Plus data-icon="inline-start" />
+                {t("users.newUser")}
+              </Button>
+            </>
           ) : null
         }
       />
