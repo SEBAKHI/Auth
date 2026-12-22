@@ -238,7 +238,17 @@ public class TemplateMessagesTests
     [InlineData("""<p style="color:red;background:url('https://other.example/a.png');margin:0">b</p>""", """<p style="color:red;margin:0">b</p>""")]
     [InlineData("""<p style="background:url(//other.example/a)">b</p>""", "<p>b</p>")]
     [InlineData("""<img src="https://other.example/a.png" alt="{{ OtpCode }}">""", """<img src="https://other.example/a.png">""")]
-    [InlineData("""<title>a <b>{{ OtpCode }}</b></title><b>b</b>""", "<b>b</b>")]
+    [InlineData("""<title>a <b>{{ OtpCode }}</b></title><b>b</b>""", "<title>a &lt;b>&lt;/b></title><b>b</b>")]
+    [InlineData("""<title><!--a--></title><b>b</b>""", "<title>&lt;!--a--></title><b>b</b>")]
+    [InlineData("""<b>b</b class='x'><b>b</b / >""", "<b>b</b><b>b</b / >")]
+    [InlineData("""<b title='"<i>" & more' TITLE=x hidden/>b</b>""", """<b title="&quot;&lt;i>&quot; &amp; more" hidden="" />b</b>""")]
+    [InlineData("<b\u00a0class='x'>b</b><b class='x'\u00a0id=y>b</b>", "b</b><b class=\"x\">b</b>")]
+    [InlineData("""<b "x" class='y'>b</b><b class=a"b>b</b>""", """<b class="y">b</b><b class="a&quot;b">b</b>""")]
+    [InlineData("""<b title= class="x">b</b><b title=>b</b>""", """<b title="class=&quot;x&quot;">b</b><b title=>b</b>""")]
+    [InlineData("""<b>1 <2, a <= b, a < b, a <\u00e9, <<""", """<b>1 <2, a <= b, a < b, a &lt;\u00e9, &lt;&lt;""")]
+    [InlineData("""<style>/* <b> <b x> <!x> */a{color:red}</style><b>b</b>""", "<style>/* <b>  b x>  !x> */a{color:red}</style><b>b</b>")]
+    [InlineData("""<style><!--a{color:red}--></style><style><!--a{color:red}</style><b>b</b>""", "<style><!--a{color:red}--></style><style> a{color:red}</style><b>b</b>")]
+    [InlineData("""<!DOCTYPE html "<b x=1"><b>b</b>""", "<!DOCTYPE html><b>b</b>")]
     [InlineData("""<!--[if mso]><v:fill src="https://other.example/a.png" type="tile"/><![endif]--><b>b</b>""", """<!--[if mso]><v:fill type="tile"/><![endif]--><b>b</b>""")]
     [InlineData("""<p>https://other.example/<b>{{ OtpCode }}</b></p>""", "<p>https://other.example/<b>&nbsp;482915&nbsp;</b></p>")]
     public async Task Send_TakesOutOnlyWhatIsWrong(string written, string left)
@@ -246,6 +256,23 @@ public class TemplateMessagesTests
         var sent = await new MessageKit().SendAsync(Shown + written + "<i>i</i>");
 
         sent.BodyHtml.Should().Be($"<html><body><p>{MessageKit.Code}</p>{left}<i>i</i></body></html>");
+    }
+
+    /// <summary>Programs would cut each of these in another place, so the refusal says which tag it is, or that it stands in the words.</summary>
+    [Theory]
+    [InlineData("<p>a</p class=x>", "</p>")]
+    [InlineData("<p title='<b>'>a</p>", "<p>")]
+    [InlineData("<p\ttitle='a'\u00a0id=x>a</p>", "<p>")]
+    [InlineData("<title><b></title>", "<title>")]
+    [InlineData("<style>/* <b x> */</style>", "<style>")]
+    [InlineData("<!doctype html '<b'>", "<!DOCTYPE>")]
+    [InlineData("a <\u00e9", "<")]
+    [InlineData("<!--[if mso]><p>a</p class=x><![endif]-->", "</p>")]
+    public async Task ATagThatIsNotPlain_IsRefused_ByItsName(string written, string place)
+    {
+        var result = await new MessageKit().PublishAsync(Shown + written);
+
+        result.FirstError.Metadata!["args"].Should().BeOfType<object[]>().Which.Should().Equal("en", place, "-");
     }
 
     /// <summary>A code or a link that the template forgot, or lost, still arrives, on lines of its own at the end.</summary>

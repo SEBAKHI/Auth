@@ -64,6 +64,12 @@ internal sealed partial class HtmlReading
     private readonly HashSet<string> _placed = new(StringComparer.Ordinal);
     private readonly List<Violation> _violations = [];
     private readonly List<Edit> _edits = [];
+
+    /// <summary>What writes the message so that every program cuts it in the same places.</summary>
+    private readonly List<Edit> _clarifying = [];
+
+    /// <summary>What stands in each style and noscript, by the place its tag starts.</summary>
+    private readonly Dictionary<int, (int From, int To)> _contents = [];
     private readonly HashSet<string> _withoutPosition = new(StringComparer.Ordinal);
 
     /// <summary>The text a person reads, and the same with what only Outlook reads.</summary>
@@ -118,16 +124,22 @@ internal sealed partial class HtmlReading
     /// <summary>The message was given a code or a link, and shows none of them.</summary>
     public bool MissesTheValues { get; }
 
+    /// <summary>
+    /// The same message with each tag, and each &lt; in the words, written so that every program cuts it in the
+    /// same place. Null when it is written so. Mending comes after this: it cuts at the tags.
+    /// </summary>
+    public string? Clarify() => _clarifying.Count == 0 ? null : _secrets.WithoutNumbers(Edit.Apply(_html, _clarifying));
+
     /// <summary>The message without what was found. This is a cut, not a check: the caller reads the result again.</summary>
     public string Mend() => _secrets.WithoutNumbers(Edit.Apply(_html, _edits));
 
     public static string NameOf(MessageSecrets.Secret secret) => $"{{{{ {secret.Name} }}}}";
 
-    [GeneratedRegex(@"^\s*\[if[^\]]*\]>(?<inside>.*)<!\[endif\]\s*$", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*\[if[^\]<]*\]>(?<inside>.*)<!\[endif\]\s*$", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex OutlookComment();
 
     /// <summary>The marks around what every program but Outlook reads: the content itself is outside the comment.</summary>
-    [GeneratedRegex(@"^\s*(?:\[if[^\]]*\](?:>(?>\s*)(?:<!(?:--)?(?>\s*))?)?|(?:<!)?\[endif\])\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*(?:\[if[^\]<]*\](?:>(?>\s*)(?:<!(?:--)?(?>\s*))?)?|(?:<!)?\[endif\])\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex OutlookMark();
 
     [GeneratedRegex(@"^\s*\[if", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -147,7 +159,7 @@ internal sealed partial class HtmlReading
     /// <param name="inOutlook">Whether only Outlook reads it.</param>
     private bool Read(string part, int offset, ShownText.Container around, bool inOutlook)
     {
-        if (_parser.Parse(part, out var closes) is not { } document)
+        if (_parser.Parse(part) is not { } markup)
         {
             IsTooComplex = true;
             Report("too much markup", []);
@@ -156,9 +168,14 @@ internal sealed partial class HtmlReading
             return true;
         }
 
+        foreach (var (tag, content) in markup.Contents)
+        {
+            _contents[offset + tag] = (offset + content.From, offset + content.To);
+        }
+
         // A stack of our own: a message can nest deeper than a call can.
         var waiting = new Stack<(INode Node, ShownText.Container Container, bool IsUnread, bool IsDone)>();
-        waiting.Push((document, around, false, false));
+        waiting.Push((markup.Document, around, false, false));
         while (waiting.TryPop(out var next))
         {
             var (node, container, isUnread, isDone) = next;
@@ -207,7 +224,13 @@ internal sealed partial class HtmlReading
             }
         }
 
-        return closes;
+        foreach (var (start, name, edit) in markup.Unclear)
+        {
+            _violations.Add(new Violation(() => name.Length == 0 ? start : $"{start}{_written.Name(name)}>", () => string.Empty));
+            _clarifying.Add(edit with { From = offset + edit.From, To = offset + edit.To });
+        }
+
+        return markup.IsClosed;
     }
 
     /// <summary>Reads the tag and what it says of itself. False when what is inside is not to be read.</summary>
@@ -234,13 +257,9 @@ internal sealed partial class HtmlReading
 
         if (tag == "style")
         {
-            ReadStyle(element.TextContent, () => "<style>", clean => _tags.OfStyle(open, clean));
-            return false;
-        }
-
-        if (tag == "title" && _tags.ContentOf(open, tag) is { } title && _html[title.From..title.To].Contains('<'))
-        {
-            Report("<title>", _tags.OfElement(open, tag));
+            ReadStyle(element.TextContent, () => "<style>", clean => _contents.TryGetValue(open, out var css)
+                ? [new Edit(css.From, css.To, clean(_html[css.From..css.To]))]
+                : []);
             return false;
         }
 
@@ -252,7 +271,7 @@ internal sealed partial class HtmlReading
     /// comment in it, every program ends it at the same place, and no attribute in it can name anything.
     /// </summary>
     private bool IsPlainNoScript(int open, string tag) =>
-        tag == "noscript" && _tags.ContentOf(open, tag) is { } inside
+        tag == "noscript" && _contents.TryGetValue(open, out var inside)
         && _html.AsSpan(open, inside.To - open) is var written
         && written.IndexOfAny("=\"'") < 0 && !written.Contains("<!", StringComparison.Ordinal);
 
@@ -335,9 +354,8 @@ internal sealed partial class HtmlReading
         else
         {
             // Nobody reads an ordinary comment, but programs differ on where one ends. One that leaves a tag
-            // open would take in what comes after it, for a program that ends it earlier.
-            _ = _parser.Parse(data, out closes);
-            closes &= !isForOutlook;
+            // open, or that they cut in other places, would take in what comes after it for some of them.
+            closes = !isForOutlook && _parser.Parse(data) is { IsClosed: true, Unclear.Count: 0 };
         }
 
         _comment = Math.Max(_comment, at + data.Length);

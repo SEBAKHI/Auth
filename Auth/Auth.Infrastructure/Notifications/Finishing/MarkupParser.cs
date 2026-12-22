@@ -36,15 +36,17 @@ internal sealed class MarkupParser
 
     /// <summary>Parses the part with one more tag after it, which is read as a tag only when all before it is closed.</summary>
     /// <returns>Null when a limit is reached, by this part or with those before it.</returns>
-    public INode? Parse(string part, out bool closes)
+    public Markup? Parse(string part)
     {
         var last = false;
+        var cuts = new MarkupCuts(part);
         var depths = new Dictionary<INode, int>(ReferenceEqualityComparer.Instance);
         INode? before = null;
         var options = new HtmlParserOptions
         {
             IsKeepingSourceReferences = true,
             MaximumDepth = MostNested,
+            OnToken = cuts.Read,
             OnCreated = (element, position) =>
             {
                 _counted.Copies--;
@@ -61,13 +63,10 @@ internal sealed class MarkupParser
         };
         try
         {
-            var document = new HtmlParser(options, _context).ParseDocument(part + "<i>");
-            closes = last;
-            return document;
+            return new Markup(new HtmlParser(options, _context).ParseDocument(part + "<i>"), last, cuts.Found, cuts.Contents);
         }
         catch (TooComplexException)
         {
-            closes = false;
             return null;
         }
     }
@@ -88,6 +87,14 @@ internal sealed class MarkupParser
 
         return depth;
     }
+
+    /// <summary>One part of a message as the parser reads it. Every place is counted from the start of the part.</summary>
+    /// <param name="Document">The elements and the texts in it.</param>
+    /// <param name="IsClosed">Whether every tag, quote and comment in it is closed.</param>
+    /// <param name="Unclear">What another program could cut in another place.</param>
+    /// <param name="Contents">What stands in each style and noscript.</param>
+    public sealed record Markup(
+        INode Document, bool IsClosed, IReadOnlyList<MarkupCuts.Unclear> Unclear, IReadOnlyDictionary<int, (int From, int To)> Contents);
 
     /// <summary>
     /// The library's own elements. Every one the parser makes is asked for here, and it then says which ones a

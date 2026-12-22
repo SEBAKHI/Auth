@@ -29,9 +29,6 @@ internal sealed partial class WrittenTags(string html)
     [GeneratedRegex(@"<(?<end>/?)(?<name>(?>[a-zA-Z][^ \t\n\f/>]*))[^>]*>")]
     private static partial Regex AnyTag();
 
-    [GeneratedRegex(@"</(?<name>[a-zA-Z][^ \t\n\f/>]*)(?=[ \t\n\f/>])")]
-    private static partial Regex EndTag();
-
     [GeneratedRegex(@"\G(?:--!?)?>")]
     private static partial Regex CommentEnd();
 
@@ -56,10 +53,6 @@ internal sealed partial class WrittenTags(string html)
         return [new Edit(open, WithoutEndTag.Contains(name) ? end : Math.Max(end, _ends.Value.GetValueOrDefault(open)), string.Empty)];
     }
 
-    /// <summary>Rewrites the content of the style element that starts at <paramref name="open"/>.</summary>
-    public IEnumerable<Edit> OfStyle(int open, Func<string, string> clean) =>
-        ContentOf(open, "style") is { } content ? [new Edit(content.From, content.To, clean(html[content.From..content.To]))] : [];
-
     /// <summary>Takes out the comment whose text starts at <paramref name="from"/>, with the marks around it.</summary>
     public IEnumerable<Edit> OfComment(int from, int length)
     {
@@ -71,21 +64,6 @@ internal sealed partial class WrittenTags(string html)
         var before = html[Math.Max(0, from - 4)..from];
         var mark = before.EndsWith("<!--", StringComparison.Ordinal) ? 4 : before.EndsWith("<!", StringComparison.Ordinal) || before.EndsWith("</", StringComparison.Ordinal) ? 2 : 1;
         return CommentEnd().Match(html, from + length) is { Success: true } end ? [new Edit(from - mark, end.Index + end.Length, string.Empty)] : [];
-    }
-
-    /// <summary>Where the text of an element that holds text only starts and ends, null when it is not closed.</summary>
-    public (int From, int To)? ContentOf(int open, string name)
-    {
-        var from = ReadTag(open).End;
-        for (var tag = from < 0 ? Match.Empty : EndTag().Match(html, from); tag.Success; tag = tag.NextMatch())
-        {
-            if (IsNamed(tag, name))
-            {
-                return (from, tag.Index);
-            }
-        }
-
-        return null;
     }
 
     private static bool IsNamed(Match tag, string name) => tag.Groups["name"].ValueSpan.Equals(name, StringComparison.OrdinalIgnoreCase);

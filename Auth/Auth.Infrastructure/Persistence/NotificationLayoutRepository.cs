@@ -1,3 +1,4 @@
+using System.Data;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
@@ -123,6 +124,11 @@ public class NotificationLayoutRepository : INotificationLayoutRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
+        // In full: a parameter of the default type is rounded to 3 ms, and the draft that was just saved would
+        // then look like another one.
+        var parameters = ToParams(layout);
+        parameters.Add("ExpectedRevisionAt", expectedRevisionAt, DbType.DateTime2);
+
         var affected = await connection.ExecuteAsync(new CommandDefinition(@"
             UPDATE [dbo].[NotificationLayouts]
             SET [Name] = @Name,
@@ -141,24 +147,7 @@ public class NotificationLayoutRepository : INotificationLayoutRepository
             WHERE [Id] = @Id
               AND (([ModifiedAt] = @ExpectedRevisionAt)
                    OR ([ModifiedAt] IS NULL AND [CreatedAt] = @ExpectedRevisionAt))",
-            new
-            {
-                layout.Id,
-                layout.Name,
-                layout.DraftContent,
-                layout.DraftStringsJson,
-                layout.PublishedContent,
-                layout.PublishedStringsJson,
-                layout.PublishedAt,
-                layout.PublishedBy,
-                DraftCardColorLight = layout.DraftCardColorLight?.Value,
-                DraftCardColorDark = layout.DraftCardColorDark?.Value,
-                PublishedCardColorLight = layout.PublishedCardColorLight?.Value,
-                PublishedCardColorDark = layout.PublishedCardColorDark?.Value,
-                layout.ModifiedAt,
-                layout.ModifiedBy,
-                ExpectedRevisionAt = expectedRevisionAt
-            },
+            parameters,
             cancellationToken: cancellationToken));
 
         return affected == 1;
@@ -210,27 +199,31 @@ public class NotificationLayoutRepository : INotificationLayoutRepository
                     CardColor.FromNullable(row.PublishedCardColorDark)));
     }
 
-    private static object ToParams(NotificationLayout layout) => new
+    private static DynamicParameters ToParams(NotificationLayout layout)
     {
-        layout.Id,
-        layout.ApplicationId,
-        Channel = (byte)layout.Channel,
-        layout.Name,
-        layout.DraftContent,
-        layout.DraftStringsJson,
-        layout.PublishedContent,
-        layout.PublishedStringsJson,
-        layout.PublishedAt,
-        layout.PublishedBy,
-        layout.CreatedAt,
-        layout.CreatedBy,
-        layout.ModifiedAt,
-        layout.ModifiedBy,
-        DraftCardColorLight = layout.DraftCardColorLight?.Value,
-        DraftCardColorDark = layout.DraftCardColorDark?.Value,
-        PublishedCardColorLight = layout.PublishedCardColorLight?.Value,
-        PublishedCardColorDark = layout.PublishedCardColorDark?.Value
-    };
+        var parameters = new DynamicParameters(new
+        {
+            layout.Id,
+            layout.ApplicationId,
+            Channel = (byte)layout.Channel,
+            layout.Name,
+            layout.DraftContent,
+            layout.DraftStringsJson,
+            layout.PublishedContent,
+            layout.PublishedStringsJson,
+            layout.PublishedBy,
+            layout.CreatedBy,
+            layout.ModifiedBy,
+            DraftCardColorLight = layout.DraftCardColorLight?.Value,
+            DraftCardColorDark = layout.DraftCardColorDark?.Value,
+            PublishedCardColorLight = layout.PublishedCardColorLight?.Value,
+            PublishedCardColorDark = layout.PublishedCardColorDark?.Value
+        });
+        parameters.Add("PublishedAt", layout.PublishedAt, DbType.DateTime2);
+        parameters.Add("CreatedAt", layout.CreatedAt, DbType.DateTime2);
+        parameters.Add("ModifiedAt", layout.ModifiedAt, DbType.DateTime2);
+        return parameters;
+    }
 
     private record PublishedLayoutRow
     {

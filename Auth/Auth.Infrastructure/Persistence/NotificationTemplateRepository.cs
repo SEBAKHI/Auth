@@ -107,6 +107,19 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
 
+        var parameters = new DynamicParameters(new
+        {
+            template.Id,
+            template.NotificationTypeId,
+            template.ApplicationId,
+            Channel = (byte)template.Channel,
+            template.DefaultLanguage,
+            template.CreatedBy,
+            template.ModifiedBy
+        });
+        parameters.Add("CreatedAt", template.CreatedAt, DbType.DateTime2);
+        parameters.Add("ModifiedAt", template.ModifiedAt, DbType.DateTime2);
+
         // Insert the template with null pointers first (versions reference the
         // template, and the pointers reference versions).
         await connection.ExecuteAsync(@"
@@ -116,18 +129,7 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
             VALUES
                 (@Id, @NotificationTypeId, @ApplicationId, @Channel, @DefaultLanguage,
                  NULL, NULL, @CreatedAt, @CreatedBy, @ModifiedAt, @ModifiedBy)",
-            new
-            {
-                template.Id,
-                template.NotificationTypeId,
-                template.ApplicationId,
-                Channel = (byte)template.Channel,
-                template.DefaultLanguage,
-                template.CreatedAt,
-                template.CreatedBy,
-                template.ModifiedAt,
-                template.ModifiedBy
-            },
+            parameters,
             transaction);
 
         foreach (var version in template.Versions)
@@ -209,6 +211,13 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
         CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        // Both dates go in full: a parameter of the default type is rounded to 3 ms, and the draft that was
+        // just saved would then look like another one.
+        var parameters = PointersAndAudit(template);
+        parameters.Add("ExpectedDraftVersionId", expectedDraftVersionId);
+        parameters.Add("ExpectedRevisionAt", expectedRevisionAt, DbType.DateTime2);
+
         var affected = await connection.ExecuteAsync(new CommandDefinition(@"
             UPDATE [dbo].[NotificationTemplates]
             SET [DefaultLanguage] = @DefaultLanguage,
@@ -220,17 +229,7 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
               AND [DraftVersionId] = @ExpectedDraftVersionId
               AND (([ModifiedAt] = @ExpectedRevisionAt)
                    OR ([ModifiedAt] IS NULL AND [CreatedAt] = @ExpectedRevisionAt))",
-            new
-            {
-                template.Id,
-                template.DefaultLanguage,
-                template.PublishedVersionId,
-                template.DraftVersionId,
-                template.ModifiedAt,
-                template.ModifiedBy,
-                ExpectedDraftVersionId = expectedDraftVersionId,
-                ExpectedRevisionAt = expectedRevisionAt
-            },
+            parameters,
             cancellationToken: cancellationToken));
 
         return affected == 1;
@@ -243,6 +242,15 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
         CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+        var parameters = new DynamicParameters(new
+        {
+            template.Id,
+            template.PublishedVersionId,
+            template.ModifiedBy,
+            ExpectedPublishedVersionId = expectedPublishedVersionId
+        });
+        parameters.Add("ModifiedAt", template.ModifiedAt, DbType.DateTime2);
+
         var affected = await connection.ExecuteAsync(new CommandDefinition(@"
             UPDATE [dbo].[NotificationTemplates]
             SET [PublishedVersionId] = @PublishedVersionId,
@@ -250,14 +258,7 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
                 [ModifiedBy] = @ModifiedBy
             WHERE [Id] = @Id
               AND [PublishedVersionId] = @ExpectedPublishedVersionId",
-            new
-            {
-                template.Id,
-                template.PublishedVersionId,
-                template.ModifiedAt,
-                template.ModifiedBy,
-                ExpectedPublishedVersionId = expectedPublishedVersionId
-            },
+            parameters,
             cancellationToken: cancellationToken));
 
         return affected == 1;
@@ -430,12 +431,15 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
         IDbTransaction transaction,
         NotificationTemplateVersion version)
     {
+        var parameters = new DynamicParameters(new { version.Id, version.TemplateId, version.VersionNumber, version.ChangeNote, version.CreatedBy });
+        parameters.Add("CreatedAt", version.CreatedAt, DbType.DateTime2);
+
         await connection.ExecuteAsync(@"
             INSERT INTO [dbo].[NotificationTemplateVersions]
                 ([Id], [TemplateId], [VersionNumber], [ChangeNote], [CreatedAt], [CreatedBy])
             VALUES
                 (@Id, @TemplateId, @VersionNumber, @ChangeNote, @CreatedAt, @CreatedBy)",
-            new { version.Id, version.TemplateId, version.VersionNumber, version.ChangeNote, version.CreatedAt, version.CreatedBy },
+            parameters,
             transaction);
 
         foreach (var translation in version.Translations)
@@ -445,17 +449,7 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
                     ([Id], [VersionId], [LanguageCode], [Subject], [BodyHtml], [BodyText], [ModifiedAt], [ModifiedBy])
                 VALUES
                     (@Id, @VersionId, @LanguageCode, @Subject, @BodyHtml, @BodyText, @ModifiedAt, @ModifiedBy)",
-                new
-                {
-                    translation.Id,
-                    translation.VersionId,
-                    translation.LanguageCode,
-                    translation.Subject,
-                    translation.BodyHtml,
-                    translation.BodyText,
-                    translation.ModifiedAt,
-                    translation.ModifiedBy
-                },
+                TranslationOf(translation, translation.VersionId),
                 transaction);
         }
     }
@@ -483,16 +477,7 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
                         [ModifiedAt] = @ModifiedAt,
                         [ModifiedBy] = @ModifiedBy
                     WHERE [VersionId] = @VersionId AND [LanguageCode] = @LanguageCode",
-                    new
-                    {
-                        VersionId = draft.Id,
-                        translation.LanguageCode,
-                        translation.Subject,
-                        translation.BodyHtml,
-                        translation.BodyText,
-                        translation.ModifiedAt,
-                        translation.ModifiedBy
-                    },
+                    TranslationOf(translation, draft.Id),
                     transaction);
             }
             else
@@ -502,17 +487,7 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
                         ([Id], [VersionId], [LanguageCode], [Subject], [BodyHtml], [BodyText], [ModifiedAt], [ModifiedBy])
                     VALUES
                         (@Id, @VersionId, @LanguageCode, @Subject, @BodyHtml, @BodyText, @ModifiedAt, @ModifiedBy)",
-                    new
-                    {
-                        translation.Id,
-                        VersionId = draft.Id,
-                        translation.LanguageCode,
-                        translation.Subject,
-                        translation.BodyHtml,
-                        translation.BodyText,
-                        translation.ModifiedAt,
-                        translation.ModifiedBy
-                    },
+                    TranslationOf(translation, draft.Id),
                     transaction);
             }
         }
@@ -544,16 +519,38 @@ public class NotificationTemplateRepository : INotificationTemplateRepository
                 [ModifiedAt] = @ModifiedAt,
                 [ModifiedBy] = @ModifiedBy
             WHERE [Id] = @Id",
-            new
-            {
-                template.Id,
-                template.DefaultLanguage,
-                template.PublishedVersionId,
-                template.DraftVersionId,
-                template.ModifiedAt,
-                template.ModifiedBy
-            },
+            PointersAndAudit(template),
             transaction);
+    }
+
+    private static DynamicParameters PointersAndAudit(NotificationTemplate template)
+    {
+        var parameters = new DynamicParameters(new
+        {
+            template.Id,
+            template.DefaultLanguage,
+            template.PublishedVersionId,
+            template.DraftVersionId,
+            template.ModifiedBy
+        });
+        parameters.Add("ModifiedAt", template.ModifiedAt, DbType.DateTime2);
+        return parameters;
+    }
+
+    private static DynamicParameters TranslationOf(NotificationTemplateTranslation translation, Guid versionId)
+    {
+        var parameters = new DynamicParameters(new
+        {
+            translation.Id,
+            VersionId = versionId,
+            translation.LanguageCode,
+            translation.Subject,
+            translation.BodyHtml,
+            translation.BodyText,
+            translation.ModifiedBy
+        });
+        parameters.Add("ModifiedAt", translation.ModifiedAt, DbType.DateTime2);
+        return parameters;
     }
 
     #endregion

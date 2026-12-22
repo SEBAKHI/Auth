@@ -171,7 +171,7 @@ public static class NotificationErrors
         var site = host.Length == 0 ? "-" : host;
         return Error.Validation(
             code: "Notification.UnsafeContent",
-            description: $"In language '{languageCode}', this content cannot be used because of {place} (site: {site}). A code or a link of the message must be shown at least once, and may stand only by itself in the text, or, for a link, at the start of a link's address. It is printed as it is, with no filter that changes it. From another site, a message may load only an ordinary image. Tags that hold another document or another kind of content, such as iframe, svg, link and script, cannot be used, and every tag, quote and comment must be closed. Check this content and the layout around it.",
+            description: $"In language '{languageCode}', this content cannot be used because of {place} (site: {site}). A code or a link of the message must be shown at least once, and may stand only by itself in the text, or, for a link, at the start of a link's address. It is printed as it is, with no filter that changes it. From another site, a message may load only an ordinary image. Tags that hold another document or another kind of content, such as iframe, svg, link and script, cannot be used, and every tag, quote and comment must be closed. Write a < that does not start a tag as &lt;, and an end tag as its name alone. Check this content and the layout around it.",
             metadata: new() { ["args"] = new object[] { languageCode, place, site } });
     }
 

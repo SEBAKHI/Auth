@@ -33,14 +33,6 @@ public class EditTests
     [InlineData("a<object>b</objects>c</object>e", "object", "ae")]
     public void AnElement_GoesWithWhatIsInIt(string html, string name, string expected) => Cut(html, new WrittenTags(html).OfElement(1, name)).Should().Be(expected);
 
-    [Fact]
-    public void AStyle_IsRewrittenInPlace()
-    {
-        const string html = "<style media=all>abc</STYLE><p>abc</p>";
-
-        Cut(html, new WrittenTags(html).OfStyle(0, css => css.ToUpperInvariant())).Should().Be("<style media=all>ABC</STYLE><p>abc</p>");
-    }
-
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]
@@ -51,7 +43,6 @@ public class EditTests
 
         new WrittenTags(html).OfAttribute(open, "style").Should().BeEmpty();
         new WrittenTags(html).OfElement(open, "p").Should().BeEmpty();
-        new WrittenTags(html).OfStyle(open, css => css).Should().BeEmpty();
     }
 
     [Fact]

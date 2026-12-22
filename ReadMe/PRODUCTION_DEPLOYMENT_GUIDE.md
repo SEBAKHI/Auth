@@ -5515,7 +5515,7 @@ not change. For each existing deployment, in this order:
 **Tell your administrators:** publishing, unpublishing, rolling back or deleting a template, and publishing or
 deleting a layout, need a recent proof of who is asking. From another site an email loads ordinary images only.
 A design made in an email editor usually brings its fonts from another site, with `<link>` or `@import`: take them
-out, or publishing refuses it. Publishing a layout, deleting a template and sending a test message leave an audit row.
+out, or publishing refuses it. In the text of an email, a `<` before a word is written `&lt;`. Publishing a layout, deleting a template and sending a test message leave an audit row.
 On the page of sent messages, a subject that holds a code or a link reads `[redacted]`.
 
 Check: sign in to a test account with an emailed code, and see that the message looks as before. Publish any

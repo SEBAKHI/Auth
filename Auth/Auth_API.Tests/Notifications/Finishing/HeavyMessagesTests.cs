@@ -22,6 +22,9 @@ public class HeavyMessagesTests
     /// </summary>
     private static readonly TimeSpan MostTime = TimeSpan.FromSeconds(5);
 
+    /// <summary>For those below that ask where an element ends: they took three to four seconds while that was looked for in all that follows.</summary>
+    private static readonly TimeSpan MostTimeToFindTheEnds = TimeSpan.FromSeconds(2);
+
     /// <summary>Room for the layout, a code at the end, and what closes the message.</summary>
     private const int Size = NotificationLimits.MaxRenderedBytes - 200;
 
@@ -67,10 +70,27 @@ public class HeavyMessagesTests
         ["one line break, with spaces"] = () => "<br" + Repeat(" ", Size - 4),
         ["links with an address left open"] = () => Repeat("<a href=\"\"", Size),
         ["scripts left open around style sheets"] = () => Repeat("<script><style></style>", Size),
+        ["titles left open for outlook, then end tags"] = () => Repeat("<!--[if x]><title><![endif]-->", Size / 2) + Repeat("</b>", Size / 2),
+        ["the same with a tag in the title"] = () => Repeat("<!--[if x]><title><b<![endif]-->", Size / 2) + Repeat("</b>", Size / 2),
+        ["noscript left open for outlook, then end tags"] = () => Repeat("<!--[if x]><noscript><![endif]-->", Size / 2) + Repeat("</b>", Size / 2),
+        ["style sheets left open for outlook, then end tags"] = () => Repeat("<!--[if x]><style>//a.b<![endif]-->", Size / 2) + Repeat("</b>", Size / 2),
+        ["signs that start nothing"] = () => Repeat("<", Size),
+        ["signs in a title"] = () => "<title>" + Repeat("<b", Size - 20) + "</title>",
+        ["signs in a style sheet"] = () => "<style>" + Repeat("<b", Size - 20) + "</style>",
+        ["comments left open in a style sheet"] = () => "<style>" + Repeat("<!--", Size - 20) + "</style>",
+        ["end tags with words"] = () => Repeat("</b x>", Size),
+        ["signs in the words of tags"] = () => Repeat("<b title='<b'>", Size),
+        ["one tag with many signs"] = () => "<b " + Repeat("a='<b' ", Size - 5) + ">",
     };
 
     /// <summary>These stand for the limits. The first has fewer elements inside each other than the limit, and the last none that nobody wrote.</summary>
     private static readonly string[] OverALimit = ["bold left open, and paragraphs", "the same for outlook", "boxes in boxes"];
+
+    private static readonly string[] AskForTheEnds =
+    [
+        "titles left open for outlook, then end tags", "the same with a tag in the title",
+        "noscript left open for outlook, then end tags", "style sheets left open for outlook, then end tags",
+    ];
 
     public static TheoryData<string> Names => new(Bodies.Keys);
     public static TheoryData<string> NamesOverALimit => new(OverALimit);
@@ -90,10 +110,17 @@ public class HeavyMessagesTests
         var isSent = watch.Elapsed;
         watch.Restart();
         var asText = await new MessageKit().SendAsync("<p>" + Value + "</p>", body);
+        var isSentAsText = watch.Elapsed;
 
         previewed.Should().BeLessThan(MostTime);
         isSent.Should().BeLessThan(MostTime);
-        watch.Elapsed.Should().BeLessThan(MostTime);
+        isSentAsText.Should().BeLessThan(MostTime);
+        if (AskForTheEnds.Contains(name))
+        {
+            // Of the two that read the HTML, the one that nothing else on the machine held up.
+            (previewed < isSent ? previewed : isSent).Should().BeLessThan(MostTimeToFindTheEnds);
+        }
+
         if (preview.IsError)
         {
             preview.FirstError.Code.Should().BeOneOf(TemplateErrors.TooComplex.Code, NotificationErrors.UnsafeContent("en", "x", "").Code);

@@ -100,6 +100,11 @@ internal sealed class MessageFinisher(MessageSecrets secrets, OutsideAddresses a
             return string.Empty;
         }
 
+        if (reading.Clarify() is { } clear)
+        {
+            reading = Read(clear);
+        }
+
         html = reading.Mend();
         reading = Read(html);
         var missing = reading.MissesTheValues ? secrets.All : changed;
