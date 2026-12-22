@@ -1,5 +1,3 @@
-using Auth.Application.Common.Argon2id;
-using Auth.Application.Security;
 using Auth.Domain.Errors;
 using ErrorOr;
 using FluentValidation;
@@ -9,18 +7,13 @@ namespace Auth.Application.Features.Users.CreateUsers;
 
 /// <summary>
 /// The manual entry: up to 20 people, each with the password the administrator hands over. Fewer than
-/// the welcome message because each password is hashed with Argon2id, all under the one permit this
-/// request takes, about a second for twenty; each is asked about in the breach corpus before it.
+/// the welcome message because each password is hashed with Argon2id, about a second for twenty, under
+/// the one permit that <see cref="HashNewAccountPasswordsCommand"/> takes before anybody is saved.
 /// </summary>
 public sealed record CreateUsersCommand(
     IReadOnlyList<NewAccount> People,
-    bool RequirePasswordChange) : IRequest<ErrorOr<BulkCreationResult>>, IArgon2idWork, ICandidatePasswordRequest
+    bool RequirePasswordChange) : IRequest<ErrorOr<BulkCreationResult>>
 {
-    string? ICandidatePasswordRequest.CandidatePassword => null;
-
-    IEnumerable<string> ICandidatePasswordRequest.CandidatePasswords =>
-        People.Select(person => person.Password).OfType<string>().Where(password => password.Length > 0);
-
     /// <summary>The most people one request adds.</summary>
     public const int MostPeople = 20;
 

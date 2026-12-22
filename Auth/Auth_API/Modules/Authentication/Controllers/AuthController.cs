@@ -1,3 +1,4 @@
+using Auth_API.Common.Filters;
 using System.Security.Claims;
 using Asp.Versioning;
 using Auth.Application.Configuration;
@@ -102,6 +103,7 @@ public class AuthController : ApiController
     /// <param name="request">Login credentials</param>
     /// <returns>JWT tokens and user information</returns>
     [HttpPost("login")]
+    [StopsWithItsCaller("Its product is the answer, and a caller who leaves gives up the place in the Argon2id queue")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]
     [PassedBotCheckExtendsAllowance]
@@ -546,6 +548,7 @@ public class AuthController : ApiController
     /// <param name="credentialReader">Reads the token from the body or the cookie.</param>
     /// <returns>New JWT tokens</returns>
     [HttpPost("refresh")]
+    [StopsWithItsCaller("Its product is the answer: a token that does not reach a caller who left")]
     [AllowAnonymous]
     // The refresh token's own endpoint, on the token endpoint's policy (OI-326 B2): a 256-bit
     // token, nothing guessed, many people's renewals from one server or office.
@@ -749,6 +752,7 @@ public class AuthController : ApiController
     /// assertion verifies counts on its application's budget, any other on its address's (OI-178).
     /// </summary>
     [HttpPost("token")]
+    [StopsWithItsCaller("Its product is the answer: a token that does not reach a caller who left")]
     [AllowAnonymous]
     [EnableRateLimiting("token")]
     [ClassifiesTokenClient]

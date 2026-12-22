@@ -5530,6 +5530,27 @@ elements inside each other, or formatting tags that are never closed.
 
 ---
 
+## AG. An act that has started is finished and recorded
+
+A change that has begun completes with its audit row and its email, even when the caller leaves or one of the
+steps after the save fails (developer guide, «Domain Events and Side Effects»). For each existing deployment:
+
+1. **The Auth API, then the Gateway.** No database change, and the console needs nothing. The Gateway learns
+   that adding several people by manual entry counts on the network; an older Gateway counts it on the
+   administrator instead, and the API's own limit applies either way.
+
+**If the log shows an Error line that ends in `What happened before the event stands; what this handler does for it
+did not happen.`:** the change is saved. The handler that the line names did not write its audit row or send its
+email; the exception on the line says why.
+
+**Tell your administrators:** the welcome message goes to one account once an hour, the one sent when the account
+was added included, and the console shows the reason when it is sooner. Manual entry takes a limited number of
+requests a minute from one network, like the welcome message.
+
+**Rollback:** redeploy the previous Auth API, then the previous Gateway.
+
+---
+
 **The whole flow:** install the prerequisites → create the files the repository does not ship →
 build the two .NET projects → publish the database and give the seeded admin a password → write
 `appsettings.Production.json` → publish and upload the Auth API → publish and upload the Gateway →

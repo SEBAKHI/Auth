@@ -88,8 +88,10 @@ public static class NetworkCountedEndpoints
         new("POST", "/api/v{version}/Users/{id:guid}/password-reset"),
         new("POST", "/api/v{version}/Users/{id:guid}/welcome"),
         new("POST", "/api/v{version}/Users/bulk/welcome"),
-        // Not mail, but one owner of many accounts would multiply what it tells about addresses.
+        // Not mail, but one owner of many accounts would multiply what it tells about addresses, or how many
+        // people it adds at once.
         new("POST", "/api/v{version}/Users/bulk/check"),
+        new("POST", "/api/v{version}/Users/bulk"),
         new("POST", "/api/v{version}/Users/{id:guid}/two-factor/reset"),
 
         // Another scheme verifies them: an application's token (userinfo, the application's

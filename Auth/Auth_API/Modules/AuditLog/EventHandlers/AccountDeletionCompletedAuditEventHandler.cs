@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Constants;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
@@ -35,9 +36,11 @@ public class AccountDeletionCompletedAuditEventHandler : INotificationHandler<Ac
             performedBy: WellKnownUserIds.System,
             entityType: "User",
             entityId: notification.UserId,
-            additionalData:
-                $"{{\"policyVersion\":\"{notification.PolicyVersion}\"," +
-                $"\"externalRevocationFailed\":{(notification.ExternalRevocationFailed ? "true" : "false")}}}");
+            additionalData: JsonSerializer.Serialize(new
+            {
+                policyVersion = notification.PolicyVersion,
+                externalRevocationFailed = notification.ExternalRevocationFailed
+            }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug("Audit log created for AccountDeletionCompletedEvent: {UserId}", notification.UserId);

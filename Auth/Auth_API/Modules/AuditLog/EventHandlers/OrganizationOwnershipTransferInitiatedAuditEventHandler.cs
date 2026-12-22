@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Events;
 using Auth.Domain.Constants;
@@ -32,7 +33,7 @@ public class OrganizationOwnershipTransferInitiatedAuditEventHandler
             performedBy: notification.InitiatedBy,
             entityType: "Organization",
             entityId: notification.OrganizationId,
-            additionalData: $"{{\"targetUserId\":\"{notification.TargetUserId}\"}}");
+            additionalData: JsonSerializer.Serialize(new { targetUserId = notification.TargetUserId }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug(

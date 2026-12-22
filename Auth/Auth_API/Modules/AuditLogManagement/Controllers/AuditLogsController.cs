@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using Auth_API.Authorization;
 using Auth_API.Common;
+using Auth_API.Common.Filters;
 using Auth_API.Modules.AuditLogManagement.Contracts;
 using Auth.Application.Features.AuditLogs.ExportAuditLogs;
 using Auth.Application.Features.AuditLogs.GetAuditLogById;
@@ -148,6 +149,7 @@ public class AuditLogsController : ApiController
     /// Export audit logs to a file (CSV or JSON).
     /// </summary>
     [HttpPost("export")]
+    [StopsWithItsCaller("It only reads, and the read is long")]
     [RequirePermission(PermissionCodes.AuditLogs.Export)]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

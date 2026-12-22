@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Events;
 using Auth.Domain.Constants;
@@ -39,11 +40,13 @@ public class OrganizationProvisionedForApplicationAuditEventHandler
             applicationId: notification.ApplicationId,
             entityType: "Organization",
             entityId: notification.OrganizationId,
-            newValues: $"{{\"applicationId\":\"{notification.ApplicationId}\",\"roleId\":\"{notification.CreatorRoleId}\"}}",
-            additionalData:
-                $"{{\"organizationCreated\":{(notification.OrganizationCreated ? "true" : "false")}," +
-                "\"grantAuthority\":\"application-creator-role-setting\"," +
-                $"\"occurredAtUtc\":\"{notification.OccurredAtUtc:O}\"}}");
+            newValues: JsonSerializer.Serialize(new { applicationId = notification.ApplicationId, roleId = notification.CreatorRoleId }),
+            additionalData: JsonSerializer.Serialize(new
+            {
+                organizationCreated = notification.OrganizationCreated,
+                grantAuthority = "application-creator-role-setting",
+                occurredAtUtc = notification.OccurredAtUtc.ToString("O")
+            }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug(

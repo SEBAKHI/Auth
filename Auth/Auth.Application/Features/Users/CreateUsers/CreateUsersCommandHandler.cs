@@ -8,22 +8,23 @@ namespace Auth.Application.Features.Users.CreateUsers;
 
 /// <summary>
 /// Adds each person by the rules of the form for one person (<see cref="NewAccountFieldsValidator"/>,
-/// <see cref="NewAccountPassword"/>, <see cref="NewAccountWriter"/>), inside this request's one Argon2id
-/// permit: sending that form's own command would ask for a second permit while holding the first.
+/// <see cref="NewAccountPassword"/>, <see cref="NewAccountWriter"/>). Everybody is checked first, then the
+/// passwords of those who passed are hashed together (<see cref="HashNewAccountPasswordsCommand"/>), and
+/// only then is anybody saved: no Argon2id permit is held while accounts, roles and records are written.
 /// </summary>
 public class CreateUsersCommandHandler : IRequestHandler<CreateUsersCommand, ErrorOr<BulkCreationResult>>
 {
     private static readonly NewAccountFieldsValidator Rules = new();
 
     private readonly BulkAccountCreation _creation;
-    private readonly NewAccountPassword _password;
     private readonly NewAccountWriter _writer;
+    private readonly ISender _sender;
 
-    public CreateUsersCommandHandler(BulkAccountCreation creation, NewAccountPassword password, NewAccountWriter writer)
+    public CreateUsersCommandHandler(BulkAccountCreation creation, NewAccountWriter writer, ISender sender)
     {
         _creation = creation;
-        _password = password;
         _writer = writer;
+        _sender = sender;
     }
 
     public async Task<ErrorOr<BulkCreationResult>> Handle(CreateUsersCommand request, CancellationToken cancellationToken)
@@ -53,17 +54,65 @@ public class CreateUsersCommandHandler : IRequestHandler<CreateUsersCommand, Err
             return proved.Errors;
         }
 
+        var passwordHashes = await CheckAndHashAsync(request.People, cancellationToken);
+        if (passwordHashes.IsError)
+        {
+            return passwordHashes.Errors;
+        }
+
         return await _creation.RunAsync(
             request.People,
-            person => AddAsync(person, request),
+            (person, index) => AddAsync(person, passwordHashes.Value[index], request),
             request.CreatedBy,
             request.ActorSessionId,
             welcome: false,
             cancellationToken);
     }
 
-    /// <summary>One person, start to end with no way to be cancelled: the last step saves the account.</summary>
-    private async Task<ErrorOr<Guid>> AddAsync(NewAccount person, CreateUsersCommand request)
+    /// <summary>
+    /// For each person, in the request's order, the hash of their password or why they are refused. An
+    /// error for the whole request when the server is too busy to hash: nobody is added then.
+    /// </summary>
+    private async Task<ErrorOr<IReadOnlyList<ErrorOr<string>>>> CheckAndHashAsync(
+        IReadOnlyList<NewAccount> people, CancellationToken cancellationToken)
+    {
+        var outcomes = new ErrorOr<string>[people.Count];
+        var passed = new List<int>();
+        for (var index = 0; index < people.Count; index++)
+        {
+            var refusal = await RefusalAsync(people[index], cancellationToken);
+            if (refusal is { } error)
+            {
+                outcomes[index] = error;
+            }
+            else
+            {
+                passed.Add(index);
+            }
+        }
+
+        if (passed.Count == 0)
+        {
+            return outcomes;
+        }
+
+        var hashes = await _sender.Send(
+            new HashNewAccountPasswordsCommand([.. passed.Select(index => people[index].Password!)]), cancellationToken);
+        if (hashes.IsError)
+        {
+            return hashes.Errors;
+        }
+
+        foreach (var (index, hash) in passed.Zip(hashes.Value))
+        {
+            outcomes[index] = hash;
+        }
+
+        return outcomes;
+    }
+
+    /// <summary>Why this person is refused before their password is looked at; null when they are not.</summary>
+    private async Task<Error?> RefusalAsync(NewAccount person, CancellationToken cancellationToken)
     {
         var invalid = Rules.Validate(person).Errors.FirstOrDefault();
         if (invalid is not null)
@@ -71,13 +120,13 @@ public class CreateUsersCommandHandler : IRequestHandler<CreateUsersCommand, Err
             return ValidationFailures.ToError(invalid);
         }
 
-        var free = await _writer.EnsureAddressFreeAsync(person.Email, CancellationToken.None);
-        if (free.IsError)
-        {
-            return free.Errors;
-        }
+        var free = await _writer.EnsureAddressFreeAsync(person.Email, cancellationToken);
+        return free.IsError ? free.FirstError : null;
+    }
 
-        var passwordHash = await _password.HashAsync(person.Password!, nameof(person.Password), CancellationToken.None);
+    /// <summary>Saves one person, with no way to be cancelled.</summary>
+    private async Task<ErrorOr<Guid>> AddAsync(NewAccount person, ErrorOr<string> passwordHash, CreateUsersCommand request)
+    {
         if (passwordHash.IsError)
         {
             return passwordHash.Errors;

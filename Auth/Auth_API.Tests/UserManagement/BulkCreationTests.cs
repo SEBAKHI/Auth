@@ -21,6 +21,7 @@ using Auth_API.Modules.UserManagement.EventHandlers;
 using Auth_API.Tests.Helpers;
 using ErrorOr;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using AuditLogEntity = Auth.Domain.Entities.AuditLog;
 
@@ -70,6 +71,9 @@ public class BulkCreationTests
             .Returns((IRequest<ErrorOr<Guid>> command, CancellationToken token) => SendPasswordless((CreatePasswordlessUserCommand)command, token));
         _sender.Setup(s => s.Send(It.IsAny<AssignRoleCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ErrorOr<Success>)Result.Success);
+        _sender.Setup(s => s.Send(It.IsAny<HashNewAccountPasswordsCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<IReadOnlyList<ErrorOr<string>>>> command, CancellationToken token) =>
+                Hashing().Handle((HashNewAccountPasswordsCommand)command, token));
     }
 
     /// <summary>The pipeline as MediatR runs it for one person: the validator, then the handler.</summary>
@@ -92,11 +96,11 @@ public class BulkCreationTests
 
     private CreateUsersWithWelcomeCommandHandler Welcome() => new(Creation(), _sender.Object);
 
-    private CreateUsersCommandHandler Manual() => new(
-        Creation(),
-        new NewAccountPassword(_hasher.Object, new PasswordValidator(TestHelpers.CreateOptions(TestHelpers.CreatePasswordSettings())),
-            TestHelpers.CreatePassingBreachEvaluator()),
-        Writer());
+    private CreateUsersCommandHandler Manual() => new(Creation(), Writer(), _sender.Object);
+
+    private HashNewAccountPasswordsCommandHandler Hashing() => new(new NewAccountPassword(
+        _hasher.Object, new PasswordValidator(TestHelpers.CreateOptions(TestHelpers.CreatePasswordSettings())),
+        TestHelpers.CreatePassingBreachEvaluator()));
 
     private static NewAccount Person(string email, string? password = null, Guid? roleId = null) =>
         new(email, "Rana", "Haddad", password, null, "ar", null, AccountType.Team, roleId);
@@ -291,13 +295,115 @@ public class BulkCreationTests
         _welcomed.Should().BeEmpty("the administrator hands these passwords over");
     }
 
+    /// <summary>Everybody is checked before anything is hashed, and only the passwords of those who pass are.</summary>
     [Fact]
-    public void TheManualEntry_AsksTheBreachCorpus_AboutEachPassword_BeforeItsPermit()
+    public async Task TheManualEntry_HashesTogether_ThePasswordsOfThoseWhoPassed_AndAsksTheBreachCorpusBeforeItsPermit()
     {
-        ICandidatePasswordRequest request = ManualOf(Person("a@example.test", "One-Pass-1!"), Person("b@example.test", "Two-Pass-2!"), Person("c@example.test"));
+        HashNewAccountPasswordsCommand? hashing = null;
+        _sender.Setup(s => s.Send(It.IsAny<HashNewAccountPasswordsCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<IReadOnlyList<ErrorOr<string>>>> command, CancellationToken token) =>
+            {
+                _saved.Should().BeEmpty("nobody is saved before every password is hashed");
+                hashing.Should().BeNull("one request, so one permit, for all of them");
+                hashing = (HashNewAccountPasswordsCommand)command;
+                return Hashing().Handle(hashing, token);
+            });
 
-        request.CandidatePassword.Should().BeNull();
-        request.CandidatePasswords.Should().Equal("One-Pass-1!", "Two-Pass-2!");
+        var result = await Manual().Handle(ManualOf(
+            Person("a@example.test", "One-Pass-1!"), Person(Taken, "Taken-Pass-1!"), Person("b@example.test", "Two-Pass-2!"), Person("c@example.test")), CancellationToken.None);
+
+        ICandidatePasswordRequest asked = hashing!;
+        asked.CandidatePassword.Should().BeNull();
+        asked.CandidatePasswords.Should().Equal("One-Pass-1!", "Two-Pass-2!");
+        result.Value.Created.Select(created => created.Index).Should().Equal(0, 2);
+        result.Value.Refused.Select(refused => (refused.Index, refused.Error.Code)).Should().Equal(
+            (1, "User.DuplicateEmail"), (3, PasswordErrors.Required.Code));
+    }
+
+    [Fact]
+    public async Task WithNobodyLeftToAdd_NothingIsHashed()
+    {
+        var result = await Manual().Handle(ManualOf(Person(Taken, "Strong-Pass-1!")), CancellationToken.None);
+
+        result.Value.Refused.Should().ContainSingle();
+        _sender.Verify(s => s.Send(It.IsAny<HashNewAccountPasswordsCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>One address twice in a batch: the first person has it, and the second is refused as any duplicate is.</summary>
+    [Fact]
+    public async Task OneAddressTwice_AddsTheFirst_AndRefusesTheSecond()
+    {
+        _users.Setup(r => r.TryCreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((User user, CancellationToken _) =>
+            {
+                if (_saved.Any(saved => saved.Email.Value == user.Email.Value)) return false;
+                _saved.Add(user);
+                return true;
+            });
+
+        var result = await Manual().Handle(ManualOf(Person("a@example.test", "One-Pass-1!"), Person("a@example.test", "Two-Pass-2!")), CancellationToken.None);
+
+        result.Value.Created.Should().ContainSingle().Which.Index.Should().Be(0);
+        result.Value.Refused.Should().ContainSingle().Which.Error.Code.Should().Be("User.DuplicateEmail");
+        _saved.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// OI-341 T6, through the real gate: a busy server refuses the whole batch and adds nobody, and once it answers,
+    /// the permit is back before the first account is written, so other requests never wait for its writes.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the markers back on the batch itself.</remarks>
+    [Fact]
+    public async Task TheManualEntry_HoldsNoPermitWhileItSaves_AndABusyServerAddsNobody()
+    {
+        await using var full = await FullArgon2idGate.CreateAsync();
+        var refusal = new RecordingCapacityRefusal();
+        await using var hashing = Argon2idGatePipeline.Over(full.Gate, refusal, Hashing());
+        await using var batch = Argon2idGatePipeline.Over(full.Gate, refusal, Manual());
+        _sender.Setup(s => s.Send(It.IsAny<HashNewAccountPasswordsCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<IReadOnlyList<ErrorOr<string>>>> command, CancellationToken token) =>
+                hashing.GetRequiredService<ISender>().Send(command, token));
+        var freeAtWrite = new List<bool>();
+        _users.Setup(r => r.TryCreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
+            .Returns(async (User user, CancellationToken _) =>
+            {
+                var permit = full.Gate.TryEnterAsync(CancellationToken.None);
+                freeAtWrite.Add(permit.IsCompleted);
+                if (permit.IsCompleted) (await permit)?.Dispose();
+                _saved.Add(user);
+                return true;
+            });
+        var request = ManualOf(Person("a@example.test", "One-Pass-1!"), Person("b@example.test", "Two-Pass-2!"));
+
+        var refused = await batch.GetRequiredService<ISender>().Send(request);
+
+        refused.IsError.Should().BeTrue();
+        refusal.Refusals.Should().Be(1, "the API answers it with 429 and Retry-After");
+        _saved.Should().BeEmpty("the whole batch is refused before anybody is added");
+        _hasher.Verify(h => h.HashPassword(It.IsAny<string>()), Times.Never);
+
+        await full.OpenAsync();
+        var adding = batch.GetRequiredService<ISender>().Send(request);
+        await Task.WhenAny(adding, Task.Delay(TimeSpan.FromSeconds(10)));
+        adding.IsCompleted.Should().BeTrue("the batch holds no permit of its own, so its hashing never waits for the batch itself");
+        var added = await adding;
+
+        added.Value.Created.Should().HaveCount(2);
+        freeAtWrite.Should().Equal([true, true], "the only permit is free at each write");
+    }
+
+    /// <summary>A caller who leaves while the passwords are hashed gives the permit back, and nobody is added.</summary>
+    [Fact]
+    public async Task ACallerWhoLeavesWhilePasswordsAreHashed_AddsNobody()
+    {
+        using var caller = new CancellationTokenSource();
+        _hasher.Setup(h => h.HashPassword(It.IsAny<string>())).Callback(caller.Cancel).Returns("hashed");
+
+        var act = () => Manual().Handle(ManualOf(Person("a@example.test", "One-Pass-1!"), Person("b@example.test", "Two-Pass-2!")), caller.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        _hasher.Verify(h => h.HashPassword(It.IsAny<string>()), Times.Once, "the second password is never hashed");
+        _saved.Should().BeEmpty();
     }
 
     // ── The size of one request ──────────────────────────────────────────────
@@ -352,8 +458,42 @@ public class BulkCreationTests
 
     // ── The welcome message again ────────────────────────────────────────────
 
-    private SendWelcomeMessageCommandHandler Resend() =>
-        new(_users.Object, _publisher.Object, TestHelpers.CreateOptions(new EmailSettings { Enabled = _emailOn }));
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 9, 0, 0, TimeSpan.Zero);
+    private readonly Mock<INotificationOutboxRepository> _deliveries = new();
+
+    private SendWelcomeMessageCommandHandler Resend() => new(
+        _users.Object, _deliveries.Object, _publisher.Object, new FixedTimeProvider(Now),
+        TestHelpers.CreateOptions(new EmailSettings { Enabled = _emailOn }));
+
+    /// <summary>
+    /// OI-341 T5: one welcome message an hour per account, by the delivery log, whichever request sent the last one.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the question to the delivery log dropped.</remarks>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(59, false)]
+    [InlineData(61, true)]
+    [InlineData(null, true)]
+    public async Task TheWelcomeAgain_GoesOnceAnHourPerAccount(int? minutesSinceTheLast, bool goes)
+    {
+        var user = TestHelpers.CreateUser(passwordHash: null);
+        var other = TestHelpers.CreateUser(passwordHash: null);
+        foreach (var account in new[] { user, other })
+        {
+            _users.Setup(r => r.GetByIdAsync(account.Id, It.IsAny<CancellationToken>())).ReturnsAsync(account);
+        }
+
+        _deliveries.Setup(r => r.HasMessageSinceAsync(NotificationTypeCodes.AccountCreatedByAdmin, user.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Guid _, DateTime since, CancellationToken _) =>
+                minutesSinceTheLast is { } minutes && Now.UtcDateTime.AddMinutes(-minutes) >= since);
+
+        var again = await Resend().Handle(new SendWelcomeMessageCommand(user.Id) { RequestedBy = Administrator }, CancellationToken.None);
+        var toAnother = await Resend().Handle(new SendWelcomeMessageCommand(other.Id) { RequestedBy = Administrator }, CancellationToken.None);
+
+        (again.IsError ? again.FirstError.Code : "sent").Should().Be(goes ? "sent" : UserErrors.WelcomeSentRecently.Code);
+        toAnother.IsError.Should().BeFalse("the hour is each account's own");
+        _welcomed.Select(welcome => welcome.UserId).Should().Equal(goes ? [user.Id, other.Id] : [other.Id]);
+    }
 
     /// <remarks>Deliberate breaks, verified red: a locked account sent the message; one with a password sent it.</remarks>
     [Theory]
@@ -399,11 +539,11 @@ public class BulkCreationTests
         var evaluator = new Mock<IPasswordBreachEvaluator>();
         evaluator.Setup(e => e.PrefetchAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(async () => { Interlocked.Increment(ref started); await gate.Task; });
-        var behavior = new Auth.Application.Behaviors.PasswordBreachCheckBehavior<CreateUsersCommand, ErrorOr<BulkCreationResult>>(evaluator.Object);
+        var behavior = new Auth.Application.Behaviors.PasswordBreachCheckBehavior<HashNewAccountPasswordsCommand, ErrorOr<IReadOnlyList<ErrorOr<string>>>>(evaluator.Object);
 
         var running = behavior.Handle(
-            ManualOf(Person("a@example.test", "One-Pass-1!"), Person("b@example.test", "Two-Pass-2!"), Person("c@example.test", "One-Pass-1!")),
-            _ => Task.FromResult<ErrorOr<BulkCreationResult>>(new BulkCreationResult([], [])),
+            new HashNewAccountPasswordsCommand(["One-Pass-1!", "Two-Pass-2!", "One-Pass-1!"]),
+            _ => Task.FromResult<ErrorOr<IReadOnlyList<ErrorOr<string>>>>(new List<ErrorOr<string>>()),
             CancellationToken.None);
 
         started.Should().Be(2, "both distinct passwords are asked about before either answers");

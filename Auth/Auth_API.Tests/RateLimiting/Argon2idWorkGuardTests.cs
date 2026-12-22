@@ -111,7 +111,7 @@ public sealed class Argon2idWorkGuardTests
         var reaching = graph.RequestsReaching(typeof(IBreachedPasswordChecker));
         var marked = Marked(typeof(ICandidatePasswordRequest));
 
-        reaching.Should().HaveCount(6, "the five password-setting commands and the manual entry, which sets one per person, are the breach evaluator's callers");
+        reaching.Should().HaveCount(6, "the five password-setting commands and the manual entry's hashing request, which carries one per person, are the breach evaluator's callers");
         marked.Should().BeEquivalentTo(reaching);
     }
 
@@ -132,10 +132,8 @@ public sealed class Argon2idWorkGuardTests
         sent.Should().Contain(typeof(AcceptInvitationCommand), "the walk must find the one send there is, or it proves nothing");
         sent.Where(type => typeof(IArgon2idWork).IsAssignableFrom(type)).Should().BeEmpty(
             "a request sent inside a permit must not wait for a second one");
-        // The manual entry gives each account its role through AssignRoleCommand, which takes no permit, and writes
-        // the accounts itself, so its one permit covers every password it hashes.
         graph.Senders(MarkedHandlers(graph, typeof(IArgon2idWork))).Should().BeEquivalentTo(
-            new[] { typeof(RegisterWithInvitationCommandHandler), typeof(Auth.Application.Features.Users.CreateUsers.CreateUsersCommandHandler) },
+            new[] { typeof(RegisterWithInvitationCommandHandler) },
             "a new marked handler that sends a request needs the same look as these");
     }
 
@@ -170,7 +168,12 @@ public sealed class Argon2idWorkGuardTests
         lookups.Where(lookup => lookup.File != "Auth/Auth_API/Program.cs").Should().BeEmpty();
     }
 
-    /// <summary>F4: a marked request is built only in an MVC action, so its refusal always reaches the result filter.</summary>
+    /// <summary>
+    /// F4: a marked request is built only in an MVC action, so its refusal always reaches the result filter. One
+    /// exception (OI-341): the manual entry of several people hashes their passwords in a request of its own, so no
+    /// permit is held while it saves them. Its handler holds no permit, has saved nobody when it asks, and returns the
+    /// refusal as its own (<c>TheManualEntry_HoldsNoPermitWhileItSaves_AndABusyServerAddsNobody</c>).
+    /// </summary>
     [Fact]
     public void EveryMarkedRequest_IsBuiltOnlyInAController()
     {
@@ -180,7 +183,8 @@ public sealed class Argon2idWorkGuardTests
         var built = sources.Constructions(Marked(typeof(IArgon2idWork)).Select(type => type.Name)).ToList();
 
         built.Should().Contain(site => site.TypeName == "LoginCommand", "the scan must find the sign-in, or it proves nothing");
-        built.Where(site => !controllerFiles.Contains(site.File)).Should().BeEmpty(
+        built.Where(site => !controllerFiles.Contains(site.File)).Select(site => (site.TypeName, Path.GetFileName(site.File))).Should().Equal(
+            [("HashNewAccountPasswordsCommand", "CreateUsersCommandHandler.cs")],
             "built anywhere else, a refusal would reach a caller that reads the placeholder as an answer");
     }
 

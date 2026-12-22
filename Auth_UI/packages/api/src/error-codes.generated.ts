@@ -610,6 +610,7 @@ export const PUBLISHED_ERROR_CODES = {
   "User.WelcomeCannotGivePlatformAuthority": "catalog",
   "User.WelcomeNeedsActiveAccount": "catalog",
   "User.WelcomeNotAwaited": "catalog",
+  "User.WelcomeSentRecently": "catalog",
   "UserListView.LayoutInvalid": "#/layout",
   "UserListView.NameRequired": "#/name",
   "UserListView.NameTaken": "catalog",

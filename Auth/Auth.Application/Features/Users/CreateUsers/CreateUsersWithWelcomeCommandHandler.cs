@@ -43,7 +43,7 @@ public class CreateUsersWithWelcomeCommandHandler : IRequestHandler<CreateUsersW
 
         return await _creation.RunAsync(
             request.People,
-            person => _sender.Send(
+            (person, _) => _sender.Send(
                 new CreatePasswordlessUserCommand(
                     person.Email,
                     person.FirstName,

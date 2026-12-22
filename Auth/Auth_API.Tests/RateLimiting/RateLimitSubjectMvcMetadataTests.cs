@@ -69,13 +69,17 @@ public sealed class RateLimitSubjectMvcMetadataTests : IAsyncLifetime
         ["UsersController.SendMyDeletionCode"] = "the code goes to the caller's own address",
     };
 
-    /// <summary>T-A5: signed-in actions that mail another person's address, marked to count on the network.</summary>
+    /// <summary>
+    /// T-A5: signed-in actions that mail another person's address, or add many people at once (OI-341), marked to
+    /// count on the network.
+    /// </summary>
     private static readonly string[] CountedOnTheNetwork =
     [
         "UsersController.ResetTwoFactor",
         "UsersController.SendPasswordReset",
         "UsersController.SendWelcomeMessage",
         "UsersController.CreateUsersWithWelcome",
+        "UsersController.CreateUsers",
         "UsersController.CheckNewAddresses"
     ];
 
@@ -170,7 +174,7 @@ public sealed class RateLimitSubjectMvcMetadataTests : IAsyncLifetime
         signedIn.Where(endpoint => endpoint.Metadata.GetMetadata<RateLimitByNetworkAttribute>() is null).Select(NameOf)
             .Should().BeEquivalentTo(CountedOnThePerson.Keys, "each counts on its person: its mail reaches only the caller");
         signedIn.Where(endpoint => endpoint.Metadata.GetMetadata<RateLimitByNetworkAttribute>() is not null).Select(NameOf)
-            .Should().BeEquivalentTo(CountedOnTheNetwork, "each mails another person's address, so it counts on the network");
+            .Should().BeEquivalentTo(CountedOnTheNetwork, "each mails another person's address, or adds many people, so it counts on the network");
     }
 
     /// <summary>The marker means nothing off a signed-in endpoint of a caller policy: it is never stray.</summary>
@@ -229,6 +233,7 @@ public sealed class RateLimitSubjectMvcMetadataTests : IAsyncLifetime
     [InlineData(nameof(UsersController.SendPasswordReset))]
     [InlineData(nameof(UsersController.SendWelcomeMessage))]
     [InlineData(nameof(UsersController.CreateUsersWithWelcome))]
+    [InlineData(nameof(UsersController.CreateUsers))]
     [InlineData(nameof(UsersController.CheckNewAddresses))]
     [InlineData(nameof(UsersController.ResetTwoFactor))]
     public void TheMarkedActions_CarryTheMarkerOnTheirRealEndpoints(string action)

@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using Auth_API.Authorization;
 using Auth_API.Common;
+using Auth_API.Common.Filters;
 using Auth_API.Modules.PermissionManagement.Contracts;
 using Auth_API.Modules.UserManagement.Contracts;
 using Auth.Application.Features.Permissions.AddPermissionImplication;
@@ -121,6 +122,7 @@ public class PermissionsController : ApiController
     /// permission and lists the refused ones with their reasons.
     /// </summary>
     [HttpPost("{id:guid}/users")]
+    [StopsWithItsCaller("It stops between two people, and each person it reached is complete")]
     [RequirePermission(PermissionCodes.Users.ManagePermissions)]
     [ProducesResponseType(typeof(BulkAssignmentResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

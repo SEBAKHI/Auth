@@ -33,38 +33,49 @@ public class SecretOperationExecutedAuditEventHandler
         SecretOperationExecutedEvent notification,
         CancellationToken cancellationToken)
     {
-        var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
-            actionType: AuditActionTypes.Administration,
-            action: AuditActions.SecretsOperationExecuted,
-            performedBy: notification.ExecutedBy,
-            entityType: "SecretOperationChallenge",
-            entityId: notification.ChallengeId,
-            // A keyring change also records which action ran and on which key: an HMAC key by
-            // id (S11), a signing key by kid (S12); every other operation keeps the record it
-            // always had.
-            newValues: notification.Action is not { } action
-                ? JsonSerializer.Serialize(new
-                {
-                    operation = notification.Operation.ToString()
-                })
-                : notification.KeyId is { } keyId
+        try
+        {
+            var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
+                actionType: AuditActionTypes.Administration,
+                action: AuditActions.SecretsOperationExecuted,
+                performedBy: notification.ExecutedBy,
+                entityType: "SecretOperationChallenge",
+                entityId: notification.ChallengeId,
+                // A keyring change also records which action ran and on which key: an HMAC key by
+                // id (S11), a signing key by kid (S12); every other operation keeps the record it
+                // always had.
+                newValues: notification.Action is not { } action
                     ? JsonSerializer.Serialize(new
                     {
-                        operation = notification.Operation.ToString(),
-                        action = action.ToString(),
-                        keyId
+                        operation = notification.Operation.ToString()
                     })
-                    : JsonSerializer.Serialize(new
-                    {
-                        operation = notification.Operation.ToString(),
-                        action = action.ToString(),
-                        target = notification.Target
-                    }));
+                    : notification.KeyId is { } keyId
+                        ? JsonSerializer.Serialize(new
+                        {
+                            operation = notification.Operation.ToString(),
+                            action = action.ToString(),
+                            keyId
+                        })
+                        : JsonSerializer.Serialize(new
+                        {
+                            operation = notification.Operation.ToString(),
+                            action = action.ToString(),
+                            target = notification.Target
+                        }));
 
-        await _auditLogRepository.CreateAsync(log, cancellationToken);
+            await _auditLogRepository.CreateAsync(log, cancellationToken);
 
-        _logger.LogDebug(
-            "Audit log created for SecretOperationExecutedEvent ({Operation}) by {ExecutedBy}",
-            notification.Operation, notification.ExecutedBy);
+            _logger.LogDebug(
+                "Audit log created for SecretOperationExecutedEvent ({Operation}) by {ExecutedBy}",
+                notification.Operation, notification.ExecutedBy);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // The operation ran and stands, so with no row this line is the record of it: which one, on which key, and who.
+            _logger.LogError(
+                ex,
+                "{Operation} ({Action}, key {Key}) was run by user {ExecutedBy}, but its audit row could not be written. The change stands; this log line is the record of it.",
+                notification.Operation, notification.Action, notification.KeyId ?? notification.Target?.ToString(), notification.ExecutedBy);
+        }
     }
 }

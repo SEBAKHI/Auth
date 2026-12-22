@@ -3354,6 +3354,11 @@
       "source": "catalog"
     },
     {
+      "code": "User.WelcomeSentRecently",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
       "code": "UserListView.LayoutInvalid",
       "status": 400,
       "source": "catalog",

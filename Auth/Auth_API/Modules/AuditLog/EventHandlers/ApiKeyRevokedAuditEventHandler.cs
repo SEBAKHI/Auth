@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Events;
 using Auth.Domain.Constants;
@@ -29,7 +30,7 @@ public class ApiKeyRevokedAuditEventHandler : INotificationHandler<ApiKeyRevoked
             performedBy: notification.RevokedBy,
             entityType: "ApiKey",
             entityId: notification.ApiKeyId,
-            additionalData: $"{{\"applicationId\":\"{notification.ApplicationId}\"}}");
+            additionalData: JsonSerializer.Serialize(new { applicationId = notification.ApplicationId }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug("Audit log created for ApiKeyRevokedEvent: {ApiKeyId}", notification.ApiKeyId);

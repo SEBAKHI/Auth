@@ -119,6 +119,9 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>This account has a password, or its owner has signed in already: the welcome message is not for it.</value>
   </data>
+  <data name="User.WelcomeSentRecently" xml:space="preserve">
+    <value>A welcome message went to this account less than an hour ago. You can send it again an hour after that one.</value>
+  </data>
   <data name="UserListView.LayoutInvalid" xml:space="preserve">
     <value>The columns of this view could not be saved.</value>
   </data>

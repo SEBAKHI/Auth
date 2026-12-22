@@ -10,6 +10,7 @@ using Auth.Shared.Http.ErrorContract;
 using Auth_API.Common;
 using Auth_API.Common.Authentication;
 using Auth_API.Common.Errors;
+using Auth_API.Common.Filters;
 using Auth_API.Common.Middleware;
 using Auth_API.Modules.Authentication.Contracts;
 using Auth_API.Modules.MachineCredentialChecks.Contracts;
@@ -61,6 +62,7 @@ public sealed class MachineCredentialChecksController : ApiController
     /// the application's active keys, otherwise <c>ApiKey.Invalid</c>.
     /// </summary>
     [HttpPost("apikeys/validate")]
+    [StopsWithItsCaller("A question, which servers ask again")]
     [EnableRateLimiting(ApplicationReadClassificationMiddleware.CredentialCheckPolicyName)]
     [MachineCredentialCheck(MachineClients.Scopes.ApiKeysValidate)]
     [SameAnswerAsBlacklist]
@@ -79,6 +81,7 @@ public sealed class MachineCredentialChecksController : ApiController
     /// of the application's active keys, otherwise <c>WebhookKey.Invalid</c>.
     /// </summary>
     [HttpPost("webhookkeys/validate")]
+    [StopsWithItsCaller("A question, which servers ask again")]
     [EnableRateLimiting(ApplicationReadClassificationMiddleware.CredentialCheckPolicyName)]
     [MachineCredentialCheck(MachineClients.Scopes.WebhookKeysValidate)]
     [SameAnswerAsBlacklist]
@@ -98,6 +101,7 @@ public sealed class MachineCredentialChecksController : ApiController
     /// else.
     /// </summary>
     [HttpPost("tokens/introspect")]
+    [StopsWithItsCaller("A question, which servers ask again")]
     [EnableRateLimiting(ApplicationReadClassificationMiddleware.CredentialCheckPolicyName)]
     [MachineCredentialCheck(MachineClients.Scopes.TokensIntrospect)]
     [SameAnswerAsBlacklist]
