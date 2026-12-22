@@ -119,6 +119,27 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>Bu hesabın parolası var ya da sahibi zaten giriş yaptı: hoş geldiniz mesajı ona göre değil.</value>
   </data>
+  <data name="UserListView.LayoutInvalid" xml:space="preserve">
+    <value>Bu görünümün sütunları kaydedilemedi.</value>
+  </data>
+  <data name="UserListView.NameRequired" xml:space="preserve">
+    <value>Görünüme bir ad verin.</value>
+  </data>
+  <data name="UserListView.NameTaken" xml:space="preserve">
+    <value>Bu adda bir görünümünüz zaten var.</value>
+  </data>
+  <data name="UserListView.NameTooLong" xml:space="preserve">
+    <value>Görünüm adı en fazla 80 karakter olabilir.</value>
+  </data>
+  <data name="UserListView.NotFound" xml:space="preserve">
+    <value>Bu görünüm artık yok ya da değiştirmek için size ait değil.</value>
+  </data>
+  <data name="UserListView.QueryInvalid" xml:space="preserve">
+    <value>Bu görünümün filtreleri kaydedilemedi.</value>
+  </data>
+  <data name="UserListView.TooMany" xml:space="preserve">
+    <value>Zaten {0} görünümünüz var; bir kişi en fazla bu kadar tutabilir. Önce birini silin.</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>1 ile 100 arasında kullanıcı seçin.</value>
   </data>

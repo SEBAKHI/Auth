@@ -119,6 +119,27 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>This account has a password, or its owner has signed in already: the welcome message is not for it.</value>
   </data>
+  <data name="UserListView.LayoutInvalid" xml:space="preserve">
+    <value>The columns of this view could not be saved.</value>
+  </data>
+  <data name="UserListView.NameRequired" xml:space="preserve">
+    <value>Give the view a name.</value>
+  </data>
+  <data name="UserListView.NameTaken" xml:space="preserve">
+    <value>You already have a view with this name.</value>
+  </data>
+  <data name="UserListView.NameTooLong" xml:space="preserve">
+    <value>The name of a view may be at most 80 characters.</value>
+  </data>
+  <data name="UserListView.NotFound" xml:space="preserve">
+    <value>This view no longer exists, or it is not yours to change.</value>
+  </data>
+  <data name="UserListView.QueryInvalid" xml:space="preserve">
+    <value>The filters of this view could not be saved.</value>
+  </data>
+  <data name="UserListView.TooMany" xml:space="preserve">
+    <value>You already keep {0} views, the most one person may have. Delete one first.</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>Choose between 1 and 100 users.</value>
   </data>

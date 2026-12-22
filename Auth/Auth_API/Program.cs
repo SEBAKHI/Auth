@@ -675,6 +675,7 @@ builder.Services.AddScoped<IUploadedImageRepository, UploadedImageRepository>();
 builder.Services.AddScoped<IPasswordHistoryRepository, PasswordHistoryRepository>();
 builder.Services.AddScoped<IUserSessionRepository, UserSessionRepository>();
 builder.Services.AddScoped<IUserUiPreferenceRepository, UserUiPreferenceRepository>();
+builder.Services.AddScoped<IUserListViewRepository, UserListViewRepository>();
 builder.Services.AddScoped<IUserKnownDeviceRepository, UserKnownDeviceRepository>();
 // Singleton: the GeoLite2 reader memory-maps its file once and is thread-safe
 // for reads, so opening it per request would only add I/O to the sign-in path.

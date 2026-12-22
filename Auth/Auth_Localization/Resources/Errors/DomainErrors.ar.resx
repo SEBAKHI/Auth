@@ -119,6 +119,27 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>لهذا الحساب كلمة مرور، أو دخله صاحبه من قبل: فرسالة الترحيب ليست له.</value>
   </data>
+  <data name="UserListView.LayoutInvalid" xml:space="preserve">
+    <value>تعذّر حفظ أعمدة هذا العرض.</value>
+  </data>
+  <data name="UserListView.NameRequired" xml:space="preserve">
+    <value>أعطِ العرض اسمًا.</value>
+  </data>
+  <data name="UserListView.NameTaken" xml:space="preserve">
+    <value>لديك عرض بهذا الاسم.</value>
+  </data>
+  <data name="UserListView.NameTooLong" xml:space="preserve">
+    <value>لا يجوز أن يتجاوز اسم العرض 80 حرفًا.</value>
+  </data>
+  <data name="UserListView.NotFound" xml:space="preserve">
+    <value>لم يعد هذا العرض موجودًا، أو أنه ليس لك لتعدّله.</value>
+  </data>
+  <data name="UserListView.QueryInvalid" xml:space="preserve">
+    <value>تعذّر حفظ عوامل التصفية لهذا العرض.</value>
+  </data>
+  <data name="UserListView.TooMany" xml:space="preserve">
+    <value>لديك {0} عرضًا، وهو الحد الأقصى للشخص الواحد. احذف عرضًا أولًا.</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>اختر من 1 إلى 100 مستخدم.</value>
   </data>

@@ -146,7 +146,8 @@ public class UiPreferenceHandlerTests
     [InlineData("table:users")]
     [InlineData("table:org-members")]
     [InlineData("table:t1")]
-    public void Validator_AcceptsTableScopedKeys(string key)
+    [InlineData("opening-view:users")]
+    public void Validator_AcceptsTheKeysTheConsoleStores(string key)
     {
         new SetMyUiPreferenceCommandValidator()
             .TestValidate(new SetMyUiPreferenceCommand(Guid.NewGuid(), key, "{}"))
@@ -160,6 +161,9 @@ public class UiPreferenceHandlerTests
     [InlineData("table:users/../etc")]
     [InlineData("../table:users")]
     [InlineData("blob:anything")]
+    [InlineData("opening-view:roles")]
+    [InlineData("opening-view:users:2")]
+    [InlineData("table:users\nopening-view:users")]
     public void Validator_RejectsKeysOutsideTheAllowedNamespace(string key)
     {
         new SetMyUiPreferenceCommandValidator()

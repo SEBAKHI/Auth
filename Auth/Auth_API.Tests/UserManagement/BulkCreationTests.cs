@@ -169,7 +169,7 @@ public class BulkCreationTests
 
         var result = await Welcome().Handle(WelcomeOf(
             Person("one@example.test"),
-            Person(Taken),
+            Person(Taken, roleId: role),
             Person("not an address"),
             Person("ONE@example.test"),
             Person("two@example.test", roleId: role)), CancellationToken.None);

@@ -712,6 +712,14 @@ public class UserRepository : IUserRepository
             -- Client display state (table column layouts); no audit value
             DELETE FROM [dbo].[UserUiPreferences] WHERE [UserId] = @Id;
 
+            -- Saved views of the Users page: the person's own go with them; the shared ones are
+            -- the team's tool and stay, without an owner.
+            IF OBJECT_ID(N'[dbo].[UserListViews]', N'U') IS NOT NULL
+            BEGIN
+                DELETE FROM [dbo].[UserListViews] WHERE [OwnerId] = @Id AND [IsShared] = 0;
+                UPDATE [dbo].[UserListViews] SET [OwnerId] = NULL WHERE [OwnerId] = @Id;
+            END
+
             -- Recognised devices: a recognition aid, not part of the security
             -- record (the sign-ins themselves survive in LoginAttempts)
             DELETE FROM [dbo].[UserKnownDevices] WHERE [UserId] = @Id;

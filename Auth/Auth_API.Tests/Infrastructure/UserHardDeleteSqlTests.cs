@@ -140,6 +140,28 @@ public class UserHardDeleteSqlTests
         account.Should().BeGreaterThan(consents);
     }
 
+    /// <summary>
+    /// The saved views of the Users page: the person's own go, and the shared ones stay without an
+    /// owner. In that order, behind the table's existence, before the account row: the other way
+    /// round the second statement would find nothing to delete, and a private view would stay.
+    /// </summary>
+    [Fact]
+    public void TheSavedViews_ThePersonsOwnAreDeleted_AndTheSharedOnesLoseTheirOwner()
+    {
+        ForeignKeysReferencingUsers().Should().Contain(("UserListViews", "OwnerId"));
+
+        var purgeSql = Regex.Replace(HardDeleteSql(), @"\s+", " ");
+        var views = purgeSql.IndexOf(
+            "IF OBJECT_ID(N'[dbo].[UserListViews]', N'U') IS NOT NULL BEGIN " +
+            "DELETE FROM [dbo].[UserListViews] WHERE [OwnerId] = @Id AND [IsShared] = 0; " +
+            "UPDATE [dbo].[UserListViews] SET [OwnerId] = NULL WHERE [OwnerId] = @Id; END",
+            StringComparison.Ordinal);
+        var account = purgeSql.IndexOf("DELETE FROM [dbo].[Users] WHERE [Id] = @Id", StringComparison.Ordinal);
+
+        views.Should().BePositive();
+        account.Should().BeGreaterThan(views);
+    }
+
     [Fact]
     public void OrganizationsOwnership_IsResolvedByTheSharedGuard()
     {

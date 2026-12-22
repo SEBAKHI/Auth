@@ -12,7 +12,10 @@ export interface TableLayout {
   order?: string[]
 }
 
-/** Server key namespace; the API only accepts keys under this prefix. */
+/** Which columns show, and in what order: what a saved view keeps of a layout. */
+export type ColumnLayout = Required<Pick<TableLayout, "cols" | "order">>
+
+/** Server key namespace of the layouts. */
 const SERVER_KEY_PREFIX = "table:"
 
 /** One-shot marker for the pre-scoping key format. */
