@@ -50,6 +50,12 @@ public sealed record UserListFilter
     /// <summary>True for accounts that never signed in, false for those that did.</summary>
     public bool? NeverSignedIn { get; init; }
 
+    /// <summary>
+    /// False for accounts with no password (added with the welcome message, or from Google or Apple, or
+    /// whose owner removed it), true for those with one.
+    /// </summary>
+    public bool? HasPassword { get; init; }
+
     /// <summary>Last signed in at or after this instant (UTC).</summary>
     public DateTime? LastLoginFrom { get; init; }
 

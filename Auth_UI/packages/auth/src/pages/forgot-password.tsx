@@ -9,7 +9,7 @@ import { z } from "zod"
 
 import { api } from "@authsystem/api/client"
 import { Button } from "@authsystem/ui/button"
-import { FieldGroup } from "@authsystem/ui/field"
+import { FieldDescription, FieldGroup } from "@authsystem/ui/field"
 import {
   Form,
   FormControl,
@@ -152,6 +152,9 @@ export function ForgotPasswordPage() {
               ) : null}
               {t("auth.sendResetLink")}
             </Button>
+            <FieldDescription className="text-center">
+              {t("auth.forgotCodeReminder")}
+            </FieldDescription>
           </FieldGroup>
         </form>
       </Form>

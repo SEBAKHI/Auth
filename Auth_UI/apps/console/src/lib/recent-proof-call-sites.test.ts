@@ -17,6 +17,7 @@ const PROVED = [
   ["DELETE", "/api/v1/Users/{id}"],
   ["DELETE", "/api/v1/Users/{id}/permanent"],
   ["POST", "/api/v1/Users/{id}/roles"],
+  ["POST", "/api/v1/Users/bulk"],
   ["POST", "/api/v1/Users/{id}/permissions"],
   ["POST", "/api/v1/Roles/{id}/permissions"],
   ["POST", "/api/v1/Roles/{id}/users"],

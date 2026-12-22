@@ -5377,6 +5377,37 @@ does not take it away again.
 
 ---
 
+## AD. Adding several people at once
+
+The console's **Users** page gets **Add several users**: up to 100 people with a welcome message, who sign in
+with a code sent to their address and set no password, or up to 20 by manual entry, each with a password the
+administrator hands over (developer guide, «Adding several people at once»). For each existing deployment, in
+this order:
+
+1. **The DACPAC.** It adds the email type `account-created-by-admin` with its seven texts. No table changes.
+2. **The Auth API, then the Gateway.** Without step 1 the accounts are added and no welcome message goes out (one
+   Error line per person). The Gateway learns that sending the welcome message again counts on the network, as
+   the password link does; an older Gateway counts it on the administrator instead, and nothing else changes.
+3. **The console.** An older console has no such page; the new one needs the new API.
+
+**Nothing is added while email sending is off** (`Email:Enabled`): every account an administrator adds signs
+in the first time with a code sent to its address. The page says so, and links to the email settings for who
+may change them.
+
+**Tell your administrators:** a role that gives authority over the platform is given by manual entry only. An
+account without a password opens with a code sent to its address, so the mailbox alone would hold that
+authority. While `TwoFactor:EnforceForPlatformAdmins` is on, not even by manual entry: a new account has no
+second factor yet, so its role over the platform is given once the person has set one up. The filter
+**Password › No password** on the Users page lists the accounts without one.
+
+Check: add one test address with the welcome message. The message arrives with a **Sign in** button, and the
+person signs in with the code. The account's audit tab shows **Welcome message sent**.
+
+**Rollback:** redeploy the previous console, then the previous Auth API. The email type stays, unused; the
+accounts added stay as they are.
+
+---
+
 **The whole flow:** install the prerequisites → create the files the repository does not ship →
 build the two .NET projects → publish the database and give the seeded admin a password → write
 `appsettings.Production.json` → publish and upload the Auth API → publish and upload the Gateway →

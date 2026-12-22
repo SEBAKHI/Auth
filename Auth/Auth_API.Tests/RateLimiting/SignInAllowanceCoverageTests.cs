@@ -167,7 +167,7 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
     {
         var signedIn = Endpoints().Where(OnTheLoginPolicy).Where(endpoint => !SignInAllowanceMiddleware.IsAnonymousSignIn(endpoint)).ToList();
 
-        signedIn.Should().HaveCount(18);
+        signedIn.Should().HaveCount(21, "eighteen until the welcome message could be sent again, and the batch that sends it checked its addresses");
         signedIn.Should().OnlyContain(endpoint => endpoint.Metadata.GetMetadata<IAllowAnonymous>() == null
             && endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Count > 0);
     }

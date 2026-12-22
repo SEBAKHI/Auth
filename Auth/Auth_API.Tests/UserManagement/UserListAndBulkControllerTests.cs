@@ -7,6 +7,7 @@ using Auth.Application.Features.Permissions.GetPermissionUsers;
 using Auth.Application.Features.Permissions.GrantPermissionToUsers;
 using Auth.Application.Features.Roles.AssignRoleToUsers;
 using Auth.Application.Features.Roles.GetRoleUsers;
+using Auth.Application.Features.Users.CreateUsers;
 using Auth.Application.Features.Users.GetUsers;
 using Auth.Domain.Constants;
 using Auth.Domain.Enums;
@@ -75,6 +76,7 @@ public class UserListAndBulkControllerTests
             accountType: AccountType.Team,
             twoFactorEnabled: false,
             neverSignedIn: false,
+            hasPassword: false,
             lastLoginFrom: instants[0],
             lastLoginBefore: instants[1],
             createdFrom: instants[2],
@@ -95,6 +97,7 @@ public class UserListAndBulkControllerTests
             AccountType = AccountType.Team,
             TwoFactorEnabled = false,
             NeverSignedIn = false,
+            HasPassword = false,
             LastLoginFrom = instants[0],
             LastLoginBefore = instants[1],
             CreatedFrom = instants[2],
@@ -220,6 +223,59 @@ public class UserListAndBulkControllerTests
             new BulkAssignmentResult(0, [new(Guid.NewGuid(), Error.Failure())]), Sentences(), new DefaultHttpContext().Response);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*General.Failure*");
+    }
+
+    /// <summary>A role given with the accounts is a role given: it needs the permission that gives roles.</summary>
+    /// <remarks>Deliberate break, verified red: the check dropped from the manual entry.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABatchThatGivesARole_NeedsThePermissionThatGivesRoles(bool welcome)
+    {
+        var controller = WithRequest(new UsersController(_sender.Object), PermissionCodes.Users.Create);
+        controller.HttpContext.RequestServices = ControllerServices.Build();
+        var request = new BulkCreateUsersRequest([new NewAccountRequest("a@example.test", RoleId: Guid.NewGuid())]);
+
+        var response = welcome
+            ? await controller.CreateUsersWithWelcome(request, Sentences(), CancellationToken.None)
+            : await controller.CreateUsers(request, Sentences(), CancellationToken.None);
+
+        response.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        _sender.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// The welcome message keeps no password a request sends, the manual entry asks for the change at the first
+    /// sign-in unless told otherwise, and each answer names the person by its place, with the published code.
+    /// </summary>
+    [Fact]
+    public async Task TheBatches_HandTheirPeopleOn_AndNameEachRefusalByItsPlace()
+    {
+        CreateUsersWithWelcomeCommand? welcomed = null;
+        CreateUsersCommand? typed = null;
+        var answer = new BulkCreationResult(
+            [new CreatedAccount(0, Guid.NewGuid(), UserErrors.RoleAlreadyAssigned("Shop"))],
+            [new RefusedAccount(1, UserErrors.DuplicateEmail("b@example.test"))]);
+        _sender.Setup(s => s.Send(It.IsAny<CreateUsersWithWelcomeCommand>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<ErrorOr<BulkCreationResult>>, CancellationToken>((command, _) => welcomed = (CreateUsersWithWelcomeCommand)command)
+            .ReturnsAsync(answer);
+        _sender.Setup(s => s.Send(It.IsAny<CreateUsersCommand>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<ErrorOr<BulkCreationResult>>, CancellationToken>((command, _) => typed = (CreateUsersCommand)command)
+            .ReturnsAsync(answer);
+        var controller = WithRequest(new UsersController(_sender.Object), PermissionCodes.Users.Create);
+        var request = new BulkCreateUsersRequest([new NewAccountRequest("a@example.test", Password: "Sent-anyway-1!"), new NewAccountRequest("b@example.test")]);
+
+        var response = await controller.CreateUsersWithWelcome(request, Sentences(), CancellationToken.None);
+        await controller.CreateUsers(request, Sentences(), CancellationToken.None);
+
+        welcomed!.People.Should().OnlyContain(person => person.Password == null && person.AccountType == AccountType.Team);
+        welcomed.CreatedBy.Should().Be(_actor);
+        typed!.RequirePasswordChange.Should().BeTrue();
+        typed.People[0].Password.Should().Be("Sent-anyway-1!");
+        var body = response.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<BulkCreationResponse>().Subject;
+        body.Created.Should().ContainSingle().Which.RoleError!.Code.Should().Be("User.RoleAlreadyAssigned");
+        body.Refused.Should().ContainSingle().Which.Should().Match<RefusedAccountResponse>(refused =>
+            refused.Index == 1 && refused.Error.Code == "User.DuplicateEmail" && refused.Error.Detail!.StartsWith("User.DuplicateEmail"));
     }
 
     /// <summary>A localizer whose sentence for a code is the code itself, with room for one argument.</summary>

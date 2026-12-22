@@ -2424,13 +2424,18 @@ Retry-After: 43
 | ‏مجهول الهوية، من `Origin` أوّلي وحده · `login` | ‏الدخول بمفتاح مرور إلى حسابٍ ينتظر الحذف، وإلغاء الحذف | ‏`/api/v1/auth/passkeys/assertion/recover` | ‏POST |
 | ‏مجهول الهوية، من `Origin` أوّلي وحده · `passkey-lookup` | ‏سؤال صفحة الدخول بعد العنوان (OI-280): `{ "passkey": true }` حين يكون للعنوان مفتاح مرورٍ حيّ هنا، و`{ "passkey": false }` لكل عنوانٍ آخر، معروفًا كان أو مجهولًا؛ والجوابان بالحالة نفسها والشكل نفسه والترويسات نفسها، ولا شيء غير ذلك | ‏`/api/v1/auth/passkeys/lookup` | ‏POST |
 
-#### ‏Users — 34 نقطة نهاية
+#### ‏Users — 39 نقطة نهاية
 
 | ‏الصلاحية | ‏ماذا تفعل | ‏المسار | ‏الطريقة |
 |---|---|---|---|
 | ‏`users:read`؛ وإضافة `includeDeleted=true` تحتاج كذلك `users:manage` | ‏قائمة مستخدمين مصفَّحة | ‏`/api/v1/Users` | ‏GET |
 | ‏`users:read` | ‏مستخدم واحد | ‏`/api/v1/Users/{id}` | ‏GET |
 | ‏`users:create` | ‏إنشاء مستخدم بصفة مسؤول | ‏`/api/v1/Users` | ‏POST |
+| ‏`users:create` | ‏ما إذا كان إرسال البريد مفعّلًا، وكم شخصًا تحتمل كل دفعة | ‏`/api/v1/Users/creation-options` | ‏GET |
+| ‏`users:create` | ‏فحص حتى 100 عنوان قبل إضافتها | ‏`/api/v1/Users/bulk/check` | ‏POST |
+| ‏`users:create` | ‏إضافة حتى 100 شخص بلا كلمة مرور، وإرسال رسالة الترحيب لكلٍّ منهم | ‏`/api/v1/Users/bulk/welcome` | ‏POST |
+| ‏`users:create` | ‏إضافة حتى 20 شخصًا بالإدخال اليدوي، لكلٍّ كلمة مرور | ‏`/api/v1/Users/bulk` | ‏POST |
+| ‏`users:create` | ‏إرسال رسالة الترحيب من جديد | ‏`/api/v1/Users/{id}/welcome` | ‏POST |
 | ‏`users:update` | ‏تحديث ملف مستخدم | ‏`/api/v1/Users/{id}` | ‏PUT |
 | ‏`users:delete` | ‏حذف ناعم: يبقى الصف موسوماً بالحذف | ‏`/api/v1/Users/{id}` | ‏DELETE |
 | ‏`users:purge` | ‏**لا رجعة فيها.** ‏تطهير حساب محذوف حذفاً ناعماً وكل ما يتعلق به | ‏`/api/v1/Users/{id}/permanent` | ‏DELETE |
@@ -4923,6 +4928,48 @@ token=<the token>&token_type_hint=access_token
 ‏يُنشأ الحساب بلا دور، ويُهمَل الحقل `roleIds` إن جاء في الطلب: فأسنِد الأدوار بعد ذلك بـ`POST /api/v1/users/{id}/roles` (`users:manage-roles`)، وهو يرفض أي دور لا يملك المنفّذ كل صلاحياته.
 
 **‏الاستجابة (201):** ‏كائن `UserDto`
+
+#### ‏إضافة عدة أشخاص دفعة واحدة
+
+‏ترسلها صفحة **‏إضافة عدة مستخدمين** في لوحة التحكم. ‏كل شخص يمرّ بفحوص `POST /api/v1/users`، والدور بفحوص `POST /api/v1/users/{id}/roles`؛ ورفضُ واحدٍ لا يمسّ الآخرين. **‏ومع توقّف إرسال البريد (`Email:Enabled`) لا تضيف أيٌّ منها أحدًا**، والجواب 409 `User.SignInNeedsEmailSending`: فكل حساب يضيفه مسؤول يدخل أول مرة برمز يصل إلى عنوانه، وبه يتأكّد العنوان. ‏والدور الذي يُعطى معهم يحتاج كذلك `users:manage-roles` (وإلا 403)، ودورُ المنصّة قواعدَ الدور نفسه.
+
+| ‏ما تفعله | ‏المسار | ‏الطريقة |
+|---|---|---|
+| ‏`{ emailSending, mostByHand, mostWithWelcome, platformRolesAtCreation }`: ما تحتاجه الصفحة قبل أن تعرض شيئًا. و`platformRolesAtCreation` خاطئ ما دام `TwoFactor:EnforceForPlatformAdmins` مفعّلًا: فالحساب الجديد لا عامل ثانيًا له، فلا يأخذ دورًا على المنصّة | ‏`/api/v1/users/creation-options` | ‏GET |
+| ‏`{ "emails": [...] }`، حتى 100: كل عنوان `Available` أو `Taken` (يحمله حساب، أو حمله حسابٌ أُتلف) أو `Invalid`. قراءة فقط، والحفظ يفحص من جديد. ولها حدّ لكل شبكة (السياسة `login`) | ‏`/api/v1/users/bulk/check` | ‏POST |
+| ‏حتى **100** شخص **بلا كلمة مرور**، ويُرسل لكلٍّ منهم رسالة الترحيب (`account-created-by-admin`): الحساب جاهز، ويدخل برمز يصل إلى العنوان. الرسالة لا تحمل أي سرّ، والاسم الناقص يبقى فارغًا ليملأه صاحبه. ولها حدّ لكل شبكة (السياسة `login`) | ‏`/api/v1/users/bulk/welcome` | ‏POST |
+| ‏حتى **20** شخصًا **بالإدخال اليدوي**، لكلٍّ كلمة مرور يسلّمها المسؤول؛ و`requirePasswordChange` مفعّل إن غاب. إذنٌ واحد من Argon2id للطلب كله (نحو ثانية لعشرين)، وكل كلمة مرور تُسأل عنها قائمة التسريبات قبله؛ وتحت الضغط قد يكون الجواب 429 | ‏`/api/v1/users/bulk` | ‏POST |
+| ‏رسالة الترحيب من جديد إلى عنوان الحساب نفسه. وتُرفض بـ409 `User.WelcomeNeedsActiveAccount` لحساب مقفل أو معطّل، وبـ409 `User.WelcomeNotAwaited` لحساب له كلمة مرور أو دخله صاحبه من قبل، فكلماتها ليست له، ولها حدّ رابط كلمة المرور نفسه (السياسة `login`، لكل شبكة) | ‏`/api/v1/users/{id}/welcome` | ‏POST |
+
+‏كلّها تحتاج `users:create`. ‏والشخص في الدفعتين:
+
+<div dir="ltr">
+
+```json
+{
+  "people": [
+    {
+      "email": "rana@example.com",
+      "firstName": "Rana",
+      "lastName": "Haddad",
+      "password": "only for POST /bulk",
+      "preferredLanguage": "ar",
+      "accountType": "Team",
+      "roleId": "role-guid"
+    }
+  ],
+  "requirePasswordChange": true
+}
+```
+
+</div>
+
+**‏الاستجابة (200):** ‏`{ "created": [{ "index", "userId", "roleError" }], "refused": [{ "index", "error": { "code", "detail" } }] }`. ‏كل شخص يُسمّى بمكانه في الطلب. ‏و`roleError` حين يوجد الحساب ورُفض دوره، و`detail` جملة الكود بلغة الطلب.
+
+**‏ما يُرفض للطلب كله قبل إضافة أحد:** ‏400 `User.BulkCreationOutOfRange` إن لم يكن فيه أحد أو كان أكثر مما يحتمل؛ و404 `Role.NotFound`؛ ومع رسالة الترحيب 400 `User.WelcomeCannotGivePlatformAuthority` لدور يصل إلى المنصّة ويحمل صلاحية، لأن الحساب الذي لا كلمة مرور له يُفتح برمز يصل إلى عنوانه، فيملك صندوق البريد وحده تلك السلطة؛ ومع الإدخال اليدوي 409 `TwoFactor.RequiredForPlatformGrant` لدورٍ كهذا ما دام `TwoFactor:EnforceForPlatformAdmins` مفعّلًا، لأن الحساب الجديد لا عامل ثانيًا له، و403 `Auth.ReauthenticationRequired` حين يُعطى دورٌ كهذا ودخول المسؤول ليس حديثًا ([الإثبات](#ما-يُثبته-المسؤول-أولًا-وما-يُسجَّل-ومَن-يُعلَم)).
+
+**‏ما يُسجَّل:** ‏كل حساب بـ`user.created`، وكل رسالة ترحيب بـ`user.welcome-sent`. ‏و`GET /api/v1/users?hasPassword=false` يسرد الحسابات التي لا كلمة مرور لها: المضافة برسالة الترحيب، أو الآتية من Google أو Apple، أو التي أزال صاحبها كلمته.
+*‏في الكود:* `Auth/Auth.Application/Features/Users/CreateUsers/`، و`Auth/Auth.Application/Features/Users/Common/NewAccountWriter.cs`، والرسالة في `Auth/Auth_API/Modules/UserManagement/EventHandlers/WelcomeMessageNotificationEventHandler.cs`.
 
 #### PUT `/api/v1/users/{id}`
 

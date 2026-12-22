@@ -538,6 +538,31 @@ public class PasswordBreachEvaluatorTests
         logger.Invocations.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The manual entry sets one password per person: each is asked about before the permit, and each evaluation
+    /// reads its own answer, so the service is asked once per password and never inside the permit.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: one answer kept, the last.</remarks>
+    [Fact]
+    public async Task Prefetch_KeepsAnAnswerForEachPassword_OfARequestThatSetsSeveral()
+    {
+        var checker = new Mock<IBreachedPasswordChecker>();
+        checker.Setup(x => x.GetBreachCountAsync("first-one", It.IsAny<CancellationToken>())).ReturnsAsync(5);
+        checker.Setup(x => x.GetBreachCountAsync("second-one", It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        var evaluator = CreateEvaluator(
+            new BreachedPasswordCheckSettings { Enabled = true, Mode = BreachAction.Enforce, RejectThreshold = 1 },
+            checker, new PasswordWarningContext());
+
+        await evaluator.PrefetchAsync("first-one", CancellationToken.None);
+        await evaluator.PrefetchAsync("second-one", CancellationToken.None);
+        var first = await evaluator.EvaluateAsync("first-one", CancellationToken.None);
+        var second = await evaluator.EvaluateAsync("second-one", CancellationToken.None);
+
+        first.FirstError.Should().Be(Auth.Domain.Errors.UserErrors.PasswordBreached);
+        second.IsError.Should().BeFalse();
+        checker.Verify(x => x.GetBreachCountAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
     /// <summary>A failure of the service at the prefetch is judged at the evaluation, by the fail mode, and asked once.</summary>
     [Fact]
     public async Task Prefetch_KeepsAFailure_ForTheEvaluationToJudge()

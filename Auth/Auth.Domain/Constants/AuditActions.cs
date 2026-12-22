@@ -228,6 +228,8 @@ public static class AuditActions
     public const string UserActivated = "user.activated";
     /// <summary>An administrator made an account inactive.</summary>
     public const string UserDeactivated = "user.deactivated";
+    /// <summary>An administrator had the welcome message sent to an account they added without a password.</summary>
+    public const string UserWelcomeSent = "user.welcome-sent";
     public const string UserDeleted = "user.deleted";
 
     /// <summary>An administrator destroyed the account outright rather than
@@ -360,6 +362,7 @@ public static class AuditActions
             [UserProfileImageChanged] = AuditActionTypes.UserManagement,
             [UserActivated] = AuditActionTypes.UserManagement,
             [UserDeactivated] = AuditActionTypes.UserManagement,
+            [UserWelcomeSent] = AuditActionTypes.UserManagement,
             [UserDeleted] = AuditActionTypes.UserManagement,
             [UserHardDeleted] = AuditActionTypes.UserManagement,
             [UserDeletionRequested] = AuditActionTypes.UserManagement,

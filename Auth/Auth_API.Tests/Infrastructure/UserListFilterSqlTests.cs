@@ -68,6 +68,8 @@ public class UserListFilterSqlTests
             { "two-factor", new() { TwoFactorEnabled = false }, "u.[IsTwoFactorEnabled] = @TwoFactorEnabled", ["TwoFactorEnabled"] },
             { "never signed in", new() { NeverSignedIn = true }, "u.[LastLoginUtc] IS NULL", [] },
             { "signed in at some point", new() { NeverSignedIn = false }, "u.[LastLoginUtc] IS NOT NULL", [] },
+            { "no password", new() { HasPassword = false }, "u.[PasswordHash] IS NULL", [] },
+            { "a password", new() { HasPassword = true }, "u.[PasswordHash] IS NOT NULL", [] },
             { "last sign-in from", new() { LastLoginFrom = now }, "u.[LastLoginUtc] >= @LastLoginFrom", ["LastLoginFrom"] },
             { "last sign-in before", new() { LastLoginBefore = now }, "u.[LastLoginUtc] < @LastLoginBefore", ["LastLoginBefore"] },
             { "created from", new() { CreatedFrom = now }, "u.[CreatedAt] >= @CreatedFrom", ["CreatedFrom"] },

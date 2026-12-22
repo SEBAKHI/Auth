@@ -346,6 +346,43 @@ public static class UserErrors
         code: "User.BulkSelectionOutOfRange",
         description: "Choose between 1 and 100 users.");
 
+    /// <summary>
+    /// A request that adds several accounts named none, or more than one request takes: the manual
+    /// entry, whose passwords are each hashed, takes fewer than the welcome message.
+    /// </summary>
+    public static readonly Error BulkCreationOutOfRange = Error.Validation(
+        code: "User.BulkCreationOutOfRange",
+        description: "Add at least one person, and at most 20 by manual entry or 100 with the welcome message.");
+
+    /// <summary>
+    /// The accounts an administrator adds sign in, the first time, with a code sent to their
+    /// address. With email sending off nothing could deliver it, so none is added.
+    /// </summary>
+    public static readonly Error SignInNeedsEmailSending = Error.Conflict(
+        code: "User.SignInNeedsEmailSending",
+        description: "New accounts sign in with a code sent by email, and email sending is off on this server, so none was added.");
+
+    /// <summary>
+    /// An account added without a password opens with a code sent to its address alone, so a role that
+    /// gives authority over the platform would hand that authority to whoever reads the mailbox.
+    /// </summary>
+    public static readonly Error WelcomeCannotGivePlatformAuthority = Error.Validation(
+        code: "User.WelcomeCannotGivePlatformAuthority",
+        description: "A role that gives authority over the platform needs a password: add these people by manual entry.");
+
+    /// <summary>The welcome message of an account that cannot sign in would invite the person to a refusal.</summary>
+    public static readonly Error WelcomeNeedsActiveAccount = Error.Conflict(
+        code: "User.WelcomeNeedsActiveAccount",
+        description: "This account is locked or deactivated. Unlock or activate it before sending the welcome message.");
+
+    /// <summary>
+    /// The welcome message tells a person added without a password that the account is ready and opens
+    /// with a code. To an account that has a password, or whose owner has signed in, it would say neither.
+    /// </summary>
+    public static readonly Error WelcomeNotAwaited = Error.Conflict(
+        code: "User.WelcomeNotAwaited",
+        description: "This account has a password, or its owner has signed in already: the welcome message is not for it.");
+
     public static Error RoleAlreadyAssigned(string roleName) => Error.Conflict(
         code: "User.RoleAlreadyAssigned",
         description: $"User already has role '{roleName}'.",

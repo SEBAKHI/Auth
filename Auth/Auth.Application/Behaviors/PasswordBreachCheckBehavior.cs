@@ -40,10 +40,11 @@ public sealed class PasswordBreachCheckBehavior<TRequest, TResponse> : IPipeline
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        if (request.CandidatePassword is { } password)
-        {
-            await _evaluator.PrefetchAsync(password, cancellationToken);
-        }
+        // Together: the manual entry sets twenty, and one deadline after another would hold its request for
+        // twenty of them while the range service is slow.
+        await Task.WhenAll(request.CandidatePasswords
+            .Distinct(StringComparer.Ordinal)
+            .Select(password => _evaluator.PrefetchAsync(password, cancellationToken)));
 
         return await next();
     }

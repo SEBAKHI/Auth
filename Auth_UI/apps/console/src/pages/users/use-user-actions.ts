@@ -6,10 +6,29 @@ import { api } from "@authsystem/api/client"
 import { getErrorMessage } from "@authsystem/api/errors"
 import type { Schemas } from "@authsystem/api/types"
 import { useRecentProof } from "@authsystem/auth/recent-proof"
+import { userStatusMeta } from "@authsystem/ui/format"
 
 import { ACCOUNT_TYPE_CODES, type AccountTypeKey } from "./account-type"
 
 export type UserStatusAction = "lock" | "unlock" | "activate" | "deactivate"
+
+/**
+ * Whether the welcome message may be sent again: an active account with no
+ * password whose owner never signed in, which is who the message is for.
+ */
+export function awaitsWelcome(
+  user:
+    | Pick<Schemas["UserDto"], "hasPassword" | "lastLoginAt" | "status" | "isDeleted">
+    | undefined
+): boolean {
+  return Boolean(
+    user &&
+      user.hasPassword === false &&
+      !user.lastLoginAt &&
+      !user.isDeleted &&
+      userStatusMeta(user.status).key === "active"
+  )
+}
 
 /**
  * Whether the API would accept `action` on this account from the signed-in
@@ -139,10 +158,22 @@ export function useUserActions(options?: {
     onError: (error) => toast.error(getErrorMessage(error)),
   })
 
+  const welcomeMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await api.POST("/api/v1/Users/{id}/welcome", {
+        params: { path: { id } },
+      })
+      if (error) throw error
+    },
+    onSuccess: () => toast.success(t("users.welcomeSent")),
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+
   return {
     statusAction,
     accountTypeMutation,
     deleteMutation,
     hardDeleteMutation,
+    welcomeMutation,
   }
 }

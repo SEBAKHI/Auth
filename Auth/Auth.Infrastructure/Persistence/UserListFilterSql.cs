@@ -80,6 +80,11 @@ internal static class UserListFilterSql
             And(never ? "u.[LastLoginUtc] IS NULL" : "u.[LastLoginUtc] IS NOT NULL");
         }
 
+        if (filter.HasPassword is { } hasPassword)
+        {
+            And(hasPassword ? "u.[PasswordHash] IS NOT NULL" : "u.[PasswordHash] IS NULL");
+        }
+
         // DateTime2, because Dapper sends a DateTime as DATETIME and rounds it to 3 ms.
         void AndInstant(DateTime? value, string predicate, string name)
         {

@@ -267,6 +267,21 @@ public class UserRepository : IUserRepository
     }
 
     /// <inheritdoc />
+    public async Task<bool> TryCreateAsync(User user, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await CreateAsync(user, cancellationToken);
+            return true;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627)
+        {
+            // The INSERT is the first statement, so nothing of this account was written.
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
     public Task<VerifiedUserCreationOutcome> CreateVerifiedAsync(
         User user, Guid pendingRegistrationId, string otp, CancellationToken cancellationToken)
         => CreateVerifiedAsync(user, pendingRegistrationId, otp, retryAfterDeadlock: true, cancellationToken);

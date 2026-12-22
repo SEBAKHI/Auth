@@ -104,6 +104,21 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>此服务器上无法通过邀请创建账户。请让邀请你的组织以其他方式添加你。</value>
   </data>
+  <data name="User.BulkCreationOutOfRange" xml:space="preserve">
+    <value>请至少添加一人；手动输入最多 20 人，欢迎消息最多 100 人。</value>
+  </data>
+  <data name="User.SignInNeedsEmailSending" xml:space="preserve">
+    <value>新账户首次使用发送到邮箱的验证码登录，而此服务器已关闭邮件发送，因此未添加任何人。</value>
+  </data>
+  <data name="User.WelcomeCannotGivePlatformAuthority" xml:space="preserve">
+    <value>授予平台权限的角色需要密码：请通过手动输入添加这些人。</value>
+  </data>
+  <data name="User.WelcomeNeedsActiveAccount" xml:space="preserve">
+    <value>此账户已锁定或停用。请先解锁或启用，再发送欢迎消息。</value>
+  </data>
+  <data name="User.WelcomeNotAwaited" xml:space="preserve">
+    <value>此账户已有密码，或其本人已登录过：欢迎消息不适用于它。</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>请选择 1 到 100 位用户。</value>
   </data>

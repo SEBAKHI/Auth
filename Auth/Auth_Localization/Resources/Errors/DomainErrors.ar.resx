@@ -104,6 +104,21 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>لا يمكن إنشاء حسابات عبر الدعوات على هذا الخادم. اطلب من المؤسّسة التي دعتك إضافتك بطريقة أخرى.</value>
   </data>
+  <data name="User.BulkCreationOutOfRange" xml:space="preserve">
+    <value>أضف شخصًا واحدًا على الأقل، وبحدّ أقصى 20 بالإدخال اليدوي أو 100 برسالة الترحيب.</value>
+  </data>
+  <data name="User.SignInNeedsEmailSending" xml:space="preserve">
+    <value>تدخل الحسابات الجديدة برمز يُرسل بالبريد، وإرسال البريد متوقف على هذا الخادم، فلم يُضف أحد.</value>
+  </data>
+  <data name="User.WelcomeCannotGivePlatformAuthority" xml:space="preserve">
+    <value>الدور الذي يمنح سلطة على المنصّة يحتاج كلمة مرور: أضف هؤلاء الأشخاص بالإدخال اليدوي.</value>
+  </data>
+  <data name="User.WelcomeNeedsActiveAccount" xml:space="preserve">
+    <value>هذا الحساب مقفل أو معطّل. افتح قفله أو فعّله قبل إرسال رسالة الترحيب.</value>
+  </data>
+  <data name="User.WelcomeNotAwaited" xml:space="preserve">
+    <value>لهذا الحساب كلمة مرور، أو دخله صاحبه من قبل: فرسالة الترحيب ليست له.</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>اختر من 1 إلى 100 مستخدم.</value>
   </data>

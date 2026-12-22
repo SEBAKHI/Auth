@@ -72,6 +72,9 @@ public class AccountActionPolicyGuardTests
         // mailbox and never to the caller, nothing about the account changes, and one live link
         // per account (IPasswordResetLinkIssuer) means no second mail while one is live.
         ["SendUserPasswordResetCommand"] = "mails the account's own address a link the caller never sees, as the anonymous request does for anyone; one live link per account (IPasswordResetLinkIssuer)",
+        // The welcome message again: nothing about the account changes, and the message holds no
+        // secret, only the way to the sign-in page, whose code goes to the same address.
+        ["SendWelcomeMessageCommand"] = "mails the account's own address the welcome message, which holds no secret; nothing about the account changes",
     };
 
     /// <summary>

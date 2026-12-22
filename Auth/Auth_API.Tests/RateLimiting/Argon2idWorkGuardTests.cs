@@ -111,7 +111,7 @@ public sealed class Argon2idWorkGuardTests
         var reaching = graph.RequestsReaching(typeof(IBreachedPasswordChecker));
         var marked = Marked(typeof(ICandidatePasswordRequest));
 
-        reaching.Should().HaveCount(5, "the five password-setting commands are the breach evaluator's callers");
+        reaching.Should().HaveCount(6, "the five password-setting commands and the manual entry, which sets one per person, are the breach evaluator's callers");
         marked.Should().BeEquivalentTo(reaching);
     }
 
@@ -132,8 +132,11 @@ public sealed class Argon2idWorkGuardTests
         sent.Should().Contain(typeof(AcceptInvitationCommand), "the walk must find the one send there is, or it proves nothing");
         sent.Where(type => typeof(IArgon2idWork).IsAssignableFrom(type)).Should().BeEmpty(
             "a request sent inside a permit must not wait for a second one");
-        graph.Senders(MarkedHandlers(graph, typeof(IArgon2idWork))).Should().Equal(new[] { typeof(RegisterWithInvitationCommandHandler) },
-            "a new marked handler that sends a request needs the same look as this one");
+        // The manual entry gives each account its role through AssignRoleCommand, which takes no permit, and writes
+        // the accounts itself, so its one permit covers every password it hashes.
+        graph.Senders(MarkedHandlers(graph, typeof(IArgon2idWork))).Should().BeEquivalentTo(
+            new[] { typeof(RegisterWithInvitationCommandHandler), typeof(Auth.Application.Features.Users.CreateUsers.CreateUsersCommandHandler) },
+            "a new marked handler that sends a request needs the same look as these");
     }
 
     #endregion

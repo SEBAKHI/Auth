@@ -966,6 +966,9 @@ builder.Services.AddSingleton<IAppMfaTicketService, AppMfaTicketService>();
 builder.Services.AddScoped<Auth.Application.Features.Authentication.Common.ExternalNonceGuard>();
 builder.Services.AddScoped<Auth.Application.Features.Users.Common.OwnedOrganizationDeletionGuard>();
 builder.Services.AddScoped<Auth.Application.Features.Users.Common.IdentifierReservationGuard>();
+builder.Services.AddScoped<Auth.Application.Features.Users.Common.NewAccountWriter>();
+builder.Services.AddScoped<Auth.Application.Features.Users.Common.NewAccountPassword>();
+builder.Services.AddScoped<Auth.Application.Features.Users.CreateUsers.BulkAccountCreation>();
 builder.Services.AddScoped<Auth.Application.Features.AccountDeletion.Common.AccountDeletionRequestor>();
 builder.Services.AddScoped<Auth.Application.Features.AccountDeletion.Common.AccountDeletionRecoverer>();
 // No principal may grant a permission it does not itself hold. Scoped, because

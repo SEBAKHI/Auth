@@ -56,6 +56,8 @@ describe("toUserQuery", () => {
     expect(asked({ organizationId: id })).toEqual({ organizationId: id })
     expect(asked({ twoFactor: "off" })).toEqual({ twoFactorEnabled: false })
     expect(asked({ lastLogin: "never" })).toEqual({ neverSignedIn: true })
+    expect(asked({ password: "none" })).toEqual({ hasPassword: false })
+    expect(asked({ password: "set" })).toEqual({ hasPassword: true })
   })
 
   it("counts days from midnight, so the same day asks the same question", () => {

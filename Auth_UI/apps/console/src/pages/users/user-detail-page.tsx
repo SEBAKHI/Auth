@@ -8,6 +8,7 @@ import {
   Mail,
   MailCheck,
   Pencil,
+  Send,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -80,7 +81,7 @@ import {
   AuditParticipantFilter,
 } from "@/pages/audit-logs/audit-participant-filter"
 import { accountTypeOf, otherAccountType } from "./account-type"
-import { allowsAction, useUserActions } from "./use-user-actions"
+import { allowsAction, awaitsWelcome, useUserActions } from "./use-user-actions"
 import { UserFormDialog } from "./user-form-dialog"
 import { OrganizationHeldRoles } from "./organization-held-roles"
 import { useAssignmentScopeLabel } from "./scoped-assignment-key"
@@ -725,7 +726,7 @@ export function UserDetailPage() {
   })
   const user: UserDto | undefined = detailQuery.data
 
-  const { statusAction, accountTypeMutation, deleteMutation } = useUserActions({
+  const { statusAction, accountTypeMutation, deleteMutation, welcomeMutation } = useUserActions({
     onStatusChanged: () => {
       setLockOpen(false)
       setLockReason("")
@@ -840,6 +841,17 @@ export function UserDetailPage() {
             pending: accountTypeMutation.isPending,
             onAction: () =>
               accountTypeMutation.mutate({ id: userId, accountType: moveTo }),
+          },
+        ]
+      : []),
+    ...(hasPermission(PERMISSIONS.users.create) && awaitsWelcome(user)
+      ? [
+          {
+            id: "welcome",
+            label: t("users.resendWelcome"),
+            icon: Send,
+            pending: welcomeMutation.isPending,
+            onAction: () => welcomeMutation.mutate(userId),
           },
         ]
       : []),

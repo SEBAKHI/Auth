@@ -47,6 +47,7 @@ export const NOTIFICATION_TYPE_CODES: readonly string[] = [
   "password-removed",
   "unusual-sign-in",
   "account-changed-by-admin",
+  "account-created-by-admin",
 ]
 
 /**

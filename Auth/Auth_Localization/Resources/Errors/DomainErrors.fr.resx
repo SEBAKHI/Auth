@@ -104,6 +104,21 @@
   <data name="User.InvitationRegistrationClosed" xml:space="preserve">
     <value>Les comptes ne peuvent pas être créés à partir d'invitations sur ce serveur. Demandez à l'organisation qui vous a invité de vous ajouter autrement.</value>
   </data>
+  <data name="User.BulkCreationOutOfRange" xml:space="preserve">
+    <value>Ajoutez au moins une personne, et au plus 20 par saisie manuelle ou 100 avec le message de bienvenue.</value>
+  </data>
+  <data name="User.SignInNeedsEmailSending" xml:space="preserve">
+    <value>Les nouveaux comptes se connectent avec un code envoyé par e-mail, et l'envoi d'e-mails est désactivé sur ce serveur : personne n'a été ajouté.</value>
+  </data>
+  <data name="User.WelcomeCannotGivePlatformAuthority" xml:space="preserve">
+    <value>Un rôle qui donne une autorité sur la plateforme exige un mot de passe : ajoutez ces personnes par saisie manuelle.</value>
+  </data>
+  <data name="User.WelcomeNeedsActiveAccount" xml:space="preserve">
+    <value>Ce compte est verrouillé ou désactivé. Déverrouillez-le ou activez-le avant d’envoyer le message de bienvenue.</value>
+  </data>
+  <data name="User.WelcomeNotAwaited" xml:space="preserve">
+    <value>Ce compte a un mot de passe, ou son titulaire s’est déjà connecté : le message de bienvenue ne le concerne pas.</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>Choisissez entre 1 et 100 utilisateurs.</value>
   </data>

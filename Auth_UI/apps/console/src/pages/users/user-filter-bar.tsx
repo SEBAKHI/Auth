@@ -112,6 +112,18 @@ export function UserFilterBar({
             }
           />
           <FilterMenu
+            title={t("users.filters.password")}
+            multiple={false}
+            options={[
+              { value: "none", label: t("users.filters.passwordNone") },
+              { value: "set", label: t("users.filters.passwordSet") },
+            ]}
+            selected={filters.password ? [filters.password] : []}
+            onChange={([value = ""]) =>
+              onChange({ password: value as UserListFilters["password"] })
+            }
+          />
+          <FilterMenu
             title={t("users.filters.lastLogin")}
             multiple={false}
             options={LAST_LOGIN_KEYS.map((key) => ({
