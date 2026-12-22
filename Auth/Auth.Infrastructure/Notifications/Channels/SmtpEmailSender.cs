@@ -29,7 +29,14 @@ public class SmtpEmailSender
     /// <summary>
     /// Sends one email. Returns false (never throws) on failure.
     /// </summary>
+    /// <param name="typeCode">What the log calls the message. Never its subject: a code can stand in it.</param>
+    /// <param name="toEmail">The recipient's address.</param>
+    /// <param name="subject">The subject, as the recipient sees it.</param>
+    /// <param name="htmlBody">The HTML part, empty for a message that is text alone.</param>
+    /// <param name="textBody">The plain-text part.</param>
+    /// <param name="cancellationToken">Cancels the delivery.</param>
     public async Task<bool> SendAsync(
+        string typeCode,
         string toEmail,
         string subject,
         string htmlBody,
@@ -44,7 +51,8 @@ public class SmtpEmailSender
             message.To.Add(MailboxAddress.Parse(toEmail));
             message.Subject = subject;
 
-            var bodyBuilder = new BodyBuilder { HtmlBody = htmlBody };
+            // A message can go out as text alone: then it has no HTML part at all, not an empty one.
+            var bodyBuilder = new BodyBuilder { HtmlBody = string.IsNullOrEmpty(htmlBody) ? null : htmlBody };
             if (!string.IsNullOrEmpty(textBody))
             {
                 bodyBuilder.TextBody = textBody;
@@ -76,13 +84,13 @@ public class SmtpEmailSender
             await client.DisconnectAsync(true, cancellationToken);
 
             _logger.LogInformation(
-                "Email sent successfully to {Email}: {Subject}", EmailMasking.Mask(toEmail), subject);
+                "Email sent successfully to {Email}: {TypeCode}", EmailMasking.Mask(toEmail), typeCode);
             return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(
-                ex, "Failed to send email to {Email}: {Subject}", EmailMasking.Mask(toEmail), subject);
+                ex, "Failed to send email to {Email}: {TypeCode}", EmailMasking.Mask(toEmail), typeCode);
             return false;
         }
     }

@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using Auth.Application.Configuration;
 using Auth.Application.Features.LoginDesigns.Common;
 using Auth.Application.Features.Notifications.Common;
@@ -24,19 +23,14 @@ namespace Auth_API.Tests.Infrastructure;
 /// </summary>
 public class SeededContentRenderBoundsTests(ITestOutputHelper output)
 {
-    private const string TypesSeed = "10_NotificationTypes.sql";
-    private const string TemplatesSeed = "12_NotificationTemplates.sql";
-    private const string LayoutsSeed = "11_NotificationLayouts.sql";
-
     /// <summary>The share of the cap the largest seeded email may use, so a seed edit has room.</summary>
     private const double HeadroomShare = 0.5;
 
     [Fact]
     public async Task EverySeededEmail_RendersAsBefore_AndFitsTheCap()
     {
-        var translations = SeededTranslations();
-        translations.Should().HaveCount(29 * Languages.Supported.Count, "29 seeded templates (the last added is account-created-by-admin), seven languages each");
-        var (layout, layoutStrings) = SeededLayout();
+        var translations = SeededNotifications.Translations();
+        var (layout, layoutStrings) = SeededNotifications.Layout();
         var bounded = Service(new FluidTemplateRenderer(TimeProvider.System));
         var unbounded = Service(new UnboundedTemplateRenderer());
         var largest = new Dictionary<string, (int Bytes, string Ordinal)>(StringComparer.Ordinal);
@@ -48,7 +42,7 @@ public class SeededContentRenderBoundsTests(ITestOutputHelper output)
                 LanguageCode = translation.Language,
                 Subject = translation.Subject,
                 BodyHtml = translation.Body,
-                Variables = NotificationMapping.ParseSampleData(SampleDataOf(translation.Ordinal)),
+                Variables = NotificationMapping.ParseSampleData(SeededNotifications.SampleDataOf(translation.Ordinal)),
                 LayoutContentOverride = layout,
                 LayoutStringsJsonOverride = layoutStrings,
             };
@@ -56,7 +50,7 @@ public class SeededContentRenderBoundsTests(ITestOutputHelper output)
             var expected = await unbounded.RenderContentAsync(request, CancellationToken.None);
             var actual = await bounded.RenderContentAsync(request, CancellationToken.None);
 
-            var name = $"template {translation.Ordinal} in {translation.Language}";
+            var name = $"template {translation.Ordinal} version {translation.Version} in {translation.Language}";
             expected.IsError.Should().BeFalse($"{name} rendered before");
             actual.IsError.Should().BeFalse($"{name} must still render: {(actual.IsError ? actual.FirstError.Description : "")}");
             actual.Value.Subject.Should().Be(expected.Value.Subject, name);
@@ -116,48 +110,6 @@ public class SeededContentRenderBoundsTests(ITestOutputHelper output)
         new Mock<IImageUrlComposer>().Object,
         new Mock<IImageStorageService>().Object,
         TestHelpers.CreateOptions(new EmailSettings { SenderName = "Example Platform", FrontendBaseUrl = "https://example.com" }),
+        TestHelpers.CreateOptions(new ImageStorageSettings()),
         new Mock<ILogger<NotificationRenderingService>>().Object);
-
-    private static List<(string Ordinal, string Language, string Subject, string Body)> SeededTranslations()
-    {
-        var seed = File.ReadAllText(SeedPath(TemplatesSeed));
-        return Regex.Matches(seed,
-                @"'44000000-0000-0000-(?<ordinal>\d{4})-0000000000\d\d', '43000000-0000-0000-0000-0000000000\d\d', N'(?<lang>[a-z]{2})', N'(?<subject>(?:[^']|'')*)',\s*N'(?<body>(?:[^']|'')*)'",
-                RegexOptions.Singleline)
-            .Select(row => (
-                row.Groups["ordinal"].Value,
-                row.Groups["lang"].Value,
-                Unescape(row.Groups["subject"].Value),
-                Unescape(row.Groups["body"].Value)))
-            .ToList();
-    }
-
-    private static (string Content, string Strings) SeededLayout()
-    {
-        var seed = File.ReadAllText(SeedPath(LayoutsSeed));
-        string Declared(string name) => Unescape(Regex.Match(
-            seed, $@"DECLARE @{name} NVARCHAR\(MAX\) = N'(?<value>(?:[^']|'')*)';", RegexOptions.Singleline)
-            .Groups["value"].Value);
-
-        var content = Declared("LayoutContent");
-        content.Should().Contain("{{ content | raw }}", "the seeded layout wraps the body");
-        return (content, Declared("LayoutStrings"));
-    }
-
-    private static string SampleDataOf(string ordinal)
-    {
-        var seed = File.ReadAllText(SeedPath(TypesSeed));
-        var typeId = $"40000000-0000-0000-0000-0000000000{ordinal[2..]}";
-        var start = seed.IndexOf($"IF NOT EXISTS (SELECT 1 FROM [dbo].[NotificationTypes] WHERE [Id] = '{typeId}')", StringComparison.Ordinal);
-        start.Should().BePositive($"{typeId} is the type of template {ordinal}");
-        var block = seed[start..seed.IndexOf("\nEND", start, StringComparison.Ordinal)];
-        var sample = Regex.Match(block, @"N'(?<json>\{(?:[^']|'')*\})',\s*1,\s*GETUTCDATE\(\)", RegexOptions.Singleline);
-        sample.Success.Should().BeTrue($"{typeId} is seeded with sample data");
-        return Unescape(sample.Groups["json"].Value);
-    }
-
-    private static string Unescape(string literal) => literal.Replace("''", "'");
-
-    private static string SeedPath(string fileName) =>
-        Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Scripts", "SeedData", fileName);
 }

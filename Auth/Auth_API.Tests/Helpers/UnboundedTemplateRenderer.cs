@@ -20,6 +20,8 @@ internal sealed class UnboundedTemplateRenderer : ITemplateRenderer, ITemplateRe
     public ErrorOr<Success> Validate(string source) =>
         Parser.TryParse(source, out _, out var error) ? Result.Success : NotificationErrors.InvalidTemplateSyntax(error);
 
+    public IReadOnlyList<ChangedVariable> FindChangedVariables(string source) => [];
+
     public ITemplateRenderSession BeginSession(TemplateRenderLimits limits) => this;
 
     public ErrorOr<string> Render(

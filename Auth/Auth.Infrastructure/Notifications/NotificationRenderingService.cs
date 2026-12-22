@@ -10,6 +10,7 @@ using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ReadModels.Notifications;
 using Auth.Domain.ValueObjects;
+using Auth.Infrastructure.Notifications.Finishing;
 using ErrorOr;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -23,8 +24,15 @@ namespace Auth.Infrastructure.Notifications;
 /// with direction and localized chrome strings. The database is the only content
 /// source — there is no code fallback by design; missing published content fails loudly.
 /// </summary>
+/// <remarks>
+/// No template and no layout is given a code or a link of the message: each gets a random marker, and
+/// <see cref="MessageFinisher"/> puts the values in once the message is complete and checked.
+/// </remarks>
 public class NotificationRenderingService : INotificationRenderer
 {
+    /// <summary>All a layout is given besides the content it wraps: nothing of the message itself.</summary>
+    private static readonly string[] LayoutVariables = ["SenderName", "Year", "Platform", "Application"];
+
     private readonly ITemplateCache _cache;
     private readonly INotificationTemplateRepository _templateRepository;
     private readonly INotificationLayoutRepository _layoutRepository;
@@ -35,6 +43,7 @@ public class NotificationRenderingService : INotificationRenderer
     private readonly IImageUrlComposer _imageUrlComposer;
     private readonly IImageStorageService _imageStorage;
     private readonly EmailSettings _emailSettings;
+    private readonly IOptionsMonitor<ImageStorageSettings> _imageSettings;
     private readonly ILogger<NotificationRenderingService> _logger;
 
     public NotificationRenderingService(
@@ -48,6 +57,7 @@ public class NotificationRenderingService : INotificationRenderer
         IImageUrlComposer imageUrlComposer,
         IImageStorageService imageStorage,
         IOptionsSnapshot<EmailSettings> emailSettings,
+        IOptionsMonitor<ImageStorageSettings> imageSettings,
         ILogger<NotificationRenderingService> logger)
     {
         _cache = cache;
@@ -60,6 +70,7 @@ public class NotificationRenderingService : INotificationRenderer
         _imageUrlComposer = imageUrlComposer;
         _imageStorage = imageStorage;
         _emailSettings = emailSettings.Value;
+        _imageSettings = imageSettings;
         _logger = logger;
     }
 
@@ -88,7 +99,8 @@ public class NotificationRenderingService : INotificationRenderer
 
         // 3. Render content and compose with the layout.
         var platform = await _platformSettingsRepository.GetAsync(cancellationToken);
-        var model = await BuildModelAsync(request.Variables, request.ApplicationId, platform, cancellationToken);
+        var secrets = new MessageSecrets(request.Variables);
+        var model = await BuildModelAsync(secrets.Variables, request.ApplicationId, platform, cancellationToken);
         var composed = await ComposeAsync(
             request.Channel,
             request.ApplicationId,
@@ -109,6 +121,20 @@ public class NotificationRenderingService : INotificationRenderer
             return composed.Errors;
         }
 
+        // 4. Put the codes and links in. What was published before this check existed, or shows only with
+        // some values, can still be wrong here: it is mended and sent, and the log says what to correct.
+        var finisher = FinisherFor(secrets, composed.Value);
+        var message = Finish(finisher, composed.Value);
+        if (message.Violations is [var violation, ..])
+        {
+            var from = message.IsOnlyInHtml && finisher.IsSafe(composed.Value.Content)
+                ? $"layout {composed.Value.LayoutId}"
+                : $"template version {source.PublishedVersionNumber}";
+            _logger.LogError(
+                "notification.foreign-link-removed: type {TypeCode}, {Source}, at {Place}, site {Host}, {Count} in all",
+                request.TypeCode, from, violation.Place, violation.Host, message.Violations.Count);
+        }
+
         return new RenderedNotification
         {
             Channel = request.Channel,
@@ -116,9 +142,9 @@ public class NotificationRenderingService : INotificationRenderer
             RecipientName = request.RecipientName,
             NotificationTypeCode = request.TypeCode,
             LanguageCode = translation.LanguageCode,
-            Subject = composed.Value.Subject,
-            BodyHtml = composed.Value.BodyHtml,
-            BodyText = composed.Value.BodyText,
+            Subject = message.Subject,
+            BodyHtml = message.BodyHtml,
+            BodyText = message.BodyText,
             TemplateId = source.TemplateId,
             TemplateVersionId = source.PublishedVersionId,
             TemplateVersionNumber = source.PublishedVersionNumber
@@ -132,7 +158,8 @@ public class NotificationRenderingService : INotificationRenderer
     {
         var language = Languages.Normalize(request.LanguageCode) ?? Languages.Default;
         var platform = await _platformSettingsRepository.GetAsync(cancellationToken);
-        var model = await BuildModelAsync(request.Variables, request.ApplicationId, platform, cancellationToken);
+        var secrets = new MessageSecrets(request.Variables);
+        var model = await BuildModelAsync(secrets.Variables, request.ApplicationId, platform, cancellationToken);
 
         var composed = await ComposeAsync(
             request.Channel,
@@ -154,14 +181,26 @@ public class NotificationRenderingService : INotificationRenderer
             return composed.Errors;
         }
 
+        // An administrator is waiting for this one: what is wrong is said, not mended.
+        var message = Finish(FinisherFor(secrets, composed.Value), composed.Value);
+        if (message.IsTooComplex)
+        {
+            return TemplateErrors.TooComplex;
+        }
+
+        if (message.Violations is [var violation, ..])
+        {
+            return NotificationErrors.UnsafeContent(language, violation.Place, violation.Host);
+        }
+
         return new RenderedNotification
         {
             Channel = request.Channel,
             RecipientAddress = string.Empty,
             LanguageCode = language,
-            Subject = composed.Value.Subject,
-            BodyHtml = composed.Value.BodyHtml,
-            BodyText = composed.Value.BodyText
+            Subject = message.Subject,
+            BodyHtml = message.BodyHtml,
+            BodyText = message.BodyText
         };
     }
 
@@ -251,6 +290,28 @@ public class NotificationRenderingService : INotificationRenderer
     #endregion
 
     #region Composition
+
+    /// <summary>A complete message whose codes and links are still markers.</summary>
+    /// <param name="IsTextDerived">The template has no plain text of its own.</param>
+    /// <param name="ChangedVariables">What the template does not print as it was given, from its subject, body and text.</param>
+    /// <param name="Content">The template's part of the HTML, without the layout around it.</param>
+    /// <param name="LayoutId">The published layout, null for a draft.</param>
+    /// <param name="Written">The template and the layout it was made of.</param>
+    private sealed record ComposedMessage(
+        string Subject,
+        string BodyHtml,
+        string BodyText,
+        bool IsTextDerived,
+        IReadOnlyList<ChangedVariable> ChangedVariables,
+        string Content,
+        Guid? LayoutId,
+        WrittenText Written);
+
+    private MessageFinisher FinisherFor(MessageSecrets secrets, ComposedMessage message) =>
+        new(secrets, new OutsideAddresses(_imageSettings.CurrentValue.PublicBaseUrl), message.Written);
+
+    private static FinishedMessage Finish(MessageFinisher finisher, ComposedMessage message) =>
+        finisher.Finish(message.Subject, message.BodyHtml, message.BodyText, message.IsTextDerived, message.ChangedVariables);
 
     private static bool IsAbsoluteUrl(string? value) =>
         value is not null &&
@@ -362,7 +423,7 @@ public class NotificationRenderingService : INotificationRenderer
         };
     }
 
-    private async Task<ErrorOr<(string Subject, string BodyHtml, string BodyText)>> ComposeAsync(
+    private async Task<ErrorOr<ComposedMessage>> ComposeAsync(
         NotificationChannelType channel,
         Guid? applicationId,
         string language,
@@ -401,6 +462,7 @@ public class NotificationRenderingService : INotificationRenderer
         string layoutContent;
         string layoutStringsJson;
         CardColors cardColors;
+        Guid? layoutId = null;
         if (layoutContentOverride is not null)
         {
             layoutContent = layoutContentOverride;
@@ -421,27 +483,26 @@ public class NotificationRenderingService : INotificationRenderer
             layoutContent = layout.Content;
             layoutStringsJson = layout.StringsJson;
             cardColors = layout.CardColors;
+            layoutId = layout.LayoutId;
         }
 
-        var stringsResult = RenderChromeStrings(session, layoutStringsJson, language, model);
+        var layoutModel = LayoutVariables.ToDictionary(name => name, name => model[name], StringComparer.Ordinal);
+        var stringsResult = RenderChromeStrings(session, layoutStringsJson, language, layoutModel);
         if (stringsResult.IsError)
         {
             return stringsResult.Errors;
         }
 
-        var layoutModel = new Dictionary<string, object?>(model, StringComparer.Ordinal)
+        layoutModel["content"] = bodyResult.Value;
+        layoutModel["dir"] = Languages.GetDirection(language);
+        layoutModel["lang"] = language;
+        layoutModel["strings"] = stringsResult.Value;
+        // The layout's own card colours, so it can paint its card from the very values
+        // the logo backgrounds are built in: {{ Layout.CardColorDark }}.
+        layoutModel["Layout"] = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
-            ["content"] = bodyResult.Value,
-            ["dir"] = Languages.GetDirection(language),
-            ["lang"] = language,
-            ["strings"] = stringsResult.Value,
-            // The layout's own card colours, so it can paint its card from the very values
-            // the logo backgrounds are built in: {{ Layout.CardColorDark }}.
-            ["Layout"] = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["CardColorLight"] = cardColors.Light.Value,
-                ["CardColorDark"] = cardColors.Dark.Value
-            }
+            ["CardColorLight"] = cardColors.Light.Value,
+            ["CardColorDark"] = cardColors.Dark.Value
         };
 
         // The logo URLs are chosen only now that the layout is known: a layout on another
@@ -459,9 +520,10 @@ public class NotificationRenderingService : INotificationRenderer
 
         // Plain-text alternative: stored template when present, derived otherwise.
         string bodyText;
-        if (!string.IsNullOrWhiteSpace(bodyTextSource))
+        var isTextDerived = string.IsNullOrWhiteSpace(bodyTextSource);
+        if (!isTextDerived)
         {
-            var textResult = RenderPart(session, bodyTextSource, model, language, encodeHtml: false, failOnUnknownVariables, unknown);
+            var textResult = RenderPart(session, bodyTextSource!, model, language, encodeHtml: false, failOnUnknownVariables, unknown);
             if (textResult.IsError)
             {
                 return textResult.Errors;
@@ -480,7 +542,15 @@ public class NotificationRenderingService : INotificationRenderer
                 string.Join(", ", unknown.Order(StringComparer.Ordinal)));
         }
 
-        return (subjectResult.Value, htmlResult.Value, bodyText);
+        return new ComposedMessage(
+            subjectResult.Value,
+            htmlResult.Value,
+            bodyText,
+            isTextDerived,
+            [.. new[] { subjectSource, bodyHtmlSource, bodyTextSource ?? string.Empty }.SelectMany(_renderer.FindChangedVariables)],
+            bodyResult.Value,
+            layoutId,
+            new WrittenText(subjectSource, bodyHtmlSource, bodyTextSource, layoutContent, layoutStringsJson));
     }
 
     private static ErrorOr<string> RenderPart(

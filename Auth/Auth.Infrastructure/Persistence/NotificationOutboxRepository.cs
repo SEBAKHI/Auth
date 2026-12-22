@@ -1,4 +1,5 @@
 using System.Data;
+using Auth.Application.Notifications;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
@@ -17,6 +18,24 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
 {
     /// <summary>Rows per statement of the retention sweep: below SQL Server's lock-escalation threshold.</summary>
     internal const int SweepBatchSize = 4000;
+
+    /// <summary>
+    /// The subject of the message <c>o</c> as the delivery log shows it, searches it, and keeps it once the bodies
+    /// are gone. For a type that carries a code or a link, it is the subject only when the template it was made
+    /// from names neither: a template that is gone cannot say so.
+    /// </summary>
+    /// <remarks>
+    /// The names are compared letter by letter whatever the case, and not by the rules of the database's language:
+    /// in Turkish, for one, <c>i</c> and <c>I</c> are different letters. All that is written into it is a constant.
+    /// </remarks>
+    private static readonly string ShownSubject = $@"
+                CASE WHEN o.[NotificationTypeCode] IN ({string.Join(", ", NotificationTypeCodes.SensitiveContentCodes.Order(StringComparer.Ordinal).Select(code => $"N'{code}'"))})
+                      AND NOT EXISTS (
+                          SELECT 1 FROM [dbo].[NotificationTemplateTranslations] t
+                          WHERE t.[VersionId] = o.[TemplateVersionId] AND t.[LanguageCode] = o.[LanguageCode]
+                            AND {string.Join(" AND ", SecretVariables.Links.Concat(SecretVariables.Codes).Select(name => $"UPPER(t.[Subject] COLLATE Latin1_General_100_BIN2) NOT LIKE N'%{name.ToUpperInvariant()}%'"))})
+                     THEN N'{NotificationTypeCodes.RedactedBody}'
+                     ELSE o.[Subject] END";
 
     private static readonly IReadOnlyDictionary<string, string[]> SortColumns = SortSql.Map(
         ("typeCode", ["o.[NotificationTypeCode]"]),
@@ -97,13 +116,15 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
 
         // Sensitive bodies (one-time codes / tokenized links) are overwritten
         // the moment delivery succeeds — the delivery log keeps the metadata,
-        // never the secret.
+        // never the secret. A subject that can hold one goes with them.
         await connection.ExecuteAsync(redactBody
-            ? @"
-            UPDATE [dbo].[NotificationOutbox]
+            ? $@"
+            UPDATE o
             SET [Status] = 2, [SentAt] = GETUTCDATE(), [LastError] = NULL,
-                [BodyHtml] = @RedactedBody, [BodyText] = @RedactedBody
-            WHERE [Id] = @Id"
+                [BodyHtml] = @RedactedBody, [BodyText] = @RedactedBody,
+                [Subject] = {ShownSubject}
+            FROM [dbo].[NotificationOutbox] o
+            WHERE o.[Id] = @Id"
             : @"
             UPDATE [dbo].[NotificationOutbox]
             SET [Status] = 2, [SentAt] = GETUTCDATE(), [LastError] = NULL
@@ -125,17 +146,20 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
         // One statement decides retry vs dead-letter from the incremented count.
         // A sensitive body goes with the dead-letter, in the same statement: no retry
         // will ever need the code or link it carries (S24, EO3). A retry keeps it.
+        // A subject that can hold one goes and stays with the bodies.
         await connection.ExecuteAsync(redactBody
-            ? @"
-            UPDATE [dbo].[NotificationOutbox]
+            ? $@"
+            UPDATE o
             SET [AttemptCount] = [AttemptCount] + 1,
                 [LastError] = @Error,
                 [NextAttemptAt] = @NextAttemptAt,
                 [Status] = CASE WHEN [AttemptCount] + 1 >= @MaxAttempts THEN 4 ELSE 3 END,
                 [BodyHtml] = CASE WHEN [AttemptCount] + 1 >= @MaxAttempts THEN @RedactedBody ELSE [BodyHtml] END,
                 [BodyText] = CASE WHEN [AttemptCount] + 1 >= @MaxAttempts THEN @RedactedBody ELSE [BodyText] END,
+                [Subject] = CASE WHEN [AttemptCount] + 1 >= @MaxAttempts THEN {ShownSubject} ELSE [Subject] END,
                 [ClaimedAt] = NULL
-            WHERE [Id] = @Id"
+            FROM [dbo].[NotificationOutbox] o
+            WHERE o.[Id] = @Id"
             : @"
             UPDATE [dbo].[NotificationOutbox]
             SET [AttemptCount] = [AttemptCount] + 1,
@@ -257,7 +281,9 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        const string fromAndWhere = @"
+        // What a person can find is what they can see: the search reads the shown subject,
+        // never the stored one.
+        var fromAndWhere = $@"
             FROM [dbo].[NotificationOutbox] o
             LEFT JOIN [dbo].[Applications] a ON a.[Id] = o.[ApplicationId]
             WHERE (@Status IS NULL OR o.[Status] = @Status)
@@ -265,7 +291,7 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
               AND (@SearchTerm IS NULL
                    OR o.[Recipient] LIKE '%' + @SearchTerm + '%'
                    OR o.[NotificationTypeCode] LIKE '%' + @SearchTerm + '%'
-                   OR o.[Subject] LIKE '%' + @SearchTerm + '%')";
+                   OR {ShownSubject} LIKE '%' + @SearchTerm + '%')";
 
         var parameters = new
         {
@@ -285,7 +311,7 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
             SELECT o.[Id], o.[NotificationTypeCode], o.[Channel], o.[ApplicationId],
                    a.[Name] AS ApplicationName, o.[Recipient], o.[RecipientName],
                    o.[RecipientUserId], o.[LanguageCode], o.[TemplateId], o.[TemplateVersionId],
-                   o.[TemplateVersionNumber], o.[Subject], o.[Status], o.[AttemptCount], o.[NextAttemptAt],
+                   o.[TemplateVersionNumber], {ShownSubject} AS [Subject], o.[Status], o.[AttemptCount], o.[NextAttemptAt],
                    o.[SentAt], o.[LastError], o.[CreatedAt], o.[CreatedBy]
             {fromAndWhere}
             ORDER BY {orderBy}
@@ -300,9 +326,14 @@ public class NotificationOutboxRepository : INotificationOutboxRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        var row = await connection.QueryFirstOrDefaultAsync<OutboxRow>(@"
-            SELECT * FROM [dbo].[NotificationOutbox]
-            WHERE [Id] = @Id",
+        var row = await connection.QueryFirstOrDefaultAsync<OutboxRow>($@"
+            SELECT o.[Id], o.[NotificationTypeCode], o.[Channel], o.[ApplicationId], o.[Recipient], o.[RecipientName],
+                   o.[RecipientUserId], o.[LanguageCode], o.[TemplateId], o.[TemplateVersionId],
+                   o.[TemplateVersionNumber], {ShownSubject} AS [Subject], o.[BodyHtml], o.[BodyText],
+                   o.[Status], o.[AttemptCount], o.[NextAttemptAt], o.[ClaimedAt], o.[SentAt], o.[LastError],
+                   o.[CreatedAt], o.[CreatedBy]
+            FROM [dbo].[NotificationOutbox] o
+            WHERE o.[Id] = @Id",
             new { Id = id });
 
         return row?.ToEntity();

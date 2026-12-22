@@ -262,7 +262,9 @@ public static class NotificationTypeCodes
     /// the body only while dispatch still needs it: it is replaced with
     /// <see cref="RedactedBody"/> the moment delivery succeeds, and the admin
     /// delivery log never returns it regardless of status (least privilege —
-    /// an email-verification code, for one, signs the recipient in).
+    /// an email-verification code, for one, signs the recipient in). Their
+    /// subject follows the bodies when the template it was made from names one
+    /// of those secrets, and is shown as it is when it names none.
     /// </summary>
     public static readonly IReadOnlySet<string> SensitiveContentCodes = new HashSet<string>
     {

@@ -1859,6 +1859,9 @@ export const fr: TranslationResources = {
       loginDesignActivated: "Modèle de page de connexion activé",
       loginDesignDeactivated: "Modèle de page de connexion désactivé",
       loginDesignDeleted: "Modèle de page de connexion supprimé",
+      notificationTemplateTestSent: "Message de test envoyé depuis un modèle de notification",
+      notificationTemplateDeleted: "Modèle de notification supprimé",
+      notificationLayoutPublished: "Mise en page de notification publiée",
       notificationLayoutDeleted: "Mise en page de notification supprimée",
       privacyPolicyVersionDeleted: "Version de la politique de confidentialité supprimée",
       notificationTemplateUnpublished: "Modèle de notification dépublié",
@@ -3060,7 +3063,7 @@ export const fr: TranslationResources = {
       reauthenticationMaxAgeMinutes:
         "Connexion récente pour les modifications sensibles (minutes)",
       reauthenticationMaxAgeMinutesHint:
-        "Fenêtre de réauthentification (re-authentication window) : ancienneté maximale de la connexion pour qu'une session puisse configurer, activer ou désactiver la double authentification, et pour qu'un administrateur puisse supprimer un compte, donner une autorité sur la plateforme ou enregistrer les paramètres d'e-mail et de double authentification. Une session plus ancienne doit d'abord confirmer son identité ; ainsi une session restée ouverte, ou un jeton volé, ne peut rien faire de tout cela. Aucune valeur ne désactive ce contrôle. Recommandé : 15.",
+        "Fenêtre de réauthentification (re-authentication window) : ancienneté maximale de la connexion pour qu'une session puisse configurer, activer ou désactiver la double authentification, et pour qu'un administrateur puisse supprimer un compte, donner une autorité sur la plateforme, modifier les modèles et les mises en page d'e-mail publiés ou enregistrer les paramètres d'e-mail et de double authentification. Une session plus ancienne doit d'abord confirmer son identité ; ainsi une session restée ouverte, ou un jeton volé, ne peut rien faire de tout cela. Aucune valeur ne désactive ce contrôle. Recommandé : 15.",
       enforceForPlatformAdmins: "Exiger l'authentification à deux facteurs pour les administrateurs de la plateforme",
       enforceForPlatformAdminsHint:
         "Obligation MFA (MFA enforcement) : ne concerne que les administrateurs de la plateforme, c'est-à-dire quiconque détient une permission de la plateforme. Tant qu'elle est activée, une session d'administrateur qui n'a pas prouvé de second facteur ne reçoit aucune permission de la plateforme et est d'abord dirigée vers la configuration d'un facteur ou la saisie d'un code. Les utilisateurs des applications, les équipes et les rôles d'organisation ne sont jamais concernés. Ne l'activez qu'une fois que chaque administrateur a un second facteur. Recommandé : activé, une fois tous les administrateurs inscrits.",

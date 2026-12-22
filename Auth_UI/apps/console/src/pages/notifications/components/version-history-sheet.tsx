@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { api } from "@authsystem/api/client"
 import { toNumber, unwrap } from "@authsystem/api/helpers"
 import { getErrorMessage } from "@authsystem/api/errors"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import { ConfirmDialog } from "@authsystem/ui/common/confirm-dialog"
 import { Badge } from "@authsystem/ui/badge"
 import { Button } from "@authsystem/ui/button"
@@ -38,6 +39,7 @@ export function VersionHistorySheet({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const [rollbackTarget, setRollbackTarget] = React.useState<
     { id: string; versionNumber: number } | undefined
   >()
@@ -47,11 +49,13 @@ export function VersionHistorySheet({
 
   const rollbackMutation = useMutation({
     mutationFn: (targetVersionId: string) =>
-      unwrap(
-        api.POST("/api/v1/notification-templates/{id}/rollback", {
-          params: { path: { id: template.id! } },
-          body: { targetVersionId },
-        })
+      withRecentProof(() =>
+        unwrap(
+          api.POST("/api/v1/notification-templates/{id}/rollback", {
+            params: { path: { id: template.id! } },
+            body: { targetVersionId },
+          })
+        )
       ),
     onSuccess: () => {
       toast.success(t("notifications.rolledBack"))

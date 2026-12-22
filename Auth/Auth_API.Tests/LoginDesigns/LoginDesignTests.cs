@@ -138,6 +138,8 @@ public class LoginDesignTests
 
         public ErrorOr<Success> Validate(string source) => _inner.Validate(source);
 
+        public IReadOnlyList<ChangedVariable> FindChangedVariables(string source) => _inner.FindChangedVariables(source);
+
         public ITemplateRenderSession BeginSession(TemplateRenderLimits limits)
         {
             Sessions.Add(limits);

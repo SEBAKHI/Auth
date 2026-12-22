@@ -863,6 +863,9 @@
   <data name="Notification.RenderFailed" xml:space="preserve">
     <value>فشل عرض الإشعار: {0}</value>
   </data>
+  <data name="Notification.UnsafeContent" xml:space="preserve">
+    <value>في اللغة '{0}'، لا يمكن استخدام هذا المحتوى بسبب {1} (الموقع: {2}). يجب أن يظهر رمز الرسالة أو رابطها مرة واحدة على الأقل، ولا يوضع إلا وحده داخل النص، أو في بداية عنوان رابط إن كان رابطًا. ويُطبع كما هو، بلا مرشّح (filter) يغيّره. ولا تُحمَّل من موقع آخر إلا صورة عادية. ولا يمكن استخدام الوسوم التي تحمل مستندًا آخر أو محتوى من نوع آخر، مثل iframe وsvg وlink وscript، ويجب إغلاق كل وسم وعلامة اقتباس وتعليق. واكتب علامة &lt; التي لا يبدأ بها وسم هكذا: &amp;lt;، واكتب وسم الإغلاق باسمه وحده. راجع هذا المحتوى والتخطيط الذي يحيط به.</value>
+  </data>
   <data name="Notification.ChannelNotSupported" xml:space="preserve">
     <value>لا يوجد تنفيذ مسجل لقناة التسليم '{0}'.</value>
   </data>

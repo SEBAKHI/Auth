@@ -861,6 +861,9 @@
   <data name="Notification.RenderFailed" xml:space="preserve">
     <value>通知渲染失败：{0}</value>
   </data>
+  <data name="Notification.UnsafeContent" xml:space="preserve">
+    <value>在语言“{0}”中，此内容因 {1} 而无法使用（网站：{2}）。消息的验证码或链接必须至少显示一次，并且只能单独出现在文本中；如果是链接，也可以位于某个链接地址的开头。它会按原样显示，不能使用会改变它的过滤器。消息只能从其他网站加载普通图片。不能使用包含其他文档或其他类型内容的标签，例如 iframe、svg、link 和 script，并且每个标签、引号和注释都必须闭合。不是标签开头的 &lt; 请写成 &amp;lt;，结束标签只写名称。请检查此内容及其外层布局。</value>
+  </data>
   <data name="Notification.ChannelNotSupported" xml:space="preserve">
     <value>未注册“{0}”投递渠道的实现。</value>
   </data>

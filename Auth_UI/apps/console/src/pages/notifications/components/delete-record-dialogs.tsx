@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { api } from "@authsystem/api/client"
 import { getErrorMessage } from "@authsystem/api/errors"
 import { unwrap } from "@authsystem/api/helpers"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import { ConfirmDialog } from "@authsystem/ui/common/confirm-dialog"
 
 /*
@@ -30,9 +31,12 @@ export function DeleteTemplateDialog({
 }: DeleteDialogProps<{ id?: string; typeName?: string | null }>) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const mutation = useMutation({
     mutationFn: (id: string) =>
-      unwrap(api.DELETE("/api/v1/notification-templates/{id}", { params: { path: { id } } })),
+      withRecentProof(() =>
+        unwrap(api.DELETE("/api/v1/notification-templates/{id}", { params: { path: { id } } }))
+      ),
     onSuccess: () => {
       toast.success(t("notifications.templateDeleted"))
       void queryClient.invalidateQueries({ queryKey: ["notification-templates"] })
@@ -67,9 +71,12 @@ export function DeleteLayoutDialog({
 }: DeleteDialogProps<{ id?: string; name?: string | null }>) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const mutation = useMutation({
     mutationFn: (id: string) =>
-      unwrap(api.DELETE("/api/v1/notification-layouts/{id}", { params: { path: { id } } })),
+      withRecentProof(() =>
+        unwrap(api.DELETE("/api/v1/notification-layouts/{id}", { params: { path: { id } } }))
+      ),
     onSuccess: () => {
       toast.success(t("notifications.layoutDeleted"))
       void queryClient.invalidateQueries({ queryKey: ["notification-layouts"] })

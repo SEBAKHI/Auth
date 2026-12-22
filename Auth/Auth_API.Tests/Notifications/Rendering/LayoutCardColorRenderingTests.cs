@@ -74,6 +74,7 @@ public class LayoutCardColorRenderingTests
             composer.Object,
             _imageStorageMock.Object,
             TestHelpers.CreateOptions(new EmailSettings { SenderName = "Auth System" }),
+            TestHelpers.CreateOptions(new ImageStorageSettings()),
             new Mock<ILogger<NotificationRenderingService>>().Object);
     }
 

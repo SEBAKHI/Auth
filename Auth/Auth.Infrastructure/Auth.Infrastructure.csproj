@@ -7,6 +7,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The standard HTML parser that reads a finished message before it leaves (Notifications/Finishing). MIT, and
+         no dependencies on net10.0. It parses only: no document is fetched and no script runs. -->
+    <PackageReference Include="AngleSharp" Version="1.11.1" />
     <PackageReference Include="Dapper" Version="2.1.89" />
     <!-- S20 (PK1): WebAuthn ceremonies (passkeys), MIT. Used only behind IWebAuthnVerifier
          (Authentication/Passkeys), built per request while Passkeys:Enabled is on, so the API

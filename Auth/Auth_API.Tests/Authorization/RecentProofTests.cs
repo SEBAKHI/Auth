@@ -1,6 +1,12 @@
 using System.Text.RegularExpressions;
 using Auth.Application.Behaviors;
 using Auth.Application.Common;
+using Auth.Application.Features.Notifications.DeleteNotificationLayout;
+using Auth.Application.Features.Notifications.DeleteNotificationTemplate;
+using Auth.Application.Features.Notifications.PublishNotificationLayout;
+using Auth.Application.Features.Notifications.PublishNotificationTemplate;
+using Auth.Application.Features.Notifications.RollbackNotificationTemplate;
+using Auth.Application.Features.Notifications.UnpublishNotificationTemplate;
 using Auth.Application.Features.Permissions.GrantPermissionToUsers;
 using Auth.Application.Features.Roles.AssignRoleToUsers;
 using Auth.Application.Features.Roles.GrantRolePermission;
@@ -29,7 +35,8 @@ namespace Auth_API.Tests.Authorization;
 /// <summary>
 /// What an administrator does only just after proving who they are (owner decision, 2026-12-21):
 /// delete an account, destroy one, give authority over the platform, and change the e-mail and
-/// two-factor settings. A session left open, or stolen, reaches none of them.
+/// two-factor settings; and, since OI-342, put an email's template or layout live, or take one away.
+/// A session left open, or stolen, reaches none of them.
 /// </summary>
 public class RecentProofTests
 {
@@ -45,6 +52,8 @@ public class RecentProofTests
         { "delete", true }, { "permanent delete", true },
         { "save Email", true }, { "save twofactor", true }, { "reset Email", true }, { "reset TwoFactor", true },
         { "save Session", false }, { "reset Password", false },
+        { "notification publish-template", true }, { "notification rollback-template", true }, { "notification unpublish-template", true },
+        { "notification delete-template", true }, { "notification publish-layout", true }, { "notification delete-layout", true },
     };
 
     private static INeedsRecentSignIn Request(string name) => name.Split(' ') switch
@@ -53,6 +62,13 @@ public class RecentProofTests
         ["permanent", _] => new HardDeleteUserCommand(Target) { DeletedBy = Actor, ActorSessionId = Session },
         ["save", var section] => new UpdateSystemSettingsCommand(section, default, null, Actor) { ActorSessionId = Session },
         ["reset", var section] => new ResetSystemSettingsCommand(section, Actor) { ActorSessionId = Session },
+        ["notification", "publish-template"] =>
+            new PublishNotificationTemplateCommand(Target, Target, default) { PublishedBy = Actor, ActorSessionId = Session },
+        ["notification", "rollback-template"] => new RollbackNotificationTemplateCommand(Target, Target) { RolledBackBy = Actor, ActorSessionId = Session },
+        ["notification", "unpublish-template"] => new UnpublishNotificationTemplateCommand(Target, Target) { UnpublishedBy = Actor, ActorSessionId = Session },
+        ["notification", "delete-template"] => new DeleteNotificationTemplateCommand(Target) { DeletedBy = Actor, ActorSessionId = Session },
+        ["notification", "publish-layout"] => new PublishNotificationLayoutCommand(Target, default) { PublishedBy = Actor, ActorSessionId = Session },
+        ["notification", "delete-layout"] => new DeleteNotificationLayoutCommand(Target) { DeletedBy = Actor, ActorSessionId = Session },
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
@@ -76,6 +92,8 @@ public class RecentProofTests
             [
                 typeof(DeleteUserCommand), typeof(HardDeleteUserCommand),
                 typeof(UpdateSystemSettingsCommand), typeof(ResetSystemSettingsCommand),
+                typeof(PublishNotificationTemplateCommand), typeof(RollbackNotificationTemplateCommand), typeof(UnpublishNotificationTemplateCommand),
+                typeof(DeleteNotificationTemplateCommand), typeof(PublishNotificationLayoutCommand), typeof(DeleteNotificationLayoutCommand),
             ]);
 
     /// <summary>
@@ -252,6 +270,8 @@ public class RecentProofTests
             nameof(DeleteUserCommand), nameof(HardDeleteUserCommand), nameof(AssignRoleCommand), nameof(GrantUserPermissionCommand),
             nameof(GrantRolePermissionCommand), nameof(AssignRoleToUsersCommand), nameof(GrantPermissionToUsersCommand),
             nameof(UpdateSystemSettingsCommand), nameof(ResetSystemSettingsCommand),
+            nameof(PublishNotificationTemplateCommand), nameof(RollbackNotificationTemplateCommand), nameof(UnpublishNotificationTemplateCommand),
+            nameof(DeleteNotificationTemplateCommand), nameof(PublishNotificationLayoutCommand), nameof(DeleteNotificationLayoutCommand),
         ];
         var controllers = Directory.GetFiles(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth_API", "Modules"), "*Controller.cs", SearchOption.AllDirectories)
             .Select(File.ReadAllText)

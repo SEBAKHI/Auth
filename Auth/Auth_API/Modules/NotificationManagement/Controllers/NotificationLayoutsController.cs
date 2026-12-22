@@ -121,7 +121,8 @@ public class NotificationLayoutsController : ApiController
     {
         var command = new PublishNotificationLayoutCommand(id, request.ExpectedRevisionAt)
         {
-            PublishedBy = GetCurrentUserId()
+            PublishedBy = GetCurrentUserId(),
+            ActorSessionId = GetCurrentSessionId()
         };
         var result = await _sender.Send(command, cancellationToken);
         return result.Match(dto => Ok(dto), Problem);
@@ -138,7 +139,7 @@ public class NotificationLayoutsController : ApiController
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteLayout(Guid id, CancellationToken cancellationToken)
     {
-        var command = new DeleteNotificationLayoutCommand(id) { DeletedBy = GetCurrentUserId() };
+        var command = new DeleteNotificationLayoutCommand(id) { DeletedBy = GetCurrentUserId(), ActorSessionId = GetCurrentSessionId() };
         var result = await _sender.Send(command, cancellationToken);
         return result.Match(_ => NoContent(), Problem);
     }

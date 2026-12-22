@@ -1,4 +1,5 @@
 using Auth.Application.DTOs;
+using Auth.Application.Features.Notifications.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
 using Auth.Domain.ValueObjects;
@@ -47,21 +48,27 @@ public class PreviewNotificationLayoutCommandHandler
             return dark.Errors;
         }
 
-        var rendered = await _renderer.RenderContentAsync(
-            new NotificationContentRenderRequest
-            {
-                LanguageCode = request.LanguageCode,
-                Subject = "Layout preview",
-                BodyHtml = PlaceholderBody,
-                LayoutContentOverride = request.LayoutContent,
-                LayoutStringsJsonOverride = request.LayoutStringsJson,
-                LayoutCardColorsOverride = CardColors.Of(light.Value, dark.Value)
-            },
-            cancellationToken);
+        var draft = new NotificationContentRenderRequest
+        {
+            LanguageCode = request.LanguageCode,
+            Subject = "Layout preview",
+            BodyHtml = PlaceholderBody,
+            LayoutContentOverride = request.LayoutContent,
+            LayoutStringsJsonOverride = request.LayoutStringsJson,
+            LayoutCardColorsOverride = CardColors.Of(light.Value, dark.Value)
+        };
+        var rendered = await _renderer.RenderContentAsync(draft, cancellationToken);
 
         if (rendered.IsError)
         {
             return rendered.Errors;
+        }
+
+        // The placeholder holds no code and no link, so what publishing would refuse is looked for separately.
+        var gate = await NotificationLayoutGate.CheckAsync(_renderer, draft, [request.LanguageCode], cancellationToken);
+        if (gate.IsError)
+        {
+            return gate.Errors;
         }
 
         return new NotificationPreviewDto

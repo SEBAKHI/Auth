@@ -10,7 +10,8 @@ namespace Auth.Application.Features.Notifications.RollbackNotificationTemplate;
 
 /// <summary>
 /// Handler for rolling back to a previous version (pointer move; history preserved),
-/// with cache eviction and audit event dispatch.
+/// with cache eviction and audit event dispatch. The version passes the same gate as a
+/// draft being published: it goes live again, whatever was allowed when it was first.
 /// </summary>
 public class RollbackNotificationTemplateCommandHandler
     : IRequestHandler<RollbackNotificationTemplateCommand, ErrorOr<NotificationTemplateDetailDto>>
@@ -18,6 +19,7 @@ public class RollbackNotificationTemplateCommandHandler
     private readonly INotificationTemplateRepository _templateRepository;
     private readonly INotificationTypeRepository _typeRepository;
     private readonly IApplicationRepository _applicationRepository;
+    private readonly INotificationRenderer _renderer;
     private readonly ITemplateCacheInvalidator _cacheInvalidator;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly ILogger<RollbackNotificationTemplateCommandHandler> _logger;
@@ -26,6 +28,7 @@ public class RollbackNotificationTemplateCommandHandler
         INotificationTemplateRepository templateRepository,
         INotificationTypeRepository typeRepository,
         IApplicationRepository applicationRepository,
+        INotificationRenderer renderer,
         ITemplateCacheInvalidator cacheInvalidator,
         IDomainEventDispatcher eventDispatcher,
         ILogger<RollbackNotificationTemplateCommandHandler> logger)
@@ -33,6 +36,7 @@ public class RollbackNotificationTemplateCommandHandler
         _templateRepository = templateRepository;
         _typeRepository = typeRepository;
         _applicationRepository = applicationRepository;
+        _renderer = renderer;
         _cacheInvalidator = cacheInvalidator;
         _eventDispatcher = eventDispatcher;
         _logger = logger;
@@ -58,6 +62,14 @@ public class RollbackNotificationTemplateCommandHandler
         if (result.IsError)
         {
             return result.Errors;
+        }
+
+        // Nothing is saved yet: a version the gate refuses leaves the live one in place.
+        var gate = await NotificationTemplateGate.CheckAsync(
+            _renderer, template, type, template.PublishedVersion!, cancellationToken);
+        if (gate.IsError)
+        {
+            return gate.Errors;
         }
 
         await _templateRepository.UpdateAsync(template, cancellationToken);

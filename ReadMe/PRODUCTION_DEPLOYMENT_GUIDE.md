@@ -1616,7 +1616,7 @@ very different mornings.
 - [ ] Nothing to set for replay protection: an authenticator code is accepted once only, and no setting turns that off. An incident in which genuine users are refused is handled by deploying the previous API build, not by a switch. **But a previous build reads the two retired switches again** — `TwoFactor:RejectReusedCodes` and `TwoFactor:RequireEmailCodeForFirstFactor` — so after a rollback each comes back as this deployment had it before: on by default, off wherever a stored override, a configuration file or an environment variable (`TwoFactor__RejectReusedCodes`, `TwoFactor__RequireEmailCodeForFirstFactor`) still sets it off. This release ignores those values and no longer shows them. So right after deploying it, and before you rely on a rollback: at **System settings → Two-factor authentication**, change one field (for example the re-authentication window by one minute), save, then set it back and save again — the Save bar appears only for a changed card, and each save replaces the stored row with the remaining fields only (do not use *Reset to defaults*: it drops every override of the section); and remove either key from every configuration file and environment variable.
 - [ ] `Email:Enabled` is `true`. It makes an account that turns on its first second factor also type a code emailed to its confirmed address, so somebody who holds only a stolen password cannot bind an authenticator app of their own and lock the owner out; no other setting turns this off. With email off, the password alone is enough to bind one — and no mail goes out at all. **And every account that holds `system-settings:manage` has its own second factor:** such an account can switch email off itself, so its password alone would otherwise still be enough. The seeded administrator is such an account, and it can bind its factor only once its address is yours: Phase 2 Step 5, and the check two lines above.
 - [ ] `TwoFactor:EnforceForPlatformAdmins` is a decision, not a default: it ships `false`. **No account gets a platform role or permission in production before it has its own second factor** — while it is off, that manual rule is the only thing standing in for the switch; while it is on, the product refuses such a grant itself (`TwoFactor.RequiredForPlatformGrant`). Switch it on only after the five preconditions — deploy 2, the refresh fix OI-101, a clean inventory and two quiet days, the drill, and your own word that production is stable — in [Reference §K](#k-two-factor-authentication-for-platform-administrators-twofactorenforceforplatformadmins).
-- [ ] `TwoFactor:ReauthenticationMaxAgeMinutes` is the shipped 15 (it accepts 5 to 60) — how recent a sign-in, or a proof of the person inside the session (a small window, with nothing signed out), must be before a session may set up, switch on or switch off two-factor, and before an administrator may delete an account, give authority over the platform, or save the e-mail and two-factor settings. A longer window lets an older session — one left open on a shared computer, or a stolen token — do any of these. No value turns the check off.
+- [ ] `TwoFactor:ReauthenticationMaxAgeMinutes` is the shipped 15 (it accepts 5 to 60) — how recent a sign-in, or a proof of the person inside the session (a small window, with nothing signed out), must be before a session may set up, switch on or switch off two-factor, and before an administrator may delete an account, give authority over the platform, change the published e-mail templates and layouts, or save the e-mail and two-factor settings. A longer window lets an older session — one left open on a shared computer, or a stolen token — do any of these. No value turns the check off.
 - [ ] **The Auth API host is restricted at the firewall or in IIS to the Gateway's address.** The application does not do this for you, and the consequences are in [Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what).
 - [ ] Nothing sits in front of the Gateway that its `EdgeTrust` section does not name: no unnamed content delivery network, no unnamed second reverse proxy. A proxy it names sets `X-Edge-Proof` to the Gateway's edge secret on every request ([Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what)).
 - [ ] **Secrets backed up:** `secrets.dpapi` **and** the key-ring folder **and** the `.pfx`. All three, or the set restores nothing. Losing them invalidates every token, and a Dpapi-mode file cannot be recovered on a different machine at all.
@@ -1802,7 +1802,7 @@ The console cannot be used without a working database, so start from the file an
      place that says so out loud; the ordinary send path stays silent.
    * **HTTP 500 with the code `SystemSettings.TestEmailFailed`** — the SMTP transport itself failed.
      The response stays deliberately vague because SMTP errors can quote hostnames and credentials;
-     the real cause is in the log as `Failed to send email to {Email}: {Subject}` at Error level,
+     the real cause is in the log as `Failed to send email to {Email}: {TypeCode}` at Error level,
      with the exception attached.
 
    A 204 and no email means your mail server accepted the message and something after that dropped
@@ -5427,6 +5427,106 @@ view**, open the page again from the side menu: the filter is on, and the button
 
 **Rollback:** redeploy the previous console, then the previous Auth API. The table stays, unused. While the
 previous API runs, permanently deleting an account deletes the views it shared too.
+
+---
+
+## AF. Codes and links in emails
+
+A sign-in code, or a link that opens an account, can no longer appear in an address on another site through the
+design of an email (developer guide, «No template and no layout ever holds a code or a link»). Shipped messages do
+not change. For each existing deployment, in this order:
+
+1. **Look at what you have published.** This only reads. No row with `yes` or `look` means nothing to do before
+   deploying.
+
+   ```sql
+   -- Read only: the usual ways in which what is published today differs from what the new check accepts.
+   WITH Published AS (
+       SELECT N'template' AS Kind, t.Id, y.Code AS Name, t.ApplicationId, r.LanguageCode,
+              CONCAT(r.Subject, N' ', r.BodyHtml, N' ', r.BodyText) AS Content, r.BodyHtml AS Html
+       FROM dbo.NotificationTemplates t
+       JOIN dbo.NotificationTypes y ON y.Id = t.NotificationTypeId
+       JOIN dbo.NotificationTemplateTranslations r ON r.VersionId = t.PublishedVersionId
+       UNION ALL
+       SELECT N'layout', l.Id, l.Name, l.ApplicationId, NULL, CONCAT(l.PublishedContent, N' ', l.PublishedStringsJson), l.PublishedContent
+       FROM dbo.NotificationLayouts l
+       WHERE l.PublishedContent IS NOT NULL
+   ),
+   Tight AS (
+       SELECT *, REPLACE(REPLACE(REPLACE(REPLACE(Content, N' ', N''), CHAR(9), N''), CHAR(10), N''), CHAR(13), N'') AS Packed FROM Published
+   ),
+   InQuotes AS ( -- each attribute by itself, to see a variable inside an address
+       SELECT p.*, s.value AS Attribute FROM Published p
+       CROSS APPLY STRING_SPLIT(REPLACE(REPLACE(REPLACE(p.Html, N' ', N''), N'{{-', N'{{'), N'''', N'"'), N'"') s
+       WHERE s.value NOT LIKE N'%[<>]%'
+   ),
+   Printed AS ( -- the first word of everything a layout prints
+       SELECT p.*, LEFT(w.Rest, PATINDEX(N'%[^A-Za-z0-9_]%', w.Rest + N' ') - 1) AS Variable
+       FROM Published p
+       CROSS APPLY STRING_SPLIT(REPLACE(p.Content, N'{{', NCHAR(1) + NCHAR(2)), NCHAR(1)) s
+       CROSS APPLY (SELECT LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(s.value, NCHAR(2) + N'-', N''), NCHAR(2), N''), CHAR(9), N' '), CHAR(10), N' '), CHAR(13), N' ')) AS Rest) w
+       WHERE p.Kind = N'layout' AND s.value LIKE NCHAR(2) + N'%'
+   )
+   SELECT p.Kind, p.Id, p.Name, p.ApplicationId, p.LanguageCode, f.Finding, f.FixBeforeDeploying
+   FROM Tight p
+   CROSS JOIN (VALUES
+       (N'%OtpCode|%', N'a filter on the code', N'yes'), (N'%OtpCode.%', N'a filter on the code', N'yes'), (N'%OtpCode[[]%', N'a filter on the code', N'yes'),
+       (N'%ResetLink|%', N'a filter on the link', N'yes'), (N'%ResetLink.%', N'a filter on the link', N'yes'), (N'%ResetLink[[]%', N'a filter on the link', N'yes'),
+       (N'%InvitationLink|%', N'a filter on the link', N'yes'), (N'%InvitationLink.%', N'a filter on the link', N'yes'), (N'%InvitationLink[[]%', N'a filter on the link', N'yes'),
+       (N'%InvitationToken|%', N'a filter on the code', N'yes'), (N'%InvitationToken.%', N'a filter on the code', N'yes'), (N'%InvitationToken[[]%', N'a filter on the code', N'yes'),
+       (N'%=OtpCode%', N'the code given to assign', N'yes'), (N'%=ResetLink%', N'the link given to assign', N'yes'),
+       (N'%=InvitationLink%', N'the link given to assign', N'yes'), (N'%=InvitationToken%', N'the code given to assign', N'yes'), (N'%{[%]capture%', N'a capture', N'look'), (N'%{[%]-capture%', N'a capture', N'look'),
+       (N'%@import%', N'@import', N'no'), (N'%url(%', N'url( in a style', N'no'), (N'%background=%', N'background=', N'no'), (N'%refresh%', N'refresh', N'no'),
+       (N'%<iframe%', N'<iframe>', N'no'), (N'%<frame%', N'<frame>', N'no'), (N'%<object%', N'<object>', N'no'), (N'%<embed%', N'<embed>', N'no'),
+       (N'%<applet%', N'<applet>', N'no'), (N'%<template%', N'<template>', N'no'), (N'%<base%', N'<base>', N'no'), (N'%<link%', N'<link>', N'no'),
+       (N'%<script%', N'<script>', N'no'), (N'%<svg%', N'<svg>', N'no'), (N'%<math%', N'<math>', N'no'), (N'%<noscript%', N'<noscript>', N'no'),
+       (N'%<noframes%', N'<noframes>', N'no'), (N'%<noembed%', N'<noembed>', N'no'), (N'%<textarea%', N'<textarea>', N'no'), (N'%<xmp%', N'<xmp>', N'no'),
+       (N'%<plaintext%', N'<plaintext>', N'no'), (N'%<select%', N'<select>', N'no')
+   ) f (Pattern, Finding, FixBeforeDeploying)
+   WHERE (f.FixBeforeDeploying = N'no' AND p.Packed LIKE f.Pattern)
+      OR (f.FixBeforeDeploying <> N'no' AND p.Packed COLLATE Latin1_General_BIN2 LIKE f.Pattern) -- variables are written in one case only
+   GROUP BY p.Kind, p.Id, p.Name, p.ApplicationId, p.LanguageCode, f.Finding, f.FixBeforeDeploying
+   UNION
+   SELECT Kind, Id, Name, ApplicationId, LanguageCode, N'the code, the link or the message inside an address', N'no'
+   FROM InQuotes
+   WHERE Attribute LIKE N'%_{{OtpCode%' OR Attribute LIKE N'%_{{ResetLink%' OR Attribute LIKE N'%_{{InvitationLink%'
+      OR Attribute LIKE N'%_{{InvitationToken%' OR (Kind = N'layout' AND Attribute LIKE N'%_{{content%')
+   UNION
+   SELECT Kind, Id, Name, ApplicationId, LanguageCode, CONCAT(N'the variable ', Variable, N', which layouts are no longer given'), N'yes'
+   FROM Printed
+   WHERE Variable NOT IN (N'', N'SenderName', N'Year', N'Platform', N'Application', N'content', N'dir', N'lang', N'strings', N'Layout')
+     AND Content NOT LIKE N'%assign ' + Variable + N'[ =]%' AND Content NOT LIKE N'%capture ' + Variable + N'[ %-]%'
+     AND Content NOT LIKE N'%for ' + Variable + N' in %' -- the layout's own
+   ORDER BY FixBeforeDeploying DESC, Kind, Name, LanguageCode;
+   ```
+
+   * **`yes`:** print the variable as it is, with no filter, and publish, before step 2. Otherwise people see
+     random letters there, and the code at the end of the message. (`escape`, `strip`, `downcase` and `append`
+     keep every letter: a row for one of these needs nothing.) A layout that prints a variable of the message
+     prints nothing there after step 2: take the variable out, or print it in the templates.
+   * **`look`:** a `capture` that holds the code or the link, and is printed through a filter, needs the same.
+   * **`no`:** correct it after step 3. Until then these messages arrive without the part that is not allowed.
+     (A `<noscript>` inside a comment for Outlook, as some email editors write it, needs nothing.)
+     The log line below finds what this query does not.
+2. **The Auth API.** No database change, and the Gateway needs nothing.
+3. **The console.** An older console shows the refusal of an act that needs a proof as a message and opens no
+   window: signing out and in again gets past it.
+
+**Tell your administrators:** publishing, unpublishing, rolling back or deleting a template, and publishing or
+deleting a layout, need a recent proof of who is asking. From another site an email loads ordinary images only.
+A design made in an email editor usually brings its fonts from another site, with `<link>` or `@import`: take them
+out, or publishing refuses it. In the text of an email, a `<` before a word is written `&lt;`. Publishing a layout, deleting a template and sending a test message leave an audit row.
+On the page of sent messages, a subject that holds a code or a link reads `[redacted]`.
+
+Check: sign in to a test account with an emailed code, and see that the message looks as before. Publish any
+template: the console asks who you are, unless you signed in or proved it within the last
+`TwoFactor:ReauthenticationMaxAgeMinutes` (15 by default).
+
+**If the log shows `notification.foreign-link-removed`:** open the template or the layout that the line names,
+correct the place it names, and publish. The place `too much markup` means the limits of the developer guide:
+elements inside each other, or formatting tags that are never closed.
+
+**Rollback:** redeploy the previous console, then the previous Auth API.
 
 ---
 

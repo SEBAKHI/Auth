@@ -9,6 +9,7 @@ import { api } from "@authsystem/api/client"
 import { getErrorMessage } from "@authsystem/api/errors"
 import { unwrap } from "@authsystem/api/helpers"
 import { useAuth } from "@authsystem/auth/auth-context"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import { directionForLanguage, SUPPORTED_LANGUAGES } from "@authsystem/i18n"
 import { ConfirmDialog } from "@authsystem/ui/common/confirm-dialog"
 import {
@@ -109,6 +110,7 @@ export function NotificationTemplateDetailPage() {
   const { hasPermission } = useAuth()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const editorRef = React.useRef<ReactCodeMirrorRef>(null)
 
   const canManage = hasPermission(PERMISSIONS.notificationTemplates.manage)
@@ -309,14 +311,16 @@ export function NotificationTemplateDetailPage() {
 
   const publishMutation = useMutation({
     mutationFn: (target: { versionId: string; revisionAt: string }) =>
-      unwrap(
-        api.POST("/api/v1/notification-templates/{id}/publish", {
-          params: { path: { id } },
-          body: {
-            expectedDraftVersionId: target.versionId,
-            expectedRevisionAt: target.revisionAt,
-          },
-        })
+      withRecentProof(() =>
+        unwrap(
+          api.POST("/api/v1/notification-templates/{id}/publish", {
+            params: { path: { id } },
+            body: {
+              expectedDraftVersionId: target.versionId,
+              expectedRevisionAt: target.revisionAt,
+            },
+          })
+        )
       ),
     onSuccess: () => {
       setPublishTarget(null)
@@ -329,11 +333,13 @@ export function NotificationTemplateDetailPage() {
 
   const unpublishMutation = useMutation({
     mutationFn: (expectedPublishedVersionId: string) =>
-      unwrap(
-        api.POST("/api/v1/notification-templates/{id}/unpublish", {
-          params: { path: { id } },
-          body: { expectedPublishedVersionId },
-        })
+      withRecentProof(() =>
+        unwrap(
+          api.POST("/api/v1/notification-templates/{id}/unpublish", {
+            params: { path: { id } },
+            body: { expectedPublishedVersionId },
+          })
+        )
       ),
     onSuccess: () => {
       setUnpublishTarget(null)

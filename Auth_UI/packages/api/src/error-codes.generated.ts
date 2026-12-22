@@ -292,6 +292,7 @@ export const PUBLISHED_ERROR_CODES = {
   "Notification.TypeNotFoundByCode": "catalog",
   "Notification.UnknownVariables": "catalog",
   "Notification.UnpublishTargetChanged": "catalog",
+  "Notification.UnsafeContent": "catalog",
   "Notification.UnsupportedLanguage": "catalog",
   "Notification.VariablesInvalidJson": "#/variablesJson",
   "Notification.VersionNotFound": "catalog",

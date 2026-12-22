@@ -24,6 +24,12 @@ const PROVED = [
   ["POST", "/api/v1/Permissions/{id}/users"],
   ["PUT", "/api/v1/admin/system-settings/{sectionKey}"],
   ["POST", "/api/v1/admin/system-settings/{sectionKey}/reset"],
+  ["POST", "/api/v1/notification-layouts/{id}/publish"],
+  ["DELETE", "/api/v1/notification-layouts/{id}"],
+  ["POST", "/api/v1/notification-templates/{id}/publish"],
+  ["POST", "/api/v1/notification-templates/{id}/rollback"],
+  ["POST", "/api/v1/notification-templates/{id}/unpublish"],
+  ["DELETE", "/api/v1/notification-templates/{id}"],
 ] as const
 
 describe("a request that may need a recent proof", () => {
