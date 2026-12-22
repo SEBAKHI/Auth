@@ -1836,6 +1836,7 @@ export const tr: TranslationResources = {
       loginDesignDeactivated: "Oturum açma sayfası tasarımı devre dışı bırakıldı",
       loginDesignDeleted: "Oturum açma sayfası tasarımı silindi",
       notificationTemplateTestSent: "Bildirim şablonundan test mesajı gönderildi",
+      notificationTemplateDeleted: "Bildirim şablonu silindi",
       notificationLayoutPublished: "Bildirim düzeni yayınlandı",
       notificationLayoutDeleted: "Bildirim düzeni silindi",
       privacyPolicyVersionDeleted: "Gizlilik politikası sürümü silindi",
@@ -3014,7 +3015,7 @@ export const tr: TranslationResources = {
       reauthenticationMaxAgeMinutes:
         "Hassas değişiklikler için oturumun tazeliği (dakika)",
       reauthenticationMaxAgeMinutesHint:
-        "Yeniden kimlik doğrulama penceresi (re-authentication window): bir oturumun iki adımlı doğrulamayı kurabilmesi, açabilmesi veya kapatabilmesi, bir yöneticinin de hesap silebilmesi, platform üzerinde yetki verebilmesi ya da e-posta ve iki faktörlü doğrulama ayarlarını kaydedebilmesi için ne kadar yakın zamanda açılmış olması gerektiği. Daha eski bir oturumdan önce kimliğini doğrulaması istenir; böylece açık bırakılmış bir oturum ya da çalınmış bir erişim belirteci bunların hiçbirini yapamaz. Hiçbir değer bu denetimi kapatmaz. Önerilen: 15.",
+        "Yeniden kimlik doğrulama penceresi (re-authentication window): bir oturumun iki adımlı doğrulamayı kurabilmesi, açabilmesi veya kapatabilmesi, bir yöneticinin de hesap silebilmesi, platform üzerinde yetki verebilmesi, yayınlanmış e-posta şablonlarını ve düzenlerini değiştirebilmesi ya da e-posta ve iki faktörlü doğrulama ayarlarını kaydedebilmesi için ne kadar yakın zamanda açılmış olması gerektiği. Daha eski bir oturumdan önce kimliğini doğrulaması istenir; böylece açık bırakılmış bir oturum ya da çalınmış bir erişim belirteci bunların hiçbirini yapamaz. Hiçbir değer bu denetimi kapatmaz. Önerilen: 15.",
       enforceForPlatformAdmins: "Platform yöneticileri için iki faktörlü kimlik doğrulamayı zorunlu kıl",
       enforceForPlatformAdminsHint:
         "MFA zorunluluğu (MFA enforcement): yalnızca platform yöneticileri, yani bir platform izni olan herkes için geçerlidir. Açıkken, ikinci bir faktör kanıtlamamış bir yönetici oturumu hiçbir platform izni almaz ve önce bir faktör kurmaya ya da kod girmeye yönlendirilir. Uygulama kullanıcıları, ekipler ve kuruluş rolleri hiçbir zaman etkilenmez. Yalnızca her yöneticinin ikinci bir faktörü olduktan sonra açın. Önerilen: tüm yöneticiler kaydolduktan sonra açık.",

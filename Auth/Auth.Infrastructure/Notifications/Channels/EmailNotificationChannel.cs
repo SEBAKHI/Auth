@@ -63,8 +63,8 @@ public class EmailNotificationChannel : INotificationChannel
             }
 
             _logger.LogInformation(
-                "Email sending disabled. Would have sent to {Email} [{Language}]: {Subject}",
-                EmailMasking.Mask(notification.RecipientAddress), notification.LanguageCode, notification.Subject);
+                "Email sending disabled. Would have sent to {Email} [{Language}]: {TypeCode}",
+                EmailMasking.Mask(notification.RecipientAddress), notification.LanguageCode, NameOf(notification));
 
             // The rendered body carries whatever the template embedded - a verification
             // code, a password-reset link, an ownership-transfer code. Gated on the
@@ -83,6 +83,7 @@ public class EmailNotificationChannel : INotificationChannel
         }
 
         var sent = await _sender.SendAsync(
+            NameOf(notification),
             notification.RecipientAddress,
             notification.Subject,
             notification.BodyHtml,
@@ -91,4 +92,7 @@ public class EmailNotificationChannel : INotificationChannel
 
         return sent ? Result.Success : NotificationErrors.SendFailed;
     }
+
+    /// <summary>What the log calls the message: a draft sent as a test belongs to no type.</summary>
+    private static string NameOf(RenderedNotification notification) => notification.NotificationTypeCode ?? "template-test";
 }

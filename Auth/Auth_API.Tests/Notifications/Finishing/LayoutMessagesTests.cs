@@ -1,3 +1,4 @@
+using Auth.Application.Features.Notifications.PreviewNotificationLayout;
 using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using Microsoft.Extensions.Logging;
@@ -122,6 +123,19 @@ public class LayoutMessagesTests
     }
 
     /// <summary>The layout is live by then, so the event goes out whether or not the caller is still there.</summary>
+    /// <summary>The preview shows a text that holds no code, so what publishing refuses is looked for beside it.</summary>
+    [Theory]
+    [InlineData(MessageKit.PlainLayout, true)]
+    [InlineData("""<html><img src="https://other.example/{{ content | strip_html | url_encode }}">{{ content | raw }}</html>""", false)]
+    public async Task ThePreview_RefusesWhatPublishingRefuses(string layout, bool isFine)
+    {
+        var preview = await new PreviewNotificationLayoutCommandHandler(new MessageKit().Service)
+            .Handle(new PreviewNotificationLayoutCommand(layout, "{}", "en"), CancellationToken.None);
+
+        preview.IsError.Should().Be(!isFine);
+        preview.ErrorsOrEmptyList.Should().OnlyContain(error => error.Code == NotificationErrors.UnsafeContent("en", "x", "").Code);
+    }
+
     [Fact]
     public async Task Publish_AnnouncesTheLayout_AndWhoPublishedIt()
     {

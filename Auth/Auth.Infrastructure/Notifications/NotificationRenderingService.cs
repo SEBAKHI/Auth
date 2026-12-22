@@ -183,6 +183,11 @@ public class NotificationRenderingService : INotificationRenderer
 
         // An administrator is waiting for this one: what is wrong is said, not mended.
         var message = Finish(FinisherFor(secrets, composed.Value), composed.Value);
+        if (message.IsTooComplex)
+        {
+            return TemplateErrors.TooComplex;
+        }
+
         if (message.Violations is [var violation, ..])
         {
             return NotificationErrors.UnsafeContent(language, violation.Place, violation.Host);

@@ -22,8 +22,8 @@ public class MessageFormsTests
     [Fact]
     public void TheTables_HoldEveryForm()
     {
-        MessageForms.Refused.Should().HaveCount(79);
-        MessageForms.Accepted.Should().HaveCount(19);
+        MessageForms.Refused.Should().HaveCount(91);
+        MessageForms.Accepted.Should().HaveCount(26);
     }
 
     [Theory]

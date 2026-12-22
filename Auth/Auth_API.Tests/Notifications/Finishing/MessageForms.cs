@@ -88,6 +88,18 @@ internal static class MessageForms
         ["77 an address written with escapes only"] = """<p>{{OtpCode}}</p><p style="background:url(\2f\2f other.example/a.png)">t</p>""",
         ["78 a refresh to a page of the platform"] = """<meta http-equiv="Refresh" content="0;url=/go"><p>{{OtpCode}}</p>""",
         ["76 an outlook background"] = """<p>{{OtpCode}}</p><!--[if mso]><v:rect><v:fill type="tile" src="https://other.example/a.png"/></v:rect><![endif]-->""",
+        ["79 a script on an image that is missing"] = """<p>{{OtpCode}}</p><img src="cid:logo" onerror="run()">""",
+        ["80 a script as the address of a link"] = """<p>{{OtpCode}}</p><a href="javascript:run()">open</a>""",
+        ["81 the same, written another way"] = """<p>{{OtpCode}}</p><a href=" VB&#10;Script&colon;run()">open</a>""",
+        ["82 a page inside the address of a link"] = """<p>{{OtpCode}}</p><a href="data:text/html,x">open</a>""",
+        ["83 a space that is not shown"] = """<p>https://other.example/?x=<span style="display:none"> </span>{{OtpCode}}</p>""",
+        ["84 a space at the end of a box"] = """<p><span style="display:inline-block">https://other.example/?x= </span>{{OtpCode}}</p>""",
+        ["85 two blocks on one line"] = """<div style="display:inline">https://other.example/?x=</div><div style="display:inline">{{OtpCode}}</div>""",
+        ["86 a space with the attribute hidden"] = """<p>https://other.example/?x=<b><i hidden> </i></b>{{OtpCode}}</p>""",
+        ["87 a space in a dialog that is closed"] = """https://other.example/?x=<dialog> </dialog>{{OtpCode}}""",
+        ["88 a space in the title"] = """<p>https://other.example/?x=<title> </title>{{OtpCode}}</p>""",
+        ["89 an address between signs, with a space"] = """<p>&lt;https://other.example/?x= {{OtpCode}}&gt;</p>""",
+        ["90 an address between quotes, with a line"] = """<p>" //other.example/?x=</p><p>{{OtpCode}} "</p>""",
     };
 
     public static readonly Dictionary<string, string> Accepted = new()
@@ -111,5 +123,12 @@ internal static class MessageForms
         ["D5 a title with an encoded sign"] = """<title>{{UserName}} &lt;3</title><p>{{OtpCode}}</p>""",
         ["D6 fixed text after the link"] = """<a href="{{ResetLink}}&lang=en">reset</a><p>({{ResetLink}})</p><p>{{OtpCode}}</p>""",
         ["D7 a class with a colon, and a condition on whether there is a code"] = """{% if OtpCode %}<p class="md:x">{{OtpCode}}</p>{% endif %}""",
+        ["E1 words with a colon in a label"] = """<table aria-label="Account data: keep it private"><tr><td>{{OtpCode}}</td></tr></table>""",
+        ["E2 words in spans with a style, as an office program writes them"] = """<p><span style="font-size:11pt">Hi {{UserName}}. Your code is </span><b><span style="font-size:14pt">{{OtpCode}}</span></b></p>""",
+        ["E3 parts for a phone, and buttons"] = """<style>.m{display:none}@media (max-width:600px){.m{display:block!important}.d,[class="w"]{display:none}}a{display:inline-block}</style><p>Hi {{UserName}}.</p><p>{{OtpCode}}</p><p>The code for example.net:<br>{{OtpCode}}<br>Thanks.</p>""",
+        ["E4 the code and an address, each between quotes"] = """<p>"{{OtpCode}}" is the code. See "https://example.net/help" or &lt;https://example.net&gt; {{OtpCode}} "Thanks"</p>""",
+        ["E5 the link between signs"] = """<p>Reset: &lt;{{ResetLink}}&gt;</p>""",
+        ["E6 the head that design tools write for outlook"] = """<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]--><p>{{OtpCode}}</p>""",
+        ["E7 an address in the words for a screen reader"] = """<table aria-description="https://example.net" aria-roledescription="see //example.net"><tr><td>{{OtpCode}}</td></tr></table>""",
     };
 }

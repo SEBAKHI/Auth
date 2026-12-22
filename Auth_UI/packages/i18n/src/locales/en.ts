@@ -1847,6 +1847,7 @@ export const en = {
       loginDesignDeactivated: "Sign-in page design deactivated",
       loginDesignDeleted: "Sign-in page design deleted",
       notificationTemplateTestSent: "Test message sent from a notification template",
+      notificationTemplateDeleted: "Notification template deleted",
       notificationLayoutPublished: "Notification layout published",
       notificationLayoutDeleted: "Notification layout deleted",
       privacyPolicyVersionDeleted: "Privacy policy version deleted",
@@ -3035,7 +3036,7 @@ export const en = {
       reauthenticationMaxAgeMinutes:
         "Recent sign-in for sensitive changes (minutes)",
       reauthenticationMaxAgeMinutesHint:
-        "Re-authentication window: how recent a sign-in must be before a session may set up, turn on or turn off two-factor authentication, and before an administrator may delete an account, give authority over the platform, or save the email and two-factor settings. An older session is asked to confirm who it is first, so a session left open, or a stolen token, can do none of these. No value turns this check off. Recommended: 15.",
+        "Re-authentication window: how recent a sign-in must be before a session may set up, turn on or turn off two-factor authentication, and before an administrator may delete an account, give authority over the platform, change the published email templates and layouts, or save the email and two-factor settings. An older session is asked to confirm who it is first, so a session left open, or a stolen token, can do none of these. No value turns this check off. Recommended: 15.",
       enforceForPlatformAdmins: "Require two-factor authentication for platform administrators",
       enforceForPlatformAdminsHint:
         "MFA enforcement (multi-factor authentication): applies to platform administrators only — anyone who holds a platform permission. While on, an administrator session that has not proved a second factor gets no platform permissions and is sent to set one up or enter a code first. Application users, teams and organization roles are never affected. Turn it on only after every administrator has a second factor. Recommended: on, once every administrator has enrolled.",

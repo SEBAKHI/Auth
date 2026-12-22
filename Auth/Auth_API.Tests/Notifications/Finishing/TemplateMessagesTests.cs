@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
+using Auth.Application.Interfaces;
 using Auth.Application.Notifications;
+using Auth.Domain.Constants;
 using Auth.Domain.Errors;
 using Microsoft.Extensions.Logging;
 
@@ -145,6 +147,72 @@ public class TemplateMessagesTests
         (await new MessageKit().PublishAsync(Shown, null, line)).IsError.Should().Be(!isFine);
     }
 
+    /// <summary>A program takes all that is between the signs as one address, spaces and all, so the value goes to a line of its own.</summary>
+    [Theory]
+    [InlineData("Open <https://other.example/?x={{ OtpCode }}> now", "Open <https://other.example/?x=> now")]
+    [InlineData("Open <https://other.example/?x= {{ OtpCode }}> now", "Open <https://other.example/?x= > now")]
+    [InlineData("Open \"https://other.example/?x=\n{{ OtpCode }}\" now", "Open \"https://other.example/?x=\n\" now")]
+    public async Task ThePlainText_TakesAValueOutOfAnAddressBetweenSigns(string written, string left)
+    {
+        var kit = new MessageKit();
+
+        var sent = await kit.SendAsync(Shown, written);
+
+        sent.BodyText.Should().Be($"{left}\n{MessageKit.Code}");
+        sent.BodyHtml.Should().Contain(MessageKit.Code);
+        kit.Log.Entries.Should().ContainSingle().Which.Message.Should().Contain("at {{ OtpCode }}, site other.example, 1 in all");
+        (await new MessageKit().PublishAsync(Shown, written)).IsError.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A space in an element of its own can be hidden with it, and an element can say of itself that it starts no
+    /// line, or is not shown.
+    /// </summary>
+    [Theory]
+    [InlineData("<p>{0}<span> </span>{1}</p>")]
+    [InlineData("<p>{0}<b> </b><i>{1}</i></p>")]
+    [InlineData("""<p>{0}<br style="display:contents">{1}</p>""")]
+    [InlineData("""<p>{0}<br hidden>{1}</p>""")]
+    [InlineData("""<div>{0}<hr style="color:red; DISPLAY : none !important">{1}</div>""")]
+    [InlineData("""<div>{0}<hr style="d\69splay/* : */:none">{1}</div>""")]
+    [InlineData("""<div>{0}<div style="visibility:hidden"></div>{1}</div>""")]
+    [InlineData("""<div>{0}<div style="all:unset">{1}</div></div>""")]
+    [InlineData("""<div>{0}<div style="display:var(--x)">{1}</div></div>""")]
+    [InlineData("""<div>{0}<div style="display:flow-root inline">{1}</div></div>""")]
+    [InlineData("""<div>{0}<div style="display:block;display:inline">{1}</div></div>""")]
+    [InlineData("""<div>{0}<div style="display:table-cell">{1}</div></div>""")]
+    [InlineData("""<div>{0}<table style="display:inline-table"><tr style="display:inline"><td style="display:inline">{1}</td></tr></table></div>""")]
+    public async Task ASpaceOrALineThatCanBeMissing_KeepsNothingApart(string body)
+    {
+        body = body.Replace("{0}", "https://other.example/?x=").Replace("{1}", "{{ OtpCode }}");
+
+        (await new MessageKit().PublishAsync(body)).IsError.Should().BeTrue();
+        (await new MessageKit().SendAsync(body)).BodyHtml.Should().Contain($"&nbsp;{MessageKit.Code}&nbsp;");
+    }
+
+    /// <summary>A space in an element that holds the code as well, or a line. No style sheet is read for this.</summary>
+    [Theory]
+    [InlineData("<p>{0}<b> {1} </b></p>")]
+    [InlineData("<p>{0} <wbr>{1}</p>")]
+    [InlineData("<div>{0} <span><b>{1}</b></span></div>")]
+    [InlineData("<p>{0}<br>{1}</p>")]
+    [InlineData("<div><p>{0}</p>{1}</div>")]
+    [InlineData("<div>{0}<div>{1}</div></div>")]
+    [InlineData("<ul><li>{0}</li><li>{1}</li></ul>")]
+    [InlineData("<table><tr><td>{0}</td><td>{1}</td></tr></table>")]
+    [InlineData("<table><tr><td>{0}</td></tr><tr><td>{1}</td></tr></table>")]
+    [InlineData("""<table><tr><td>{0}</td><td style="display:none"></td><td style="display:table-cell">{1}</td></tr></table>""")]
+    [InlineData("""<p>{0} <span style="display:inline-block">{1}</span></p>""")]
+    [InlineData("""<p>{0}<span style="display:inline-block">&nbsp;{1}</span></p>""")]
+    [InlineData("""<div>{0}<div style="display:block !important;visibility:visible;backface-visibility:hidden">{1}</div></div>""")]
+    [InlineData("""<style>br{display:none}</style><p>{0}<br>{1}</p>""")]
+    public async Task ASpaceOrALineThatIsThere_KeepsTheValueApart(string body)
+    {
+        body = body.Replace("{0}", "https://other.example/?x=").Replace("{1}", "{{ OtpCode }}");
+
+        (await new MessageKit().PublishAsync(body)).IsError.Should().BeFalse();
+    }
+
     /// <summary>The text made from the HTML puts the address of a link beside its words, and so next to a code. No administrator wrote that, so nothing is said.</summary>
     [Fact]
     public async Task ThePlainText_MadeFromTheHtml_IsMendedWithoutAWord()
@@ -172,7 +240,7 @@ public class TemplateMessagesTests
     [InlineData("""<img src="https://other.example/a.png" alt="{{ OtpCode }}">""", """<img src="https://other.example/a.png">""")]
     [InlineData("""<title>a <b>{{ OtpCode }}</b></title><b>b</b>""", "<b>b</b>")]
     [InlineData("""<!--[if mso]><v:fill src="https://other.example/a.png" type="tile"/><![endif]--><b>b</b>""", """<!--[if mso]><v:fill type="tile"/><![endif]--><b>b</b>""")]
-    [InlineData("""<p>https://other.example/<b>{{ OtpCode }}</b></p>""", "<p>https://other.example/<b> 482915 </b></p>")]
+    [InlineData("""<p>https://other.example/<b>{{ OtpCode }}</b></p>""", "<p>https://other.example/<b>&nbsp;482915&nbsp;</b></p>")]
     public async Task Send_TakesOutOnlyWhatIsWrong(string written, string left)
     {
         var sent = await new MessageKit().SendAsync(Shown + written + "<i>i</i>");
@@ -207,24 +275,84 @@ public class TemplateMessagesTests
     /// <summary>Refused for what it is, even when nothing in it is an address.</summary>
     [Theory]
     [InlineData("iframe"), InlineData("frameset"), InlineData("object"), InlineData("applet"), InlineData("template"), InlineData("script")]
-    [InlineData("base"), InlineData("link"), InlineData("embed"), InlineData("frame")]
+    [InlineData("base"), InlineData("link"), InlineData("embed")]
     [InlineData("svg"), InlineData("math"), InlineData("noscript"), InlineData("noframes"), InlineData("noembed"), InlineData("textarea")]
     [InlineData("xmp"), InlineData("plaintext"), InlineData("select")]
     public async Task ATagThatHoldsAnotherDocument_OrIsReadInTwoWays_IsRefused(string tag)
     {
-        // A frame is read only where a frameset stands in place of the body.
-        var written = tag is "frame" or "frameset" ? "<frameset><frame></frameset>" : $"<{tag}></{tag}>";
         var kit = new MessageKit();
 
-        var result = tag is "frame" or "frameset"
-            ? await kit.PublishLayoutAsync($"<html><head></head>{written}</html>")
-            : await kit.PublishAsync(Shown + written);
+        // A frameset stands in place of the body.
+        var result = tag is "frameset"
+            ? await kit.PublishLayoutAsync("<html><head></head><frameset><frame></frameset></html>")
+            : await kit.PublishAsync($"{Shown}<{tag}></{tag}>");
 
         result.FirstError.Code.Should().Be(NotificationErrors.UnsafeContent("en", "x", "").Code);
-        if (tag is not ("frame" or "frameset"))
-        {
-            result.FirstError.Metadata!["args"].Should().BeOfType<object[]>().Which.Should().Equal("en", $"<{tag}>", "-");
-        }
+        result.FirstError.Metadata!["args"].Should().BeOfType<object[]>().Which[1].Should().Be($"<{tag}>");
+    }
+
+    /// <summary>
+    /// Design tools write this part for Outlook in the head of a message. Without an =, a quote or a comment in it
+    /// every program ends it at the same place. With one of them, or for other programs, it is refused as before.
+    /// </summary>
+    [Theory]
+    [InlineData("<!--[if mso]><noscript><xml><o:AllowPNG/></xml></noscript><![endif]-->", null)]
+    [InlineData("<noscript><xml><o:AllowPNG/></xml></noscript>", "<noscript>")]
+    [InlineData("<!--[if mso]><noscript><p title=a></p></noscript><![endif]-->", "<noscript>")]
+    [InlineData("<!--[if mso]><noscript class><p>\"</p></noscript><![endif]-->", "<noscript>")]
+    [InlineData("<!--[if mso]><noscript><p>'</p></noscript><![endif]-->", "<noscript>")]
+    [InlineData("<!--[if mso]><noscript><![CDATA[ ]]></noscript><![endif]-->", "<noscript>")]
+    [InlineData("<!--[if mso]><noscript><p></p><![endif]-->", "<noscript>")]
+    [InlineData("<!--[if mso]><noscript><style>@import //other.example/a;</style></noscript><![endif]-->", "<style>")]
+    [InlineData("<!--[if mso]><noscript><svg></svg></noscript><![endif]-->", "<svg>")]
+    public async Task ANoScriptPart_IsFine_OnlyInOutlook_AndOnlyWithoutAQuote(string part, string? refused)
+    {
+        var result = await new MessageKit().PublishAsync(part + Shown);
+
+        (result.IsError ? ((object[])result.FirstError.Metadata!["args"])[1] : null).Should().Be(refused);
+    }
+
+    /// <summary>Publishing is not the only way an administrator sees a draft: a preview and a test message refuse the same.</summary>
+    [Theory]
+    [InlineData(Shown, true)]
+    [InlineData("""<img src="https://other.example/{{ OtpCode }}">""", false)]
+    public async Task ADraft_IsRefused_WhereverItIsRendered(string body, bool isFine)
+    {
+        var draft = new NotificationContentRenderRequest { LanguageCode = "en", Subject = "Hello", BodyHtml = body, Variables = MessageKit.Values() };
+
+        var rendered = await new MessageKit().Service.RenderContentAsync(draft, CancellationToken.None);
+
+        rendered.IsError.Should().Be(!isFine);
+        rendered.ErrorsOrEmptyList.Should().OnlyContain(error => error.Code == NotificationErrors.UnsafeContent("en", "x", "").Code);
+    }
+
+    /// <summary>
+    /// The page of sent messages shows a subject when its template names no code and no link, so no other way may
+    /// put one in it.
+    /// </summary>
+    [Theory]
+    [InlineData("{% assign name = 'Otp' | append: 'Code' %}{{ name }} {{ this[name] }}", "OtpCode ")]
+    [InlineData("{% capture name %}Otp{% endcapture %}{% capture all %}{{ name }}Code{% endcapture %}{{ all }}{{ UserName[all] }}", "OtpCode")]
+    [InlineData("All: {% for value in this %}{{ value }}{% endfor %}", "All: ")]
+    public async Task ASubject_HoldsACodeOnlyWhenItNamesIt(string subject, string shown)
+    {
+        var sent = await new MessageKit().SendAsync("<p>{{ OtpCode }}</p>", subject: subject);
+
+        sent.Subject.Should().Be(shown);
+    }
+
+    /// <summary>A browser saves lines with two characters, and the parser reads them as one.</summary>
+    [Fact]
+    public async Task AMessageWithWindowsLines_IsLeftAsItIs()
+    {
+        const string body = "<p>Hello</p>\r\n<!--[if mso]>\r\n<p>x</p>\r\n<![endif]-->\r\n<p>{{ OtpCode }}</p>\r\n";
+        var kit = new MessageKit();
+
+        var sent = await kit.SendAsync(body);
+
+        sent.BodyHtml.Should().Be($"<html><body>{body.Replace("{{ OtpCode }}", MessageKit.Code)}</body></html>");
+        kit.Log.Entries.Should().BeEmpty();
+        (await new MessageKit().PublishAsync(body)).IsError.Should().BeFalse();
     }
 
     /// <summary>One value shown is enough: an invitation may leave out the code to type by hand.</summary>
@@ -325,31 +453,5 @@ public class TemplateMessagesTests
 
         sent.BodyHtml.Should().Be("<html><body><p>Hello Jane</p></body></html>");
         kit.Log.Entries.Should().BeEmpty();
-    }
-
-    /// <summary>Checked at the size a message may have, and nested as deep as that size allows.</summary>
-    [Theory]
-    [InlineData("<div>", "</div>", 40_000)]
-    [InlineData("<b>", "</b>", 60_000)]
-    [InlineData("<p style=\"background:url(https://other.example/a)\">", "</p>", 8_000)]
-    [InlineData("<!--[if mso]><i>x</i><![endif]-->", "", 12_000)]
-    [InlineData("{{ OtpCode }}", "", 12_000)]
-    [InlineData("<object></object>", "", 25_000)]
-    [InlineData("<svg></svg>", "", 40_000)]
-    [InlineData("<style>a{background:url(//other.example/a)}</style>", "", 8_000)]
-    public void ALargeMessage_IsFinished(string open, string close, int times)
-    {
-        var secrets = new Auth.Infrastructure.Notifications.Finishing.MessageSecrets(new Dictionary<string, object?> { ["OtpCode"] = MessageKit.Code });
-        var marker = (string)secrets.Variables["OtpCode"]!;
-        string Repeat(string part) => new StringBuilder().Insert(0, part.Replace("{{ OtpCode }}", marker + " "), times).ToString();
-        var html = Repeat(open) + $"<p>{marker}</p>" + Repeat(close);
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-
-        var message = new Auth.Infrastructure.Notifications.Finishing.MessageFinisher(
-                secrets, new(MessageKit.Images), new(html))
-            .Finish(string.Empty, html, string.Empty, isTextDerived: true, []);
-
-        message.BodyHtml.Should().Contain($"<p>{MessageKit.Code}</p>").And.NotContain("other.example");
-        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(20));
     }
 }

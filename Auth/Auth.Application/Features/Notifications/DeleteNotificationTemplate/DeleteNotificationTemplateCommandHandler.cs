@@ -1,5 +1,6 @@
 using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
+using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
 using MediatR;
@@ -15,17 +16,23 @@ public class DeleteNotificationTemplateCommandHandler
     private readonly INotificationTemplateRepository _templateRepository;
     private readonly INotificationTypeRepository _typeRepository;
     private readonly ITemplateCacheInvalidator _cacheInvalidator;
+    private readonly IPublisher _publisher;
+    private readonly TimeProvider _time;
     private readonly ILogger<DeleteNotificationTemplateCommandHandler> _logger;
 
     public DeleteNotificationTemplateCommandHandler(
         INotificationTemplateRepository templateRepository,
         INotificationTypeRepository typeRepository,
         ITemplateCacheInvalidator cacheInvalidator,
+        IPublisher publisher,
+        TimeProvider time,
         ILogger<DeleteNotificationTemplateCommandHandler> logger)
     {
         _templateRepository = templateRepository;
         _typeRepository = typeRepository;
         _cacheInvalidator = cacheInvalidator;
+        _publisher = publisher;
+        _time = time;
         _logger = logger;
     }
 
@@ -57,6 +64,17 @@ public class DeleteNotificationTemplateCommandHandler
         _logger.LogInformation(
             "Notification template deleted: {TemplateId} (type {TypeCode}, application {ApplicationId}) by {DeletedBy}",
             template.Id, type.Code, template.ApplicationId, request.DeletedBy);
+
+        await _publisher.Publish(
+            new NotificationTemplateDeletedEvent(
+                Guid.NewGuid(),
+                template.Id,
+                template.ApplicationId,
+                template.Channel,
+                type.Code,
+                request.DeletedBy,
+                _time.GetUtcNow()),
+            CancellationToken.None);
 
         return Result.Deleted;
     }

@@ -18,7 +18,7 @@ using Microsoft.Extensions.Logging;
 namespace Auth_API.Tests.Notifications.Commands;
 
 /// <summary>
-/// OI-342: who published a layout, and who sent which test message to whom, is on record. The row is written
+/// OI-342: who published a layout, who deleted a template, and who sent which test message to whom, is on record. The row is written
 /// after the act, so failing to write it never undoes or fails the act.
 /// </summary>
 /// <remarks>
@@ -57,6 +57,23 @@ public class NotificationAuditTrailTests
     }
 
     [Fact]
+    public async Task ADeletedTemplate_LeavesARow_NamingWhoAndWhatIsLeftOfIt()
+    {
+        var deleted = new NotificationTemplateDeletedEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), NotificationChannelType.Email, "sign-in", Admin, DateTimeOffset.UtcNow);
+
+        await new NotificationTemplateDeletedAuditEventHandler(_audit.Object, new CapturingLogger<NotificationTemplateDeletedAuditEventHandler>())
+            .Handle(deleted, CancellationToken.None);
+
+        _written!.Action.Should().Be(AuditActions.NotificationTemplateDeleted).And.Be("notification-template.deleted");
+        _written.ActionType.Should().Be(AuditActionTypes.Administration);
+        _written.PerformedBy.Should().Be(Admin);
+        _written.EntityId.Should().Be(deleted.NotificationTemplateId);
+        _written.ApplicationId.Should().Be(deleted.ApplicationId);
+        _written.OldValues.Should().Be("""{"typeCode":"sign-in","channel":"Email"}""");
+    }
+
+    [Fact]
     public async Task ATestMessage_LeavesARow_NamingWhoToWhomAndTheSubject()
     {
         var sent = new NotificationTestSentEvent(
@@ -78,14 +95,18 @@ public class NotificationAuditTrailTests
     {
         _audit.Setup(r => r.CreateAsync(It.IsAny<AuditLog>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("database down"));
         var layoutLog = new CapturingLogger<NotificationLayoutPublishedAuditEventHandler>();
+        var templateLog = new CapturingLogger<NotificationTemplateDeletedAuditEventHandler>();
         var testLog = new CapturingLogger<NotificationTestSentAuditEventHandler>();
 
         await new NotificationLayoutPublishedAuditEventHandler(_audit.Object, layoutLog).Handle(
+            new(Guid.NewGuid(), Guid.NewGuid(), null, NotificationChannelType.Email, "x", Admin, DateTimeOffset.UtcNow), CancellationToken.None);
+        await new NotificationTemplateDeletedAuditEventHandler(_audit.Object, templateLog).Handle(
             new(Guid.NewGuid(), Guid.NewGuid(), null, NotificationChannelType.Email, "x", Admin, DateTimeOffset.UtcNow), CancellationToken.None);
         await new NotificationTestSentAuditEventHandler(_audit.Object, testLog).Handle(
             new(Guid.NewGuid(), Guid.NewGuid(), null, 1, "en", "someone@example.org", "x", Admin, DateTimeOffset.UtcNow), CancellationToken.None);
 
         layoutLog.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Error);
+        templateLog.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Error);
         var line = testLog.Entries.Should().ContainSingle().Which;
         line.Level.Should().Be(LogLevel.Error);
         line.Message.Should().NotContain("someone@example.org");

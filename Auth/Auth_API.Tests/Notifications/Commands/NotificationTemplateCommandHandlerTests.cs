@@ -8,11 +8,13 @@ using Auth.Application.Features.Notifications.UpdateNotificationTemplateDraft;
 using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
+using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ReadModels.Notifications;
 using Auth.Domain.ValueObjects;
 using Auth.Infrastructure.Notifications;
 using Auth_API.Tests.Helpers;
+using MediatR;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
@@ -488,8 +490,9 @@ public class NotificationTemplateCommandHandlerTests
         _typeRepoMock.Setup(r => r.GetByIdAsync(_typeId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateType(isSystem: true));
 
+        var publisher = new Mock<IPublisher>();
         var handler = new DeleteNotificationTemplateCommandHandler(
-            _templateRepoMock.Object, _typeRepoMock.Object, _cacheInvalidatorMock.Object,
+            _templateRepoMock.Object, _typeRepoMock.Object, _cacheInvalidatorMock.Object, publisher.Object, TimeProvider.System,
             new Mock<ILogger<DeleteNotificationTemplateCommandHandler>>().Object);
 
         var result = await handler.Handle(
@@ -501,6 +504,7 @@ public class NotificationTemplateCommandHandlerTests
         _templateRepoMock.Verify(
             r => r.DeleteAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        publisher.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -512,18 +516,24 @@ public class NotificationTemplateCommandHandlerTests
         _typeRepoMock.Setup(r => r.GetByIdAsync(_typeId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateType(isSystem: true));
 
+        var publisher = new Mock<IPublisher>();
         var handler = new DeleteNotificationTemplateCommandHandler(
-            _templateRepoMock.Object, _typeRepoMock.Object, _cacheInvalidatorMock.Object,
+            _templateRepoMock.Object, _typeRepoMock.Object, _cacheInvalidatorMock.Object, publisher.Object, TimeProvider.System,
             new Mock<ILogger<DeleteNotificationTemplateCommandHandler>>().Object);
 
+        using var caller = new CancellationTokenSource();
         var result = await handler.Handle(
             new DeleteNotificationTemplateCommand(template.Id) { DeletedBy = _userId },
-            CancellationToken.None);
+            caller.Token);
 
         result.IsError.Should().BeFalse();
-        _templateRepoMock.Verify(
-            r => r.DeleteAsync(template.Id, It.IsAny<CancellationToken>()),
-            Times.Once);
+        _templateRepoMock.Verify(r => r.DeleteAsync(template.Id, caller.Token), Times.Once);
+        publisher.Verify(p => p.Publish(
+            It.Is<NotificationTemplateDeletedEvent>(e =>
+                e.NotificationTemplateId == template.Id && e.ApplicationId == template.ApplicationId && e.Channel == template.Channel &&
+                e.TypeCode == CreateType(true).Code && e.TriggeredBy == _userId && e.EventId != Guid.Empty),
+            CancellationToken.None), Times.Once);
+        publisher.VerifyNoOtherCalls();
     }
 
     #endregion

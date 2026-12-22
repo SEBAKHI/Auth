@@ -108,6 +108,7 @@ public class OutsideAddressesTests
     [InlineData("\\")]
     [InlineData("data:image/")]
     [InlineData("a{b:c;")]
+    [InlineData(Images + "/")]
     public void AStyleOfTheLongestLength_IsReadAtOnce(string piece)
     {
         var css = string.Concat(Enumerable.Repeat(piece, 100_000 / piece.Length)) + "https://other.example/a";

@@ -1,12 +1,26 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
-using AngleSharp.Html.Parser;
 
 namespace Auth.Infrastructure.Notifications.Finishing;
 
-/// <summary>One thing in a message that could carry part of it to another site: where it stands, and the site when one was written.</summary>
-internal sealed record Violation(string Place, string Host);
+/// <summary>One thing in a message that could carry part of it to another site.</summary>
+/// <remarks>
+/// A message can have thousands, and only the first is told. The names in it are looked up in what an
+/// administrator wrote, which can be long, so that waits until somebody asks.
+/// </remarks>
+internal sealed class Violation(Func<string> place, Func<string> host)
+{
+    public Violation(string place)
+        : this(() => place, () => string.Empty)
+    {
+    }
+
+    /// <summary>Where it stands.</summary>
+    public string Place => place();
+
+    /// <summary>The site, empty when none was written.</summary>
+    public string Host => host();
+}
 
 /// <summary>
 /// One reading of a finished message, with the values still hidden behind their markers. It finds every value
@@ -29,7 +43,7 @@ internal sealed partial class HtmlReading
 {
     /// <summary>What opens another document, runs, or changes what the links of the message mean.</summary>
     private static readonly string[] OtherDocuments =
-        ["iframe", "frame", "frameset", "object", "embed", "applet", "template", "base", "link", "script"];
+        ["iframe", "frameset", "object", "embed", "applet", "template", "base", "link", "script"];
 
     /// <summary>
     /// What the HTML standard switches its way of reading at, and select, where the standard itself changed:
@@ -40,16 +54,9 @@ internal sealed partial class HtmlReading
 
     private static readonly HashSet<string> Refused = new([.. OtherDocuments, .. ReadInTwoWays], StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The elements that start a line of their own: the text before one is not joined to the text in it.</summary>
-    private static readonly HashSet<string> Lines = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "address", "article", "aside", "blockquote", "body", "br", "caption", "center", "dd", "details", "dialog", "dir", "div", "dl", "dt",
-        "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr", "legend",
-        "li", "main", "menu", "nav", "ol", "option", "p", "pre", "search", "section", "summary", "table", "tbody", "td", "tfoot", "th",
-        "thead", "title", "tr", "ul",
-    };
-
     private readonly string _html;
+    private readonly WrittenTags _tags;
+    private readonly MarkupParser _parser = new();
     private readonly MessageSecrets _secrets;
     private readonly OutsideAddresses _addresses;
     private readonly WrittenText _written;
@@ -60,8 +67,11 @@ internal sealed partial class HtmlReading
     private readonly HashSet<string> _withoutPosition = new(StringComparer.Ordinal);
 
     /// <summary>The text a person reads, and the same with what only Outlook reads.</summary>
-    private readonly StringBuilder _text = new();
-    private readonly StringBuilder _outlookText = new();
+    private readonly ShownText _text = new();
+    private readonly ShownText _outlookText = new();
+
+    /// <summary>Counts the elements and the texts as they come, so that each has its place.</summary>
+    private int _order;
 
     /// <summary>Where the search for the next comment starts: the parser gives no position for one.</summary>
     private int _comment;
@@ -75,31 +85,35 @@ internal sealed partial class HtmlReading
     public HtmlReading(string html, MessageSecrets secrets, OutsideAddresses addresses, WrittenText written)
     {
         _html = html;
+        _tags = new WrittenTags(html);
         _secrets = secrets;
         _addresses = addresses;
         _written = written;
         _values = secrets.Find(html).ToDictionary(value => value.Number, StringComparer.Ordinal);
 
-        if (!Read(html, 0, inOutlook: false))
+        if (!Read(html, 0, new ShownText.Container(0), inOutlook: false))
         {
-            Report("<...", null, []);
+            Report("<...", []);
         }
 
-        ReadText(_text.ToString(), isShown: true);
-        if (_outlookText.Length != _text.Length)
+        ReadText(_text, isShown: true);
+        if (_outlookText.Text.Length != _text.Text.Length)
         {
-            ReadText(_outlookText.ToString(), isShown: false);
+            ReadText(_outlookText, isShown: false);
         }
 
         FindTheRest();
         MissesTheValues = secrets.All.Count > 0 && !_shown;
         if (MissesTheValues)
         {
-            Report(NameOf(secrets.All[0]), null, []);
+            Report(NameOf(secrets.All[0]), []);
         }
     }
 
     public IReadOnlyList<Violation> Violations => _violations;
+
+    /// <summary>The message asks for more than the parser makes, so only a part of it was read. It has a violation as well.</summary>
+    public bool IsTooComplex { get; private set; }
 
     /// <summary>The message was given a code or a link, and shows none of them.</summary>
     public bool MissesTheValues { get; }
@@ -113,28 +127,47 @@ internal sealed partial class HtmlReading
     private static partial Regex OutlookComment();
 
     /// <summary>The marks around what every program but Outlook reads: the content itself is outside the comment.</summary>
-    [GeneratedRegex(@"^\s*(?:\[if[^\]]*\](?:>\s*(?:<!(?:--)?\s*)?)?|(?:<!)?\[endif\])\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*(?:\[if[^\]]*\](?:>(?>\s*)(?:<!(?:--)?(?>\s*))?)?|(?:<!)?\[endif\])\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex OutlookMark();
 
     [GeneratedRegex(@"^\s*\[if", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex OutlookStart();
 
+    /// <summary>An address that runs a script instead of opening a page, or holds the page itself.</summary>
+    [GeneratedRegex(@"^(?:javascript|vbscript|data):", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ScriptAddress();
+
     /// <summary>
     /// Reads the message, or what is inside a comment for Outlook, and says whether every tag, quote and comment
     /// in it is closed: one that is not would take in whatever comes after it.
     /// </summary>
-    private bool Read(string part, int offset, bool inOutlook)
+    /// <param name="part">The message, or the inside of the comment.</param>
+    /// <param name="offset">Where the part starts in the message.</param>
+    /// <param name="around">What the part stands in.</param>
+    /// <param name="inOutlook">Whether only Outlook reads it.</param>
+    private bool Read(string part, int offset, ShownText.Container around, bool inOutlook)
     {
+        if (_parser.Parse(part, out var closes) is not { } document)
+        {
+            IsTooComplex = true;
+            Report("too much markup", []);
+
+            // Whether it is closed is not known, and says nothing more: the message goes out without its HTML.
+            return true;
+        }
+
         // A stack of our own: a message can nest deeper than a call can.
-        var waiting = new Stack<(INode Node, bool IsUnread, bool IsDone)>();
-        waiting.Push((Parse(part, out var closes), false, false));
+        var waiting = new Stack<(INode Node, ShownText.Container Container, bool IsUnread, bool IsDone)>();
+        waiting.Push((document, around, false, false));
         while (waiting.TryPop(out var next))
         {
-            var (node, isUnread, isDone) = next;
+            var (node, container, isUnread, isDone) = next;
             switch (node)
             {
-                case IElement when isDone:
-                    AddText("\n", inOutlook);
+                case IElement element when isDone:
+                    container.End = ++_order;
+                    AddLine(element, inOutlook);
+
                     continue;
 
                 case IElement element:
@@ -145,68 +178,52 @@ internal sealed partial class HtmlReading
                     }
 
                     isUnread |= element.LocalName is "title" or "option";
-                    // The parser adds a body of its own around what is inside a comment: that is no line.
-                    if (open >= 0 && Lines.Contains(element.LocalName))
-                    {
-                        AddText("\n", inOutlook);
-                        waiting.Push((element, isUnread, true));
-                    }
+                    container = new ShownText.Container(++_order);
+                    waiting.Push((element, container, isUnread, true));
+                    AddLine(element, inOutlook);
 
                     break;
 
                 case IText text when isUnread:
                     foreach (var value in _secrets.Find(text.Data))
                     {
-                        Report($"<{_written.Name(text.ParentElement!.LocalName)}>", null, Without(value));
+                        Report(() => $"<{_written.Name(text.ParentElement!.LocalName)}>", null, Without(value));
                     }
 
                     continue;
 
                 case IText text:
-                    AddText(text.Data, inOutlook);
+                    AddText(text.Data, container, inOutlook);
                     continue;
 
                 case ICharacterData comment:
-                    ReadComment(comment.Data, inOutlook);
+                    ReadComment(comment.Data, container, inOutlook);
                     continue;
             }
 
             for (var i = node.ChildNodes.Length - 1; i >= 0; i--)
             {
-                waiting.Push((node.ChildNodes[i], isUnread, false));
+                waiting.Push((node.ChildNodes[i], container, isUnread, false));
             }
         }
 
         return closes;
     }
 
-    /// <summary>Parses the part with one more tag after it, which is read as a tag only when all before it is closed.</summary>
-    private static INode Parse(string part, out bool closes)
-    {
-        var last = false;
-        var document = new HtmlParser(new HtmlParserOptions
-        {
-            IsKeepingSourceReferences = true,
-            OnCreated = (_, position) => last |= position.Index == part.Length,
-        }).ParseDocument(part + "<i>");
-        closes = last;
-        return document;
-    }
-
     /// <summary>Reads the tag and what it says of itself. False when what is inside is not to be read.</summary>
     private bool ReadElement(IElement element, int open, bool inOutlook)
     {
         var tag = element.LocalName;
-        if (Refused.Contains(tag))
+        if (Refused.Contains(tag) && !(inOutlook && IsPlainNoScript(open, tag)))
         {
             // The parser gives no position for svg and math: the first of them takes the others with it.
-            Report($"<{tag}>", null, open >= 0 ? Edit.OfElement(_html, open, tag) : _withoutPosition.Add(tag) ? Edit.OfElements(_html, tag) : []);
+            Report($"<{tag}>", open >= 0 ? _tags.OfElement(open, tag) : _withoutPosition.Add(tag) ? _tags.OfElements(tag) : []);
             return false;
         }
 
         if (tag == "meta" && string.Equals(element.GetAttribute("http-equiv")?.Trim(), "refresh", StringComparison.OrdinalIgnoreCase))
         {
-            Report("<meta http-equiv>", null, Edit.OfElement(_html, open, tag));
+            Report("<meta http-equiv>", _tags.OfElement(open, tag));
             return false;
         }
 
@@ -217,32 +234,47 @@ internal sealed partial class HtmlReading
 
         if (tag == "style")
         {
-            ReadStyle(element.TextContent, "<style>", clean => Edit.OfStyle(_html, open, clean));
+            ReadStyle(element.TextContent, () => "<style>", clean => _tags.OfStyle(open, clean));
             return false;
         }
 
-        if (tag == "title" && Edit.ContentOf(_html, open, tag) is { } title && _html[title.From..title.To].Contains('<'))
+        if (tag == "title" && _tags.ContentOf(open, tag) is { } title && _html[title.From..title.To].Contains('<'))
         {
-            Report("<title>", null, Edit.OfElement(_html, open, tag));
+            Report("<title>", _tags.OfElement(open, tag));
             return false;
         }
 
         return true;
     }
 
+    /// <summary>
+    /// The part that design tools write for Outlook in the head of a message. With no quote, no = and no
+    /// comment in it, every program ends it at the same place, and no attribute in it can name anything.
+    /// </summary>
+    private bool IsPlainNoScript(int open, string tag) =>
+        tag == "noscript" && _tags.ContentOf(open, tag) is { } inside
+        && _html.AsSpan(open, inside.To - open) is var written
+        && written.IndexOfAny("=\"'") < 0 && !written.Contains("<!", StringComparison.Ordinal);
+
     private void ReadAttribute(IElement element, string name, string value, int open, bool inOutlook)
     {
         var tag = element.LocalName;
-        var place = $"<{_written.Name(tag)} {_written.Name(name)}>";
+        string Place() => $"<{_written.Name(tag)} {_written.Name(name)}>";
         if (name == "style")
         {
-            ReadStyle(value, place, clean => Edit.OfAttribute(_html, open, name, clean(value).Replace("&", "&amp;").Replace("\"", "&quot;")));
+            ReadStyle(value, Place, clean => _tags.OfAttribute(open, name, clean(value).Replace("&", "&amp;").Replace("\"", "&quot;")));
             return;
         }
 
         var plain = OutsideAddresses.Plain(value);
         var isImage = tag == "img" && name == "src";
         var isLink = name == "href" && (tag is "a" or "area" || (inOutlook && tag.StartsWith("v:", StringComparison.Ordinal)));
+        if (name.StartsWith("on", StringComparison.Ordinal) || (!isImage && ScriptAddress().IsMatch(plain)))
+        {
+            Report(Place, null, _tags.OfAttribute(open, name));
+            return;
+        }
+
         var host = _addresses.HostIn(plain, mayHoldImageData: isImage);
         if (_secrets.Find(plain).ToList() is { Count: > 0 } values)
         {
@@ -253,27 +285,27 @@ internal sealed partial class HtmlReading
                 return;
             }
 
-            Report(place, host, Edit.OfAttribute(_html, open, name));
+            Report(Place, host, _tags.OfAttribute(open, name));
             return;
         }
 
-        if (host is null || isLink || name is "alt" or "title" || name.StartsWith("xmlns", StringComparison.Ordinal))
+        if (host is null || isLink || name is "alt" or "title" || name.StartsWith("aria-", StringComparison.Ordinal) || name.StartsWith("xmlns", StringComparison.Ordinal))
         {
             return;
         }
 
         if (!isImage)
         {
-            Report(place, host, Edit.OfAttribute(_html, open, name));
+            Report(Place, host, _tags.OfAttribute(open, name));
         }
         else if (element.HasAttribute("loading"))
         {
             // Loaded when it is seen, and a style can say when that is. Without this it is an ordinary image.
-            Report("<img loading>", host, Edit.OfAttribute(_html, open, "loading"));
+            Report(() => "<img loading>", host, _tags.OfAttribute(open, "loading"));
         }
     }
 
-    private void ReadStyle(string css, string place, Func<Func<string, string>, IEnumerable<Edit>> rewrite)
+    private void ReadStyle(string css, Func<string> place, Func<Func<string, string>, IEnumerable<Edit>> rewrite)
     {
         var host = _addresses.HostInStyle(css);
         if (host is not null || HoldsAValue(OutsideAddresses.PlainStyle(css)))
@@ -284,7 +316,7 @@ internal sealed partial class HtmlReading
 
     private bool HoldsAValue(string text) => _secrets.Find(text).Any();
 
-    private void ReadComment(string data, bool inOutlook)
+    private void ReadComment(string data, ShownText.Container container, bool inOutlook)
     {
         var isForOutlook = OutlookStart().IsMatch(data);
         if (OutlookMark().IsMatch(data) || (!isForOutlook && !data.Contains('<')))
@@ -298,41 +330,59 @@ internal sealed partial class HtmlReading
         {
             _comment = at;
             var inside = comment.Groups["inside"];
-            closes = Read(inside.Value, at + inside.Index, inOutlook: true);
+            closes = Read(inside.Value, at + inside.Index, container, inOutlook: true);
         }
         else
         {
             // Nobody reads an ordinary comment, but programs differ on where one ends. One that leaves a tag
             // open would take in what comes after it, for a program that ends it earlier.
-            _ = Parse(data, out closes);
+            _ = _parser.Parse(data, out closes);
             closes &= !isForOutlook;
         }
 
         _comment = Math.Max(_comment, at + data.Length);
         if (!closes)
         {
-            Report("<!-- -->", null, Edit.OfComment(_html, at, data.Length));
+            Report("<!-- -->", _tags.OfComment(at, data.Length));
         }
     }
 
-    private void AddText(string text, bool inOutlook)
+    private void AddText(string text, ShownText.Container container, bool inOutlook)
     {
-        _outlookText.Append(text);
+        _outlookText.Add(text, container, ++_order);
         if (!inOutlook)
         {
-            _text.Append(text);
+            _text.Add(text, container, _order);
         }
     }
 
-    private void ReadText(string text, bool isShown)
+    private void AddLine(IElement element, bool inOutlook)
     {
-        var values = _secrets.Find(text).ToList();
-        var isNew = values.Select(value => _placed.Add(value.Number)).ToList();
-        _shown |= isShown && values.Count > 0;
-        foreach (var (value, host) in JoinedText.In(text, values))
+        // The parser adds a body of its own around what is inside a comment, which has no place in the message: that is no line.
+        if (element.SourceReference?.Position.Index is not >= 0 || !ShownText.HasItsLine(element))
         {
-            var written = _values[value.Number];
-            Report(NameOf(value.Secret), host, [new(written.From, written.From, " "), new(written.To, written.To, " ")]);
+            return;
+        }
+
+        _outlookText.AddLine();
+        if (!inOutlook)
+        {
+            _text.AddLine();
+        }
+    }
+
+    private void ReadText(ShownText text, bool isShown)
+    {
+        var values = _secrets.Find(text.Text).ToList();
+        _placed.UnionWith(values.Select(value => value.Number));
+        _shown |= isShown && values.Count > 0;
+        foreach (var joined in text.FindJoined(values))
+        {
+            var written = _values[joined.Value.Number];
+            _violations.Add(new Violation(() => NameOf(joined.Value.Secret), () => _written.Host(text.HostOf(joined))));
+            _edits.AddRange(joined.IsEnclosed
+                ? Without(joined.Value)
+                : [new(written.From, written.From, "&nbsp;"), new(written.To, written.To, "&nbsp;")]);
         }
     }
 
@@ -351,7 +401,7 @@ internal sealed partial class HtmlReading
             // What goes with something else was reported with it.
             if (reach < value.To && !_placed.Contains(value.Number))
             {
-                Report(NameOf(value.Secret), null, Without(value));
+                Report(NameOf(value.Secret), Without(value));
             }
         }
     }
@@ -359,9 +409,11 @@ internal sealed partial class HtmlReading
     private IEnumerable<Edit> Without(MessageSecrets.Occurrence value) =>
         _values.TryGetValue(value.Number, out var written) ? [new Edit(written.From, written.To, string.Empty)] : [];
 
-    private void Report(string place, string? host, IEnumerable<Edit> edits)
+    private void Report(string place, IEnumerable<Edit> edits) => Report(() => place, null, edits);
+
+    private void Report(Func<string> place, string? host, IEnumerable<Edit> edits)
     {
-        _violations.Add(new Violation(place, _written.Host(host)));
+        _violations.Add(new Violation(place, () => _written.Host(host)));
         _edits.AddRange(edits);
     }
 }

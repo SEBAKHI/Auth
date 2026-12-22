@@ -14,15 +14,15 @@ public class EditTests
     [InlineData("<img alt=\"src=x\" src=\"a>b\" src=c width=1>", "<img alt=\"src=x\" width=1>")]
     [InlineData("<img src>", "<img>")]
     [InlineData("<img src=>", "<img>")]
-    public void AnAttribute(string html, string expected) => Cut(html, Edit.OfAttribute(html, 0, "src")).Should().Be(expected);
+    public void AnAttribute(string html, string expected) => Cut(html, new WrittenTags(html).OfAttribute(0, "src")).Should().Be(expected);
 
     [Fact]
     public void AnAttribute_MayGetAnotherValue()
     {
         const string html = "<p style=\"a\" class=c style=b>";
 
-        Cut(html, Edit.OfAttribute(html, 0, "style", "color:red")).Should().Be("<p style=\"color:red\" class=c>");
-        Cut(html, Edit.OfAttribute(html, 0, "style", " ")).Should().Be("<p class=c>");
+        Cut(html, new WrittenTags(html).OfAttribute(0, "style", "color:red")).Should().Be("<p style=\"color:red\" class=c>");
+        Cut(html, new WrittenTags(html).OfAttribute(0, "style", " ")).Should().Be("<p class=c>");
     }
 
     [Theory]
@@ -31,14 +31,14 @@ public class EditTests
     [InlineData("a<base href=x>be", "base", "abe")]
     [InlineData("a<object data=x>be", "object", "abe")]
     [InlineData("a<object>b</objects>c</object>e", "object", "ae")]
-    public void AnElement_GoesWithWhatIsInIt(string html, string name, string expected) => Cut(html, Edit.OfElement(html, 1, name)).Should().Be(expected);
+    public void AnElement_GoesWithWhatIsInIt(string html, string name, string expected) => Cut(html, new WrittenTags(html).OfElement(1, name)).Should().Be(expected);
 
     [Fact]
     public void AStyle_IsRewrittenInPlace()
     {
         const string html = "<style media=all>abc</STYLE><p>abc</p>";
 
-        Cut(html, Edit.OfStyle(html, 0, css => css.ToUpperInvariant())).Should().Be("<style media=all>ABC</STYLE><p>abc</p>");
+        Cut(html, new WrittenTags(html).OfStyle(0, css => css.ToUpperInvariant())).Should().Be("<style media=all>ABC</STYLE><p>abc</p>");
     }
 
     [Theory]
@@ -49,9 +49,9 @@ public class EditTests
     {
         const string html = "<p style=a>text</p>";
 
-        Edit.OfAttribute(html, open, "style").Should().BeEmpty();
-        Edit.OfElement(html, open, "p").Should().BeEmpty();
-        Edit.OfStyle(html, open, css => css).Should().BeEmpty();
+        new WrittenTags(html).OfAttribute(open, "style").Should().BeEmpty();
+        new WrittenTags(html).OfElement(open, "p").Should().BeEmpty();
+        new WrittenTags(html).OfStyle(open, css => css).Should().BeEmpty();
     }
 
     [Fact]

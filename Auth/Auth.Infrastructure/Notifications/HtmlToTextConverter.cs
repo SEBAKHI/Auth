@@ -7,22 +7,18 @@ namespace Auth.Infrastructure.Notifications;
 /// Derives a readable plain-text alternative from a rendered HTML email body.
 /// Used when a translation has no explicit BodyText template.
 /// </summary>
+/// <remarks>
+/// It reads what the bounded render made, and runs after it. NonBacktracking keeps the time to find a tag, or to
+/// find that there is none, to the length of the message, whatever is in it.
+/// </remarks>
 public static partial class HtmlToTextConverter
 {
-    [GeneratedRegex(@"<\s*(script|style)[^>]*>.*?<\s*/\s*\1\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex ScriptStyleRegex();
-
-    [GeneratedRegex(@"<\s*a\s[^>]*href\s*=\s*[""']([^""']*)[""'][^>]*>(.*?)<\s*/\s*a\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex AnchorRegex();
-
-    [GeneratedRegex(@"<\s*br\s*/?\s*>", RegexOptions.IgnoreCase)]
-    private static partial Regex LineBreakRegex();
-
-    [GeneratedRegex(@"<\s*/\s*(p|div|h1|h2|h3|h4|h5|h6|li|tr)\s*>", RegexOptions.IgnoreCase)]
-    private static partial Regex BlockCloseRegex();
-
-    [GeneratedRegex("<[^>]+>")]
-    private static partial Regex AnyTagRegex();
+    // That mode has no back reference, so each of the two names is written out.
+    private static readonly Regex ScriptStyle = Pattern(@"<\s*script[^>]*>.*?<\s*/\s*script\s*>|<\s*style[^>]*>.*?<\s*/\s*style\s*>");
+    private static readonly Regex Anchor = Pattern(@"<\s*a\s[^>]*href\s*=\s*[""']([^""']*)[""'][^>]*>(.*?)<\s*/\s*a\s*>");
+    private static readonly Regex LineBreak = Pattern(@"<\s*br\s*/?\s*>");
+    private static readonly Regex BlockClose = Pattern(@"<\s*/\s*(p|div|h1|h2|h3|h4|h5|h6|li|tr)\s*>");
+    private static readonly Regex AnyTag = Pattern("<[^>]+>");
 
     [GeneratedRegex(@"[ \t]+")]
     private static partial Regex HorizontalWhitespaceRegex();
@@ -41,12 +37,12 @@ public static partial class HtmlToTextConverter
             return string.Empty;
         }
 
-        var text = ScriptStyleRegex().Replace(html, string.Empty);
+        var text = ScriptStyle.Replace(html, string.Empty);
 
-        text = AnchorRegex().Replace(text, match =>
+        text = Anchor.Replace(text, match =>
         {
             var href = match.Groups[1].Value.Trim();
-            var inner = AnyTagRegex().Replace(match.Groups[2].Value, string.Empty).Trim();
+            var inner = AnyTag.Replace(match.Groups[2].Value, string.Empty).Trim();
 
             if (string.IsNullOrEmpty(inner) ||
                 string.Equals(inner, href, StringComparison.OrdinalIgnoreCase))
@@ -57,9 +53,9 @@ public static partial class HtmlToTextConverter
             return $"{inner} ({href})";
         });
 
-        text = LineBreakRegex().Replace(text, "\n");
-        text = BlockCloseRegex().Replace(text, "\n\n");
-        text = AnyTagRegex().Replace(text, string.Empty);
+        text = LineBreak.Replace(text, "\n");
+        text = BlockClose.Replace(text, "\n\n");
+        text = AnyTag.Replace(text, string.Empty);
         text = WebUtility.HtmlDecode(text);
 
         var lines = text.Split('\n').Select(line => HorizontalWhitespaceRegex().Replace(line, " ").Trim());
@@ -68,4 +64,7 @@ public static partial class HtmlToTextConverter
 
         return text.Trim();
     }
+
+    private static Regex Pattern(string pattern) =>
+        new(pattern, RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 }

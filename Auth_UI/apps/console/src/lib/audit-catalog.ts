@@ -98,6 +98,7 @@ export const AUDIT_ACTIONS: readonly AuditActionEntry[] = [
   { code: "notification-template.unpublished", actionType: "Administration" },
   { code: "notification-template.rolled-back", actionType: "Administration" },
   { code: "notification-template.test-sent", actionType: "Administration" },
+  { code: "notification-template.deleted", actionType: "Administration" },
   { code: "notification-layout.published", actionType: "Administration" },
   { code: "notification-layout.deleted", actionType: "Administration" },
   { code: "privacy-policy-version.deleted", actionType: "Administration" },

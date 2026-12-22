@@ -13,15 +13,17 @@ namespace Auth.Infrastructure.Notifications.Finishing;
 /// </remarks>
 internal sealed partial class OutsideAddresses
 {
+    /// <summary>A fixed file among the stored images, and the same with all that is written on to it.</summary>
     private readonly Regex? _storedImage;
+    private readonly Regex? _storedImageRun;
 
     public OutsideAddresses(string? imageBaseUrl)
     {
         if (Uri.TryCreate(imageBaseUrl, UriKind.Absolute, out var url) && url.Scheme is "http" or "https")
         {
-            _storedImage = new Regex(
-                Regex.Escape(imageBaseUrl!.TrimEnd('/') + "/") + @"(?![^\s""'()]*(?:\.\.|%))[\w\-./]+",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            var stored = Regex.Escape(imageBaseUrl!.TrimEnd('/') + "/");
+            _storedImage = new Regex(stored + @"[\w\-./]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            _storedImageRun = new Regex(stored + @"[^\s""'()]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         }
     }
 
@@ -62,7 +64,7 @@ internal sealed partial class OutsideAddresses
     /// <summary>The host of the outside address in a plain value: empty when it names none, null when there is no such address.</summary>
     public string? HostIn(string value, bool mayHoldImageData)
     {
-        if (_storedImage?.Match(value) is { Success: true } stored && stored.Length == value.Length)
+        if (_storedImage?.Match(value) is { Success: true } stored && stored.Length == value.Length && !LeavesItsPlace(value))
         {
             return null;
         }
@@ -74,23 +76,28 @@ internal sealed partial class OutsideAddresses
     public string? HostInStyle(string css)
     {
         var plain = ImageOrFontData().Replace(PlainStyle(css), string.Empty);
-        return FirstHost(_storedImage?.Replace(plain, string.Empty) ?? plain);
+        return FirstHost(_storedImageRun?.Replace(plain, run => LeavesItsPlace(run.Value) ? run.Value : _storedImage!.Replace(run.Value, string.Empty)) ?? plain);
     }
+
+    /// <summary>Whether the address of a file could name another place than it seems to.</summary>
+    private static bool LeavesItsPlace(string file) => file.Contains("..", StringComparison.Ordinal) || file.Contains('%');
+
+    /// <summary>The style without its comments.</summary>
+    public static string WithoutComments(string css) => StyleComment.Replace(css, piece => piece.Groups["string"].Success ? piece.Value : " ");
+
+    /// <summary>The style in pieces, each up to and with the ; { or } that ends it, and without its comments.</summary>
+    public static IEnumerable<string> PiecesOf(string css) => StylePiece.Matches(WithoutComments(css)).Select(piece => piece.Value);
 
     /// <summary>
     /// The style without the declarations that hold an outside address, or that <paramref name="alsoRemove"/>
     /// picks from their plain text. The caller reads the result again: this is a cut, not a check.
     /// </summary>
-    public string Clean(string css, Func<string, bool> alsoRemove)
-    {
-        var uncommented = StyleComment.Replace(css, piece => piece.Groups["string"].Success ? piece.Value : " ");
-        return string.Concat(StylePiece.Matches(uncommented).Select(piece =>
-            HostInStyle(piece.Value) is null && !alsoRemove(PlainStyle(piece.Value)) ? piece.Value
-            // What it opened or closed stays balanced; the name matches no element.
-            : piece.Value.EndsWith('{') ? "removed{"
-            : piece.Value.EndsWith('}') ? "}"
-            : string.Empty));
-    }
+    public string Clean(string css, Func<string, bool> alsoRemove) => string.Concat(PiecesOf(css).Select(piece =>
+        HostInStyle(piece) is null && !alsoRemove(PlainStyle(piece)) ? piece
+        // What it opened or closed stays balanced; the name matches no element.
+        : piece.EndsWith('{') ? "removed{"
+        : piece.EndsWith('}') ? "}"
+        : string.Empty));
 
     private static string? FirstHost(string value) =>
         Address().Match(value) is { Success: true } address

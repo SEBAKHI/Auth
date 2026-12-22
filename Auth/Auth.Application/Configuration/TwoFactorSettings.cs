@@ -27,9 +27,9 @@ public class TwoFactorSettings
     /// <summary>
     /// Gets or sets how recent a sign-in must be, in minutes, before the session
     /// may set up, switch on or switch off two-factor authentication, and before an
-    /// administrator may delete an account, give authority over the platform, or save
-    /// the e-mail and two-factor settings. An older session is asked to prove who it
-    /// is first, so a session left open — or a stolen token — can do none of these. Read per request; values
+    /// administrator may delete an account, give authority over the platform, change the
+    /// published e-mail templates and layouts, or save the e-mail and two-factor settings.
+    /// An older session is asked to prove who it is first, so a session left open — or a stolen token — can do none of these. Read per request; values
     /// outside 5–60 are brought inside it, so no value turns the check off.
     /// </summary>
     public int ReauthenticationMaxAgeMinutes { get; set; } = 15;

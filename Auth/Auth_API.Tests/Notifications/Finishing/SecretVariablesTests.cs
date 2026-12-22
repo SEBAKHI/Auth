@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Auth.Application.Notifications;
+using Auth.Domain.Constants;
 using Auth_API.Tests.Infrastructure;
 
 namespace Auth_API.Tests.Notifications.Finishing;
@@ -35,13 +36,27 @@ public class SecretVariablesTests
     [Fact]
     public void EveryVariableOfTheTypeCatalogue_IsSorted()
     {
-        var seed = File.ReadAllText(Path.Combine(
-            ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Scripts", "SeedData", "10_NotificationTypes.sql"));
-
-        var names = Names(seed, @"""name"":""(?<name>\w+)""");
+        var names = Names(TypesSeed(), @"""name"":""(?<name>\w+)""");
 
         names.Should().HaveCountGreaterThan(60, "the catalogue declares every variable of every type");
         names.Except([.. NotSecret, .. Secret]).Should().BeEmpty("each is secret or not, and only a person can say which");
+    }
+
+    /// <summary>
+    /// What hides the bodies of a message, and its subject, asks for the type, so every type that carries a
+    /// secret is in that list, and no other.
+    /// </summary>
+    [Fact]
+    public void EveryTypeThatCarriesASecret_IsHiddenOnThePageOfSentMessages()
+    {
+        var types = Regex.Matches(
+            TypesSeed(),
+            @"'40000000-0000-0000-0000-\d{12}',\s*N'(?<code>[a-z0-9-]+)',\s*N'(?:[^']|'')*',\s*N'(?:[^']|'')*',\s*[01],\s*N'(?<variables>\[(?:[^']|'')*\])'");
+
+        types.Should().HaveCount(Regex.Matches(TypesSeed(), @"INSERT INTO \[dbo\]\.\[NotificationTypes\]").Count).And.HaveCountGreaterThan(25);
+        types.Where(type => Names(type.Groups["variables"].Value, @"""name"":""(?<name>\w+)""").Any(SecretVariables.IsSecret))
+            .Select(type => type.Groups["code"].Value)
+            .Should().BeEquivalentTo(NotificationTypeCodes.SensitiveContentCodes);
     }
 
     [Fact]
@@ -57,6 +72,9 @@ public class SecretVariablesTests
         names.Should().Contain(Secret);
         names.Except([.. NotSecret, .. Secret]).Should().BeEmpty("each is secret or not, and only a person can say which");
     }
+
+    private static string TypesSeed() => File.ReadAllText(Path.Combine(
+        ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Scripts", "SeedData", "10_NotificationTypes.sql"));
 
     private static List<string> Names(string source, string pattern) =>
         Regex.Matches(source, pattern).Select(match => match.Groups["name"].Value).Distinct().ToList();

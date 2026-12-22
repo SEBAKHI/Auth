@@ -28,7 +28,8 @@ public interface INotificationOutboxRepository
     /// Marks a claimed message as sent. When <paramref name="redactBody"/> is
     /// true the rendered bodies are replaced with a placeholder — used for
     /// types whose content carries live one-time secrets, so they never rest
-    /// in the delivery log after the send that needed them.
+    /// in the delivery log after the send that needed them. A subject that can
+    /// hold one, by the template it was made from, is replaced too.
     /// </summary>
     Task MarkSentAsync(Guid id, bool redactBody, CancellationToken cancellationToken);
 
@@ -37,7 +38,8 @@ public interface INotificationOutboxRepository
     /// retry, or dead-letters the message once <paramref name="maxAttempts"/>
     /// is reached. When <paramref name="redactBody"/> is true, the attempt that
     /// dead-letters the message also replaces its rendered bodies with the
-    /// placeholder, as a send does: no retry will need the secret they carry.
+    /// placeholder, as a send does (the subject on the same condition): no retry
+    /// will need the secret they carry.
     /// </summary>
     Task MarkFailedAsync(
         Guid id,
@@ -93,7 +95,8 @@ public interface INotificationOutboxRepository
 
     /// <summary>
     /// Gets a paginated delivery-log page (without body columns), with optional
-    /// status/channel filters and recipient/type search.
+    /// status/channel filters and recipient/type/subject search. A subject that can
+    /// hold a one-time secret is the placeholder, and is searched as such.
     /// </summary>
     Task<(IReadOnlyList<NotificationOutboxListItem> Messages, int TotalCount)> GetPagedAsync(
         int pageNumber,
@@ -106,7 +109,8 @@ public interface INotificationOutboxRepository
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets one outbox message with its full rendered bodies.
+    /// Gets one outbox message with its full rendered bodies, and with its subject as
+    /// the delivery log shows it: the placeholder where it can hold a one-time secret.
     /// </summary>
     Task<NotificationOutboxMessage?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
 

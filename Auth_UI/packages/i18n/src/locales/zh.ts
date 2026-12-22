@@ -1774,6 +1774,7 @@ export const zh: TranslationResources = {
       loginDesignDeactivated: "停用登录页设计",
       loginDesignDeleted: "删除登录页设计",
       notificationTemplateTestSent: "从通知模板发送测试消息",
+      notificationTemplateDeleted: "删除通知模板",
       notificationLayoutPublished: "已发布通知布局",
       notificationLayoutDeleted: "已删除通知布局",
       privacyPolicyVersionDeleted: "已删除隐私政策版本",
@@ -2873,7 +2874,7 @@ export const zh: TranslationResources = {
         "会话在更改其第二因素之前需要满足的条件、平台管理员是否必须证明第二因素，以及通过邮件发送的登录验证码的有效时长。身份验证器应用的验证码始终只接受一次；在邮件发送开启期间，账户绑定第一个第二因素时始终需要发送到其邮箱的验证码；二者均无设置项。",
       reauthenticationMaxAgeMinutes: "敏感更改所需的最近登录时间（分钟）",
       reauthenticationMaxAgeMinutesHint:
-        "重新认证窗口（re-authentication window）：会话在设置、开启或关闭双重认证之前，以及管理员在删除账户、授予平台权限或保存电子邮件和双重认证设置之前，其登录必须发生在多久之内。较早的会话需要先确认身份，因此遗留未关闭的会话或被盗的访问令牌都无法执行这些操作。任何取值都无法关闭此检查。建议值：15。",
+        "重新认证窗口（re-authentication window）：会话在设置、开启或关闭双重认证之前，以及管理员在删除账户、授予平台权限、更改已发布的电子邮件模板和布局或保存电子邮件和双重认证设置之前，其登录必须发生在多久之内。较早的会话需要先确认身份，因此遗留未关闭的会话或被盗的访问令牌都无法执行这些操作。任何取值都无法关闭此检查。建议值：15。",
       enforceForPlatformAdmins: "要求平台管理员使用双重认证",
       enforceForPlatformAdminsHint:
         "MFA 强制（MFA enforcement）：仅适用于平台管理员，即持有任何平台权限的人。开启后，尚未证明第二因素的管理员会话不会获得任何平台权限，并会先被引导去设置第二因素或输入验证码。应用用户、团队和组织角色永远不受影响。仅在每位管理员都有第二因素后才开启。建议：所有管理员完成注册后开启。",
