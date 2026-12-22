@@ -80,6 +80,11 @@ export async function answerAuthenticatedDefaults(
     })
     return true
   }
+  // Nobody has saved a view of the Users page.
+  if (url.pathname.toLowerCase() === "/api/v1/users/views" && route.request().method() === "GET") {
+    await fulfillJson(route, [])
+    return true
+  }
   if (url.pathname.toLowerCase() === "/api/v1/platform/branding") {
     await fulfillJson(route, options?.branding ?? { platformName: "AuthSystem", staySignedInOffered: true })
     return true

@@ -3,8 +3,8 @@ using Auth.Domain.Primitives;
 namespace Auth.Domain.Entities;
 
 /// <summary>
-/// One client display preference belonging to one user — a table's column
-/// layout, for example.
+/// One client display preference belonging to one user: a table's column
+/// layout, or the saved view a page opens on.
 ///
 /// Deliberately narrow: this is presentation state the client owns, not domain
 /// state. It carries no behaviour beyond replacing its own value, and nothing

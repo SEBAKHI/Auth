@@ -37,8 +37,7 @@ import {
   toNumber,
 } from "@authsystem/api/helpers"
 import { useAuth } from "@authsystem/auth/auth-context"
-import { PERMISSIONS, DEFAULT_PAGE_SIZE } from "@/lib/constants"
-import { SORTABLE_COLUMNS } from "@/lib/sortable-columns"
+import { PERMISSIONS } from "@/lib/constants"
 import { userHref } from "@/lib/record-hrefs"
 import {
   formatDateTime,
@@ -47,10 +46,7 @@ import {
   userStatusMeta,
 } from "@authsystem/ui/format"
 import { useDebouncedValue } from "@authsystem/ui/hooks/use-debounced-value"
-import {
-  useListUrlState,
-  type ListUrlStateOptions,
-} from "@authsystem/ui/hooks/use-search-query"
+import { useListUrlState } from "@authsystem/ui/hooks/use-search-query"
 import type { Schemas } from "@authsystem/api/types"
 import {
   ACCOUNT_TYPE_CODES,
@@ -60,25 +56,19 @@ import {
   type AccountTypeKey,
 } from "./account-type"
 import { allowsAction, awaitsWelcome, useUserActions } from "./use-user-actions"
+import { USERS_TABLE_ID, useUserListViews } from "./use-user-list-views"
 import { UserFilterBar } from "./user-filter-bar"
 import {
   effectiveUserFilters,
   toUserQuery,
-  USER_FILTER_SCHEMA,
-  type UserListFilters,
+  USERS_LIST_URL_OPTIONS,
 } from "./user-filters"
 import { UserFormDialog } from "./user-form-dialog"
 import { UserPermissionsDialog } from "./user-permissions-dialog"
 import { UserRolesDialog } from "./user-roles-dialog"
+import { UserViewsMenu } from "./user-views-menu"
 
 type UserDto = Schemas["UserDto"]
-
-const USERS_LIST_URL_OPTIONS = {
-  defaultPageSize: DEFAULT_PAGE_SIZE,
-  sortableColumns: SORTABLE_COLUMNS.users,
-  defaultSorting: [{ id: "createdAt", desc: true }],
-  filters: USER_FILTER_SCHEMA,
-} satisfies ListUrlStateOptions<UserListFilters>
 
 /** The names where the API sends them; an older one sends the codes alone. */
 function roleNames(user: UserDto): string[] {
@@ -193,6 +183,7 @@ export function UsersPage() {
 
   // What the bar shows is what is asked: both read the same object.
   const filters = effectiveUserFilters(urlFilters, canManage)
+  const views = useUserListViews(filters, sorting)
   // One object for the request, its cache key and the export, so the file holds
   // the people the table shows. Serialized, because reading the URL builds a new
   // filters object on every render.
@@ -334,10 +325,7 @@ export function UsersPage() {
           )
         }
         return (
-          <RecordLink
-            href={userHref(user.id)}
-            className="min-w-0 text-start"
-          >
+          <RecordLink href={userHref(user.id)} className="min-w-0 text-start">
             <p className="truncate font-medium">{name}</p>
           </RecordLink>
         )
@@ -491,7 +479,9 @@ export function UsersPage() {
                     ) : null}
                     {canCreate && awaitsWelcome(user) ? (
                       <DropdownMenuItem
-                        onClick={() => user.id && welcomeMutation.mutate(user.id)}
+                        onClick={() =>
+                          user.id && welcomeMutation.mutate(user.id)
+                        }
                       >
                         {t("users.resendWelcome")}
                       </DropdownMenuItem>
@@ -590,7 +580,9 @@ export function UsersPage() {
           canCreate ? (
             <>
               <Button variant="outline" asChild>
-                <Link to={tab === "user" ? "/users/bulk?type=user" : "/users/bulk"}>
+                <Link
+                  to={tab === "user" ? "/users/bulk?type=user" : "/users/bulk"}
+                >
                   <UsersRound data-icon="inline-start" />
                   {t("users.bulkCreate.open")}
                 </Link>
@@ -615,18 +607,21 @@ export function UsersPage() {
         onValueChange={(next) => showTab(next as AccountTypeKey)}
         className="min-h-0 flex-1 gap-6"
       >
-        <TabsList aria-label={t("users.accountType")}>
-          {ACCOUNT_TYPES.map((type) => (
-            <TabsTrigger key={type} value={type}>
-              {t(`users.tabs.${type}`)}{" "}
-              {counts[type].data === undefined ? null : (
-                <span className="tabular-nums">
-                  {counts[type].data.toLocaleString(numberLocale())}
-                </span>
-              )}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <TabsList aria-label={t("users.accountType")}>
+            {ACCOUNT_TYPES.map((type) => (
+              <TabsTrigger key={type} value={type}>
+                {t(`users.tabs.${type}`)}{" "}
+                {counts[type].data === undefined ? null : (
+                  <span className="tabular-nums">
+                    {counts[type].data.toLocaleString(numberLocale())}
+                  </span>
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <UserViewsMenu views={views} />
+        </div>
         <TabsContent value={tab} className="flex min-h-0 flex-1 flex-col gap-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <SearchInput
@@ -658,10 +653,12 @@ export function UsersPage() {
 
           <DataTable
             fillHeight
-            tableId="users"
+            tableId={USERS_TABLE_ID}
+            columnLayout={views.columns}
+            onColumnLayoutChange={views.setColumns}
             columns={columns}
             data={query.data?.users ?? []}
-            isLoading={query.isLoading}
+            isLoading={query.isLoading || views.settling}
             error={query.isError ? query.error : undefined}
             onRetry={() => query.refetch()}
             onExportAll={exportAll}

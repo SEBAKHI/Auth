@@ -5408,6 +5408,28 @@ accounts added stay as they are.
 
 ---
 
+## AE. Saved views of the Users page
+
+The console's **Users** page gets a **Views** button: a name for the filters, the order and the columns of the
+moment, kept private or shared with everybody who can open the page, and one of them may be what the page opens
+on (developer guide, «Saved views of the Users page»). For each existing deployment, in this order:
+
+1. **The DACPAC.** It adds the table `UserListViews`, empty. No other table changes.
+2. **The Auth API.** Without step 1 `/ready` answers 503 and names `UserListViews table`. The Gateway needs
+   nothing: its Users route already covers the new addresses.
+3. **The console.** An older console has no such button; the new one needs the new API.
+
+**Tell your administrators:** a shared view is seen by everybody who can open the Users page, its name included.
+The search text is never saved in one.
+
+Check: on the Users page choose a filter, then **Views › Save as a new view…**. Tick **Open this page on this
+view**, open the page again from the side menu: the filter is on, and the button carries the view's name.
+
+**Rollback:** redeploy the previous console, then the previous Auth API. The table stays, unused. While the
+previous API runs, permanently deleting an account deletes the views it shared too.
+
+---
+
 **The whole flow:** install the prerequisites → create the files the repository does not ship →
 build the two .NET projects → publish the database and give the seeded admin a password → write
 `appsettings.Production.json` → publish and upload the Auth API → publish and upload the Gateway →

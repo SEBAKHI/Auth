@@ -119,6 +119,27 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>این حساب گذرواژه دارد، یا صاحبش پیش‌تر وارد شده است: پیام خوش‌آمد برای آن نیست.</value>
   </data>
+  <data name="UserListView.LayoutInvalid" xml:space="preserve">
+    <value>ستون‌های این نما ذخیره نشد.</value>
+  </data>
+  <data name="UserListView.NameRequired" xml:space="preserve">
+    <value>برای نما نامی بنویسید.</value>
+  </data>
+  <data name="UserListView.NameTaken" xml:space="preserve">
+    <value>شما نمایی با این نام دارید.</value>
+  </data>
+  <data name="UserListView.NameTooLong" xml:space="preserve">
+    <value>نام نما نمی‌تواند بیش از ۸۰ نویسه باشد.</value>
+  </data>
+  <data name="UserListView.NotFound" xml:space="preserve">
+    <value>این نما دیگر وجود ندارد، یا متعلق به شما نیست که تغییرش دهید.</value>
+  </data>
+  <data name="UserListView.QueryInvalid" xml:space="preserve">
+    <value>فیلترهای این نما ذخیره نشد.</value>
+  </data>
+  <data name="UserListView.TooMany" xml:space="preserve">
+    <value>شما {0} نما دارید که سقف هر نفر است. ابتدا یکی را حذف کنید.</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>بین ۱ تا ۱۰۰ کاربر انتخاب کنید.</value>
   </data>

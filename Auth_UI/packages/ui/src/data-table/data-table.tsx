@@ -70,6 +70,7 @@ import {
   readTableLayout,
   subscribeTableLayout,
   writeTableLayout,
+  type ColumnLayout,
   type TableLayout,
 } from "./storage"
 import { DataTableRowDetail } from "./data-table-row-detail"
@@ -115,6 +116,13 @@ interface DataTableProps<TData> {
    * Omit to keep visibility in-memory only.
    */
   tableId?: string
+  /**
+   * The columns while the page owns them, as it does while a saved view is open. The reader's
+   * own stored choice is neither shown nor written meanwhile, and is back when this is omitted.
+   * Widths stay the reader's own. Pass both props together.
+   */
+  columnLayout?: ColumnLayout
+  onColumnLayoutChange?: (layout: ColumnLayout) => void
   /** Render the toolbar (search/filters/columns button). Defaults to true. */
   enableToolbar?: boolean
   /** Show a client-side global search box in the toolbar. */
@@ -299,6 +307,8 @@ export function DataTable<TData>({
   emptyAction,
   pagination,
   tableId,
+  columnLayout,
+  onColumnLayoutChange,
   enableToolbar = true,
   globalSearch = false,
   initialGlobalFilter = "",
@@ -462,12 +472,14 @@ export function DataTable<TData>({
     }
     return defaults
   }, [built])
+  const chosenVisibility = columnLayout?.cols ?? columnVisibility
+  const chosenOrder = columnLayout?.order ?? columnOrder
   // Merge the hidden-by-default auto columns at render time (rather than via an
   // effect) so newly discovered fields stay hidden until the user opts in,
   // while persisted/user choices still win.
   const effectiveVisibility = React.useMemo(
-    () => ({ ...autoHiddenDefaults, ...columnVisibility }),
-    [autoHiddenDefaults, columnVisibility]
+    () => ({ ...autoHiddenDefaults, ...chosenVisibility }),
+    [autoHiddenDefaults, chosenVisibility]
   )
 
   // The stored order is reconciled against the columns that exist right now:
@@ -481,13 +493,23 @@ export function DataTable<TData>({
     [effectiveColumns]
   )
   const effectiveOrder = React.useMemo(
-    () => resolveColumnOrder(naturalColumnIds, columnOrder),
-    [naturalColumnIds, columnOrder]
+    () => resolveColumnOrder(naturalColumnIds, chosenOrder),
+    [naturalColumnIds, chosenOrder]
   )
 
   const knownColumnIds = React.useMemo(
     () => new Set(naturalColumnIds),
     [naturalColumnIds]
+  )
+
+  const changeOrder = React.useCallback(
+    (order: string[]) => {
+      if (!columnLayout) return setColumnOrder(order)
+      // Moved back to where it stood, a column is no change.
+      const natural = order.every((id, index) => id === naturalColumnIds[index])
+      onColumnLayoutChange?.({ ...columnLayout, order: natural ? [] : order })
+    },
+    [columnLayout, onColumnLayoutChange, naturalColumnIds]
   )
 
   // Persisted after `autoHiddenDefaults` and the column set exist, so only
@@ -534,14 +556,25 @@ export function DataTable<TData>({
     manualFiltering: serverFiltering,
     onSortingChange: handleSortingChange,
     onColumnFiltersChange: handleColumnFiltersChange,
-    onColumnVisibilityChange: (updater) =>
-      setColumnVisibility((prev) => {
+    onColumnVisibilityChange: (updater) => {
+      const change = (prev: VisibilityState) => {
         const current = { ...autoHiddenDefaults, ...prev }
         return typeof updater === "function" ? updater(current) : updater
-      }),
+      }
+      if (columnLayout) {
+        onColumnLayoutChange?.({
+          ...columnLayout,
+          cols: pruneVisibility(
+            change(chosenVisibility),
+            autoHiddenDefaults,
+            knownColumnIds
+          ),
+        })
+      } else setColumnVisibility(change)
+    },
     onGlobalFilterChange: handleGlobalFilterChange,
     onColumnOrderChange: (updater) =>
-      setColumnOrder(
+      changeOrder(
         typeof updater === "function" ? updater(effectiveOrder) : updater
       ),
     enableColumnResizing: true,
@@ -627,7 +660,7 @@ export function DataTable<TData>({
     (nextOrder: string[], movedId: string) => {
       // The helpers return the input untouched when the move is a no-op.
       if (nextOrder === effectiveOrder) return
-      setColumnOrder(nextOrder)
+      changeOrder(nextOrder)
       const { position, total } = columnPosition(nextOrder, movedId)
       setOrderAnnouncement(
         t("common.columnMoved", {
@@ -637,7 +670,7 @@ export function DataTable<TData>({
         })
       )
     },
-    [effectiveOrder, columnLabel, t]
+    [effectiveOrder, changeOrder, columnLabel, t]
   )
 
   const handleMoveColumn = React.useCallback(

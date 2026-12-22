@@ -5,7 +5,11 @@ import {
   enumArrayUrlFilter,
   enumUrlFilter,
   stringUrlFilter,
+  type ListUrlStateOptions,
 } from "@authsystem/ui/hooks/use-search-query"
+
+import { DEFAULT_PAGE_SIZE } from "@/lib/constants"
+import { SORTABLE_COLUMNS } from "@/lib/sortable-columns"
 
 import { ACCOUNT_TYPE_CODES } from "./account-type"
 
@@ -81,6 +85,14 @@ export const USER_FILTER_SCHEMA = {
   createdFrom: dateUrlFilter(),
   createdTo: dateUrlFilter(),
 }
+
+/** The page's address: what it reads from it, and so what a saved view can hold. */
+export const USERS_LIST_URL_OPTIONS = {
+  defaultPageSize: DEFAULT_PAGE_SIZE,
+  sortableColumns: SORTABLE_COLUMNS.users,
+  defaultSorting: [{ id: "createdAt", desc: true }],
+  filters: USER_FILTER_SCHEMA,
+} satisfies ListUrlStateOptions<UserListFilters>
 
 /** Every filter off. The tab and the deleted-accounts switch are views of their own and stay as they are. */
 export const NO_USER_FILTERS: Omit<
@@ -172,7 +184,8 @@ export function toUserQuery(
     organizationId: filters.organizationId || undefined,
     twoFactorEnabled:
       filters.twoFactor === "" ? undefined : filters.twoFactor === "on",
-    hasPassword: filters.password === "" ? undefined : filters.password === "set",
+    hasPassword:
+      filters.password === "" ? undefined : filters.password === "set",
     neverSignedIn: filters.lastLogin === "never" ? true : undefined,
     lastLoginFrom:
       filters.lastLogin === "recent"

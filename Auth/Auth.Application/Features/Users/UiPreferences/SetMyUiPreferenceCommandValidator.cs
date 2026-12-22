@@ -15,10 +15,11 @@ namespace Auth.Application.Features.Users.UiPreferences;
 public class SetMyUiPreferenceCommandValidator : AbstractValidator<SetMyUiPreferenceCommand>
 {
     /// <summary>
-    /// `table:` plus a table id. Matches the ids the client already passes to
-    /// the shared table component (lowercase, digits, hyphens).
+    /// `table:` plus a table id, matching the ids the client already passes to
+    /// the shared table component (lowercase, digits, hyphens); or the saved
+    /// view the Users page opens on.
     /// </summary>
-    public const string KeyPattern = @"^table:[a-z0-9-]{1,60}$";
+    public const string KeyPattern = @"^(table:[a-z0-9-]{1,60}|opening-view:users)$";
 
     public SetMyUiPreferenceCommandValidator()
     {

@@ -1,3 +1,4 @@
+import * as React from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -12,7 +13,11 @@ import {
 
 import "@authsystem/i18n"
 import { DataTable } from "./data-table"
-import { __resetDataTableStorage, setDataTableScope } from "./storage"
+import {
+  __resetDataTableStorage,
+  setDataTableScope,
+  type ColumnLayout,
+} from "./storage"
 
 // The layout store syncs to the API; these cases are about the local half.
 vi.mock("@authsystem/api/ui-preferences", () => ({
@@ -402,6 +407,48 @@ describe("DataTable", () => {
     expect(
       screen.getByText("Name moved to position 2 of 2")
     ).toBeInTheDocument()
+  })
+
+  it("hands its columns to the page that owns them, and leaves the reader's own alone", async () => {
+    const store = stubLocalStorage()
+    const own = JSON.stringify({ cols: {}, size: {}, order: [] })
+    store.set(`dt:${SCOPE}:owned`, own)
+    setDataTableScope(SCOPE)
+    const changes: ColumnLayout[] = []
+    function Page() {
+      const [layout, setLayout] = React.useState<ColumnLayout>({
+        cols: {},
+        order: ["age", "name"],
+      })
+      return (
+        <DataTable
+          columns={columns}
+          data={data}
+          tableId="owned"
+          columnLayout={layout}
+          onColumnLayoutChange={(next) => {
+            changes.push(next)
+            setLayout(next)
+          }}
+        />
+      )
+    }
+    const user = userEvent.setup()
+    render(<Page />)
+    expect(headerOrder()).toEqual(["Age", "Name"])
+
+    await user.click(screen.getByRole("button", { name: /columns/i }))
+    // Back to where it stands in the table, so the order says nothing.
+    await user.click(screen.getByRole("button", { name: /move name earlier/i }))
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Age" }))
+    await user.keyboard("{Escape}")
+
+    expect(headerOrder()).toEqual(["Name"])
+    expect(changes).toEqual([
+      { cols: {}, order: [] },
+      { cols: { age: false }, order: [] },
+    ])
+    expect(store.get(`dt:${SCOPE}:owned`)).toBe(own)
   })
 
   it("restores a persisted column order on mount", () => {

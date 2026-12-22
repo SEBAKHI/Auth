@@ -2157,7 +2157,7 @@ A signed-in person whose change was answered `Auth.ReauthenticationRequired` pro
 | POST | `/api/v1/auth/passkeys/assertion/verify` | Sign in with a passkey: check the browser's answer and issue the session | Anonymous, first-party `Origin` only · `login` |
 | POST | `/api/v1/auth/passkeys/assertion/recover` | Sign in with a passkey to an account waiting for deletion, and cancel the deletion | Anonymous, first-party `Origin` only · `login` |
 
-#### Users — 39 endpoints
+#### Users — 43 endpoints
 
 | Method | Path | What it does | Permission |
 |---|---|---|---|
@@ -2196,6 +2196,10 @@ A signed-in person whose change was answered `Auth.ReauthenticationRequired` pro
 | GET | `/api/v1/Users/me/ui-preferences` | One's own display settings, as a key-to-value map | Authenticated |
 | PUT | `/api/v1/Users/me/ui-preferences/{key}` | Store one display setting | Authenticated |
 | DELETE | `/api/v1/Users/me/ui-preferences/{key}` | Remove one display setting | Authenticated |
+| GET | `/api/v1/Users/views` | The Users page's saved views: one's own, and those shared | `users:read` |
+| POST | `/api/v1/Users/views` | Save a view | `users:read` |
+| PUT | `/api/v1/Users/views/{viewId}` | Change one's own view | `users:read` |
+| DELETE | `/api/v1/Users/views/{viewId}` | Delete one's own view; with `users:manage`, a shared one too | `users:read` |
 | PUT | `/api/v1/Users/{id}/profile-image` | Set another user's picture | `users:update` |
 | DELETE | `/api/v1/Users/{id}/profile-image` | Remove another user's picture | `users:update` |
 | POST | `/api/v1/Users/me/deletion` | Ask to delete one's own account, proving the mailbox with an emailed code | Authenticated · `login` |
@@ -4436,6 +4440,37 @@ All need `users:create`. A person of the two batches:
 **Recorded:** each account as `user.created`, each welcome message as `user.welcome-sent`. `GET /api/v1/users?hasPassword=false` lists the accounts with no password: added with the welcome message, from Google or Apple, or whose owner removed it.
 *In code:* `Auth/Auth.Application/Features/Users/CreateUsers/`, `Auth/Auth.Application/Features/Users/Common/NewAccountWriter.cs`, the message in `Auth/Auth_API/Modules/UserManagement/EventHandlers/WelcomeMessageNotificationEventHandler.cs`.
 
+#### Saved views of the Users page
+
+A view is a name for filters, a sort order and columns. It is its owner's alone, or shared with everybody who can open the page. It grants nothing: whoever opens one asks for the list with their own permissions, and the list refuses them what it always did.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/v1/users/views` | The caller's own views and the shared ones, by name: `[{ "id", "name", "query", "layout", "isShared", "isMine", "ownerName" }]`. `ownerName` is null for one's own, and for a view whose owner's account was destroyed |
+| POST | `/api/v1/users/views` | Save one. **201** with the view |
+| PUT | `/api/v1/users/views/{viewId}` | Replace one's own: name, filters, columns and sharing together. Anybody else's answers 404 `UserListView.NotFound`, shared or not |
+| DELETE | `/api/v1/users/views/{viewId}` | **204**. One's own; a shared one also by a holder of `users:manage` |
+
+All need `users:read`. The body of the two writes:
+
+```json
+{
+  "name": "Never signed in",
+  "query": "lastLogin=never&accountType=user",
+  "layout": "{\"cols\":{\"roles\":false},\"order\":[]}",
+  "isShared": true
+}
+```
+
+- **`query`** is the filters and the order as the console's address carries them, up to 1000 characters, or empty. The API stores it and never runs it; only letters, digits and `*._%=&+-` are accepted (400 `UserListView.QueryInvalid`). The console leaves the search text out: it is usually somebody's name or address, which a shared view would show to everybody.
+- **`layout`** is the columns, a JSON object of up to 4000 characters (400 `UserListView.LayoutInvalid`).
+- **`name`** is up to 80 characters, once per person whatever the letter case (409 `UserListView.NameTaken`). One person keeps at most 50 (409 `UserListView.TooMany`).
+
+**When an account is destroyed,** its private views go with it. The shared ones stay for the others, with no owner: nobody changes them any more, and a holder of `users:manage` deletes them.
+
+**In the console** a view opens as an address, `/users?view={id}&…`, so the filter bar always shows what it narrows by. The view the page opens on is the display setting `opening-view:users`, whose value is the view's id as a JSON string; it applies only when the address asks for nothing. A view that needs a filter the reader has no permission for is shown with the reason and does not open, not even by its link; whoever may delete it still can.
+*In code:* `Auth/Auth.Domain/Entities/UserListView.cs`, `Auth/Auth.Application/Features/Users/ListViews/`, `Auth_UI/apps/console/src/pages/users/use-user-list-views.ts`.
+
 #### PUT `/api/v1/users/{id}`
 
 Update a user's profile information.
@@ -4805,7 +4840,7 @@ Remove the caller's own profile picture.
 
 #### GET `/api/v1/users/me/ui-preferences`
 
-The caller's own display settings — today, the saved column layouts of the console's tables. These are the caller's own view settings and nobody else's, which is why they need no permission.
+The caller's own display settings — today, the saved column layouts of the console's tables, and the [saved view](#saved-views-of-the-users-page) their Users page opens on. These are the caller's own view settings and nobody else's, which is why they need no permission.
 
 **Permission:** None (authentication only)
 
@@ -4825,7 +4860,7 @@ Store or replace one display setting. The key travels in the path; the value is 
 
 **This endpoint is deliberately fenced in, because any signed-in caller can write to it.** Without limits it would be a general-purpose storage service behind a login. Three rules apply, and breaking any of them returns 400:
 
-- The key must match `table:` followed by 1 to 60 lowercase letters, digits or hyphens — for example `table:users`. No other namespace is accepted.
+- The key must match `table:` followed by 1 to 60 lowercase letters, digits or hyphens — for example `table:users` — or be `opening-view:users`. No other key is accepted.
 - The key is at most 100 characters and the value at most 4000.
 - One account may hold at most 100 keys. The 101st new key is refused.
 
@@ -8827,6 +8862,7 @@ dotnet run --launch-profile https
 | `UserRoles` | Which roles each person holds, optionally scoped to one application and optionally time-limited |
 | `UserPermissions` | Permissions granted straight to a person, bypassing roles entirely |
 | `UserUiPreferences` | Per-person display preferences, one JSON value per allow-listed key |
+| `UserListViews` | The saved views of the console's Users page: a name for filters, an order and columns, private to its owner or shared |
 | `PermissionImplications` | Rows saying "holding permission A also grants B". **These are stored for the administration screens and have no effect on authorization** — nothing walks them at sign-in time |
 
 ### Authentication (7 tables)

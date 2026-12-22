@@ -3348,6 +3348,45 @@
       "source": "catalog"
     },
     {
+      "code": "UserListView.LayoutInvalid",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/layout"
+    },
+    {
+      "code": "UserListView.NameRequired",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/name"
+    },
+    {
+      "code": "UserListView.NameTaken",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
+      "code": "UserListView.NameTooLong",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/name"
+    },
+    {
+      "code": "UserListView.NotFound",
+      "status": 404,
+      "source": "catalog"
+    },
+    {
+      "code": "UserListView.QueryInvalid",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/query"
+    },
+    {
+      "code": "UserListView.TooMany",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
       "code": "WebhookKey.AlreadyRevoked",
       "status": 409,
       "source": "catalog"

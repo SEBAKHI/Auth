@@ -136,6 +136,10 @@ public sealed class DatabaseReadinessHealthCheck : IHealthCheck
         // "Invalid object name" without it.
         new("DelegationConsents table",
             "SELECT CASE WHEN OBJECT_ID('dbo.DelegationConsents', 'U') IS NOT NULL THEN 1 ELSE 0 END"),
+        // Saved views of the Users page: the page works without them, but its views cannot be
+        // read or saved.
+        new("UserListViews table",
+            "SELECT CASE WHEN OBJECT_ID('dbo.UserListViews', 'U') IS NOT NULL THEN 1 ELSE 0 END"),
         // The platform appearance: the anonymous branding read selects it, so
         // without it every page of both apps loses its branding.
         new("PlatformSettings.Theme column",

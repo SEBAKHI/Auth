@@ -119,6 +119,27 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>اس اکاؤنٹ کا پاس ورڈ موجود ہے، یا اس کا مالک پہلے سائن اِن کر چکا ہے: خوش آمدید کا پیغام اس کے لیے نہیں۔</value>
   </data>
+  <data name="UserListView.LayoutInvalid" xml:space="preserve">
+    <value>اس ویو کے کالم محفوظ نہیں ہو سکے۔</value>
+  </data>
+  <data name="UserListView.NameRequired" xml:space="preserve">
+    <value>ویو کو ایک نام دیں۔</value>
+  </data>
+  <data name="UserListView.NameTaken" xml:space="preserve">
+    <value>اس نام کا ایک ویو آپ کے پاس پہلے سے ہے۔</value>
+  </data>
+  <data name="UserListView.NameTooLong" xml:space="preserve">
+    <value>ویو کا نام 80 حروف سے زیادہ نہیں ہو سکتا۔</value>
+  </data>
+  <data name="UserListView.NotFound" xml:space="preserve">
+    <value>یہ ویو اب موجود نہیں، یا یہ آپ کا نہیں کہ آپ اسے بدلیں۔</value>
+  </data>
+  <data name="UserListView.QueryInvalid" xml:space="preserve">
+    <value>اس ویو کے فلٹرز محفوظ نہیں ہو سکے۔</value>
+  </data>
+  <data name="UserListView.TooMany" xml:space="preserve">
+    <value>آپ کے پاس پہلے ہی {0} ویوز ہیں، جو ایک شخص کی حد ہے۔ پہلے ایک حذف کریں۔</value>
+  </data>
   <data name="User.BulkSelectionOutOfRange" xml:space="preserve">
     <value>۱ سے ۱۰۰ تک صارفین منتخب کریں۔</value>
   </data>
