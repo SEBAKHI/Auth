@@ -228,13 +228,6 @@ describe("UserDetailPage action surface", () => {
       })
     )
     expect(apiCall).not.toHaveBeenCalledWith("/api/v1/Auth/forgot-password", expect.anything())
-    await clickAction(userEventApi, "Deactivate account")
-    await waitFor(() =>
-      expect(apiCall).toHaveBeenCalledWith(
-        "/api/v1/Users/{id}/deactivate",
-        expect.anything()
-      )
-    )
   })
 
   it("keeps destructive and confirm-required actions behind dialogs", async () => {
@@ -308,6 +301,37 @@ describe("acting on a user's access", () => {
         expect.anything()
       )
     )
+  }, 15_000)
+
+  // It used to act on the click here and ask in the list. Deactivating signs the
+  // person out everywhere, so both places ask, naming the person.
+  // Deliberate break, verified red: send the request from the action itself.
+  it("asks before it deactivates, and sends nothing until the answer", async () => {
+    apiCall.mockClear()
+    renderPage([PERMISSIONS.users.manage])
+    const userEventApi = userEvent.setup()
+    await screen.findByText("Console Operator", { selector: "h1" })
+    const sent = () =>
+      apiCall.mock.calls.filter(
+        ([path]) => path === "/api/v1/Users/{id}/deactivate"
+      )
+
+    await clickAction(userEventApi, "Deactivate account")
+    const question = await screen.findByRole("alertdialog", {
+      name: "Deactivate this account?",
+    })
+    expect(question).toHaveTextContent("Console Operator")
+    await userEventApi.click(screen.getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(sent()).toHaveLength(0)
+
+    await clickAction(userEventApi, "Deactivate account")
+    await userEventApi.click(
+      await screen.findByRole("button", { name: "Deactivate account" })
+    )
+    await waitFor(() => expect(sent()).toHaveLength(1))
+    // Answered: the question closes by itself.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
   }, 15_000)
 
   it("locks only after the reason dialog is confirmed", async () => {

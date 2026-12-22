@@ -285,8 +285,12 @@ test.describe("what a user manager is offered", () => {
     expect(await removeControls(page, "Manage roles")).toBe(1)
     expect(await removeControls(page, "Manage permissions")).toBe(1)
 
-    // One of them, end to end: deactivating acts on the click and sends its request.
+    // One of them, end to end: deactivating asks first, then sends its request.
     await clickPageAction(page, "Deactivate account")
+    const question = page.getByRole("alertdialog", { name: "Deactivate this account?" })
+    await expect(question).toContainText("Ordinary Member")
+    expect(writes).toEqual([])
+    await question.getByRole("button", { name: "Deactivate account" }).click()
     await expect.poll(() => writes).toContain(`POST /api/v1/users/${MEMBER_ID}/deactivate`)
   })
 
