@@ -394,7 +394,9 @@ export function UsersPage() {
         cell: ({ row }) => {
           const user = row.original
           const viewHref = userHref(user.id)
-          const isLocked = userStatusMeta(user.status).key === "locked"
+          const statusKey = userStatusMeta(user.status).key
+          const isLocked = statusKey === "locked"
+          const isInactive = statusKey === "inactive"
           const type = accountTypeOf(user)
           const moveTo = type && otherAccountType(type)
           // Each account action shows only when the API would accept it from
@@ -403,8 +405,9 @@ export function UsersPage() {
             allowsAction(user, action)
           const showLock = canManage && !isLocked && allows("lock")
           const showUnlock = canManage && isLocked && allows("unlock")
-          const showActivate = canManage && allows("activate")
-          const showDeactivate = canManage && allows("deactivate")
+          const showActivate = canManage && isInactive && allows("activate")
+          const showDeactivate =
+            canManage && !isInactive && allows("deactivate")
           // A deleted account supports exactly one action: permanent
           // removal, which takes a permission of its own.
           if (user.isDeleted) {

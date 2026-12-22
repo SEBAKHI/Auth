@@ -701,6 +701,7 @@ export function UserDetailPage() {
   const [permsOpen, setPermsOpen] = React.useState(false)
   const [lockOpen, setLockOpen] = React.useState(false)
   const [lockReason, setLockReason] = React.useState("")
+  const [deactivateOpen, setDeactivateOpen] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
   const [verifyEmailOpen, setVerifyEmailOpen] = React.useState(false)
   const [resetTwoFactorOpen, setResetTwoFactorOpen] = React.useState(false)
@@ -730,6 +731,7 @@ export function UserDetailPage() {
     onStatusChanged: () => {
       setLockOpen(false)
       setLockReason("")
+      setDeactivateOpen(false)
     },
     onDeleted: () => {
       setDeleteOpen(false)
@@ -918,11 +920,7 @@ export function UserDetailPage() {
                     label: t("users.deactivate"),
                     icon: UserX,
                     pending: statusAction.isPending,
-                    onAction: () =>
-                      statusAction.mutate({
-                        id: userId,
-                        action: "deactivate",
-                      }),
+                    onAction: () => setDeactivateOpen(true),
                   },
                 ]
               : []),
@@ -1139,6 +1137,19 @@ export function UserDetailPage() {
           }
         />
       ) : null}
+
+      <ConfirmDialog
+        open={deactivateOpen}
+        onOpenChange={setDeactivateOpen}
+        title={t("users.deactivateTitle")}
+        description={t("users.deactivateBody", { name: displayName })}
+        confirmLabel={t("users.deactivate")}
+        destructive
+        loading={statusAction.isPending}
+        onConfirm={() =>
+          statusAction.mutate({ id: userId, action: "deactivate" })
+        }
+      />
 
       <ConfirmDialog
         open={lockOpen}

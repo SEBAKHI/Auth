@@ -178,6 +178,29 @@ describe("user row actions", () => {
     expect(screen.queryByRole("menuitem", { name: "Lock account" })).toBeNull()
   }, 20_000)
 
+  // Both used to show on every row, whatever the account's status was, although
+  // one of the two always did nothing. The person's own page follows the same rule.
+  // Deliberate break, verified red: ask only whether the API allows the action.
+  it.each([
+    ["Active", "Deactivate account"],
+    ["Inactive", "Activate account"],
+    ["Locked", "Deactivate account"],
+  ])(
+    "offers an account that is %s only: %s",
+    async (status, offered) => {
+      row = { ...ROW, status }
+      await openRowMenu()
+
+      const labels = (await screen.findAllByRole("menuitem")).map(
+        (item) => item.textContent ?? ""
+      )
+      expect(labels.filter((label) => /activate/i.test(label))).toEqual([
+        offered,
+      ])
+    },
+    20_000
+  )
+
   /**
    * OI-224: a row offers an account action only when the API would accept it
    * from this administrator (the row's `allowedActions`): hidden, not
@@ -203,21 +226,22 @@ describe("user row actions", () => {
       (item) => item.textContent
     )
     expect(labels).toContain("Manage roles")
-    for (const refused of ["Edit", "Lock", "Activate", "Deactivate", "Delete"]) {
+    for (const refused of ["Edit", "Lock", "Deactivate account", "Delete"]) {
       expect(labels).not.toContain(refused)
     }
   }, 20_000)
 
   it.each([
-    ["lock", "Lock"],
-    ["activate", "Activate"],
-    ["deactivate", "Deactivate"],
-    ["delete", "Delete"],
-    ["update", "Edit"],
+    ["lock", "Lock", "Active"],
+    // Offered on an inactive account only, so its refusal is asked there.
+    ["activate", "Activate account", "Inactive"],
+    ["deactivate", "Deactivate account", "Active"],
+    ["delete", "Delete", "Active"],
+    ["update", "Edit", "Active"],
   ])(
     "hides %s alone when only it is refused",
-    async (field, label) => {
-      row = { ...ROW, allowedActions: { [field]: false } }
+    async (field, label, status) => {
+      row = { ...ROW, status, allowedActions: { [field]: false } }
       await openRowMenu()
 
       const labels = (await screen.findAllByRole("menuitem")).map(
@@ -342,7 +366,7 @@ describe("row menus ask before they act", () => {
 
         // Restoring access (activate, unlock) may act on the click; anything that
         // takes access or data away has to ask first.
-        const restoresAccess = /^(activate|unlock)$/i.test(label.trim())
+        const restoresAccess = /^(activate account|unlock)$/i.test(label.trim())
         if (!isLink && !restoresAccess) {
           const surface =
             screen.queryByRole("dialog") ?? screen.queryByRole("alertdialog")
