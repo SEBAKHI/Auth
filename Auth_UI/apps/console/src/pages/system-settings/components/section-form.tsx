@@ -13,7 +13,12 @@ import { Link, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 
 import { api } from "@authsystem/api/client"
-import { getErrorCodes, getErrorMessage } from "@authsystem/api/errors"
+import {
+  getErrorCodes,
+  getErrorMessage,
+  needsRecentProof,
+} from "@authsystem/api/errors"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import { RequirePermission } from "@authsystem/auth/require-permission"
 import { Alert, AlertDescription, AlertTitle } from "@authsystem/ui/alert"
 import { Button } from "@authsystem/ui/button"
@@ -644,6 +649,7 @@ function UnsavedChangesList({
 export function SectionForm({ section }: { section: SystemSettingsSection }) {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const sectionKey = section.key ?? ""
   const sectionI18n = SECTION_I18N[sectionKey]
   // The sticky bar sits OUTSIDE the card, so its Save reaches this form through
@@ -1037,13 +1043,17 @@ export function SectionForm({ section }: { section: SystemSettingsSection }) {
         }
       }
 
-      const { error, response } = await api.PUT(
-        "/api/v1/admin/system-settings/{sectionKey}",
-        {
-          params: { path: { sectionKey } },
-          body: { overrides, rowVersion: section.rowVersion ?? null },
-        }
-      )
+      const { error, response } = await withRecentProof(async () => {
+        const answer = await api.PUT(
+          "/api/v1/admin/system-settings/{sectionKey}",
+          {
+            params: { path: { sectionKey } },
+            body: { overrides, rowVersion: section.rowVersion ?? null },
+          }
+        )
+        if (needsRecentProof(answer.error)) throw answer.error
+        return answer
+      })
       if (error) throw Object.assign(new Error("save failed"), { error, status: response.status })
     },
     onSuccess: (_result, values) => {
@@ -1091,10 +1101,14 @@ export function SectionForm({ section }: { section: SystemSettingsSection }) {
 
   const reset = useMutation({
     mutationFn: async () => {
-      const { error, response } = await api.POST(
-        "/api/v1/admin/system-settings/{sectionKey}/reset",
-        { params: { path: { sectionKey } } }
-      )
+      const { error, response } = await withRecentProof(async () => {
+        const answer = await api.POST(
+          "/api/v1/admin/system-settings/{sectionKey}/reset",
+          { params: { path: { sectionKey } } }
+        )
+        if (needsRecentProof(answer.error)) throw answer.error
+        return answer
+      })
       if (error) throw Object.assign(new Error("reset failed"), { error, status: response.status })
     },
     onSuccess: () => {

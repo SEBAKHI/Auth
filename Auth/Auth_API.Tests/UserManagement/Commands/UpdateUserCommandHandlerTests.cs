@@ -1,4 +1,5 @@
 using Auth.Application.DTOs;
+using MediatR;
 using Auth.Application.Features.Users.UpdateUser;
 
 using Auth.Domain.Entities;
@@ -30,6 +31,7 @@ public class UpdateUserCommandHandlerTests
             _roleRepositoryMock.Object,
             _permissionRepositoryMock.Object,
             AccountRules.Policy(),
+            new Mock<IPublisher>().Object,
             _loggerMock.Object);
     }
 

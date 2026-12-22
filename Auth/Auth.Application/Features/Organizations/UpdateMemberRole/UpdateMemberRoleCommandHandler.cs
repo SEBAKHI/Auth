@@ -2,6 +2,7 @@ using Auth.Domain.Constants;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Application.DTOs;
 using Auth.Domain.Errors;
+using Auth.Domain.Events;
 using ErrorOr;
 using MediatR;
 
@@ -15,17 +16,20 @@ public class UpdateMemberRoleCommandHandler : IRequestHandler<UpdateMemberRoleCo
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IRoleRepository _roleRepository;
     private readonly IUserRepository _userRepository;
+    private readonly IPublisher _publisher;
     private readonly ILogger<UpdateMemberRoleCommandHandler> _logger;
 
     public UpdateMemberRoleCommandHandler(
         IOrganizationRepository organizationRepository,
         IRoleRepository roleRepository,
         IUserRepository userRepository,
+        IPublisher publisher,
         ILogger<UpdateMemberRoleCommandHandler> logger)
     {
         _organizationRepository = organizationRepository;
         _roleRepository = roleRepository;
         _userRepository = userRepository;
+        _publisher = publisher;
         _logger = logger;
     }
 
@@ -97,8 +101,25 @@ public class UpdateMemberRoleCommandHandler : IRequestHandler<UpdateMemberRoleCo
         }
 
         // Update role
+        var oldRoleId = membership.RoleId;
         membership.UpdateRole(request.NewRoleId, request.ModifiedBy);
         await _organizationRepository.UpdateMemberAsync(membership, cancellationToken);
+
+        // The change is saved: from here nothing that records it waits on the caller.
+        if (oldRoleId != request.NewRoleId)
+        {
+            var oldRole = await _roleRepository.GetByIdAsync(oldRoleId, CancellationToken.None);
+            await _publisher.Publish(
+                new OrganizationMemberRoleChangedEvent(
+                    request.OrganizationId,
+                    request.UserId,
+                    oldRoleId,
+                    oldRole?.Name,
+                    request.NewRoleId,
+                    role.Name,
+                    request.ModifiedBy),
+                CancellationToken.None);
+        }
 
         // Get user info for response
         var user = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);

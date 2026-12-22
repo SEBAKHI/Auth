@@ -19,6 +19,7 @@ public class GrantRolePermissionCommandHandler
     private readonly IPermissionRepository _permissionRepository;
     private readonly PermissionGrantGuard _grantGuard;
     private readonly PlatformGrantFactorGuard _factorGuard;
+    private readonly PlatformGrantProof _grantProof;
     private readonly IPublisher _publisher;
     private readonly ILogger<GrantRolePermissionCommandHandler> _logger;
 
@@ -27,6 +28,7 @@ public class GrantRolePermissionCommandHandler
         IPermissionRepository permissionRepository,
         PermissionGrantGuard grantGuard,
         PlatformGrantFactorGuard factorGuard,
+        PlatformGrantProof grantProof,
         IPublisher publisher,
         ILogger<GrantRolePermissionCommandHandler> logger)
     {
@@ -34,6 +36,7 @@ public class GrantRolePermissionCommandHandler
         _permissionRepository = permissionRepository;
         _grantGuard = grantGuard;
         _factorGuard = factorGuard;
+        _grantProof = grantProof;
         _publisher = publisher;
         _logger = logger;
     }
@@ -107,6 +110,15 @@ public class GrantRolePermissionCommandHandler
         if (holdersReady.IsError)
         {
             return holdersReady.Errors;
+        }
+
+        // Last of the checks: whoever gives authority over the platform has just proved who they are.
+        // Before it, so nobody is asked to only to be refused; after it, only the write.
+        var proved = await _grantProof.EnsureProvedAsync(
+            request.GrantedBy, request.ActorSessionId, atPlatformScope: role.ApplicationId is null, [permission], cancellationToken);
+        if (proved.IsError)
+        {
+            return proved.Errors;
         }
 
         await _permissionRepository.GrantToRoleAsync(

@@ -8,6 +8,7 @@ import { AppVersionMonitor } from "@authsystem/ui/common/app-version-monitor"
 import { ThemeSync } from "@authsystem/ui/common/theme-sync"
 import { TooltipProvider } from "@authsystem/ui/tooltip"
 import { AuthProvider } from "@authsystem/auth/auth-context"
+import { RecentProofProvider } from "@authsystem/auth/recent-proof-provider"
 import { BrandingProvider } from "@authsystem/ui/branding"
 import { DirectionProvider } from "@authsystem/i18n/direction"
 import { queryClient } from "@authsystem/api/query"
@@ -23,7 +24,9 @@ export function App() {
           <AuthProvider>
             <ThemeSync />
             <TooltipProvider delayDuration={300}>
-              <RouterProvider router={router} />
+              <RecentProofProvider>
+                <RouterProvider router={router} />
+              </RecentProofProvider>
             </TooltipProvider>
             <Toaster position="top-center" richColors />
           </AuthProvider>

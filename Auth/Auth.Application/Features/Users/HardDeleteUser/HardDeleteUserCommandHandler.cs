@@ -70,7 +70,7 @@ public class HardDeleteUserCommandHandler : IRequestHandler<HardDeleteUserComman
         // ownership FK has no cascade — if an owned organization still exists
         // (legacy data), the shared guard applies the same rules: block when
         // other members depend on it, remove it when the owner was its only member.
-        var organizationsResult = await _organizationGuard.EnsureDeletableAsync(request.Id, cancellationToken);
+        var organizationsResult = await _organizationGuard.EnsureDeletableAsync(request.Id, request.DeletedBy, cancellationToken);
         if (organizationsResult.IsError)
         {
             return organizationsResult.Errors;
@@ -95,7 +95,8 @@ public class HardDeleteUserCommandHandler : IRequestHandler<HardDeleteUserComman
 
         await _publisher.Publish(
             new UserHardDeletedEvent(request.Id, user.Email, request.DeletedBy),
-            cancellationToken);
+            // The account is gone: this is the only trace of who destroyed it.
+            CancellationToken.None);
 
         return Result.Success;
     }

@@ -24,17 +24,25 @@ public class UserRoleRemovedAuditEventHandler : INotificationHandler<UserRoleRem
 
     public async Task Handle(UserRoleRemovedEvent notification, CancellationToken cancellationToken)
     {
-        var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
-            actionType: AuditActionTypes.Authorization,
-            action: AuditActions.RoleRemoved,
-            userId: notification.UserId,
-            performedBy: notification.RemovedBy,
-            applicationId: notification.ApplicationId,
-            entityType: "UserRole",
-            entityId: notification.UserId,
-            oldValues: JsonSerializer.Serialize(new { notification.RoleId, notification.RoleName, notification.ApplicationId }));
+        try
+        {
+            var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
+                actionType: AuditActionTypes.Authorization,
+                action: AuditActions.RoleRemoved,
+                userId: notification.UserId,
+                performedBy: notification.RemovedBy,
+                applicationId: notification.ApplicationId,
+                entityType: "UserRole",
+                entityId: notification.UserId,
+                oldValues: JsonSerializer.Serialize(new { notification.RoleId, notification.RoleName, notification.ApplicationId }));
 
-        await _auditLogRepository.CreateAsync(log, cancellationToken);
-        _logger.LogDebug("Audit log created for UserRoleRemovedEvent");
+            await _auditLogRepository.CreateAsync(log, cancellationToken);
+            _logger.LogDebug("Audit log created for UserRoleRemovedEvent");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Best-effort: the change has committed, and a failure here must not skip the handler that tells the person.
+            _logger.LogError(ex, "Failed to write the audit row for UserRoleRemovedEvent: {UserId}", notification.UserId);
+        }
     }
 }

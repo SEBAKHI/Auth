@@ -19,6 +19,7 @@ using Auth.Domain.ReadModels.Organizations;
 using Auth_API.Tests.Helpers;
 using Auth_API.Tests.ApplicationManagement.Commands;
 using ErrorOr;
+using MediatR;
 using Microsoft.Extensions.Logging;
 
 namespace Auth_API.Tests.OrganizationManagement.Commands;
@@ -176,12 +177,14 @@ public class UpdateOrganizationCommandHandlerTests
 public class DeleteOrganizationCommandHandlerTests
 {
     private readonly Mock<IOrganizationRepository> _orgRepoMock = new();
+    private readonly Mock<IPublisher> _publisherMock = new();
     private readonly DeleteOrganizationCommandHandler _handler;
 
     public DeleteOrganizationCommandHandlerTests()
     {
         _handler = new DeleteOrganizationCommandHandler(
             _orgRepoMock.Object,
+            _publisherMock.Object,
             new Mock<ILogger<DeleteOrganizationCommandHandler>>().Object);
     }
 
@@ -353,6 +356,7 @@ public class UpdateMemberRoleCommandHandlerTests
     private readonly Mock<IOrganizationRepository> _orgRepoMock = new();
     private readonly Mock<IRoleRepository> _roleRepoMock = new();
     private readonly Mock<IUserRepository> _userRepoMock = new();
+    private readonly Mock<IPublisher> _publisherMock = new();
     private readonly UpdateMemberRoleCommandHandler _handler;
 
     public UpdateMemberRoleCommandHandlerTests()
@@ -361,6 +365,7 @@ public class UpdateMemberRoleCommandHandlerTests
             _orgRepoMock.Object,
             _roleRepoMock.Object,
             _userRepoMock.Object,
+            _publisherMock.Object,
             new Mock<ILogger<UpdateMemberRoleCommandHandler>>().Object);
     }
 
@@ -972,6 +977,7 @@ public class OrgGrantPermissionCommandHandlerTests
     private readonly Mock<IApplicationRepository> _appRepoMock = new();
     private readonly Mock<IPermissionRepository> _permRepoMock = new();
     private readonly Mock<IUserRepository> _userRepoMock = new();
+    private readonly Mock<IPublisher> _publisherMock = new();
     private readonly GrantPermissionCommandHandler _handler;
 
     public OrgGrantPermissionCommandHandlerTests()
@@ -994,6 +1000,7 @@ public class OrgGrantPermissionCommandHandlerTests
             _permRepoMock.Object,
             _userRepoMock.Object,
             new OrganizationGrantGuard(_orgRepoMock.Object, _permRepoMock.Object),
+            _publisherMock.Object,
             new Mock<ILogger<GrantPermissionCommandHandler>>().Object);
     }
 

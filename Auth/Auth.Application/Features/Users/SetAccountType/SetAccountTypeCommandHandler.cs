@@ -60,7 +60,7 @@ public class SetAccountTypeCommandHandler : IRequestHandler<SetAccountTypeComman
             "Account {UserId} moved to {AccountType} by {ChangedBy}",
             user.Id, request.AccountType, request.ChangedBy);
 
-        await _eventDispatcher.DispatchEventsAsync(user, cancellationToken);
+        await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
 
         return Result.Success;
     }

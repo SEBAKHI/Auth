@@ -73,7 +73,7 @@
     <value>Une nouvelle connexion a été détectée depuis un autre appareil. Cette session a été terminée.</value>
   </data>
   <data name="Auth.ReauthenticationRequired" xml:space="preserve">
-    <value>Pour votre sécurité, reconnectez-vous pour modifier l'authentification à deux facteurs.</value>
+    <value>Pour votre sécurité, cette action exige de confirmer votre identité.</value>
   </data>
   <data name="Auth.PasskeyRequired" xml:space="preserve">
     <value>Ce compte se connecte avec sa clé d'accès. Utilisez votre clé d'accès pour continuer.</value>

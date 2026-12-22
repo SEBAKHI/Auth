@@ -18,4 +18,10 @@ public record GrantRolePermissionCommand(
 {
     /// <summary>The user making the change (for audit).</summary>
     public Guid GrantedBy { get; init; }
+
+    /// <summary>
+    /// The session the administrator's token belongs to: authority over the platform is given only
+    /// after a recent proof of who they are (<see cref="Common.PlatformGrantProof"/>).
+    /// </summary>
+    public Guid? ActorSessionId { get; init; }
 }

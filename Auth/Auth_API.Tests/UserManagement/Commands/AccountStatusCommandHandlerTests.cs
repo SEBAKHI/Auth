@@ -55,6 +55,7 @@ public class ActivateAccountCommandHandlerTests
         _handler = new ActivateAccountCommandHandler(
             _userRepositoryMock.Object,
             AccountRules.Policy(),
+            new Mock<IDomainEventDispatcher>().Object,
             new Mock<ILogger<ActivateAccountCommandHandler>>().Object);
     }
 
@@ -120,6 +121,7 @@ public class DeactivateAccountCommandHandlerTests
         _handler = new DeactivateAccountCommandHandler(
             _userRepositoryMock.Object,
             AccountRules.Policy(users: _userRepositoryMock),
+            new Mock<IDomainEventDispatcher>().Object,
             _credentialRevocationMock.Object,
             new Mock<ILogger<DeactivateAccountCommandHandler>>().Object);
     }

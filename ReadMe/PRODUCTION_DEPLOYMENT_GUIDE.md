@@ -402,7 +402,7 @@ built-in roles their permissions:
 |---|---|---|
 | `super-admin` | `*` | Everything. It is the only seeded role holding `secrets.manage`, `system-settings:manage` and `privacy-policy:manage`, which are withheld from `admin` on purpose. |
 | `admin` | The users, roles, permissions, applications, audit-log, API-key and webhook-key wildcards, plus organizations, platform settings, notification templates and layouts, and reading the privacy policy | Run the platform day to day. |
-| `user-manager` | `users:*`, `roles:read` | Manage users, and pick their roles. |
+| `user-manager` | `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage`, `users:reset-two-factor`, `roles:read` | Manage accounts. Not give or take roles or permissions, and not destroy an account for good (`users:purge`). |
 | `auditor` | `auditlogs:read`, `users:read` | Read the audit log. Not export it. |
 | `user` | nothing | Use its own profile, which only needs a signed-in user. |
 
@@ -1616,7 +1616,7 @@ very different mornings.
 - [ ] Nothing to set for replay protection: an authenticator code is accepted once only, and no setting turns that off. An incident in which genuine users are refused is handled by deploying the previous API build, not by a switch. **But a previous build reads the two retired switches again** — `TwoFactor:RejectReusedCodes` and `TwoFactor:RequireEmailCodeForFirstFactor` — so after a rollback each comes back as this deployment had it before: on by default, off wherever a stored override, a configuration file or an environment variable (`TwoFactor__RejectReusedCodes`, `TwoFactor__RequireEmailCodeForFirstFactor`) still sets it off. This release ignores those values and no longer shows them. So right after deploying it, and before you rely on a rollback: at **System settings → Two-factor authentication**, change one field (for example the re-authentication window by one minute), save, then set it back and save again — the Save bar appears only for a changed card, and each save replaces the stored row with the remaining fields only (do not use *Reset to defaults*: it drops every override of the section); and remove either key from every configuration file and environment variable.
 - [ ] `Email:Enabled` is `true`. It makes an account that turns on its first second factor also type a code emailed to its confirmed address, so somebody who holds only a stolen password cannot bind an authenticator app of their own and lock the owner out; no other setting turns this off. With email off, the password alone is enough to bind one — and no mail goes out at all. **And every account that holds `system-settings:manage` has its own second factor:** such an account can switch email off itself, so its password alone would otherwise still be enough. The seeded administrator is such an account, and it can bind its factor only once its address is yours: Phase 2 Step 5, and the check two lines above.
 - [ ] `TwoFactor:EnforceForPlatformAdmins` is a decision, not a default: it ships `false`. **No account gets a platform role or permission in production before it has its own second factor** — while it is off, that manual rule is the only thing standing in for the switch; while it is on, the product refuses such a grant itself (`TwoFactor.RequiredForPlatformGrant`). Switch it on only after the five preconditions — deploy 2, the refresh fix OI-101, a clean inventory and two quiet days, the drill, and your own word that production is stable — in [Reference §K](#k-two-factor-authentication-for-platform-administrators-twofactorenforceforplatformadmins).
-- [ ] `TwoFactor:ReauthenticationMaxAgeMinutes` is the shipped 15 (it accepts 5 to 60) — how recent a sign-in, or a proof of the person inside the session (a small window, with nothing signed out), must be before a session may set up, switch on or switch off two-factor. A longer window lets an older session — one left open on a shared computer, or a stolen token — change the second factor. No value turns the check off.
+- [ ] `TwoFactor:ReauthenticationMaxAgeMinutes` is the shipped 15 (it accepts 5 to 60) — how recent a sign-in, or a proof of the person inside the session (a small window, with nothing signed out), must be before a session may set up, switch on or switch off two-factor, and before an administrator may delete an account, give authority over the platform, or save the e-mail and two-factor settings. A longer window lets an older session — one left open on a shared computer, or a stolen token — do any of these. No value turns the check off.
 - [ ] **The Auth API host is restricted at the firewall or in IIS to the Gateway's address.** The application does not do this for you, and the consequences are in [Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what).
 - [ ] Nothing sits in front of the Gateway that its `EdgeTrust` section does not name: no unnamed content delivery network, no unnamed second reverse proxy. A proxy it names sets `X-Edge-Proof` to the Gateway's edge secret on every request ([Reference §G](#g-network-topology--what-must-and-must-not-sit-in-front-of-what)).
 - [ ] **Secrets backed up:** `secrets.dpapi` **and** the key-ring folder **and** the `.pfx`. All three, or the set restores nothing. Losing them invalidates every token, and a Dpapi-mode file cannot be recovered on a different machine at all.
@@ -3387,7 +3387,7 @@ with the administrator as the actor. In that order, a failure leaves the account
 factor intact, and the same reset, run again, completes. It is refused (`403
 TwoFactor.ResetNotPermitted`) for the administrator's own account, for the internal system account, and
 for an account holding platform permissions the administrator's own do not cover — a user manager
-(`users:*`) cannot reset a super-administrator (`*`). A user manager **can** reset any account below
+(`user-manager`) cannot reset a super-administrator (`*`). A user manager **can** reset any account below
 its authority: every application user and every organization owner included, whose grants are not
 platform permissions.
 The account's next sign-in offers "Set up two-factor": whoever sets it up first owns it (with the
@@ -5339,6 +5339,41 @@ Check that the Users page opens on **Team** with every administrator in it, and 
 
 **Rollback:** redeploy the previous console, then the previous Auth API. The column stays, unused; accounts
 created meanwhile arrive as users.
+
+---
+
+## AC. What administrators do to accounts: recorded, told, and proved first
+
+Every act of an administrator on somebody else's account leaves an audit row, the person is told by email,
+and the acts that cannot be taken back need a recent proof of who is asking (developer guide, «What an
+administrator proves first, what is recorded, and who is told»). For each existing deployment, in this order:
+
+1. **The DACPAC.** It adds the permission `users:purge`, the email type `account-changed-by-admin` with its
+   seven texts, and narrows the built-in **User Manager** role, once: the role held `users:*` and could give
+   anybody any `users:` permission; it now holds what its description says. No table changes.
+2. **The Auth API.** Without step 1 it cannot send the email (one Error line per act, and the act stands), and
+   nobody but a holder of `users:*` or `*` can delete an account permanently.
+3. **The console.** An older console shows the refusal of an act that needs a proof as a message and opens no
+   window: signing out and in again gets past it.
+
+**Tell your administrators before step 1:**
+
+* **A holder of User Manager no longer gives roles or permissions, nor deletes accounts permanently.** Give
+  whoever needs those the Admin role, or a role of your own.
+* **Permanent deletion needs `users:purge`.** A role of your own that has `users:manage` and not `users:*`
+  loses it until you add the new permission.
+* **People start receiving emails about what administrators do to their accounts.** With email sending off,
+  nothing is sent.
+* **A script that uses an administrator's token** and works for longer than
+  `TwoFactor:ReauthenticationMaxAgeMinutes` after signing in has to sign in again before it deletes an
+  account, gives authority over the platform, or saves the email or two-factor settings.
+
+Check: change the last name of a test account with a confirmed address. An email arrives, and the account's
+audit tab shows **User details changed** with the name before and after.
+
+**Rollback:** redeploy the previous console, then the previous Auth API. The permission, the email type and the
+narrowed role stay; to give the role back what it had, add `users:*` to it in the console. A later publish
+does not take it away again.
 
 ---
 

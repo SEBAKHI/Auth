@@ -364,7 +364,8 @@ public class User : AggregateRoot
         SetModified(modifiedBy);
     }
 
-    public void UpdateProfile(
+    /// <returns>The fields whose value is not what it was; empty when the save changed nothing.</returns>
+    public IReadOnlyList<ProfileFieldChange> UpdateProfile(
         string firstName,
         string lastName,
         string? phoneNumber,
@@ -373,6 +374,8 @@ public class User : AggregateRoot
         string? theme,
         Guid modifiedBy)
     {
+        (string Field, string? Value)[] before = ProfileValues();
+
         FirstName = firstName;
         LastName = lastName;
         // Derived, never supplied: the store keeps FullName as a computed column
@@ -385,7 +388,32 @@ public class User : AggregateRoot
         TimeZone = timeZone;
         Theme = theme;
         SetModified(modifiedBy);
+
+        return before.Zip(ProfileValues())
+            // No value and an empty one read the same to the person, so neither is a change of the other.
+            .Where(pair => !string.Equals(pair.First.Value ?? string.Empty, pair.Second.Value ?? string.Empty, StringComparison.Ordinal))
+            .Select(pair => pair.First.Field == ProfileFields.PhoneNumber
+                ? new ProfileFieldChange(pair.First.Field, LastDigits(pair.First.Value), LastDigits(pair.Second.Value))
+                : new ProfileFieldChange(pair.First.Field, pair.First.Value, pair.Second.Value))
+            .ToList();
     }
+
+    private (string Field, string? Value)[] ProfileValues() =>
+    [
+        (ProfileFields.FirstName, FirstName),
+        (ProfileFields.LastName, LastName),
+        (ProfileFields.PhoneNumber, PhoneNumber?.Value),
+        (ProfileFields.PreferredLanguage, PreferredLanguage),
+        (ProfileFields.TimeZone, TimeZone),
+        (ProfileFields.Theme, Theme),
+    ];
+
+    /// <summary>
+    /// A phone number as the audit log may hold it: enough to recognise it, never the number, which
+    /// the store keeps encrypted.
+    /// </summary>
+    private static string? LastDigits(string? phoneNumber) =>
+        string.IsNullOrEmpty(phoneNumber) ? null : "••••" + phoneNumber[^Math.Min(3, phoneNumber.Length)..];
 
     /// <summary>
     /// Replaces the password and raises <see cref="PasswordChangedEvent"/>.
@@ -532,7 +560,7 @@ public class User : AggregateRoot
     /// An administrator locks the account, with or without an expiry.
     /// </summary>
     /// <returns>The lock columns to write.</returns>
-    public AccountStatusChange Lock(DateTime? lockoutEnd, Guid modifiedBy)
+    public AccountStatusChange Lock(DateTime? lockoutEnd, Guid modifiedBy, string? reason = null)
     {
         Status = UserStatus.Locked;
         LockoutEnd = lockoutEnd;
@@ -544,7 +572,7 @@ public class User : AggregateRoot
         // forensic history stays in LoginAttempts.
         FailedLoginAttempts = 0;
         SetModified(modifiedBy);
-        RaiseDomainEvent(new UserLockedEvent(Id, lockoutEnd, modifiedBy));
+        RaiseDomainEvent(new UserLockedEvent(Id, lockoutEnd, modifiedBy, reason));
         return AccountStatusChange.Lock(lockoutEnd);
     }
 
@@ -556,10 +584,16 @@ public class User : AggregateRoot
     /// <returns>The lock columns to write.</returns>
     public AccountStatusChange Activate(Guid modifiedBy)
     {
+        var wasActive = Status == UserStatus.Active;
         Status = UserStatus.Active;
         FailedLoginAttempts = 0;
         LockoutEnd = null;
         SetModified(modifiedBy);
+        if (!wasActive)
+        {
+            RaiseDomainEvent(new UserActivatedEvent(Id, modifiedBy));
+        }
+
         return AccountStatusChange.Activate();
     }
 
@@ -570,6 +604,11 @@ public class User : AggregateRoot
     /// <returns>The status to write.</returns>
     public AccountStatusChange Deactivate(Guid modifiedBy)
     {
+        if (Status != UserStatus.Inactive)
+        {
+            RaiseDomainEvent(new UserDeactivatedEvent(Id, modifiedBy));
+        }
+
         Status = UserStatus.Inactive;
         SetModified(modifiedBy);
         return AccountStatusChange.Deactivate();

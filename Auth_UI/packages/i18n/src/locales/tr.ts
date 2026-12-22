@@ -574,6 +574,8 @@ export const tr: TranslationResources = {
     reauthenticateTitle: "Devam etmek için yeniden oturum açın",
     reauthenticateBody:
       "Güvenliğiniz için iki adımlı doğrulamanızı değiştirmek yakın zamanda açılmış bir oturum gerektirir. Oturumu kapatıp yeniden açın; bu sayfaya geri döneceksiniz. Bir doğrulayıcı uygulama kuruyorsanız yeniden başlayın: taradığınız QR kodu artık çalışmayacak.",
+    reauthenticateActBody:
+      "Güvenliğiniz için bu işlem yakın zamanda açılmış bir oturum gerektirir. Oturumu kapatıp yeniden açın: bu sayfaya geri döner ve işlemi yeniden isteyebilirsiniz. Hiçbir şey değiştirilmedi.",
     reauthenticateAction: "Yeniden oturum aç",
     mfaRequiredTitle: "İki faktörlü kimlik doğrulama gerekli",
     mfaRequiredSubtitle: "Platform yöneticileri, platformu yönetmeden önce ikinci bir faktör kanıtlamalıdır.",
@@ -962,6 +964,8 @@ export const tr: TranslationResources = {
     initialRole: "Rol (isteğe bağlı)",
     initialRolePlaceholder: "Rol yok",
     initialRoleNotAssigned: "“{{role}}” rolü atanmadı: {{reason}}",
+    initialRoleNeedsProof:
+      "“{{role}}” rolü henüz atanmadı: siz olduğunuzu doğrulamanız gerekiyor; bu pencereyi kapattığınızda sorulacak.",
     filters: {
       role: "Rol",
       permission: "İzin",
@@ -1694,6 +1698,8 @@ export const tr: TranslationResources = {
       organizationAppRoleAssigned: "Organizasyonda uygulama rolü atandı",
       organizationAppRoleRemoved: "Organizasyonda uygulama rolü kaldırıldı",
       organizationMemberRemoved: "Üye organizasyondan kaldırıldı",
+      organizationMemberRoleChanged: "Organizasyonda üye rolü değişti",
+      organizationMemberPermissionGranted: "Organizasyon üyesine izin verildi",
       passwordCreated: "Parolası olmayan bir hesaba parola eklendi",
       passwordChanged: "Parola değiştirildi",
       passwordRemoved: "Parola kaldırıldı",
@@ -1719,6 +1725,10 @@ export const tr: TranslationResources = {
       webhookkeyRevoked: "Webhook anahtarı iptal edildi",
       userCreated: "Kullanıcı oluşturuldu",
       userAccountTypeChanged: "Hesap türü değişti",
+      userUpdated: "Kullanıcı bilgileri değişti",
+      userProfileImageChanged: "Kullanıcı resmi değişti",
+      userActivated: "Kullanıcı etkinleştirildi",
+      userDeactivated: "Kullanıcı devre dışı bırakıldı",
       userDeleted: "Kullanıcı silindi",
       userHarddeleted: "Kullanıcı kalıcı olarak yok edildi",
       userDeletionRequested: "Hesap silme talep edildi",
@@ -1761,6 +1771,7 @@ export const tr: TranslationResources = {
         "Organizasyon sahipliği devri başlatıldı",
       organizationOwnershipTransferred: "Organizasyon sahipliği devredildi",
       organizationProvisionedForApplication: "Uygulamadan organizasyon kuruldu",
+      organizationDeleted: "Organizasyon silindi",
       apikeyCreated: "API anahtarı oluşturuldu",
       apikeyRevoked: "API anahtarı iptal edildi",
       apikeyRotated: "API anahtarı yenilendi",
@@ -2202,6 +2213,7 @@ export const tr: TranslationResources = {
       signInNoAccount: "Hesabı olmayan bir adresle oturum açma girişimi",
       passwordRemoved: "Parola kaldırıldı",
       unusualSignIn: "Olağan dışı oturum açma",
+      accountChangedByAdmin: "Hesap bir yönetici tarafından değiştirildi",
     },
     application: "Uygulama",
     global: "Genel",
@@ -2707,7 +2719,7 @@ export const tr: TranslationResources = {
       rpId: "RP ID (geçiş anahtarı alan adı)",
       rpIdHint: "Bağlı taraf kimliği (relying party ID): her geçiş anahtarının bağlı olduğu alan adı; örneğin console.example.com ve accounts.example.com üzerindeki uygulamalar için example.com, geliştirmede localhost. Platformun her uygulama kaynağını kapsamalıdır. Başlangıçta okunur, bu yüzden değiştirdikten sonra API'yi yeniden başlatın. Geçerli değere bağlı geçiş anahtarları varken değiştirilemez, çünkü çalışmayı bırakırlar; önce kurulum aracıyla (--retire-passkey-rp-id) emekliye ayırın. Boş değer geçiş anahtarlarını kapatır.",
       codeSignInProofMinutes: "Geçiş anahtarı eklerken kodla oturum açmanın e-posta kanıtı sayılma süresi (dakika)",
-      codeSignInProofMinutesHint: "Posta kutusu kanıtı (mailbox proof): e-postayla gönderilen bir kodla oturum açmanın, kişi geçiş anahtarı eklerken posta kutusunun sahibi olduğunu da kanıtladığı süre. Bu süre içinde ikinci bir kod e-postayla gönderilmez; parolası olan bir hesap yine önce parolasını girer. Platformu yöneten bir hesaba kod her seferinde e-postayla gönderilir. Yeniden kimlik doğrulama penceresi (İki faktörlü kimlik doğrulama › İki adımlı doğrulama değişiklikleri için oturumun tazeliği) dış sınır olarak kalır; pencere 5 ve burada 15 ise 5 geçerlidir. Daha uzun süre insanlar için kolaylıktır, oturum çalan biri için de. Önerilen: 5.",
+      codeSignInProofMinutesHint: "Posta kutusu kanıtı (mailbox proof): e-postayla gönderilen bir kodla oturum açmanın, kişi geçiş anahtarı eklerken posta kutusunun sahibi olduğunu da kanıtladığı süre. Bu süre içinde ikinci bir kod e-postayla gönderilmez; parolası olan bir hesap yine önce parolasını girer. Platformu yöneten bir hesaba kod her seferinde e-postayla gönderilir. Yeniden kimlik doğrulama penceresi (İki faktörlü kimlik doğrulama › Hassas değişiklikler için oturumun tazeliği) dış sınır olarak kalır; pencere 5 ve burada 15 ise 5 geçerlidir. Daha uzun süre insanlar için kolaylıktır, oturum çalan biri için de. Önerilen: 5.",
     },
     title: "Sistem ayarları",
     subtitle:
@@ -2905,9 +2917,9 @@ export const tr: TranslationResources = {
       description:
         "Bir oturumun ikinci faktörünü değiştirmeden önce neye ihtiyaç duyduğu, platform yöneticilerinin bir ikinci faktör kanıtlaması gerekip gerekmediği ve e-postayla gönderilen bir giriş kodunun ne kadar süre geçerli kaldığı. Bir kimlik doğrulama uygulaması kodu her zaman yalnızca bir kez kabul edilir ve e-posta gönderimi açıkken bir hesabın ilk ikinci faktörü her zaman e-postasına gönderilen bir kod gerektirir; ikisinin de ayarı yoktur.",
       reauthenticationMaxAgeMinutes:
-        "İki adımlı doğrulama değişiklikleri için oturumun tazeliği (dakika)",
+        "Hassas değişiklikler için oturumun tazeliği (dakika)",
       reauthenticationMaxAgeMinutesHint:
-        "Yeniden kimlik doğrulama penceresi (re-authentication window): bir oturumun iki adımlı doğrulamayı kurabilmesi, açabilmesi veya kapatabilmesi için ne kadar yakın zamanda açılmış olması gerektiği. Daha eski bir oturumdan önce yeniden oturum açması istenir; böylece açık bırakılmış bir oturum ya da çalınmış bir erişim belirteci ikinci faktörü değiştiremez. Hiçbir değer bu denetimi kapatmaz. Önerilen: 15.",
+        "Yeniden kimlik doğrulama penceresi (re-authentication window): bir oturumun iki adımlı doğrulamayı kurabilmesi, açabilmesi veya kapatabilmesi, bir yöneticinin de hesap silebilmesi, platform üzerinde yetki verebilmesi ya da e-posta ve iki faktörlü doğrulama ayarlarını kaydedebilmesi için ne kadar yakın zamanda açılmış olması gerektiği. Daha eski bir oturumdan önce kimliğini doğrulaması istenir; böylece açık bırakılmış bir oturum ya da çalınmış bir erişim belirteci bunların hiçbirini yapamaz. Hiçbir değer bu denetimi kapatmaz. Önerilen: 15.",
       enforceForPlatformAdmins: "Platform yöneticileri için iki faktörlü kimlik doğrulamayı zorunlu kıl",
       enforceForPlatformAdminsHint:
         "MFA zorunluluğu (MFA enforcement): yalnızca platform yöneticileri, yani bir platform izni olan herkes için geçerlidir. Açıkken, ikinci bir faktör kanıtlamamış bir yönetici oturumu hiçbir platform izni almaz ve önce bir faktör kurmaya ya da kod girmeye yönlendirilir. Uygulama kullanıcıları, ekipler ve kuruluş rolleri hiçbir zaman etkilenmez. Yalnızca her yöneticinin ikinci bir faktörü olduktan sonra açın. Önerilen: tüm yöneticiler kaydolduktan sonra açık.",

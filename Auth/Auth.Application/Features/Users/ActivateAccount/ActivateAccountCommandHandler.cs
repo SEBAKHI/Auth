@@ -1,3 +1,4 @@
+using Auth.Application.Interfaces;
 using Auth.Application.Common;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Errors;
@@ -13,15 +14,18 @@ public class ActivateAccountCommandHandler : IRequestHandler<ActivateAccountComm
 {
     private readonly IUserRepository _userRepository;
     private readonly AccountActionPolicy _accountActionPolicy;
+    private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly ILogger<ActivateAccountCommandHandler> _logger;
 
     public ActivateAccountCommandHandler(
         IUserRepository userRepository,
         AccountActionPolicy accountActionPolicy,
+        IDomainEventDispatcher eventDispatcher,
         ILogger<ActivateAccountCommandHandler> logger)
     {
         _userRepository = userRepository;
         _accountActionPolicy = accountActionPolicy;
+        _eventDispatcher = eventDispatcher;
         _logger = logger;
     }
 
@@ -54,6 +58,8 @@ public class ActivateAccountCommandHandler : IRequestHandler<ActivateAccountComm
             "User {UserId} account activated by {ActivatedBy}",
             request.UserId,
             request.ActivatedBy);
+
+        await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
 
         return Result.Success;
     }

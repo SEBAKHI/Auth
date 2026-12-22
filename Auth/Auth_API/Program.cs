@@ -1008,6 +1008,8 @@ builder.Services.AddScoped<Auth.Application.Features.Organizations.ApplicationDi
 // While TwoFactor:EnforceForPlatformAdmins is on, platform grants go only to
 // accounts that already have their own second factor.
 builder.Services.AddScoped<Auth.Application.Common.PlatformGrantFactorGuard>();
+// And only from an administrator who has just proved who they are.
+builder.Services.AddScoped<Auth.Application.Common.PlatformGrantProof>();
 builder.Services.AddScoped<Auth.Application.Common.ApplicationRoleUsabilityCheck>();
 builder.Services.AddScoped<Auth.Application.Common.OrganizationCreatorRoleCheck>();
 // The default role for new members (OI-293 P3): both grants that let a person enter an application call it.
@@ -1311,6 +1313,9 @@ builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssemblyContaining<IPasswordHasher>();
     cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(Auth.Application.Behaviors.LoggingBehavior<,>));
     cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(Auth.Application.Behaviors.ValidationBehavior<,>));
+    // An administrator's request that cannot be taken back, or that opens the platform further, needs a
+    // recent proof of who is asking. Its type constraint keeps it to the requests marked INeedsRecentSignIn.
+    cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(Auth.Application.Behaviors.RecentSignInBehavior<,>));
     // S13: after validation, before every handler, so before any database work. Only the four
     // commands marked IBotProtectedRequest are checked; every other request passes through.
     cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(Auth.Application.Behaviors.BotDefenseBehavior<,>));

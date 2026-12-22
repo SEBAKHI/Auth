@@ -542,6 +542,7 @@ public class GrantRolePermissionCommandHandlerTests
             _permissionRepositoryMock.Object,
             new PermissionGrantGuard(_permissionRepositoryMock.Object),
             TestHelpers.CreatePlatformGrantFactorGuard(),
+            GrantProofs.Given(),
             _publisherMock.Object,
             new Mock<ILogger<GrantRolePermissionCommandHandler>>().Object);
     }

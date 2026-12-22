@@ -153,6 +153,7 @@ public class PermissionGrantGuardHandlerTests
             Mock.Of<IApplicationRepository>(),
             new PermissionGrantGuard(permissions.Object),
             TestHelpers.CreatePlatformGrantFactorGuard(),
+            GrantProofs.Given(),
             TestHelpers.CreateApplicationAccessWriter(),
             new Mock<IPublisher>().Object,
             new Mock<ILogger<GrantUserPermissionCommandHandler>>().Object);
@@ -195,6 +196,7 @@ public class PermissionGrantGuardHandlerTests
             permissions.Object,
             new PermissionGrantGuard(permissions.Object),
             TestHelpers.CreatePlatformGrantFactorGuard(),
+            GrantProofs.Given(),
             TestHelpers.CreateApplicationAccessWriter(),
             new Mock<IPublisher>().Object,
             new Mock<ILogger<AssignRoleCommandHandler>>().Object);

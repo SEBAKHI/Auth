@@ -8,6 +8,7 @@ import {
 } from "@authsystem/ui/common/assignment-dialog"
 import { SearchableSelect } from "@authsystem/ui/common/searchable-select"
 import { api } from "@authsystem/api/client"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import { unwrap } from "@authsystem/api/helpers"
 
 // The two labels below live under `users.` because that dialog needed them
@@ -62,6 +63,7 @@ export function RolePermissionsDialog({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const [selected, setSelected] = React.useState<string>()
 
   const allQuery = useQuery({
@@ -148,13 +150,15 @@ export function RolePermissionsDialog({
           </AssignmentPicker>
         )
       }}
-      onAdd={async (draft) => {
-        const { error } = await api.POST("/api/v1/Roles/{id}/permissions", {
-          params: { path: { id: roleId } },
-          body: { permissionId: draft.permissionId },
+      onAdd={(draft) =>
+        withRecentProof(async () => {
+          const { error } = await api.POST("/api/v1/Roles/{id}/permissions", {
+            params: { path: { id: roleId } },
+            body: { permissionId: draft.permissionId },
+          })
+          if (error) throw error
         })
-        if (error) throw error
-      }}
+      }
       onRemove={async (permissionId) => {
         const { error } = await api.DELETE(
           "/api/v1/Roles/{id}/permissions/{permissionId}",

@@ -38,6 +38,7 @@ import {
   getErrorFeedback,
   getErrorMessage,
   getFieldErrors,
+  needsRecentProof,
   type ApiErrorFeedback,
 } from "@authsystem/api/errors"
 import { generatePassword } from "@authsystem/api/password-generator"
@@ -45,6 +46,7 @@ import { unwrap } from "@authsystem/api/helpers"
 import { usePasswordPolicy } from "@authsystem/api/password-policy"
 import type { Schemas } from "@authsystem/api/types"
 import { PasswordField } from "@authsystem/auth/password-field"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import {
   applyPasswordServerErrors,
   passwordIssue,
@@ -76,6 +78,11 @@ interface CreatedAccount {
   changeNotRecorded: boolean
   /** Why the role chosen with the account was not assigned; null when it was, or none was. */
   roleProblem: string | null
+  /**
+   * Assigns that role once the password was handed over, when it needs a recent proof: the
+   * window that asks for it may end in a sign-out, which would lose the password.
+   */
+  assignRole: (() => Promise<void>) | null
 }
 
 /**
@@ -105,7 +112,9 @@ export function UserFormDialog(props: {
         <SecretRevealDialog
           open
           onOpenChange={(nextOpen) => {
-            if (!nextOpen) setCreated(null)
+            if (nextOpen) return
+            setCreated(null)
+            void created.assignRole?.()
           }}
           title={t("users.created")}
           description={[
@@ -141,6 +150,7 @@ function UserForm({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const withRecentProof = useRecentProof()
   const isEdit = Boolean(user)
   const { policy } = usePasswordPolicy()
   const [detailsOpen, setDetailsOpen] = React.useState(false)
@@ -262,25 +272,47 @@ function UserForm({
    * The role is assigned after the account exists, by the same request the user
    * page sends. A refusal must not read as "the account was not created", or it
    * is created again: it comes back as a sentence for the dialog that shows the
-   * password.
+   * password. One that needs a recent proof waits until that dialog is closed.
    */
   const assignFirstRole = async (
     userId: string | undefined,
     roleId: string | undefined
-  ): Promise<string | null> => {
-    if (!userId || !roleId) return null
-    try {
+  ): Promise<Pick<CreatedAccount, "roleProblem" | "assignRole">> => {
+    if (!userId || !roleId) return { roleProblem: null, assignRole: null }
+    const role = roles.find((candidate) => candidate.id === roleId)?.name ?? ""
+    const problem = (error: unknown) =>
+      t("users.initialRoleNotAssigned", {
+        role,
+        reason: getErrorMessage(error),
+      })
+    const send = async () => {
       const { error } = await api.POST("/api/v1/Users/{id}/roles", {
         params: { path: { id: userId } },
         body: { roleId, expiresAt: null },
       })
       if (error) throw error
-      return null
+    }
+    try {
+      await send()
+      return { roleProblem: null, assignRole: null }
     } catch (error) {
-      return t("users.initialRoleNotAssigned", {
-        role: roles.find((role) => role.id === roleId)?.name ?? "",
-        reason: getErrorMessage(error),
-      })
+      if (!needsRecentProof(error))
+        return { roleProblem: problem(error), assignRole: null }
+      return {
+        roleProblem: t("users.initialRoleNeedsProof", { role }),
+        assignRole: async () => {
+          try {
+            await withRecentProof(send)
+            void queryClient.invalidateQueries({ queryKey: ["users"] })
+            void queryClient.invalidateQueries({
+              queryKey: ["role-users", roleId],
+            })
+            toast.success(t("common.changesSaved"))
+          } catch (refusal) {
+            toast.error(problem(refusal))
+          }
+        },
+      }
     }
   }
 
@@ -316,7 +348,7 @@ function UserForm({
       if (error) throw error
       return {
         account: data,
-        roleProblem: await assignFirstRole(data?.id, values.roleId),
+        ...(await assignFirstRole(data?.id, values.roleId)),
       }
     },
     // Gone from the mutation cache as soon as nothing observes it: its
@@ -347,6 +379,7 @@ function UserForm({
           values.requirePasswordChange &&
           data?.account?.mustChangePassword !== true,
         roleProblem: data?.roleProblem ?? null,
+        assignRole: data?.assignRole ?? null,
       })
       // "Shown once": from here the reveal dialog holds the only copy.
       form.setValue("password", "")

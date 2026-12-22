@@ -5316,3 +5316,155 @@ BEGIN
     PRINT 'unusual-sign-in template already exists';
 END
 GO
+
+-- ============================================================
+-- Template 29: account-changed-by-admin (global, Email channel)
+--
+-- One template for the ten things an administrator can do to an account, worded by ChangeKind
+-- (AccountChangeKinds). It says "an administrator", never which one, and never the reason of a
+-- lock. The button to the person's own page is left out when they can no longer sign in. Every
+-- value is isolated in its own run (dir="auto"), never forced to left-to-right.
+-- ============================================================
+DECLARE @SystemUserId UNIQUEIDENTIFIER = '00000000-0000-0000-0000-000000000001';
+
+IF NOT EXISTS (SELECT 1 FROM [dbo].[NotificationTemplates] WHERE [Id] = '42000000-0000-0000-0000-000000000029')
+BEGIN
+    INSERT INTO [dbo].[NotificationTemplates] ([Id], [NotificationTypeId], [ApplicationId], [Channel], [DefaultLanguage], [CreatedAt], [CreatedBy])
+    VALUES ('42000000-0000-0000-0000-000000000029', '40000000-0000-0000-0000-000000000029', NULL, 1, N'en', GETUTCDATE(), @SystemUserId);
+
+    INSERT INTO [dbo].[NotificationTemplateVersions] ([Id], [TemplateId], [VersionNumber], [ChangeNote], [CreatedAt], [CreatedBy])
+    VALUES ('43000000-0000-0000-0000-000000000029', '42000000-0000-0000-0000-000000000029', 1, N'Initial version (default design)', GETUTCDATE(), @SystemUserId);
+
+    INSERT INTO [dbo].[NotificationTemplateTranslations] ([Id], [VersionId], [LanguageCode], [Subject], [BodyHtml])
+    VALUES
+    ('44000000-0000-0000-0029-000000000001', '43000000-0000-0000-0000-000000000029', N'en', N'An administrator changed your account',
+N'<div class="header">
+    <p class="eyebrow">Your account</p>
+    <h1>{% case ChangeKind %}{% when "locked" %}Your account was locked{% when "unlocked" %}Your account was unlocked{% when "deactivated" %}Your account was deactivated{% when "activated" %}Your account is active again{% when "deleted" %}Your account was deleted{% when "updated" %}Your account details were changed{% when "role-given" %}Your account was given a role{% when "role-removed" %}A role was removed from your account{% when "permission-given" %}Your account was given a permission{% when "permission-removed" %}A permission was removed from your account{% endcase %}</h1>
+</div>
+<p class="message">Hello <span dir="auto">{{ UserName }}</span>,</p>
+<p class="message">{% case ChangeKind %}{% when "locked" %}An administrator of {{ Platform.Name }} locked your account. You were signed out on every device, and you cannot sign in until {% if LockedUntilUtc %}the lock ends{% else %}an administrator unlocks it{% endif %}.{% when "unlocked" %}An administrator of {{ Platform.Name }} unlocked your account. You can sign in again.{% when "deactivated" %}An administrator of {{ Platform.Name }} deactivated your account. You were signed out on every device and can no longer sign in.{% when "activated" %}An administrator of {{ Platform.Name }} activated your account. You can sign in again.{% when "deleted" %}An administrator of {{ Platform.Name }} deleted your account. You were signed out on every device and can no longer sign in.{% when "updated" %}An administrator of {{ Platform.Name }} changed the details of your account.{% when "role-given" %}An administrator of {{ Platform.Name }} gave your account a role.{% when "role-removed" %}An administrator of {{ Platform.Name }} removed a role from your account.{% when "permission-given" %}An administrator of {{ Platform.Name }} gave your account a permission.{% when "permission-removed" %}An administrator of {{ Platform.Name }} removed a permission from your account.{% endcase %}</p>
+<div class="notice">
+    <p class="notice-title">Details</p>
+    <p class="notice-text">{% if RoleName %}Role: <span dir="auto">{{ RoleName }}</span><br />{% endif %}{% if PermissionName %}Permission: <span dir="auto">{{ PermissionName }}</span><br />{% endif %}{% if ApplicationName %}Application: <span dir="auto">{{ ApplicationName }}</span><br />{% endif %}{% if LockedUntilUtc %}The lock ends: <span dir="auto">{{ LockedUntilUtc }}</span><br />{% endif %}{% if NameChanged %}Changed: name<br />{% endif %}{% if PhoneChanged %}Changed: phone number<br />{% endif %}{% if LanguageChanged %}Changed: language<br />{% endif %}{% if TimeZoneChanged %}Changed: time zone<br />{% endif %}{% if PictureChanged %}Changed: picture<br />{% endif %}When: <span dir="auto">{{ OccurredAtUtc }}</span></p>
+</div>
+<p class="message">If you expected this, there is nothing to do. If you did not, contact your administrator.</p>
+{% if AccountLink %}<div class="button-container">
+    <a class="button" href="{{ AccountLink }}">Open your account</a>
+</div>
+<p class="link-fallback">If the button does not work, copy this link into your browser:</p>
+<div class="link-box"><a href="{{ AccountLink }}">{{ AccountLink }}</a></div>{% endif %}'),
+    ('44000000-0000-0000-0029-000000000002', '43000000-0000-0000-0000-000000000029', N'ar', N'أجرى أحد المسؤولين تغييرًا على حسابك',
+N'<div class="header">
+    <p class="eyebrow">حسابك</p>
+    <h1>{% case ChangeKind %}{% when "locked" %}قُفل حسابك{% when "unlocked" %}فُتح قفل حسابك{% when "deactivated" %}عُطّل حسابك{% when "activated" %}أُعيد تفعيل حسابك{% when "deleted" %}حُذف حسابك{% when "updated" %}تغيّرت بيانات حسابك{% when "role-given" %}أُعطي حسابك دورًا{% when "role-removed" %}أُزيل دور من حسابك{% when "permission-given" %}أُعطي حسابك صلاحية{% when "permission-removed" %}أُزيلت صلاحية من حسابك{% endcase %}</h1>
+</div>
+<p class="message">مرحبًا <span dir="auto">{{ UserName }}</span>،</p>
+<p class="message">{% case ChangeKind %}{% when "locked" %}قفل أحد مسؤولي {{ Platform.Name }} حسابك. سُجّل خروجك من كل أجهزتك، ولا يمكنك تسجيل الدخول حتى {% if LockedUntilUtc %}ينتهي القفل{% else %}يفتح أحد المسؤولين القفل{% endif %}.{% when "unlocked" %}فتح أحد مسؤولي {{ Platform.Name }} قفل حسابك. يمكنك تسجيل الدخول من جديد.{% when "deactivated" %}عطّل أحد مسؤولي {{ Platform.Name }} حسابك. سُجّل خروجك من كل أجهزتك، ولم يعد بإمكانك تسجيل الدخول.{% when "activated" %}فعّل أحد مسؤولي {{ Platform.Name }} حسابك. يمكنك تسجيل الدخول من جديد.{% when "deleted" %}حذف أحد مسؤولي {{ Platform.Name }} حسابك. سُجّل خروجك من كل أجهزتك، ولم يعد بإمكانك تسجيل الدخول.{% when "updated" %}غيّر أحد مسؤولي {{ Platform.Name }} بيانات حسابك.{% when "role-given" %}أعطى أحد مسؤولي {{ Platform.Name }} حسابك دورًا.{% when "role-removed" %}أزال أحد مسؤولي {{ Platform.Name }} دورًا من حسابك.{% when "permission-given" %}أعطى أحد مسؤولي {{ Platform.Name }} حسابك صلاحية.{% when "permission-removed" %}أزال أحد مسؤولي {{ Platform.Name }} صلاحية من حسابك.{% endcase %}</p>
+<div class="notice">
+    <p class="notice-title">التفاصيل</p>
+    <p class="notice-text">{% if RoleName %}الدور: <span dir="auto">{{ RoleName }}</span><br />{% endif %}{% if PermissionName %}الصلاحية: <span dir="auto">{{ PermissionName }}</span><br />{% endif %}{% if ApplicationName %}التطبيق: <span dir="auto">{{ ApplicationName }}</span><br />{% endif %}{% if LockedUntilUtc %}ينتهي القفل: <span dir="auto">{{ LockedUntilUtc }}</span><br />{% endif %}{% if NameChanged %}ما تغيّر: الاسم<br />{% endif %}{% if PhoneChanged %}ما تغيّر: رقم الهاتف<br />{% endif %}{% if LanguageChanged %}ما تغيّر: اللغة<br />{% endif %}{% if TimeZoneChanged %}ما تغيّر: المنطقة الزمنية<br />{% endif %}{% if PictureChanged %}ما تغيّر: الصورة<br />{% endif %}الوقت: <span dir="auto">{{ OccurredAtUtc }}</span></p>
+</div>
+<p class="message">إن كنت تتوقّع هذا، فلا شيء عليك فعله. وإن لم تكن تتوقّعه، فتواصل مع المسؤول.</p>
+{% if AccountLink %}<div class="button-container">
+    <a class="button" href="{{ AccountLink }}">فتح حسابك</a>
+</div>
+<p class="link-fallback">إن لم يعمل الزر، فانسخ هذا الرابط والصقه في متصفحك:</p>
+<div class="link-box"><a href="{{ AccountLink }}">{{ AccountLink }}</a></div>{% endif %}'),
+    ('44000000-0000-0000-0029-000000000003', '43000000-0000-0000-0000-000000000029', N'tr', N'Bir yönetici hesabınızda değişiklik yaptı',
+N'<div class="header">
+    <p class="eyebrow">Hesabınız</p>
+    <h1>{% case ChangeKind %}{% when "locked" %}Hesabınız kilitlendi{% when "unlocked" %}Hesabınızın kilidi açıldı{% when "deactivated" %}Hesabınız devre dışı bırakıldı{% when "activated" %}Hesabınız yeniden etkin{% when "deleted" %}Hesabınız silindi{% when "updated" %}Hesap bilgileriniz değiştirildi{% when "role-given" %}Hesabınıza bir rol verildi{% when "role-removed" %}Hesabınızdan bir rol kaldırıldı{% when "permission-given" %}Hesabınıza bir izin verildi{% when "permission-removed" %}Hesabınızdan bir izin kaldırıldı{% endcase %}</h1>
+</div>
+<p class="message">Merhaba <span dir="auto">{{ UserName }}</span>,</p>
+<p class="message">{% case ChangeKind %}{% when "locked" %}{{ Platform.Name }} yöneticilerinden biri hesabınızı kilitledi. Tüm cihazlarda oturumunuz kapatıldı ve {% if LockedUntilUtc %}kilit bitene{% else %}bir yönetici kilidi açana{% endif %} kadar giriş yapamazsınız.{% when "unlocked" %}{{ Platform.Name }} yöneticilerinden biri hesabınızın kilidini açtı. Yeniden giriş yapabilirsiniz.{% when "deactivated" %}{{ Platform.Name }} yöneticilerinden biri hesabınızı devre dışı bıraktı. Tüm cihazlarda oturumunuz kapatıldı ve artık giriş yapamazsınız.{% when "activated" %}{{ Platform.Name }} yöneticilerinden biri hesabınızı etkinleştirdi. Yeniden giriş yapabilirsiniz.{% when "deleted" %}{{ Platform.Name }} yöneticilerinden biri hesabınızı sildi. Tüm cihazlarda oturumunuz kapatıldı ve artık giriş yapamazsınız.{% when "updated" %}{{ Platform.Name }} yöneticilerinden biri hesap bilgilerinizi değiştirdi.{% when "role-given" %}{{ Platform.Name }} yöneticilerinden biri hesabınıza bir rol verdi.{% when "role-removed" %}{{ Platform.Name }} yöneticilerinden biri hesabınızdan bir rolü kaldırdı.{% when "permission-given" %}{{ Platform.Name }} yöneticilerinden biri hesabınıza bir izin verdi.{% when "permission-removed" %}{{ Platform.Name }} yöneticilerinden biri hesabınızdan bir izni kaldırdı.{% endcase %}</p>
+<div class="notice">
+    <p class="notice-title">Ayrıntılar</p>
+    <p class="notice-text">{% if RoleName %}Rol: <span dir="auto">{{ RoleName }}</span><br />{% endif %}{% if PermissionName %}İzin: <span dir="auto">{{ PermissionName }}</span><br />{% endif %}{% if ApplicationName %}Uygulama: <span dir="auto">{{ ApplicationName }}</span><br />{% endif %}{% if LockedUntilUtc %}Kilidin bitişi: <span dir="auto">{{ LockedUntilUtc }}</span><br />{% endif %}{% if NameChanged %}Değişenler: ad<br />{% endif %}{% if PhoneChanged %}Değişenler: telefon numarası<br />{% endif %}{% if LanguageChanged %}Değişenler: dil<br />{% endif %}{% if TimeZoneChanged %}Değişenler: saat dilimi<br />{% endif %}{% if PictureChanged %}Değişenler: resim<br />{% endif %}Zaman: <span dir="auto">{{ OccurredAtUtc }}</span></p>
+</div>
+<p class="message">Bunu bekliyorduysanız yapmanız gereken bir şey yok. Beklemiyorduysanız yöneticinize başvurun.</p>
+{% if AccountLink %}<div class="button-container">
+    <a class="button" href="{{ AccountLink }}">Hesabınızı açın</a>
+</div>
+<p class="link-fallback">Düğme çalışmazsa bu bağlantıyı tarayıcınıza kopyalayın:</p>
+<div class="link-box"><a href="{{ AccountLink }}">{{ AccountLink }}</a></div>{% endif %}'),
+    ('44000000-0000-0000-0029-000000000004', '43000000-0000-0000-0000-000000000029', N'fr', N'Un administrateur a modifié votre compte',
+N'<div class="header">
+    <p class="eyebrow">Votre compte</p>
+    <h1>{% case ChangeKind %}{% when "locked" %}Votre compte a été verrouillé{% when "unlocked" %}Votre compte a été déverrouillé{% when "deactivated" %}Votre compte a été désactivé{% when "activated" %}Votre compte est de nouveau actif{% when "deleted" %}Votre compte a été supprimé{% when "updated" %}Les informations de votre compte ont été modifiées{% when "role-given" %}Un rôle a été attribué à votre compte{% when "role-removed" %}Un rôle a été retiré de votre compte{% when "permission-given" %}Une permission a été accordée à votre compte{% when "permission-removed" %}Une permission a été retirée de votre compte{% endcase %}</h1>
+</div>
+<p class="message">Bonjour <span dir="auto">{{ UserName }}</span>,</p>
+<p class="message">{% case ChangeKind %}{% when "locked" %}Un administrateur de {{ Platform.Name }} a verrouillé votre compte. Vous avez été déconnecté de tous vos appareils et vous ne pouvez pas vous connecter {% if LockedUntilUtc %}avant la fin du verrouillage{% else %}tant qu''un administrateur ne l''a pas déverrouillé{% endif %}.{% when "unlocked" %}Un administrateur de {{ Platform.Name }} a déverrouillé votre compte. Vous pouvez vous connecter de nouveau.{% when "deactivated" %}Un administrateur de {{ Platform.Name }} a désactivé votre compte. Vous avez été déconnecté de tous vos appareils et vous ne pouvez plus vous connecter.{% when "activated" %}Un administrateur de {{ Platform.Name }} a activé votre compte. Vous pouvez vous connecter de nouveau.{% when "deleted" %}Un administrateur de {{ Platform.Name }} a supprimé votre compte. Vous avez été déconnecté de tous vos appareils et vous ne pouvez plus vous connecter.{% when "updated" %}Un administrateur de {{ Platform.Name }} a modifié les informations de votre compte.{% when "role-given" %}Un administrateur de {{ Platform.Name }} a attribué un rôle à votre compte.{% when "role-removed" %}Un administrateur de {{ Platform.Name }} a retiré un rôle de votre compte.{% when "permission-given" %}Un administrateur de {{ Platform.Name }} a accordé une permission à votre compte.{% when "permission-removed" %}Un administrateur de {{ Platform.Name }} a retiré une permission de votre compte.{% endcase %}</p>
+<div class="notice">
+    <p class="notice-title">Détails</p>
+    <p class="notice-text">{% if RoleName %}Rôle : <span dir="auto">{{ RoleName }}</span><br />{% endif %}{% if PermissionName %}Permission : <span dir="auto">{{ PermissionName }}</span><br />{% endif %}{% if ApplicationName %}Application : <span dir="auto">{{ ApplicationName }}</span><br />{% endif %}{% if LockedUntilUtc %}Fin du verrouillage : <span dir="auto">{{ LockedUntilUtc }}</span><br />{% endif %}{% if NameChanged %}Modifié : nom<br />{% endif %}{% if PhoneChanged %}Modifié : numéro de téléphone<br />{% endif %}{% if LanguageChanged %}Modifié : langue<br />{% endif %}{% if TimeZoneChanged %}Modifié : fuseau horaire<br />{% endif %}{% if PictureChanged %}Modifié : photo<br />{% endif %}Quand : <span dir="auto">{{ OccurredAtUtc }}</span></p>
+</div>
+<p class="message">Si vous vous y attendiez, vous n''avez rien à faire. Sinon, contactez votre administrateur.</p>
+{% if AccountLink %}<div class="button-container">
+    <a class="button" href="{{ AccountLink }}">Ouvrir votre compte</a>
+</div>
+<p class="link-fallback">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :</p>
+<div class="link-box"><a href="{{ AccountLink }}">{{ AccountLink }}</a></div>{% endif %}'),
+    ('44000000-0000-0000-0029-000000000005', '43000000-0000-0000-0000-000000000029', N'zh', N'管理员更改了您的账户',
+N'<div class="header">
+    <p class="eyebrow">您的账户</p>
+    <h1>{% case ChangeKind %}{% when "locked" %}您的账户已被锁定{% when "unlocked" %}您的账户已解锁{% when "deactivated" %}您的账户已被停用{% when "activated" %}您的账户已重新启用{% when "deleted" %}您的账户已被删除{% when "updated" %}您的账户资料已被更改{% when "role-given" %}您的账户获得了一个角色{% when "role-removed" %}您的账户被移除了一个角色{% when "permission-given" %}您的账户获得了一项权限{% when "permission-removed" %}您的账户被移除了一项权限{% endcase %}</h1>
+</div>
+<p class="message">您好 <span dir="auto">{{ UserName }}</span>，</p>
+<p class="message">{% case ChangeKind %}{% when "locked" %}{{ Platform.Name }} 的管理员锁定了您的账户。您已在所有设备上退出登录，{% if LockedUntilUtc %}在锁定结束之前{% else %}在管理员解锁之前{% endif %}无法登录。{% when "unlocked" %}{{ Platform.Name }} 的管理员解锁了您的账户。您可以重新登录。{% when "deactivated" %}{{ Platform.Name }} 的管理员停用了您的账户。您已在所有设备上退出登录，并且无法再登录。{% when "activated" %}{{ Platform.Name }} 的管理员启用了您的账户。您可以重新登录。{% when "deleted" %}{{ Platform.Name }} 的管理员删除了您的账户。您已在所有设备上退出登录，并且无法再登录。{% when "updated" %}{{ Platform.Name }} 的管理员更改了您的账户资料。{% when "role-given" %}{{ Platform.Name }} 的管理员为您的账户分配了一个角色。{% when "role-removed" %}{{ Platform.Name }} 的管理员移除了您账户的一个角色。{% when "permission-given" %}{{ Platform.Name }} 的管理员为您的账户授予了一项权限。{% when "permission-removed" %}{{ Platform.Name }} 的管理员移除了您账户的一项权限。{% endcase %}</p>
+<div class="notice">
+    <p class="notice-title">详情</p>
+    <p class="notice-text">{% if RoleName %}角色：<span dir="auto">{{ RoleName }}</span><br />{% endif %}{% if PermissionName %}权限：<span dir="auto">{{ PermissionName }}</span><br />{% endif %}{% if ApplicationName %}应用：<span dir="auto">{{ ApplicationName }}</span><br />{% endif %}{% if LockedUntilUtc %}锁定结束时间：<span dir="auto">{{ LockedUntilUtc }}</span><br />{% endif %}{% if NameChanged %}已更改：姓名<br />{% endif %}{% if PhoneChanged %}已更改：电话号码<br />{% endif %}{% if LanguageChanged %}已更改：语言<br />{% endif %}{% if TimeZoneChanged %}已更改：时区<br />{% endif %}{% if PictureChanged %}已更改：头像<br />{% endif %}时间：<span dir="auto">{{ OccurredAtUtc }}</span></p>
+</div>
+<p class="message">如果这在您的预料之中，则无需任何操作。如果不是，请联系您的管理员。</p>
+{% if AccountLink %}<div class="button-container">
+    <a class="button" href="{{ AccountLink }}">打开您的账户</a>
+</div>
+<p class="link-fallback">如果按钮无法使用，请将此链接复制到浏览器中：</p>
+<div class="link-box"><a href="{{ AccountLink }}">{{ AccountLink }}</a></div>{% endif %}'),
+    ('44000000-0000-0000-0029-000000000006', '43000000-0000-0000-0000-000000000029', N'ur', N'ایک منتظم نے آپ کے اکاؤنٹ میں تبدیلی کی',
+N'<div class="header">
+    <p class="eyebrow">آپ کا اکاؤنٹ</p>
+    <h1>{% case ChangeKind %}{% when "locked" %}آپ کا اکاؤنٹ مقفل کر دیا گیا{% when "unlocked" %}آپ کے اکاؤنٹ کا قفل کھول دیا گیا{% when "deactivated" %}آپ کا اکاؤنٹ غیر فعال کر دیا گیا{% when "activated" %}آپ کا اکاؤنٹ دوبارہ فعال ہے{% when "deleted" %}آپ کا اکاؤنٹ حذف کر دیا گیا{% when "updated" %}آپ کے اکاؤنٹ کی معلومات تبدیل کر دی گئیں{% when "role-given" %}آپ کے اکاؤنٹ کو ایک کردار دیا گیا{% when "role-removed" %}آپ کے اکاؤنٹ سے ایک کردار ہٹا دیا گیا{% when "permission-given" %}آپ کے اکاؤنٹ کو ایک اجازت دی گئی{% when "permission-removed" %}آپ کے اکاؤنٹ سے ایک اجازت ہٹا دی گئی{% endcase %}</h1>
+</div>
+<p class="message">السلام علیکم <span dir="auto">{{ UserName }}</span>،</p>
+<p class="message">{% case ChangeKind %}{% when "locked" %}{{ Platform.Name }} کے ایک منتظم نے آپ کا اکاؤنٹ مقفل کر دیا۔ آپ کو تمام آلات سے سائن آؤٹ کر دیا گیا ہے، اور {% if LockedUntilUtc %}قفل ختم ہونے{% else %}کسی منتظم کے قفل کھولنے{% endif %} تک آپ سائن ان نہیں کر سکتے۔{% when "unlocked" %}{{ Platform.Name }} کے ایک منتظم نے آپ کے اکاؤنٹ کا قفل کھول دیا۔ آپ دوبارہ سائن ان کر سکتے ہیں۔{% when "deactivated" %}{{ Platform.Name }} کے ایک منتظم نے آپ کا اکاؤنٹ غیر فعال کر دیا۔ آپ کو تمام آلات سے سائن آؤٹ کر دیا گیا ہے، اور آپ اب سائن ان نہیں کر سکتے۔{% when "activated" %}{{ Platform.Name }} کے ایک منتظم نے آپ کا اکاؤنٹ فعال کر دیا۔ آپ دوبارہ سائن ان کر سکتے ہیں۔{% when "deleted" %}{{ Platform.Name }} کے ایک منتظم نے آپ کا اکاؤنٹ حذف کر دیا۔ آپ کو تمام آلات سے سائن آؤٹ کر دیا گیا ہے، اور آپ اب سائن ان نہیں کر سکتے۔{% when "updated" %}{{ Platform.Name }} کے ایک منتظم نے آپ کے اکاؤنٹ کی معلومات تبدیل کیں۔{% when "role-given" %}{{ Platform.Name }} کے ایک منتظم نے آپ کے اکاؤنٹ کو ایک کردار دیا۔{% when "role-removed" %}{{ Platform.Name }} کے ایک منتظم نے آپ کے اکاؤنٹ سے ایک کردار ہٹا دیا۔{% when "permission-given" %}{{ Platform.Name }} کے ایک منتظم نے آپ کے اکاؤنٹ کو ایک اجازت دی۔{% when "permission-removed" %}{{ Platform.Name }} کے ایک منتظم نے آپ کے اکاؤنٹ سے ایک اجازت ہٹا دی۔{% endcase %}</p>
+<div class="notice">
+    <p class="notice-title">تفصیلات</p>
+    <p class="notice-text">{% if RoleName %}کردار: <span dir="auto">{{ RoleName }}</span><br />{% endif %}{% if PermissionName %}اجازت: <span dir="auto">{{ PermissionName }}</span><br />{% endif %}{% if ApplicationName %}ایپلیکیشن: <span dir="auto">{{ ApplicationName }}</span><br />{% endif %}{% if LockedUntilUtc %}قفل ختم ہونے کا وقت: <span dir="auto">{{ LockedUntilUtc }}</span><br />{% endif %}{% if NameChanged %}کیا تبدیل ہوا: نام<br />{% endif %}{% if PhoneChanged %}کیا تبدیل ہوا: فون نمبر<br />{% endif %}{% if LanguageChanged %}کیا تبدیل ہوا: زبان<br />{% endif %}{% if TimeZoneChanged %}کیا تبدیل ہوا: ٹائم زون<br />{% endif %}{% if PictureChanged %}کیا تبدیل ہوا: تصویر<br />{% endif %}وقت: <span dir="auto">{{ OccurredAtUtc }}</span></p>
+</div>
+<p class="message">اگر آپ کو اس کی توقع تھی تو کچھ کرنے کی ضرورت نہیں۔ اگر نہیں تھی تو اپنے منتظم سے رابطہ کریں۔</p>
+{% if AccountLink %}<div class="button-container">
+    <a class="button" href="{{ AccountLink }}">اپنا اکاؤنٹ کھولیں</a>
+</div>
+<p class="link-fallback">اگر بٹن کام نہ کرے تو یہ لنک اپنے براؤزر میں کاپی کریں:</p>
+<div class="link-box"><a href="{{ AccountLink }}">{{ AccountLink }}</a></div>{% endif %}'),
+    ('44000000-0000-0000-0029-000000000007', '43000000-0000-0000-0000-000000000029', N'fa', N'یکی از مدیران تغییری در حساب شما داد',
+N'<div class="header">
+    <p class="eyebrow">حساب شما</p>
+    <h1>{% case ChangeKind %}{% when "locked" %}حساب شما قفل شد{% when "unlocked" %}قفل حساب شما باز شد{% when "deactivated" %}حساب شما غیرفعال شد{% when "activated" %}حساب شما دوباره فعال است{% when "deleted" %}حساب شما حذف شد{% when "updated" %}اطلاعات حساب شما تغییر کرد{% when "role-given" %}نقشی به حساب شما داده شد{% when "role-removed" %}نقشی از حساب شما برداشته شد{% when "permission-given" %}مجوزی به حساب شما داده شد{% when "permission-removed" %}مجوزی از حساب شما برداشته شد{% endcase %}</h1>
+</div>
+<p class="message">سلام <span dir="auto">{{ UserName }}</span>،</p>
+<p class="message">{% case ChangeKind %}{% when "locked" %}یکی از مدیران {{ Platform.Name }} حساب شما را قفل کرد. از همه دستگاه‌ها خارج شده‌اید و تا {% if LockedUntilUtc %}پایان قفل{% else %}زمانی که یکی از مدیران قفل را باز کند{% endif %} نمی‌توانید وارد شوید.{% when "unlocked" %}یکی از مدیران {{ Platform.Name }} قفل حساب شما را باز کرد. می‌توانید دوباره وارد شوید.{% when "deactivated" %}یکی از مدیران {{ Platform.Name }} حساب شما را غیرفعال کرد. از همه دستگاه‌ها خارج شده‌اید و دیگر نمی‌توانید وارد شوید.{% when "activated" %}یکی از مدیران {{ Platform.Name }} حساب شما را فعال کرد. می‌توانید دوباره وارد شوید.{% when "deleted" %}یکی از مدیران {{ Platform.Name }} حساب شما را حذف کرد. از همه دستگاه‌ها خارج شده‌اید و دیگر نمی‌توانید وارد شوید.{% when "updated" %}یکی از مدیران {{ Platform.Name }} اطلاعات حساب شما را تغییر داد.{% when "role-given" %}یکی از مدیران {{ Platform.Name }} نقشی به حساب شما داد.{% when "role-removed" %}یکی از مدیران {{ Platform.Name }} نقشی را از حساب شما برداشت.{% when "permission-given" %}یکی از مدیران {{ Platform.Name }} مجوزی به حساب شما داد.{% when "permission-removed" %}یکی از مدیران {{ Platform.Name }} مجوزی را از حساب شما برداشت.{% endcase %}</p>
+<div class="notice">
+    <p class="notice-title">جزئیات</p>
+    <p class="notice-text">{% if RoleName %}نقش: <span dir="auto">{{ RoleName }}</span><br />{% endif %}{% if PermissionName %}مجوز: <span dir="auto">{{ PermissionName }}</span><br />{% endif %}{% if ApplicationName %}برنامه: <span dir="auto">{{ ApplicationName }}</span><br />{% endif %}{% if LockedUntilUtc %}پایان قفل: <span dir="auto">{{ LockedUntilUtc }}</span><br />{% endif %}{% if NameChanged %}چه چیزی تغییر کرد: نام<br />{% endif %}{% if PhoneChanged %}چه چیزی تغییر کرد: شماره تلفن<br />{% endif %}{% if LanguageChanged %}چه چیزی تغییر کرد: زبان<br />{% endif %}{% if TimeZoneChanged %}چه چیزی تغییر کرد: منطقه زمانی<br />{% endif %}{% if PictureChanged %}چه چیزی تغییر کرد: تصویر<br />{% endif %}زمان: <span dir="auto">{{ OccurredAtUtc }}</span></p>
+</div>
+<p class="message">اگر انتظار این را داشتید، لازم نیست کاری انجام دهید. در غیر این صورت با مدیر خود تماس بگیرید.</p>
+{% if AccountLink %}<div class="button-container">
+    <a class="button" href="{{ AccountLink }}">باز کردن حساب شما</a>
+</div>
+<p class="link-fallback">اگر دکمه کار نکرد، این پیوند را در مرورگر خود رونوشت کنید:</p>
+<div class="link-box"><a href="{{ AccountLink }}">{{ AccountLink }}</a></div>{% endif %}');
+
+    UPDATE [dbo].[NotificationTemplates]
+    SET [PublishedVersionId] = '43000000-0000-0000-0000-000000000029'
+    WHERE [Id] = '42000000-0000-0000-0000-000000000029';
+
+    PRINT 'Created account-changed-by-admin template (v1 published, 7 translations)';
+END
+ELSE
+BEGIN
+    PRINT 'account-changed-by-admin template already exists';
+END
+GO

@@ -10,7 +10,8 @@ namespace Auth.Application.Features.Authentication.Common;
 
 /// <summary>
 /// The one check that a session signed in recently, run before any change to the
-/// second factor reads a secret, reserves an attempt or writes anything.
+/// second factor reads a secret, reserves an attempt or writes anything, and before an
+/// administrator's act that cannot be taken back (<see cref="INeedsRecentSignIn"/>).
 /// </summary>
 public class ReauthenticationGuard : IReauthenticationGuard
 {
@@ -141,7 +142,7 @@ public class ReauthenticationGuard : IReauthenticationGuard
     private Error Refuse(Guid userId, string reason)
     {
         _logger.LogInformation(
-            "A change to two-factor authentication for user {UserId} asked for a fresh sign-in: {Reason}",
+            "A request by user {UserId} that needs a recent proof asked for a fresh sign-in: {Reason}",
             userId, reason);
 
         return AuthErrors.ReauthenticationRequired;

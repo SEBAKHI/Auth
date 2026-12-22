@@ -662,20 +662,21 @@ users:read              Read any user
 users:create            Create users
 users:update            Update users
 users:delete            Soft-delete a user
-users:manage            Lock, unlock, activate, deactivate, permanently purge
+users:manage            Lock, unlock, activate, deactivate
+users:purge             Permanently delete a deleted user
 users:manage-roles      Assign and remove a user's roles
 users:manage-permissions Grant and revoke a user's individual permissions
 users:*                 All of the above
 *                       Everything
 ```
 
-### The 50 Permission Codes This System Actually Checks
+### The 51 Permission Codes This System Actually Checks
 
 An evaluator planning role design needs the real list, not an illustration. These are the exact codes enforced on endpoints, grouped by what they govern.
 
 | Area | Codes |
 |------|-------|
-| Users | `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage`, `users:manage-roles`, `users:manage-permissions` |
+| Users | `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage`, `users:purge`, `users:manage-roles`, `users:manage-permissions` |
 | Roles | `roles:read`, `roles:create`, `roles:update`, `roles:delete` |
 | Permissions | `permissions:read`, `permissions:create`, `permissions:update`, `permissions:delete`, `permissions:manage` |
 | Applications | `applications:read`, `applications:create`, `applications:update`, `applications:delete` |
@@ -708,7 +709,7 @@ The publish script seeds **8 roles** — `super-admin`, `admin`, `user-manager`,
 
 - `super-admin` holds `*`. It is the only seeded role with `secrets.manage`, `system-settings:manage` and `privacy-policy:manage`.
 - `admin` holds the users, roles, permissions, applications, audit-log, API-key and webhook-key wildcards, plus the organization, platform-settings, notification and privacy-policy-read codes.
-- `user-manager` holds `users:*` and `roles:read`; `auditor` holds `auditlogs:read` and `users:read`.
+- `user-manager` manages accounts and gives nobody authority: `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage`, `users:reset-two-factor` and `roles:read`; `auditor` holds `auditlogs:read` and `users:read`.
 - `user` holds nothing: the profile endpoints only need a signed-in user.
 
 A test (`PermissionSeedCoverageTests`) fails the build if the API checks a code the seed does not create, or the seed creates a code nothing checks. A database created from a version older than commit `8ae40fbe` needs the upgrade path in `Auth/Auth_DB/README.md` first.

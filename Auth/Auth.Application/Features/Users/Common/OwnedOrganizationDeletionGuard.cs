@@ -1,7 +1,9 @@
 using Auth.Domain.Entities;
 using Auth.Domain.Errors;
+using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
+using MediatR;
 
 namespace Auth.Application.Features.Users.Common;
 
@@ -18,13 +20,16 @@ namespace Auth.Application.Features.Users.Common;
 public class OwnedOrganizationDeletionGuard
 {
     private readonly IOrganizationRepository _organizationRepository;
+    private readonly IPublisher _publisher;
     private readonly ILogger<OwnedOrganizationDeletionGuard> _logger;
 
     public OwnedOrganizationDeletionGuard(
         IOrganizationRepository organizationRepository,
+        IPublisher publisher,
         ILogger<OwnedOrganizationDeletionGuard> logger)
     {
         _organizationRepository = organizationRepository;
+        _publisher = publisher;
         _logger = logger;
     }
 
@@ -48,7 +53,8 @@ public class OwnedOrganizationDeletionGuard
     /// </summary>
     /// <param name="userId">The account being deleted.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    public async Task<ErrorOr<Success>> EnsureDeletableAsync(Guid userId, CancellationToken cancellationToken)
+    /// <param name="deletedBy">Who is deleting the account, and its organizations with it: the audit rows name them.</param>
+    public async Task<ErrorOr<Success>> EnsureDeletableAsync(Guid userId, Guid deletedBy, CancellationToken cancellationToken)
     {
         var (ownedOrganizations, blocking) = await EvaluateAsync(userId, cancellationToken);
         if (blocking is not null)
@@ -64,6 +70,8 @@ public class OwnedOrganizationDeletionGuard
             _logger.LogInformation(
                 "Organization {OrganizationId} deleted as part of account deletion: {UserId}",
                 org.Id, userId);
+            await _publisher.Publish(
+                new OrganizationDeletedEvent(org.Id, org.Code, org.Name, org.OwnerId, deletedBy), CancellationToken.None);
         }
 
         return Result.Success;

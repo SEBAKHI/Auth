@@ -13,11 +13,19 @@ namespace Auth.Application.Features.Roles.AssignRoleToUsers;
 public class AssignRoleToUsersCommandHandler : IRequestHandler<AssignRoleToUsersCommand, ErrorOr<BulkAssignmentResult>>
 {
     private readonly IRoleRepository _roleRepository;
+    private readonly IPermissionRepository _permissionRepository;
+    private readonly PlatformGrantProof _grantProof;
     private readonly ISender _sender;
 
-    public AssignRoleToUsersCommandHandler(IRoleRepository roleRepository, ISender sender)
+    public AssignRoleToUsersCommandHandler(
+        IRoleRepository roleRepository,
+        IPermissionRepository permissionRepository,
+        PlatformGrantProof grantProof,
+        ISender sender)
     {
         _roleRepository = roleRepository;
+        _permissionRepository = permissionRepository;
+        _grantProof = grantProof;
         _sender = sender;
     }
 
@@ -26,15 +34,31 @@ public class AssignRoleToUsersCommandHandler : IRequestHandler<AssignRoleToUsers
         CancellationToken cancellationToken)
     {
         // One answer for the whole request when there is no role, not one per user.
-        if (await _roleRepository.GetByIdAsync(request.RoleId, cancellationToken) is null)
+        if (await _roleRepository.GetByIdAsync(request.RoleId, cancellationToken) is not { } role)
         {
             return RoleErrors.NotFound(request.RoleId);
+        }
+
+        // Nor one refusal per user when the administrator has to prove who they are first.
+        var proved = await _grantProof.EnsureProvedAsync(
+            request.AssignedBy,
+            request.ActorSessionId,
+            atPlatformScope: role.ApplicationId is null,
+            await _permissionRepository.GetRolePermissionsAsync(role.Id, cancellationToken),
+            cancellationToken);
+        if (proved.IsError)
+        {
+            return proved.Errors;
         }
 
         return await BulkAssignment.RunAsync(
             request.UserIds,
             userId => _sender.Send(
-                new AssignRoleCommand(userId, request.RoleId, request.ExpiresAt) { AssignedBy = request.AssignedBy },
+                new AssignRoleCommand(userId, request.RoleId, request.ExpiresAt)
+                {
+                    AssignedBy = request.AssignedBy,
+                    ActorSessionId = request.ActorSessionId
+                },
                 // Not the request's token: see BulkAssignment.RunAsync.
                 CancellationToken.None),
             cancellationToken);

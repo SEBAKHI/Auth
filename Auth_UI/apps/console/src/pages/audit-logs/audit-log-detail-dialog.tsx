@@ -28,6 +28,33 @@ function Row({ label, value }: { label: string; value?: string | null }) {
   )
 }
 
+/**
+ * What a row recorded, one member per line. It is stored as JSON whose letters outside
+ * English are escaped, so an Arabic name shown as it is stored would not be readable.
+ */
+function readable(stored: string): string {
+  try {
+    return JSON.stringify(JSON.parse(stored), null, 2)
+  } catch {
+    return stored
+  }
+}
+
+function Recorded({ label, value }: { label: string; value?: string | null }) {
+  if (!value) return null
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-sm font-medium">{label}</p>
+      <pre
+        dir="auto"
+        className="max-h-40 overflow-auto rounded-lg border bg-muted p-3 text-xs"
+      >
+        {readable(value)}
+      </pre>
+    </div>
+  )
+}
+
 export function AuditLogDetailDialog({
   open,
   onOpenChange,
@@ -93,22 +120,9 @@ export function AuditLogDetailDialog({
           />
         </dl>
 
-        {log.oldValues ? (
-          <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium">{t("auditLogs.oldValues")}</p>
-            <pre className="max-h-40 overflow-auto rounded-lg border bg-muted p-3 text-xs">
-              {log.oldValues}
-            </pre>
-          </div>
-        ) : null}
-        {log.newValues ? (
-          <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium">{t("auditLogs.newValues")}</p>
-            <pre className="max-h-40 overflow-auto rounded-lg border bg-muted p-3 text-xs">
-              {log.newValues}
-            </pre>
-          </div>
-        ) : null}
+        <Recorded label={t("auditLogs.oldValues")} value={log.oldValues} />
+        <Recorded label={t("auditLogs.newValues")} value={log.newValues} />
+        <Recorded label={t("common.details")} value={log.additionalData} />
       </DialogContent>
     </Dialog>
   )

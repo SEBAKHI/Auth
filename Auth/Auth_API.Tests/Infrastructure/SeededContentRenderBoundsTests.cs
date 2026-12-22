@@ -35,7 +35,7 @@ public class SeededContentRenderBoundsTests(ITestOutputHelper output)
     public async Task EverySeededEmail_RendersAsBefore_AndFitsTheCap()
     {
         var translations = SeededTranslations();
-        translations.Should().HaveCount(27 * Languages.Supported.Count, "27 seeded templates (S25 PR C added unusual-sign-in), seven languages each");
+        translations.Should().HaveCount(28 * Languages.Supported.Count, "28 seeded templates (the last added is account-changed-by-admin), seven languages each");
         var (layout, layoutStrings) = SeededLayout();
         var bounded = Service(new FluidTemplateRenderer(TimeProvider.System));
         var unbounded = Service(new UnboundedTemplateRenderer());

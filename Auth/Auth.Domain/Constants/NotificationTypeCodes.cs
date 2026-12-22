@@ -165,6 +165,15 @@ public static class NotificationTypeCodes
     public const string UnusualSignIn = "unusual-sign-in";
 
     /// <summary>
+    /// Tells a person what an administrator did to their account: locked it, deactivated it, deleted
+    /// it, changed its details, or gave or took a role or a permission. Which of them is its
+    /// <c>ChangeKind</c> (<see cref="AccountChangeKinds"/>). No secret, never the administrator's
+    /// name, and never the reason of a lock, which is written for colleagues. The permanent
+    /// deletion has a notice of its own (<see cref="AccountDeletedByAdmin"/>).
+    /// </summary>
+    public const string AccountChangedByAdmin = "account-changed-by-admin";
+
+    /// <summary>
     /// System types that back critical auth flows; their global templates must
     /// always have a published version and cannot be unpublished or deleted.
     /// </summary>
@@ -224,7 +233,10 @@ public static class NotificationTypeCodes
             // Notify: unpublishing it would leave that sign-in with no notice at all. Not in
             // SensitiveContentCodes: it carries no secret, and an administrator must be able
             // to read what an owner was told (AD11).
-            UnusualSignIn
+            UnusualSignIn,
+            // Whoever administers the platform could otherwise switch off the one message that
+            // tells people what administrators do to their accounts.
+            AccountChangedByAdmin
         ];
 
     /// <summary>

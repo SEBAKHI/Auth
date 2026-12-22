@@ -1,6 +1,7 @@
 using Auth.Application.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
+using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
 using MediatR;
@@ -14,17 +15,20 @@ public class SetProfileImageCommandHandler : IRequestHandler<SetProfileImageComm
     private readonly AccountActionPolicy _accountActionPolicy;
     private readonly IImageStorageService _imageStorage;
     private readonly IUploadedImageRepository _uploadedImages;
+    private readonly IPublisher _publisher;
 
     public SetProfileImageCommandHandler(
         IUserRepository userRepository,
         AccountActionPolicy accountActionPolicy,
         IImageStorageService imageStorage,
-        IUploadedImageRepository uploadedImages)
+        IUploadedImageRepository uploadedImages,
+        IPublisher publisher)
     {
         _userRepository = userRepository;
         _accountActionPolicy = accountActionPolicy;
         _imageStorage = imageStorage;
         _uploadedImages = uploadedImages;
+        _publisher = publisher;
     }
 
     public async Task<ErrorOr<Success>> Handle(
@@ -57,6 +61,13 @@ public class SetProfileImageCommandHandler : IRequestHandler<SetProfileImageComm
         var oldKey = user.ProfileImageUrl;
         user.SetProfileImage(request.ImageKey, request.ActingUserId);
         await _userRepository.UpdateAsync(user, cancellationToken);
+
+        // Somebody else's picture is an administrator's act: recorded, and its owner told. One's own is neither.
+        if (request.ActingUserId != user.Id)
+        {
+            await _publisher.Publish(
+                new UserProfileImageChangedEvent(user.Id, Removed: false, request.ActingUserId), CancellationToken.None);
+        }
 
         // Best-effort cleanup of the replaced file (no-op for unchanged/external URLs).
         if (!string.IsNullOrEmpty(oldKey) && oldKey != request.ImageKey)

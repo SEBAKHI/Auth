@@ -129,7 +129,8 @@ public class GrantApplicationAccessCommandHandler : IRequestHandler<GrantApplica
 
                 await _publisher.Publish(
                     new RoleAssignedEvent(request.UserId, role.Id, role.Name, request.GrantedBy, request.ApplicationId),
-                    cancellationToken);
+                    // The role is assigned: its record does not wait on the caller.
+                    CancellationToken.None);
             }
         }
 
@@ -138,7 +139,7 @@ public class GrantApplicationAccessCommandHandler : IRequestHandler<GrantApplica
             request.UserId, application.Id, application.Code, request.GrantedBy);
 
         await _accessWriter.PublishGrantedAsync(
-            application, request.UserId, request.ExpiresAt, request.GrantedBy, cancellationToken);
+            application, request.UserId, request.ExpiresAt, request.GrantedBy, CancellationToken.None);
 
         return Result.Success;
     }

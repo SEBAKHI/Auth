@@ -105,7 +105,7 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Error
             "User created: {UserId} ({Email}) by {CreatedBy}",
             user.Id, EmailMasking.Mask(user.Email), request.CreatedBy);
 
-        await _eventDispatcher.DispatchEventsAsync(user, cancellationToken);
+        await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
 
         // Get effective permissions for the user
         var permissions = await _permissionRepository.GetUserEffectivePermissionsAsync(user.Id, cancellationToken);

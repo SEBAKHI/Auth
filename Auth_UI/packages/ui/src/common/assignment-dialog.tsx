@@ -3,7 +3,7 @@ import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
-import { getErrorMessage } from "@authsystem/api/errors"
+import { getErrorMessage, needsRecentProof } from "@authsystem/api/errors"
 import { Badge } from "@authsystem/ui/badge"
 import { Button } from "@authsystem/ui/button"
 import { ConfirmDialog } from "@authsystem/ui/common/confirm-dialog"
@@ -191,12 +191,18 @@ function OpenAssignmentDialog<TDraft>({
       }
     }
 
-    for (const item of added) {
+    for (const [index, item] of added.entries()) {
       try {
         await onAdd(item.draft)
       } catch (error) {
         failures.push(error)
         stillAdded.push(item)
+        // The person closed the window that asked who they are: that answers for the rest
+        // too, which stay staged instead of opening it once each.
+        if (needsRecentProof(error)) {
+          stillAdded.push(...added.slice(index + 1))
+          break
+        }
       }
     }
 

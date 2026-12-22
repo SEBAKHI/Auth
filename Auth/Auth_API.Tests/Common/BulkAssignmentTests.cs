@@ -131,9 +131,9 @@ public class BulkAssignmentTests
         Guid[] people = [Guid.NewGuid(), Guid.NewGuid()];
 
         var act = () => kind == "role"
-            ? new AssignRoleToUsersCommandHandler(_roles.Object, _sender.Object).Handle(
+            ? new AssignRoleToUsersCommandHandler(_roles.Object, _permissions.Object, GrantProofs.Given(), _sender.Object).Handle(
                 new AssignRoleToUsersCommand(role.Id, people), request.Token)
-            : new GrantPermissionToUsersCommandHandler(_permissions.Object, _sender.Object).Handle(
+            : new GrantPermissionToUsersCommandHandler(_permissions.Object, GrantProofs.Given(), _sender.Object).Handle(
                 new GrantPermissionToUsersCommand(permission.Id, people), request.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
@@ -184,14 +184,15 @@ public class BulkAssignmentTests
     private Role Known(Role role)
     {
         _roles.Setup(r => r.GetByIdAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
+        _permissions.Setup(r => r.GetRolePermissionsAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         return role;
     }
 
     private Task<ErrorOr<BulkAssignmentResult>> AssignRole(Guid roleId, IReadOnlyList<Guid> people) =>
-        new AssignRoleToUsersCommandHandler(_roles.Object, _sender.Object).Handle(
+        new AssignRoleToUsersCommandHandler(_roles.Object, _permissions.Object, GrantProofs.Given(), _sender.Object).Handle(
             new AssignRoleToUsersCommand(roleId, people, _until) { AssignedBy = _actor }, CancellationToken.None);
 
     private Task<ErrorOr<BulkAssignmentResult>> GrantPermission(Guid permissionId, IReadOnlyList<Guid> people) =>
-        new GrantPermissionToUsersCommandHandler(_permissions.Object, _sender.Object).Handle(
+        new GrantPermissionToUsersCommandHandler(_permissions.Object, GrantProofs.Given(), _sender.Object).Handle(
             new GrantPermissionToUsersCommand(permissionId, people, _until) { GrantedBy = _actor }, CancellationToken.None);
 }

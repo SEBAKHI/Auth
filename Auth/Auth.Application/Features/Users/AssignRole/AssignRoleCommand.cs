@@ -17,6 +17,12 @@ public record AssignRoleCommand(
     /// </summary>
     public Guid AssignedBy { get; init; }
 
+    /// <summary>
+    /// The session the administrator's token belongs to: authority over the platform is given only
+    /// after a recent proof of who they are (<see cref="Common.PlatformGrantProof"/>).
+    /// </summary>
+    public Guid? ActorSessionId { get; init; }
+
     // ApplicationId scopes the assignment to one application; null keeps it
     // platform-wide. Until this existed the column was unreachable from any API
     // path, so an application-scoped role could not be granted at all.

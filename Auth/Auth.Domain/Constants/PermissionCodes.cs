@@ -67,6 +67,13 @@ public static class PermissionCodes
         public const string Manage = "users:manage";
 
         /// <summary>
+        /// Destroys a deleted account and everything attached to it, for good. Apart from
+        /// <see cref="Manage"/>, whose holder locks and unlocks accounts every day: what cannot be
+        /// undone is given on its own. Held through <c>users:*</c>.
+        /// </summary>
+        public const string Purge = "users:purge";
+
+        /// <summary>
         /// Removes another account's second factor, for an owner who lost both the
         /// authenticator and the recovery codes. Held through <c>users:*</c>; the
         /// handler also refuses an account whose platform authority is not covered

@@ -103,6 +103,8 @@ INSERT INTO @Leaves ([Id], [Code], [Name], [Description], [ParentCode], [Level])
     (N'20000000-0000-0000-0000-000000000215', N'users:manage-roles',        N'Manage User Roles',        N'Assign and remove roles on a user',                         N'users:*', 2),
     (N'20000000-0000-0000-0000-000000000216', N'users:manage-permissions',  N'Manage User Permissions',  N'Grant and revoke permissions directly on a user',           N'users:*', 2),
     (N'20000000-0000-0000-0000-000000000217', N'users:reset-two-factor',    N'Reset Two-Factor',         N'Remove the second factor of an account that lost it',       N'users:*', 2),
+    -- Apart from users:manage, whose holder locks and unlocks accounts every day.
+    (N'20000000-0000-0000-0000-000000000218', N'users:purge',               N'Permanently Delete Users', N'Destroy deleted accounts and all their data, for good',     N'users:*', 2),
     -- Roles
     (N'20000000-0000-0000-0000-000000000220', N'roles:read',                N'View Roles',               N'View roles and their permissions',                          N'roles:*', 2),
     (N'20000000-0000-0000-0000-000000000221', N'roles:create',              N'Create Roles',             N'Create new roles',                                          N'roles:*', 2),
@@ -187,9 +189,16 @@ INSERT INTO @Grants ([RoleCode], [PermissionCode]) VALUES
     (N'admin', N'privacy-policy:read'),
 
     -- "Can manage users but not roles or permissions" (its own seeded
-    -- description). roles:read rides along because the role picker on a user is
-    -- unusable without it.
-    (N'user-manager', N'users:*'),
+    -- description), so code by code and never users:*, which would add
+    -- users:manage-roles, users:manage-permissions and users:purge. An existing
+    -- database had the wildcard: Upgrades/2026-12-21_NarrowUserManagerRole.sql
+    -- takes it away once. roles:read, to see which roles a person holds.
+    (N'user-manager', N'users:read'),
+    (N'user-manager', N'users:create'),
+    (N'user-manager', N'users:update'),
+    (N'user-manager', N'users:delete'),
+    (N'user-manager', N'users:manage'),
+    (N'user-manager', N'users:reset-two-factor'),
     (N'user-manager', N'roles:read'),
 
     -- "Read-only access to audit logs and reports". users:read so the actor

@@ -581,6 +581,8 @@ export const en = {
     reauthenticateTitle: "Sign in again to continue",
     reauthenticateBody:
       "For your security, changing your 2-Step Verification needs a recent sign-in. Sign out and sign back in, and you will come back to this page. If you were setting up an authenticator app, start again: the QR code you scanned will no longer work.",
+    reauthenticateActBody:
+      "For your security, this needs a recent sign-in. Sign out and sign back in: you will come back to this page, and you can ask for it again. Nothing was changed.",
     reauthenticateAction: "Sign in again",
     mfaRequiredTitle: "Two-factor authentication required",
     mfaRequiredSubtitle: "Platform administrators must prove a second factor before they can manage the platform.",
@@ -965,6 +967,8 @@ export const en = {
     initialRole: "Role (optional)",
     initialRolePlaceholder: "No role",
     initialRoleNotAssigned: "The role “{{role}}” was not assigned: {{reason}}",
+    initialRoleNeedsProof:
+      "The role “{{role}}” is not assigned yet: it needs you to confirm it's you, which is asked for when you close this window.",
     filters: {
       role: "Role",
       permission: "Permission",
@@ -1705,6 +1709,8 @@ export const en = {
       organizationAppRoleAssigned: "Organization application role assigned",
       organizationAppRoleRemoved: "Organization application role removed",
       organizationMemberRemoved: "Member removed from an organization",
+      organizationMemberRoleChanged: "Member role changed in an organization",
+      organizationMemberPermissionGranted: "Permission given to an organization member",
       passwordCreated: "Password added to an account that had none",
       passwordChanged: "Password changed",
       passwordRemoved: "Password removed",
@@ -1730,6 +1736,10 @@ export const en = {
       webhookkeyRevoked: "Webhook key revoked",
       userCreated: "User created",
       userAccountTypeChanged: "Account type changed",
+      userUpdated: "User details changed",
+      userProfileImageChanged: "User picture changed",
+      userActivated: "User activated",
+      userDeactivated: "User deactivated",
       userDeleted: "User deleted",
       userHarddeleted: "User permanently destroyed",
       userDeletionRequested: "Account deletion requested",
@@ -1774,6 +1784,7 @@ export const en = {
       organizationOwnershipTransferred: "Organization ownership transferred",
       organizationProvisionedForApplication:
         "Organization set up from an application",
+      organizationDeleted: "Organization deleted",
       apikeyCreated: "API key created",
       apikeyRevoked: "API key revoked",
       apikeyRotated: "API key rotated",
@@ -2219,6 +2230,7 @@ export const en = {
       signInNoAccount: "Sign-in attempt on an address without an account",
       passwordRemoved: "Password removed",
       unusualSignIn: "Unusual sign-in",
+      accountChangedByAdmin: "Account changed by an administrator",
     },
     application: "Application",
     global: "Global",
@@ -2729,7 +2741,7 @@ export const en = {
       rpId: "RP ID (passkey domain)",
       rpIdHint: "Relying party ID: the domain every passkey is bound to, such as example.com for apps at console.example.com and accounts.example.com, or localhost in development. It must cover every first-party app origin. It is read at start-up, so restart the API after changing it. It cannot be changed while passkeys are bound to the current one, because they would stop working; retire them first with the setup tool (--retire-passkey-rp-id). Empty switches passkeys off.",
       codeSignInProofMinutes: "Sign-in by code as the email proof for a passkey (minutes)",
-      codeSignInProofMinutesHint: "Mailbox proof: how long a sign-in with a code sent by email also counts as proof that the person owns the mailbox, when they add a passkey. Within this time no second code is emailed; an account with a password still gives its password first. An account that administers the platform is emailed the code every time. The re-authentication window (Two-factor authentication › Recent sign-in for two-factor changes) stays the outer limit, so a window of 5 with 15 here acts as 5. A longer time is easier for people, and easier for someone who stole a session. Recommended: 5.",
+      codeSignInProofMinutesHint: "Mailbox proof: how long a sign-in with a code sent by email also counts as proof that the person owns the mailbox, when they add a passkey. Within this time no second code is emailed; an account with a password still gives its password first. An account that administers the platform is emailed the code every time. The re-authentication window (Two-factor authentication › Recent sign-in for sensitive changes) stays the outer limit, so a window of 5 with 15 here acts as 5. A longer time is easier for people, and easier for someone who stole a session. Recommended: 5.",
     },
     title: "System settings",
     subtitle:
@@ -2926,9 +2938,9 @@ export const en = {
       description:
         "What a session needs before it changes its second factor, whether platform administrators must prove one, and how long an emailed sign-in code stays valid. An authenticator-app code is always accepted once only, and an account's first second factor always needs a code sent to its email while email sending is on; neither has a setting.",
       reauthenticationMaxAgeMinutes:
-        "Recent sign-in for two-factor changes (minutes)",
+        "Recent sign-in for sensitive changes (minutes)",
       reauthenticationMaxAgeMinutesHint:
-        "Re-authentication window: how recent a sign-in must be before a session may set up, turn on or turn off two-factor authentication. An older session is asked to sign in again first, so a session left open, or a stolen token, cannot change the second factor. No value turns this check off. Recommended: 15.",
+        "Re-authentication window: how recent a sign-in must be before a session may set up, turn on or turn off two-factor authentication, and before an administrator may delete an account, give authority over the platform, or save the email and two-factor settings. An older session is asked to confirm who it is first, so a session left open, or a stolen token, can do none of these. No value turns this check off. Recommended: 15.",
       enforceForPlatformAdmins: "Require two-factor authentication for platform administrators",
       enforceForPlatformAdminsHint:
         "MFA enforcement (multi-factor authentication): applies to platform administrators only — anyone who holds a platform permission. While on, an administrator session that has not proved a second factor gets no platform permissions and is sent to set one up or enter a code first. Application users, teams and organization roles are never affected. Turn it on only after every administrator has a second factor. Recommended: on, once every administrator has enrolled.",

@@ -23,15 +23,23 @@ public class UserUnlockedAuditEventHandler : INotificationHandler<UserUnlockedEv
 
     public async Task Handle(UserUnlockedEvent notification, CancellationToken cancellationToken)
     {
-        var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
-            actionType: AuditActionTypes.Security,
-            action: AuditActions.UserUnlocked,
-            userId: notification.UserId,
-            performedBy: notification.UnlockedBy,
-            entityType: "User",
-            entityId: notification.UserId);
+        try
+        {
+            var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
+                actionType: AuditActionTypes.Security,
+                action: AuditActions.UserUnlocked,
+                userId: notification.UserId,
+                performedBy: notification.UnlockedBy,
+                entityType: "User",
+                entityId: notification.UserId);
 
-        await _auditLogRepository.CreateAsync(log, cancellationToken);
-        _logger.LogDebug("Audit log created for UserUnlockedEvent: {UserId}", notification.UserId);
+            await _auditLogRepository.CreateAsync(log, cancellationToken);
+            _logger.LogDebug("Audit log created for UserUnlockedEvent: {UserId}", notification.UserId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Best-effort: the change has committed, and a failure here must not skip the handler that tells the person.
+            _logger.LogError(ex, "Failed to write the audit row for UserUnlockedEvent: {UserId}", notification.UserId);
+        }
     }
 }

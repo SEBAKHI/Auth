@@ -254,6 +254,11 @@ export function getErrorCodes(error: unknown): PublishedErrorCode[] {
   return codes
 }
 
+/** Whether the API refused a request until the signed-in person proves who they are again. */
+export function needsRecentProof(error: unknown): boolean {
+  return getErrorCodes(error).includes("Auth.ReauthenticationRequired")
+}
+
 /**
  * The form path a pointer names: `#/translations/0/languageCode` is
  * `translations.0.languageCode`, the react-hook-form spelling. Undefined for

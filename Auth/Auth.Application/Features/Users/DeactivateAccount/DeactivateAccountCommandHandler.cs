@@ -14,17 +14,20 @@ public class DeactivateAccountCommandHandler : IRequestHandler<DeactivateAccount
 {
     private readonly IUserRepository _userRepository;
     private readonly AccountActionPolicy _accountActionPolicy;
+    private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly ICredentialRevocationService _credentialRevocation;
     private readonly ILogger<DeactivateAccountCommandHandler> _logger;
 
     public DeactivateAccountCommandHandler(
         IUserRepository userRepository,
         AccountActionPolicy accountActionPolicy,
+        IDomainEventDispatcher eventDispatcher,
         ICredentialRevocationService credentialRevocation,
         ILogger<DeactivateAccountCommandHandler> logger)
     {
         _userRepository = userRepository;
         _accountActionPolicy = accountActionPolicy;
+        _eventDispatcher = eventDispatcher;
         _credentialRevocation = credentialRevocation;
         _logger = logger;
     }
@@ -70,16 +73,27 @@ public class DeactivateAccountCommandHandler : IRequestHandler<DeactivateAccount
         // back empty, because it lists active sessions and the direct call has
         // already stamped EndedAt on all of them — nothing would be blacklisted
         // and the caller would still see a green result.
-        await _credentialRevocation.RevokeAllCredentialsAsync(
-            request.UserId,
-            request.DeactivatedBy,
-            "Account deactivated",
-            cancellationToken);
+        //
+        // The status is committed, so from here nothing waits on the caller, and the
+        // record and the person's notice go out even when the revocation throws: a
+        // second request finds the account inactive already and announces nothing.
+        try
+        {
+            await _credentialRevocation.RevokeAllCredentialsAsync(
+                request.UserId,
+                request.DeactivatedBy,
+                "Account deactivated",
+                CancellationToken.None);
+        }
+        finally
+        {
+            _logger.LogInformation(
+                "User {UserId} account deactivated by {DeactivatedBy}",
+                request.UserId,
+                request.DeactivatedBy);
 
-        _logger.LogInformation(
-            "User {UserId} account deactivated by {DeactivatedBy}",
-            request.UserId,
-            request.DeactivatedBy);
+            await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
+        }
 
         return Result.Success;
     }

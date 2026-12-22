@@ -24,18 +24,26 @@ public class UserPermissionGrantedAuditEventHandler : INotificationHandler<UserP
 
     public async Task Handle(UserPermissionGrantedEvent notification, CancellationToken cancellationToken)
     {
-        // No old side: granting a permission the user already holds is refused upstream, so the state before is always "not held".
-        var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
-            actionType: AuditActionTypes.Authorization,
-            action: AuditActions.PermissionGranted,
-            userId: notification.UserId,
-            performedBy: notification.GrantedBy,
-            applicationId: notification.ApplicationId,
-            entityType: "UserPermission",
-            entityId: notification.UserId,
-            newValues: JsonSerializer.Serialize(new { notification.PermissionId, notification.PermissionCode, notification.ApplicationId, notification.ExpiresAt }));
+        try
+        {
+            // No old side: granting a permission the user already holds is refused upstream, so the state before is always "not held".
+            var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
+                actionType: AuditActionTypes.Authorization,
+                action: AuditActions.PermissionGranted,
+                userId: notification.UserId,
+                performedBy: notification.GrantedBy,
+                applicationId: notification.ApplicationId,
+                entityType: "UserPermission",
+                entityId: notification.UserId,
+                newValues: JsonSerializer.Serialize(new { notification.PermissionId, notification.PermissionCode, notification.ApplicationId, notification.ExpiresAt }));
 
-        await _auditLogRepository.CreateAsync(log, cancellationToken);
-        _logger.LogDebug("Audit log created for UserPermissionGrantedEvent");
+            await _auditLogRepository.CreateAsync(log, cancellationToken);
+            _logger.LogDebug("Audit log created for UserPermissionGrantedEvent");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Best-effort: the change has committed, and a failure here must not skip the handler that tells the person.
+            _logger.LogError(ex, "Failed to write the audit row for UserPermissionGrantedEvent: {UserId}", notification.UserId);
+        }
     }
 }

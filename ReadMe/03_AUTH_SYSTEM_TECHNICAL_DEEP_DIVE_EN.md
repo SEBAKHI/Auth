@@ -1143,7 +1143,9 @@ The built-in platform roles are granted by code in `18_PlatformPermissions.sql`:
 - **`admin`** holds the seven area wildcards, plus `organizations:read`, `organizations:manage`,
   `platform-settings:manage`, `notification-templates:*`, `notification-layouts:manage` and
   `privacy-policy:read`.
-- **`user-manager`** holds `users:*` and `roles:read`; **`auditor`** holds `auditlogs:read` and
+- **`user-manager`** holds `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage`,
+  `users:reset-two-factor` and `roles:read`, code by code and never `users:*`, which would add giving roles
+  and permissions and destroying accounts; **`auditor`** holds `auditlogs:read` and
   `users:read` (not `auditlogs:export`); **`user`** holds nothing.
 
 `PermissionSeedCoverageTests` keeps the two sides in step: every enforced code has a seeded row, every

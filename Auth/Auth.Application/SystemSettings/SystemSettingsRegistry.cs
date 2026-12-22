@@ -170,7 +170,9 @@ public static class SystemSettingsRegistry
             // a setting here, so no saved value can turn either off. A stored
             // override that still names one of their old keys is never loaded.
             // ReauthenticationMaxAgeMinutes is how recent a sign-in must be before
-            // a session may set up, switch on or switch off two-factor. Read per
+            // a session may set up, switch on or switch off two-factor, and before an
+            // administrator may delete an account, give authority over the platform or
+            // save this section and the e-mail one. Read per
             // request through IOptionsMonitor by ReauthenticationGuard; there is no
             // value that turns the check off.
             // EnforceForPlatformAdmins withholds platform permissions and roles from a
@@ -978,6 +980,21 @@ public static class SystemSettingsRegistry
     /// </summary>
     public static SettingSectionDefinition? TryGet(string sectionKey)
         => ByKey.GetValueOrDefault(sectionKey);
+
+    /// <summary>
+    /// The sections an administrator saves, or resets, only after a recent proof of who they are.
+    /// Whoever holds a session left open could otherwise send every emailed code and link through a
+    /// server of their own, or switch off the second factor, and widen this very window, which
+    /// lives in the second of them.
+    /// </summary>
+    private static readonly HashSet<string> RecentSignInSections = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Email",
+        "TwoFactor",
+    };
+
+    /// <summary>Whether changing the section asks for a recent proof (<see cref="RecentSignInSections"/>).</summary>
+    public static bool NeedsRecentSignIn(string sectionKey) => RecentSignInSections.Contains(sectionKey);
 
     /// <summary>
     /// Finds the field a flattened override path addresses. Array fields
