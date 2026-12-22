@@ -204,7 +204,7 @@ export function UsersPage() {
 
   // Every key is written out, not spread: the server ignores one it does not know
   // and answers with everybody, and only a key in sight is held to the schema
-  // (query-params.test.ts).
+  // (query-params.test.ts). One left out here is caught by users-tabs.test.tsx.
   const requestPage = React.useCallback(
     (pageNumber: number, size: number, accountType?: Schemas["AccountType"]) =>
       unwrap(
@@ -225,6 +225,7 @@ export function UsersPage() {
               applicationId: narrowing.applicationId,
               organizationId: narrowing.organizationId,
               twoFactorEnabled: narrowing.twoFactorEnabled,
+              hasPassword: narrowing.hasPassword,
               neverSignedIn: narrowing.neverSignedIn,
               lastLoginFrom: narrowing.lastLoginFrom,
               lastLoginBefore: narrowing.lastLoginBefore,
