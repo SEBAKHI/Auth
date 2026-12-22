@@ -61,11 +61,29 @@ public sealed class StartedActGuardTests
     }
 
     /// <summary>
-    /// The filter replaces the token an action receives, so an action that is not a read must receive one: without
-    /// the parameter it could only read the request's own.
+    /// The files that name the request's own token, <c>RequestAborted</c>. Each uses it for a read or a question, or
+    /// only speaks of it; none writes with it.
     /// </summary>
+    private static readonly string[] NameTheRequestsOwnToken =
+    [
+        "ApiKeyAuthenticationHandler.cs",
+        "WebhookKeyAuthenticationHandler.cs",
+        "ClientAssertionPresenceMiddleware.cs",
+        "ErrorContractExceptionHandler.cs",
+        "PermissionRequirementHandler.cs",
+        "FirstPartySessionResultFilter.cs",
+        "TokenClientClassificationMiddleware.cs",
+        "PasskeysAvailabilityMiddleware.cs",
+    ];
+
+    /// <summary>
+    /// The filter replaces the token an action receives, so an action that is not a read must receive one: without
+    /// the parameter it could only read the request's own. That one is cancelled when the caller leaves, whatever the
+    /// filter handed the action, so a new use of it anywhere is a decision: it fails here until the list names it.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: a middleware that writes with <c>context.RequestAborted</c>.</remarks>
     [Fact]
-    public void EveryActionThatIsNotARead_ReceivesItsToken_AndNoControllerReadsTheRequestsOwn()
+    public void EveryActionThatIsNotARead_ReceivesItsToken_AndNothingWritesWithTheRequestsOwn()
     {
         Actions()
             .Where(action => action.GetCustomAttributes<HttpMethodAttribute>().Any(verb => verb.HttpMethods.Any(name => name != "GET")))
@@ -73,13 +91,10 @@ public sealed class StartedActGuardTests
             .Select(NameOf)
             .Should().BeEmpty("the filter has nothing to replace there");
 
-        var controllers = ApiSourceScan.ProductionSources()
-            .Where(source => Path.GetFileName(source.File).EndsWith("Controller.cs", StringComparison.Ordinal))
-            .ToList();
-        controllers.Should().HaveCountGreaterThan(20);
-        controllers.Where(source => source.Source.Contains("RequestAborted", StringComparison.Ordinal))
+        ApiSourceScan.ProductionSources()
+            .Where(source => source.Source.Contains("RequestAborted", StringComparison.Ordinal))
             .Select(source => Path.GetFileName(source.File))
-            .Should().BeEmpty("it is cancelled when the caller leaves, whatever the filter handed the action");
+            .Should().BeEquivalentTo(NameTheRequestsOwnToken);
     }
 
     /// <summary>

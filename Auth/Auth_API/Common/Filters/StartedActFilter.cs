@@ -13,8 +13,9 @@ namespace Auth_API.Common.Filters;
 /// <remarks>
 /// <para>
 /// It runs after model binding, so a request whose body never arrived whole has started nothing and is
-/// dropped as before. Every wait inside an act has a limit of its own (the SQL command timeout, the
-/// Argon2id gate's second, the outside calls' deadlines), so an act without a caller ends too.
+/// dropped as before. Every wait inside an act ends by itself, so an act without a caller ends too: the SQL
+/// command timeout, the Argon2id gate's second, the outside calls' deadlines, and the secrets file's lock,
+/// held only while one change reads and writes the file, whose wait for another process has a deadline.
 /// </para>
 /// <para>
 /// At the action, not in the MediatR pipeline: MediatR reads a behavior's <c>next(CancellationToken.None)</c>

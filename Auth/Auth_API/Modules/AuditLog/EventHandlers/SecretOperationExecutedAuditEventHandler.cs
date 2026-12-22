@@ -74,8 +74,8 @@ public class SecretOperationExecutedAuditEventHandler
             // The operation ran and stands, so with no row this line is the record of it: which one, on which key, and who.
             _logger.LogError(
                 ex,
-                "{Operation} ({Action}, key {Key}) was run by user {ExecutedBy}, but its audit row could not be written. The change stands; this log line is the record of it.",
-                notification.Operation, notification.Action, notification.KeyId ?? notification.Target?.ToString(), notification.ExecutedBy);
+                "{Operation} ({Action}, key {Key}, challenge {ChallengeId}) was run by user {ExecutedBy}, but its audit row could not be written. The change stands; this log line is the record of it.",
+                notification.Operation, notification.Action, notification.KeyId ?? notification.Target?.ToString(), notification.ChallengeId, notification.ExecutedBy);
         }
     }
 }

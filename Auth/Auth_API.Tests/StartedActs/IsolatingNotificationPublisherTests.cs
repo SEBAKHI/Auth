@@ -122,7 +122,7 @@ public sealed class IsolatingNotificationPublisherTests
     }
 
     /// <summary>
-    /// The manual entry with an audit log that answers nothing: each account arrives with its role, the batch goes
+    /// A batch with an audit log that answers nothing: each account arrives with its role, the batch goes
     /// on to the next person, and the later handler of the same event runs.
     /// </summary>
     [Fact]
@@ -191,14 +191,15 @@ public sealed class IsolatingNotificationPublisherTests
         var administrator = Guid.NewGuid();
 
         await publisher.PublishSecretWriteAuditAsync(new SecretValueChangedEvent("Email.Password", administrator), write, "Email.Password", administrator);
+        var challenge = Guid.NewGuid();
         await publisher.PublishSecretWriteAuditAsync(
-            new SecretOperationExecutedEvent(Guid.NewGuid(), SecretOperation.GenerateRsaKey, administrator, KeyringAction.Stage, KeyId: "key-2"),
+            new SecretOperationExecutedEvent(challenge, SecretOperation.GenerateRsaKey, administrator, KeyringAction.Stage, KeyId: "key-2"),
             write, "The signing key", administrator);
 
         value.Entries.Should().ContainSingle(line => line.Level == LogLevel.Error)
             .Which.Message.Should().Contain("Email.Password").And.Contain(administrator.ToString());
         operation.Entries.Should().ContainSingle(line => line.Level == LogLevel.Error)
-            .Which.Message.Should().ContainAll("GenerateRsaKey", "Stage", "key-2", administrator.ToString());
+            .Which.Message.Should().ContainAll("GenerateRsaKey", "Stage", "key-2", challenge.ToString(), administrator.ToString());
         _log.Entries.Should().BeEmpty("each failure leaves one line");
         write.Entries.Should().BeEmpty("each failure leaves one line");
     }

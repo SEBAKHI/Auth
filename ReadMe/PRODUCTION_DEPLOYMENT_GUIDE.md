@@ -5535,9 +5535,10 @@ elements inside each other, or formatting tags that are never closed.
 A change that has begun completes with its audit row and its email, even when the caller leaves or one of the
 steps after the save fails (developer guide, «Domain Events and Side Effects»). For each existing deployment:
 
-1. **The Auth API, then the Gateway.** No database change, and the console needs nothing. The Gateway learns
-   that adding several people by manual entry counts on the network; an older Gateway counts it on the
-   administrator instead, and the API's own limit applies either way.
+1. **The Auth API, then the Gateway, then the console.** No database change. The Gateway learns that adding
+   several people by manual entry counts on the network; an older Gateway counts it on the administrator
+   instead, and the API's own limit applies either way. The console learns the code of the new refusal of a
+   welcome message; an older console shows a general sentence for it instead of the reason.
 
 **If the log shows an Error line that ends in `What happened before the event stands; what this handler does for it
 did not happen.`:** the change is saved. The handler that the line names did not write its audit row or send its
@@ -5547,7 +5548,7 @@ email; the exception on the line says why.
 was added included, and the console shows the reason when it is sooner. Manual entry takes a limited number of
 requests a minute from one network, like the welcome message.
 
-**Rollback:** redeploy the previous Auth API, then the previous Gateway.
+**Rollback:** redeploy the previous Auth API, then the previous Gateway. The console can stay.
 
 ---
 

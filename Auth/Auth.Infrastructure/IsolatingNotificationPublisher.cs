@@ -14,8 +14,8 @@ namespace Auth.Infrastructure;
 /// its owner. One place for the rule, so a handler added without a <c>catch</c> of its own keeps it too.
 /// </para>
 /// <para>
-/// The line names the event's type, the handler's type and the exception, never the event: some carry
-/// an address, a link or a code. One failure is passed on: a cancellation, when the token given to the
+/// The line's own words name the event's type and the handler's type, never the event: some carry an
+/// address, a link or a code. The exception is logged with it as everywhere else, its text included. One failure is passed on: a cancellation, when the token given to the
 /// publish is cancelled, since whoever published has then asked for the rest to stop.
 /// </para>
 /// <para>

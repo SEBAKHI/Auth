@@ -33,6 +33,10 @@ namespace Auth_API.Tests.StartedActs;
 /// </summary>
 /// <remarks>
 /// <para>
+/// The act behind every action is a stand-in (<see cref="ActingSender"/>): these tests prove which token each action
+/// hands on, not what each handler does with it.
+/// </para>
+/// <para>
 /// A real server because the test server cancels in its own way: it ends the request the moment the client gives
 /// up, where Kestrel finds out from the closed connection.
 /// </para>
