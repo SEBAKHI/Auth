@@ -7,6 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import "@authsystem/i18n"
 import { en } from "@authsystem/i18n/locales/en"
 
+import {
+  toUserQuery,
+  USER_FILTER_SCHEMA,
+  type UserListFilters,
+} from "./user-filters"
 import { UsersPage } from "./users-page"
 
 /**
@@ -116,6 +121,66 @@ beforeEach(() => {
         })
       }
     )
+})
+
+/** Every filter set at once; the type asks a new one to be added here. */
+const EVERY: UserListFilters = {
+  accountType: "user",
+  includeDeleted: true,
+  status: ["locked", "deleted"],
+  roleId: "aaaaaaaa-0000-0000-0000-000000000001",
+  permissionId: "aaaaaaaa-0000-0000-0000-000000000002",
+  applicationId: "aaaaaaaa-0000-0000-0000-000000000003",
+  organizationId: "aaaaaaaa-0000-0000-0000-000000000004",
+  twoFactor: "off",
+  password: "none",
+  lastLogin: "never",
+  createdFrom: "2026-12-01",
+  createdTo: "2026-12-03",
+}
+/** The three answers no single choice gives together with the others. */
+const CHOICES: UserListFilters[] = [
+  EVERY,
+  { ...EVERY, status: ["deleted"], lastLogin: "recent" },
+  { ...EVERY, lastLogin: "stale" },
+]
+
+/**
+ * The page writes each key of its request out by hand, so one left out sends
+ * nothing and says nothing: the server answers with everybody, under a filter
+ * that says otherwise. "No password" was merged that way (#247).
+ *
+ * Deliberate break, verified red: hasPassword not sent.
+ */
+describe("the filters of the Users page", () => {
+  it.each(CHOICES.map((filters, index) => ({ filters, index })))(
+    "all reach the server ($index)",
+    async ({ filters }) => {
+      const address = new URLSearchParams()
+      for (const key of Object.keys(
+        USER_FILTER_SCHEMA
+      ) as (keyof UserListFilters)[]) {
+        const written = USER_FILTER_SCHEMA[key].serialize(filters[key] as never)
+        expect(written, key).toBeTruthy()
+        address.set(key, written!)
+      }
+      open(`/users?${address}`)
+
+      const wanted = JSON.parse(JSON.stringify(toUserQuery(filters)))
+      await waitFor(() => expect(asked()[0]).toMatchObject(wanted))
+    }
+  )
+
+  it("are all tried above, so a new one cannot be forgotten", () => {
+    const tried = new Set(
+      CHOICES.flatMap((filters) =>
+        Object.entries(toUserQuery(filters))
+          .filter(([, value]) => value !== undefined)
+          .map(([key]) => key)
+      )
+    )
+    expect([...tried].sort()).toEqual(Object.keys(toUserQuery(EVERY)).sort())
+  })
 })
 
 describe("the tabs of the Users page", () => {
