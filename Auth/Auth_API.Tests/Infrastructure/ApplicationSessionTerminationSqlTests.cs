@@ -28,13 +28,13 @@ public class ApplicationSessionTerminationSqlTests
     {
         var body = MethodBody(method);
 
-        Regex.IsMatch(body, @"UPDATE\s+\[dbo\]\.\[UserSessions\]\s+SET").Should().BeTrue(
+        Regex.IsMatch(body, @"UPDATE\s+(?:\[dbo\]\.\[UserSessions\]\s+SET|t\s+SET[^;]*?FROM\s+\[dbo\]\.\[UserSessions\] t\b)").Should().BeTrue(
             "{0} ends rows of [dbo].[UserSessions]", method);
         body.Should().Contain("OUTPUT inserted.[Id]", "the caller blacklists the ids this statement ended");
         body.Should().Contain("[EndedAt] IS NULL", "a row another call already ended is not reported twice");
         body.Should().Contain("[ApplicationId] = @ApplicationId",
             "platform sessions (NULL) and other applications' sessions must stay up");
-        body.Should().Contain("QueryAsync<Guid>(", "the OUTPUT rows are read, not discarded");
+        body.Should().MatchRegex(@"(QueryAsync|EndAsync)<Guid>\(", "the OUTPUT rows are read, not discarded");
         body.Should().NotContain(" OR ", "an OR would widen the predicate past this application");
         body.Should().NotContain("ExecuteAsync(", "an ExecuteAsync would drop the OUTPUT rows");
     }
@@ -52,7 +52,7 @@ public class ApplicationSessionTerminationSqlTests
         var source = File.ReadAllText(Path.Combine(
             SolutionDirectory(), "Auth.Infrastructure", "Persistence", "UserSessionRepository.cs")).Replace("\r\n", "\n");
 
-        var start = source.IndexOf($"public async Task<IReadOnlyList<Guid>> {method}(", StringComparison.Ordinal);
+        var start = source.IndexOf($"Task<IReadOnlyList<Guid>> {method}(", StringComparison.Ordinal);
         start.Should().BeGreaterThan(0, "{0} must exist and return the ids it ended", method);
         var end = source.IndexOf("/// <inheritdoc />", start, StringComparison.Ordinal);
         end.Should().BeGreaterThan(start);

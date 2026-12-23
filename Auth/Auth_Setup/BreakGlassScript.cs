@@ -70,13 +70,13 @@ public static class BreakGlassScript
             $"DECLARE @U UNIQUEIDENTIFIER = (SELECT [Id] FROM [dbo].[Users] WHERE [NormalizedEmail] = {normalized} AND [IsDeleted] = 0);\n" +
             "IF @U IS NULL THROW 50001, N'No such user', 1;\n" +
             "DELETE FROM [dbo].[TwoFactorAuth] WHERE [UserId] = @U;\n" +
-            "UPDATE [dbo].[Users] SET [IsTwoFactorEnabled] = 0 WHERE [Id] = @U;\n" +
             PasskeyRevocation("[UserId] = @U", PasskeyRemovalReasons.BreakGlass) +
+            $"UPDATE [dbo].[UserSessions] SET [EndedAt] = SYSUTCDATETIME(), [EndReason] = {reason}\n" +
+            " WHERE [UserId] = @U AND [EndedAt] IS NULL;\n" +
             $"UPDATE [dbo].[RefreshTokens] SET [RevokedAt] = SYSUTCDATETIME(), [ReasonRevoked] = {reason}\n" +
             " WHERE [UserId] = @U AND [RevokedAt] IS NULL;\n" +
             "UPDATE [dbo].[IdpSessions] SET [RevokedAt] = SYSUTCDATETIME() WHERE [UserId] = @U AND [RevokedAt] IS NULL;\n" +
-            $"UPDATE [dbo].[UserSessions] SET [EndedAt] = SYSUTCDATETIME(), [EndReason] = {reason}\n" +
-            " WHERE [UserId] = @U AND [EndedAt] IS NULL;\n" +
+            "UPDATE [dbo].[Users] SET [IsTwoFactorEnabled] = 0 WHERE [Id] = @U;\n" +
             "INSERT INTO [dbo].[RevokedTokens] ([RevocationType], [RevocationKey], [EffectiveAt], [ExpiresAt])\n" +
             $"VALUES (3, LOWER(CONVERT(NVARCHAR(36), @U)), SYSUTCDATETIME(), DATEADD(MINUTE, {horizonMinutes}, SYSUTCDATETIME()));\n" +
             "COMMIT;";

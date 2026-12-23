@@ -34,8 +34,11 @@ public sealed class CredentialRevocationServiceHorizonTests
             .ReturnsAsync(UserTokenRevocation.None);
 
         _sessions
-            .Setup(r => r.GetActiveSessionsForUserAsync(
-                It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.TerminateAllForUserAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _sessions
+            .Setup(r => r.TerminateOtherSessionsAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         _service = new CredentialRevocationService(

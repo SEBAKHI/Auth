@@ -248,8 +248,12 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
         {
             var challenge = await _twoFactorChallengeService.CreateChallengeAsync(
                 user, request.IpAddress, request.UserAgent, AuthenticationMethods.EmailCode, cancellationToken);
+            if (challenge.IsError)
+            {
+                return challenge.Errors;
+            }
 
-            return new VerifyEmailResult(challenge.ToPendingLogin());
+            return new VerifyEmailResult(challenge.Value.ToPendingLogin());
         }
 
         // Record successful login on entity (raises UserLoggedInEvent)

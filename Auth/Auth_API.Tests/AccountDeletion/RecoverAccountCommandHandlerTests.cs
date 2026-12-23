@@ -72,6 +72,7 @@ public class RecoverAccountCommandHandlerTests
             TestHelpers.PasskeyOnlyAdministratorRuleOff(),
             _publisherMock.Object,
             _signInAllowance,
+            _loginAttemptRepositoryMock.Object,
             _recovererLoggerMock.Object);
 
         _handler = new RecoverAccountCommandHandler(
@@ -102,13 +103,40 @@ public class RecoverAccountCommandHandlerTests
             .ReturnsAsync(user);
         _userRepositoryMock
             .Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(TestHelpers.CreateUser(id: user.Id, email: "test@example.com"));
+            .ReturnsAsync(TestHelpers.CreateUser(
+                id: user.Id, email: "test@example.com", passwordChangedAt: user.PasswordChangedAt));
         _requestRepositoryMock
             .Setup(r => r.GetActiveByUserIdAsync(user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(AccountDeletionRequest.Create(
                 user.Id, source, TimeSpan.FromDays(30), "2026.07", user.Id));
         _passwordHasherMock.Setup(h => h.VerifyPassword("correct", user.PasswordHash!)).Returns(true);
         return user;
+    }
+
+    /// <summary>
+    /// OI-114: the password that opened the recovery was replaced before the account was read again. The
+    /// recovery stands, and signs nobody in.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the comparison taken out of the recoverer.</remarks>
+    [Fact]
+    public async Task Handle_WhenThePasswordWasReplacedMeanwhile_RecoversTheAccount_WithoutASession()
+    {
+        var user = SetupPendingDeletionUser();
+        _userRepositoryMock
+            .Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestHelpers.CreateUser(
+                id: user.Id, email: "test@example.com", passwordChangedAt: user.PasswordChangedAt!.Value.AddTicks(1)));
+
+        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(UserErrors.InvalidCredentials.Code);
+        _userRepositoryMock.Verify(r => r.RestoreAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _loginResponseBuilderMock.VerifyNoOtherCalls();
+        _loginAttemptRepositoryMock.Verify(
+            r => r.CreateAsync(
+                It.Is<LoginAttempt>(a => !a.IsSuccess && a.UserId == user.Id && a.FailureReason == Auth.Domain.Constants.LoginFailureReasons.InvalidPassword),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]

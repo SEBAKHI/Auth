@@ -5,6 +5,7 @@ using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Features.Authentication.RefreshToken;
 using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Infrastructure.Authentication;
 using Auth_API.Tests.Helpers;
@@ -122,7 +123,7 @@ public sealed class OrganizationClaimTokenTests : IDisposable
         refreshTokens.Setup(r => r.GetByTokenHashAsync(FakeCredentialHasher.CandidatesOf("hash"), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         refreshTokens
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshToken>(), It.IsAny<RefreshToken>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(RefreshRotationOutcome.Rotated);
         var users = new Mock<IUserRepository>();
         users.Setup(r => r.GetByIdAsync(_user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_user);
         var applications = new Mock<IApplicationRepository>();
@@ -157,13 +158,13 @@ public sealed class OrganizationClaimTokenTests : IDisposable
         var sessions = new Mock<IUserSessionRepository>();
         sessions.Setup(r => r.GetActiveSessionPressureAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ActiveSessionPressure(0, null));
+        sessions.WritesSignIns();
 
         return new LoginResponseBuilder(
             _claims.Object,
             TestHelpers.CreatePlatformMfaPolicy(),
             _service,
             keys,
-            new Mock<IRefreshTokenRepository>().Object,
             new Mock<IAccountLockout>().Object,
             new Mock<ILoginAttemptRepository>().Object,
             sessions.Object,

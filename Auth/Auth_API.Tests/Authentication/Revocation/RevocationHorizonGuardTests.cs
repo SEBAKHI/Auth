@@ -127,8 +127,10 @@ public class RevocationHorizonGuardTests
             "ConfirmAuthenticatorReplacementCommandHandler.cs",
             "DisableTwoFactorCommandHandler.cs",
             "RemovePasskeyCommandHandler.cs",
-            "RemovePasswordCommandHandler.cs",
             "SecondFactorChangeRevocation.cs",
             "TerminateAllSessionsCommandHandler.cs");
+        CallersOf("RevokeCredentialsAfterEndingAsync").Should().Equal(
+            ["ChangePasswordCommandHandler.cs", "RemovePasswordCommandHandler.cs", "ResetPasswordCommandHandler.cs"],
+            "the three acts that end the sessions in the password's own transaction (OI-114)");
     }
 }

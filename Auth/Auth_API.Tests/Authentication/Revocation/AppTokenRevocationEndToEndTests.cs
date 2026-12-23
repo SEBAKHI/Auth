@@ -203,7 +203,7 @@ public sealed class AppTokenRevocationEndToEndTests : IAsyncLifetime
 
         revoke.StatusCode.Should().Be(HttpStatusCode.OK);
         _sessions.Verify(
-            s => s.TerminateAsync(revokedSession, TokenRevocationReasons.RevocationRequested, It.IsAny<CancellationToken>()),
+            s => s.TerminateAsync(revokedSession, _user.Id, TokenRevocationReasons.RevocationRequested, It.IsAny<CancellationToken>()),
             Times.Once());
         _refreshTokens.Verify(
             r => r.RevokeBySessionIdAsync(

@@ -1,4 +1,5 @@
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 using Auth.Domain.Events;
 using Auth.Domain.ReadModels.Authentication;
 using Auth.Domain.Interfaces.Repositories;
@@ -16,6 +17,9 @@ namespace Auth_API.Tests.Helpers;
 internal sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
 {
     private readonly Dictionary<Guid, RefreshToken> _rows = [];
+
+    /// <summary>The sessions whose rows have ended: no token of one is rotated or added (OI-114).</summary>
+    public HashSet<Guid> EndedSessions { get; } = [];
 
     /// <summary>The stored state of every row.</summary>
     public IReadOnlyCollection<RefreshToken> Rows => _rows.Values;
@@ -35,30 +39,44 @@ internal sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
     public Task<RefreshToken?> GetByStoredTokenHashAsync(StoredCredentialHash storedHash, CancellationToken cancellationToken) =>
         Task.FromResult(_rows.Values.FirstOrDefault(r => r.TokenHash == storedHash.Value) is { } row ? Copy(row) : null);
 
-    public Task<RefreshToken> CreateAsync(RefreshToken token, CancellationToken cancellationToken)
-    {
-        _rows[token.Id] = Copy(token);
-        return Task.FromResult(token);
-    }
-
     public Task UpdateAsync(RefreshToken token, CancellationToken cancellationToken)
     {
         _rows[token.Id] = Copy(token);
         return Task.CompletedTask;
     }
 
-    // UPDATE … WHERE [Id] = @Id AND [RevokedAt] IS NULL; then the INSERT, in one transaction.
-    public Task<bool> TryRotateAsync(RefreshToken revokedOld, RefreshToken replacement, CancellationToken cancellationToken)
+    // The session's row first; UPDATE … WHERE [Id] = @Id AND [RevokedAt] IS NULL; then the INSERT, in one
+    // transaction.
+    public Task<RefreshRotationOutcome> TryRotateAsync(RefreshToken revokedOld, RefreshToken replacement, CancellationToken cancellationToken)
     {
+        if (!SessionIsLive(replacement))
+        {
+            return Task.FromResult(RefreshRotationOutcome.SessionEnded);
+        }
+
         if (!_rows.TryGetValue(revokedOld.Id, out var stored) || stored.IsRevoked)
         {
-            return Task.FromResult(false);
+            return Task.FromResult(RefreshRotationOutcome.AlreadyRevoked);
         }
 
         _rows[revokedOld.Id] = Copy(revokedOld);
         _rows[replacement.Id] = Copy(replacement);
+        return Task.FromResult(RefreshRotationOutcome.Rotated);
+    }
+
+    public Task<bool> TryCreateSiblingAsync(RefreshToken sibling, CancellationToken cancellationToken)
+    {
+        if (!SessionIsLive(sibling))
+        {
+            return Task.FromResult(false);
+        }
+
+        _rows[sibling.Id] = Copy(sibling);
         return Task.FromResult(true);
     }
+
+    private bool SessionIsLive(RefreshToken token) =>
+        token.SessionId is { } sessionId && !EndedSessions.Contains(sessionId);
 
     // UPDATE … WHERE [SessionId] = @SessionId AND [RevokedAt] IS NULL
     public Task RevokeBySessionIdAsync(Guid sessionId, Guid? revokedBy, string reason, CancellationToken cancellationToken)

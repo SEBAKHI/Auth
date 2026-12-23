@@ -12,9 +12,15 @@ namespace Auth.Application.Interfaces;
 public interface ILoginResponseBuilder
 {
     /// <summary>
-    /// Builds a complete login response: generates tokens, stores refresh token, records login attempt.
+    /// Builds a complete login response: generates tokens, writes the session with its refresh token,
+    /// records the login attempt.
     /// </summary>
-    /// <param name="user">The authenticated user.</param>
+    /// <param name="user">
+    /// The authenticated user, as the caller read the account together with the proof. When
+    /// <paramref name="passwordProven"/>, its <see cref="User.PasswordChangedAt"/> is the time that came
+    /// with the hash the password was verified against, never a later read: the session is written only
+    /// while the account still has that time (OI-114).
+    /// </param>
     /// <param name="ipAddress">The client's IP address.</param>
     /// <param name="userAgent">The client's raw user-agent header, if it sent one.</param>
     /// <param name="deviceId">
@@ -103,10 +109,11 @@ public interface ILoginResponseBuilder
     /// <returns>
     /// The login response with tokens and user info, or
     /// <c>Session.MaxSessionsReached</c> when the account is at its concurrent
-    /// session limit and the limit is configured to refuse rather than evict.
-    /// That refusal is the reason this returns <see cref="ErrorOr{T}"/> at all:
+    /// session limit and the limit is configured to refuse rather than evict:
     /// it has to be decided before a single token is minted, which no caller can
-    /// do on its own without duplicating the check six times.
+    /// do on its own without duplicating the check six times. Or, with nothing
+    /// written, <see cref="SignInPremise.Judge"/>'s refusal: the password was replaced
+    /// since it was proven, or the account no longer accepts a sign-in.
     /// </returns>
     Task<ErrorOr<LoginResponse>> BuildAsync(
         User user,

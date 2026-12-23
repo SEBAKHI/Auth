@@ -9,7 +9,6 @@ SET XACT_ABORT ON; BEGIN TRANSACTION;
 DECLARE @U UNIQUEIDENTIFIER = (SELECT [Id] FROM [dbo].[Users] WHERE [NormalizedEmail] = N'O''NEIL@EXAMPLE.ORG' AND [IsDeleted] = 0);
 IF @U IS NULL THROW 50001, N'No such user', 1;
 DELETE FROM [dbo].[TwoFactorAuth] WHERE [UserId] = @U;
-UPDATE [dbo].[Users] SET [IsTwoFactorEnabled] = 0 WHERE [Id] = @U;
 IF OBJECT_ID(N'[dbo].[UserPasskeys]', N'U') IS NOT NULL
 BEGIN
     DECLARE @RevokedPasskeys TABLE ([Id] UNIQUEIDENTIFIER, [UserId] UNIQUEIDENTIFIER, [Name] NVARCHAR(128));
@@ -23,11 +22,12 @@ BEGIN
     FROM @RevokedPasskeys r;
     SELECT COUNT(*) AS [PasskeysRevoked] FROM @RevokedPasskeys;
 END;
+UPDATE [dbo].[UserSessions] SET [EndedAt] = SYSUTCDATETIME(), [EndReason] = N'Break-glass two-factor reset'
+ WHERE [UserId] = @U AND [EndedAt] IS NULL;
 UPDATE [dbo].[RefreshTokens] SET [RevokedAt] = SYSUTCDATETIME(), [ReasonRevoked] = N'Break-glass two-factor reset'
  WHERE [UserId] = @U AND [RevokedAt] IS NULL;
 UPDATE [dbo].[IdpSessions] SET [RevokedAt] = SYSUTCDATETIME() WHERE [UserId] = @U AND [RevokedAt] IS NULL;
-UPDATE [dbo].[UserSessions] SET [EndedAt] = SYSUTCDATETIME(), [EndReason] = N'Break-glass two-factor reset'
- WHERE [UserId] = @U AND [EndedAt] IS NULL;
+UPDATE [dbo].[Users] SET [IsTwoFactorEnabled] = 0 WHERE [Id] = @U;
 INSERT INTO [dbo].[RevokedTokens] ([RevocationType], [RevocationKey], [EffectiveAt], [ExpiresAt])
 VALUES (3, LOWER(CONVERT(NVARCHAR(36), @U)), SYSUTCDATETIME(), DATEADD(MINUTE, 1445, SYSUTCDATETIME()));
 COMMIT;

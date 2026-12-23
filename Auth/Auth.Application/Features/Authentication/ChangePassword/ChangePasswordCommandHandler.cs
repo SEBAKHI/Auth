@@ -6,6 +6,7 @@ using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Errors;
+using Auth.Domain.ValueObjects;
 using ErrorOr;
 using MediatR;
 using Microsoft.Extensions.Options;
@@ -17,6 +18,8 @@ namespace Auth.Application.Features.Authentication.ChangePassword;
 /// </summary>
 public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordCommand, ErrorOr<Success>>
 {
+    private const string EndReason = "Password changed";
+
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHistoryRepository _passwordHistoryRepository;
     private readonly ICredentialRevocationService _credentialRevocation;
@@ -125,15 +128,6 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         // Hash the new password
         var newPasswordHash = _passwordHasher.HashPassword(request.NewPassword);
 
-        // Add current password to history before updating
-        var passwordHistory = new PasswordHistory(
-            Guid.NewGuid(),
-            request.UserId,
-            user.PasswordHash,
-            DateTime.UtcNow);
-
-        await _passwordHistoryRepository.AddAsync(passwordHistory, cancellationToken);
-
         // Update the password. S20 (D-T19 D): the passkeys registered in the 72 hours before
         // the change go once it has committed — a phishing proxy holding a two-factor
         // session could have planted one — and the older ones stay, listed in the notice.
@@ -143,23 +137,33 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         // From the write on, no step takes the request's token (REVIEW 150 F1, F2; REVIEW-FIXES
         // 150 F14): a client that disconnects must not leave the password changed and the rest
         // undone — the sessions, the passkeys, the notice, the lock.
-        await _userRepository.UpdatePasswordAsync(
-            request.UserId,
-            newPasswordHash,
-            request.UserId,
-            CancellationToken.None);
-
-        // The other sessions first, so a passkey registration in flight from one of them either
-        // committed already, and the revocation below catches it, or finds its session ended
-        // and stores nothing; then the passkeys, even when ending the sessions throws, whose
-        // exception surfaces after it (F14).
+        //
+        // The password and the end of the other sessions are one transaction (OI-114): if either
+        // fails, neither happened, and the person tries again with the password they have.
         var shouldTerminateSessions = request.TerminateSessions
             ?? _sessionSettings.TerminateSessionsOnPasswordChange;
 
+        var changed = await _userRepository.ChangePasswordAsync(
+            user,
+            newPasswordHash,
+            shouldTerminateSessions ? new SessionEnding(request.CurrentSessionId, EndReason) : null,
+            CancellationToken.None);
+        if (changed.IsError)
+        {
+            _logger.LogWarning(
+                "Password change for user {UserId} found the password changed under it; nothing was written",
+                request.UserId);
+            return changed.Errors;
+        }
+
+        // The other sessions have ended, so a passkey registration in flight from one of them either
+        // committed already, and the revocation below catches it, or finds its session ended
+        // and stores nothing; then the passkeys, even when what follows the sessions throws, whose
+        // exception surfaces after it (F14).
         var recentRevoked = 0;
         try
         {
-            await EndOtherSessionsAsync(request, shouldTerminateSessions);
+            await RevokeEndedSessionsAsync(request, shouldTerminateSessions, changed.Value);
         }
         finally
         {
@@ -197,10 +201,11 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
     }
 
     /// <summary>
-    /// Ends the account's other sessions when the change asks for it, with no token a client
-    /// can cancel.
+    /// What follows the end of the account's other sessions when the change asked for it: their tokens and the
+    /// other browsers, with no token a client can cancel.
     /// </summary>
-    private async Task EndOtherSessionsAsync(ChangePasswordCommand request, bool terminateSessions)
+    private async Task RevokeEndedSessionsAsync(
+        ChangePasswordCommand request, bool terminateSessions, IReadOnlyList<UserSession> ended)
     {
         if (!terminateSessions)
         {
@@ -210,7 +215,14 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
             return;
         }
 
-        await RevokeOtherCredentialsAsync(request);
+        await _credentialRevocation.RevokeCredentialsAfterEndingAsync(
+            request.UserId,
+            ended,
+            request.CurrentSessionId,
+            request.IdpSessionToken,
+            revokedBy: request.UserId,
+            EndReason,
+            CancellationToken.None);
 
         _logger.LogInformation(
             request.CurrentSessionId.HasValue
@@ -220,15 +232,13 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
     }
 
     /// <summary>
-    /// Every credential of the account but the caller's own session and browser.
+    /// Every credential of the account but the caller's own session and browser, once more.
     /// </summary>
     /// <remarks>
-    /// Through the revocation service, never the session repository alone. Ending a
-    /// UserSessions row evicts nobody: nothing on the refresh path consults it, so an
-    /// unrevoked refresh token mints a new access token and walks the ended session
-    /// straight back in. The service is what also revokes the refresh tokens, blacklists
-    /// the session ids so already-issued access tokens die now, and revokes the SSO
-    /// sessions.
+    /// Through the revocation service, never the session repository alone: ending a
+    /// UserSessions row stops its refreshes, and the service is what also revokes the refresh
+    /// tokens, blacklists the session ids so already-issued access tokens die now, and revokes
+    /// the SSO sessions.
     /// </remarks>
     private Task<int> RevokeOtherCredentialsAsync(ChangePasswordCommand request) =>
         _credentialRevocation.RevokeCredentialsAsync(
@@ -236,6 +246,6 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
             request.CurrentSessionId,
             request.IdpSessionToken,
             revokedBy: request.UserId,
-            "Password changed",
+            EndReason,
             CancellationToken.None);
 }

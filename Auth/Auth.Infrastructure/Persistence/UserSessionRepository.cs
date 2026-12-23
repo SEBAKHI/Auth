@@ -1,9 +1,11 @@
+using System.Data;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ValueObjects;
 using Dapper;
+using ErrorOr;
 
 namespace Auth.Infrastructure.Persistence;
 
@@ -15,9 +17,18 @@ public class UserSessionRepository : IUserSessionRepository
     private readonly IDbConnectionFactory _connectionFactory;
 
     // Mirrors the column widths in UserSessions.sql.
+    private const int IpAddressMaxLength = 45;
+    private const int LocationMaxLength = 200;
     private const int UserAgentMaxLength = 500;
     private const int DeviceNameMaxLength = 100;
     private const int DeviceIdMaxLength = 64;
+    private const int EndReasonMaxLength = 100;
+
+    // One person's live sessions, read by the index of the person and always by name (OI-114). Left to
+    // choose, the database may read them by the index of the application or of the expiry, where everyone's
+    // sessions are, and an act of one person then waits for a row of another. The index holds live rows
+    // alone, so every statement that names it says [EndedAt] IS NULL.
+    private const string ByOwner = "WITH (FORCESEEK ([IX_UserSessions_UserId] ([UserId])))";
 
     // SQL SELECT clause with column aliases for direct entity mapping.
     // Only genuinely differently-named columns are aliased; every device column
@@ -123,12 +134,41 @@ public class UserSessionRepository : IUserSessionRepository
     }
 
     /// <inheritdoc />
-    public async Task<UserSession> CreateAsync(UserSession session, CancellationToken cancellationToken)
+    public Task<ErrorOr<Success>> CreateWithFirstTokenAsync(
+        UserSession session,
+        RefreshToken firstToken,
+        SignInPremise premise,
+        CancellationToken cancellationToken)
     {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(firstToken);
+        ArgumentNullException.ThrowIfNull(premise);
 
+        return NamedLock.DecideForOwnerAsync(
+            _connectionFactory,
+            session.UserId,
+            async (connection, transaction) =>
+            {
+                var verdict = await AccountLook.JudgeAsync(
+                    connection, transaction, session.UserId, premise, cancellationToken);
+                if (verdict.IsError)
+                {
+                    return verdict;
+                }
+
+                await InsertAsync(connection, transaction, session, cancellationToken);
+                await RefreshTokenRepository.InsertAsync(connection, transaction, firstToken, cancellationToken);
+
+                return verdict;
+            },
+            cancellationToken);
+    }
+
+    // Every text is cut to its column: a longer one would fail the statement, and the sign-in with it.
+    private static Task InsertAsync(
+        IDbConnection connection, IDbTransaction transaction, UserSession session, CancellationToken cancellationToken) =>
         // Map entity properties to database column names
-        await connection.ExecuteAsync(@"
+        connection.ExecuteAsync(new CommandDefinition(@"
             INSERT INTO [dbo].[UserSessions] (
                 [Id], [UserId], [ApplicationId], [SessionToken],
                 [IpAddress], [UserAgent], [DeviceType], [Location],
@@ -148,17 +188,13 @@ public class UserSessionRepository : IUserSessionRepository
                 session.UserId,
                 session.ApplicationId,
                 session.SessionTokenHash,
-                session.IpAddress,
-                // A user agent longer than the column costs the whole row: the
-                // insert throws and the caller's catch swallows it, leaving a
-                // signed-in user with no session to manage. Truncating loses the
-                // tail of a string we only ever parse the head of.
+                IpAddress = ColumnText.Truncate(session.IpAddress, IpAddressMaxLength),
                 UserAgent = ColumnText.Truncate(session.UserAgent, UserAgentMaxLength),
                 // Dapper sends an enum as its numeric value; the column holds the
                 // documented lowercase vocabulary, which is what the member names
                 // lowercase to.
                 DeviceType = session.DeviceType.ToString().ToLowerInvariant(),
-                session.Location,
+                Location = ColumnText.Truncate(session.Location, LocationMaxLength),
                 session.CreatedAt,
                 session.LastActivityAt,
                 session.ExpiresAt,
@@ -168,36 +204,40 @@ public class UserSessionRepository : IUserSessionRepository
                 DeviceId = ColumnText.Truncate(session.DeviceId, DeviceIdMaxLength),
                 session.DeviceHash,
                 session.AuthMethods
-            });
+            },
+            transaction,
+            cancellationToken: cancellationToken));
 
-        return session;
-    }
-
-    /// <inheritdoc />
-    public async Task UpdateAsync(UserSession session, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        // Map entity properties to database column names
-        await connection.ExecuteAsync(@"
+    // [EndedAt] IS NULL: a session that has ended stays ended, and no refresh is answered for it.
+    // The CASE: the expiry only ever moves forward.
+    internal const string TouchOnRefreshSql = @"
             UPDATE [dbo].[UserSessions] SET
-                [LastActivityAt] = @LastActivityAt,
-                [ExpiresAt] = @ExpiresAt,
-                [EndedAt] = @TerminatedAt,
-                [EndReason] = @TerminationReason
-            WHERE [Id] = @Id",
-            new
-            {
-                session.Id,
-                session.LastActivityAt,
-                session.ExpiresAt,
-                session.TerminatedAt,
-                session.TerminationReason
-            });
-    }
+                [LastActivityAt] = @Now,
+                [ExpiresAt] = CASE WHEN @ExpiresAt > [ExpiresAt] THEN @ExpiresAt ELSE [ExpiresAt] END
+            WHERE [Id] = @SessionId
+              AND [UserId] = @UserId
+              AND [EndedAt] IS NULL";
+
+    /// <summary>
+    /// The same write inside the caller's transaction, which then holds the session's row until it ends:
+    /// the check, the lock and the activity are one statement.
+    /// </summary>
+    internal static async Task<bool> HoldForRefreshAsync(
+        IDbConnection connection,
+        IDbTransaction? transaction,
+        Guid sessionId,
+        Guid userId,
+        DateTime now,
+        DateTime expiresAt,
+        CancellationToken cancellationToken) =>
+        await connection.ExecuteAsync(new CommandDefinition(
+            TouchOnRefreshSql,
+            new { SessionId = sessionId, UserId = userId, Now = now, ExpiresAt = expiresAt },
+            transaction,
+            cancellationToken: cancellationToken)) == 1;
 
     /// <inheritdoc />
-    public async Task TouchOnRefreshAsync(
+    public async Task<bool> TouchOnRefreshAsync(
         Guid sessionId,
         Guid userId,
         DateTime now,
@@ -206,16 +246,8 @@ public class UserSessionRepository : IUserSessionRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        // [EndedAt] IS NULL: a sign-out that ended the row after the refresh read
-        // it stays a sign-out. The CASE: the expiry only ever moves forward.
-        await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserSessions] SET
-                [LastActivityAt] = @Now,
-                [ExpiresAt] = CASE WHEN @ExpiresAt > [ExpiresAt] THEN @ExpiresAt ELSE [ExpiresAt] END
-            WHERE [Id] = @Id
-              AND [UserId] = @UserId
-              AND [EndedAt] IS NULL",
-            new { Id = sessionId, UserId = userId, Now = now, ExpiresAt = expiresAt });
+        return await HoldForRefreshAsync(
+            connection, transaction: null, sessionId, userId, now, expiresAt, cancellationToken);
     }
 
     // Column names are the real table columns ([StartedAt]), not the SELECT
@@ -242,7 +274,7 @@ public class UserSessionRepository : IUserSessionRepository
             SortColumns, sortBy, sortDirection, "[LastActivityAt] DESC", "[Id]");
         var sessions = await connection.QueryAsync<UserSession>($@"
             SELECT {SelectColumns}
-            FROM [dbo].[UserSessions]
+            FROM [dbo].[UserSessions] {ByOwner}
             WHERE [UserId] = @UserId
               AND [EndedAt] IS NULL
               AND [ExpiresAt] > GETUTCDATE()
@@ -262,7 +294,7 @@ public class UserSessionRepository : IUserSessionRepository
 
         var sessions = await connection.QueryAsync<UserSession>($@"
             SELECT {SelectColumns}
-            FROM [dbo].[UserSessions]
+            FROM [dbo].[UserSessions] {ByOwner}
             WHERE [UserId] = @UserId
               AND [DeviceHash] = @DeviceHash
               AND [EndedAt] IS NULL
@@ -279,13 +311,12 @@ public class UserSessionRepository : IUserSessionRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        // Same predicate as GetActiveSessionsForUserAsync, served by the filtered
-        // IX_UserSessions_UserId. Aggregating in SQL rather than materialising the
+        // Same predicate as GetActiveSessionsForUserAsync, and the same index. Aggregating in SQL rather than materialising the
         // list keeps the deny check off the row-mapping path it never needs, and
         // MIN rides along on the pass COUNT already makes.
-        return await connection.QuerySingleAsync<ActiveSessionPressure>(@"
+        return await connection.QuerySingleAsync<ActiveSessionPressure>($@"
             SELECT COUNT(*) AS [Count], MIN([ExpiresAt]) AS [EarliestExpiry]
-            FROM [dbo].[UserSessions]
+            FROM [dbo].[UserSessions] {ByOwner}
             WHERE [UserId] = @UserId
               AND [EndedAt] IS NULL
               AND [ExpiresAt] > GETUTCDATE()",
@@ -307,24 +338,22 @@ public class UserSessionRepository : IUserSessionRepository
             return [];
         }
 
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
         // One statement, not a read followed by a write. Two sign-ins landing
-        // together each insert their row and then run this; the row lock decides
-        // which one ends a given session, and OUTPUT reports only the rows this
+        // together each insert their row and then run this, one after the other
+        // under the owner's lock, and OUTPUT reports only the rows this
         // execution actually changed. That is what stops the same eviction being
         // counted — and emailed — twice.
         //
         // [Id] breaks ties so the ranking is deterministic when two sessions
         // share a LastActivityAt to the tick, which they do when a client opens
         // two of them in the same request.
-        var evicted = await connection.QueryAsync<UserSession>($@"
+        return await EndAsync<UserSession>(userId, $@"
             WITH [ranked] AS (
                 SELECT
                     [Id],
                     ROW_NUMBER() OVER (
                         ORDER BY [LastActivityAt] DESC, [StartedAt] DESC, [Id]) AS [rn]
-                FROM [dbo].[UserSessions]
+                FROM [dbo].[UserSessions] {ByOwner}
                 WHERE [UserId] = @UserId
                   AND [EndedAt] IS NULL
                   AND [ExpiresAt] > GETUTCDATE()
@@ -337,60 +366,105 @@ public class UserSessionRepository : IUserSessionRepository
             INNER JOIN [ranked] [r] ON [r].[Id] = [s].[Id]
             WHERE [r].[rn] > @KeepNewest
               AND [s].[EndedAt] IS NULL",
-            new { UserId = userId, KeepNewest = keepNewest, Reason = reason });
-
-        return evicted.ToList().AsReadOnly();
+            new { UserId = userId, KeepNewest = keepNewest, Reason = EndReason(reason) },
+            cancellationToken);
     }
 
-    /// <inheritdoc />
-    public async Task TerminateAllForUserAsync(
-        Guid userId,
-        string reason,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserSessions] SET
+    private const string EndAllSql = $@"
+            UPDATE t SET
                 [EndedAt] = GETUTCDATE(),
                 [EndReason] = @Reason
-            WHERE [UserId] = @UserId
-              AND [EndedAt] IS NULL",
-            new { UserId = userId, Reason = reason });
-    }
+            OUTPUT {OutputInsertedColumns}
+            FROM [dbo].[UserSessions] t {ByOwner}
+            WHERE t.[UserId] = @UserId
+              AND t.[EndedAt] IS NULL";
+
+    private const string EndOthersSql = $@"{EndAllSql}
+              AND t.[Id] <> @ExceptSessionId";
+
+    // By the owner, not by the id alone: a statement that finds the row by its id takes the row and then
+    // its entry in the owner's index, and the endings above take the two the other way round.
+    private const string EndOneSql = $@"
+            UPDATE t SET
+                [EndedAt] = GETUTCDATE(),
+                [EndReason] = @Reason
+            OUTPUT inserted.[Id]
+            FROM [dbo].[UserSessions] t {ByOwner}
+            WHERE t.[UserId] = @UserId
+              AND t.[Id] = @SessionId
+              AND t.[EndedAt] IS NULL";
 
     /// <inheritdoc />
-    public async Task TerminateOtherSessionsAsync(
+    public Task<IReadOnlyList<UserSession>> TerminateAllForUserAsync(
+        Guid userId,
+        string reason,
+        CancellationToken cancellationToken) =>
+        EndAsync<UserSession>(
+            userId, EndAllSql, new { UserId = userId, Reason = EndReason(reason) }, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<UserSession>> TerminateOtherSessionsAsync(
         Guid userId,
         Guid exceptSessionId,
         string reason,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserSessions] SET
-                [EndedAt] = GETUTCDATE(),
-                [EndReason] = @Reason
-            WHERE [UserId] = @UserId
-              AND [Id] <> @ExceptSessionId
-              AND [EndedAt] IS NULL",
-            new { UserId = userId, ExceptSessionId = exceptSessionId, Reason = reason });
-    }
+        CancellationToken cancellationToken) =>
+        EndAsync<UserSession>(
+            userId,
+            EndOthersSql,
+            new { UserId = userId, ExceptSessionId = exceptSessionId, Reason = EndReason(reason) },
+            cancellationToken);
 
     /// <inheritdoc />
-    public async Task TerminateAsync(Guid sessionId, string reason, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+    public Task TerminateAsync(Guid sessionId, Guid userId, string reason, CancellationToken cancellationToken) =>
+        EndAsync<Guid>(
+            userId,
+            EndOneSql,
+            new { SessionId = sessionId, UserId = userId, Reason = EndReason(reason) },
+            cancellationToken);
 
-        await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserSessions] SET
-                [EndedAt] = GETUTCDATE(),
-                [EndReason] = @Reason
-            WHERE [Id] = @SessionId
-              AND [EndedAt] IS NULL",
-            new { SessionId = sessionId, Reason = reason });
+    /// <summary>
+    /// One ending of a person's sessions: the person's lock, then <paramref name="sql"/>, then the commit.
+    /// The lock comes first because an ending takes each row and its index entries, and two endings of one
+    /// person can take them in opposite orders; a refresh takes one row by its id, and needs no lock.
+    /// </summary>
+    /// <returns>What the statement's OUTPUT named: the sessions this call ended, and no others.</returns>
+    private Task<IReadOnlyList<T>> EndAsync<T>(
+        Guid userId, string sql, object parameters, CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync<IReadOnlyList<T>>(
+            _connectionFactory,
+            userId,
+            async (connection, transaction) =>
+                (await connection.QueryAsync<T>(new CommandDefinition(
+                    sql, parameters, transaction, cancellationToken: cancellationToken))).ToList().AsReadOnly(),
+            cancellationToken);
+
+    /// <summary>
+    /// The endings above inside a transaction that already holds the owner's lock and writes more than the
+    /// rows: a password with its sessions (<see cref="UserRepository"/>).
+    /// </summary>
+    /// <param name="ending">Which sessions end; null ends none.</param>
+    /// <returns>The sessions this call ended.</returns>
+    internal static async Task<IReadOnlyList<UserSession>> EndAsync(
+        IDbConnection connection,
+        IDbTransaction transaction,
+        Guid userId,
+        SessionEnding? ending,
+        CancellationToken cancellationToken)
+    {
+        if (ending is null)
+        {
+            return [];
+        }
+
+        return (await connection.QueryAsync<UserSession>(new CommandDefinition(
+            ending.ExceptSessionId is null ? EndAllSql : EndOthersSql,
+            new { UserId = userId, ending.ExceptSessionId, Reason = EndReason(ending.Reason) },
+            transaction,
+            cancellationToken: cancellationToken))).ToList().AsReadOnly();
     }
+
+    // An administrator's own words can be longer than the column, and must not cost the ending.
+    private static string? EndReason(string reason) => ColumnText.Truncate(reason, EndReasonMaxLength);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<Guid>> TerminateForApplicationAsync(
@@ -403,7 +477,8 @@ public class UserSessionRepository : IUserSessionRepository
         // Only the OAuth token endpoint stamps ApplicationId on a session, so
         // platform sessions (null) are left alone by construction. OUTPUT reports
         // only the rows this statement changed, as in TerminateBeyondLimitAsync:
-        // the caller blacklists exactly those, once.
+        // the caller blacklists exactly those, once. No owner's lock: these are the
+        // sessions of many people.
         var ended = await connection.QueryAsync<Guid>(@"
             UPDATE [dbo].[UserSessions] SET
                 [EndedAt] = GETUTCDATE(),
@@ -411,32 +486,30 @@ public class UserSessionRepository : IUserSessionRepository
             OUTPUT inserted.[Id]
             WHERE [ApplicationId] = @ApplicationId
               AND [EndedAt] IS NULL",
-            new { ApplicationId = applicationId, Reason = reason });
+            new { ApplicationId = applicationId, Reason = EndReason(reason) });
 
         return ended.ToList().AsReadOnly();
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Guid>> TerminateForUserAndApplicationAsync(
+    public Task<IReadOnlyList<Guid>> TerminateForUserAndApplicationAsync(
         Guid userId,
         Guid applicationId,
         string reason,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        var ended = await connection.QueryAsync<Guid>(@"
-            UPDATE [dbo].[UserSessions] SET
+        CancellationToken cancellationToken) =>
+        EndAsync<Guid>(
+            userId,
+            $@"
+            UPDATE t SET
                 [EndedAt] = GETUTCDATE(),
                 [EndReason] = @Reason
             OUTPUT inserted.[Id]
-            WHERE [UserId] = @UserId
-              AND [ApplicationId] = @ApplicationId
-              AND [EndedAt] IS NULL",
-            new { UserId = userId, ApplicationId = applicationId, Reason = reason });
-
-        return ended.ToList().AsReadOnly();
-    }
+            FROM [dbo].[UserSessions] t {ByOwner}
+            WHERE t.[UserId] = @UserId
+              AND t.[ApplicationId] = @ApplicationId
+              AND t.[EndedAt] IS NULL",
+            new { UserId = userId, ApplicationId = applicationId, Reason = EndReason(reason) },
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> MarkExpiredSessionsEndedAsync(
@@ -452,14 +525,20 @@ public class UserSessionRepository : IUserSessionRepository
         // This is the one cleanup path in the schema whose index already fits:
         // IX_UserSessions_ExpiresAt is filtered on EndedAt IS NULL, which is
         // exactly this predicate. Nothing new had to be added for it.
-        return await connection.ExecuteAsync(@"
+        //
+        // The sweep yields to people (OI-114): when it and someone's act each hold
+        // what the other waits for, the database fails the sweep, which runs again
+        // at its next round.
+        return await connection.ExecuteAsync(MarkExpiredSql, new { BatchSize = batchSize });
+    }
+
+    internal const string MarkExpiredSql = @"
+            SET DEADLOCK_PRIORITY LOW;
             UPDATE TOP (@BatchSize) [dbo].[UserSessions] SET
                 [EndedAt] = [ExpiresAt],
                 [EndReason] = 'timeout'
             WHERE [EndedAt] IS NULL
-              AND [ExpiresAt] < GETUTCDATE()",
-            new { BatchSize = batchSize });
-    }
+              AND [ExpiresAt] < GETUTCDATE()";
 
     private sealed record SessionProofRow
     {

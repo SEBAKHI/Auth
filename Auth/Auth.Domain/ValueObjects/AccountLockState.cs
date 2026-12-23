@@ -98,6 +98,17 @@ public readonly record struct AccountLockState
         FailedAttempts >= hardLimit + lockThreshold;
 
     /// <summary>
+    /// The answer a sign-in gets when the account's status refuses it, or null. A locked status is no
+    /// answer here: which lock it is decides, by the rules of <see cref="Kind"/>.
+    /// </summary>
+    public static Error? StatusRefusal(UserStatus status) => status switch
+    {
+        UserStatus.Inactive => UserErrors.AccountInactive,
+        UserStatus.Pending => UserErrors.AccountPending,
+        _ => null
+    };
+
+    /// <summary>
     /// The answer a sign-in gets when <paramref name="kind"/> refuses it. A hard
     /// lock names the way out (a password reset); a timed one says when it ends;
     /// an administrator's lock says what it always said.

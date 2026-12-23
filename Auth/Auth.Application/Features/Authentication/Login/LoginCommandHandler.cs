@@ -142,8 +142,12 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
         {
             var challenge = await _twoFactorChallengeService.CreateChallengeAsync(
                 user, request.IpAddress, request.UserAgent, AuthenticationMethods.Password, cancellationToken);
+            if (challenge.IsError)
+            {
+                return challenge.Errors;
+            }
 
-            return challenge.ToPendingLogin();
+            return challenge.Value.ToPendingLogin();
         }
 
         // Record successful login on entity (raises UserLoggedInEvent)
@@ -157,8 +161,8 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, ErrorOr<LoginRe
         if (loginResponse.IsError)
         {
             // The builder refused (the account is at its concurrent session
-            // limit). The pending UserLoggedInEvent is dropped rather than
-            // dispatched: nothing logged in.
+            // limit, or it changed since the password was verified). The pending
+            // UserLoggedInEvent is dropped rather than dispatched: nothing logged in.
             return loginResponse.Errors;
         }
 

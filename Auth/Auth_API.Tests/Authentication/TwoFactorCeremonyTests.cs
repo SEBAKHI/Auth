@@ -97,9 +97,7 @@ public class TwoFactorCeremonyTests
         var keys = new FakeCredentialHasher();
         keys.Map("challenge-token", "challenge-token-hash");
 
-        _challenges
-            .Setup(r => r.CreateAsync(It.IsAny<TwoFactorChallenge>(), It.IsAny<CancellationToken>()))
-            .Callback<TwoFactorChallenge, CancellationToken>((c, _) => _issued = c);
+        _challenges.OpensSignInSteps(step => _issued = step);
 
         return new TwoFactorChallengeService(
             _challenges.Object,

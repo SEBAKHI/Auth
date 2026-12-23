@@ -31,7 +31,6 @@ public class SessionLimitTests
 
     private readonly Mock<IUserSessionRepository> _sessionsMock = new();
     private readonly Mock<ICredentialRevocationService> _revocationMock = new();
-    private readonly Mock<IRefreshTokenRepository> _refreshTokensMock = new();
     private readonly Mock<ILoginAttemptRepository> _loginAttemptsMock = new();
     private readonly Mock<IJwtTokenService> _jwtMock = new();
     private readonly Mock<IPublisher> _publisherMock = new();
@@ -60,7 +59,6 @@ public class SessionLimitTests
             TestHelpers.CreatePlatformMfaPolicy(),
             _jwtMock.Object,
             keys,
-            _refreshTokensMock.Object,
             new Mock<IAccountLockout>().Object,
             _loginAttemptsMock.Object,
             _sessionsMock.Object,
@@ -126,10 +124,10 @@ public class SessionLimitTests
                 It.IsAny<Guid>(), It.IsAny<IEnumerable<(Guid OrganizationId, string Code)>?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<TokenOrganization?>()),
             Times.Never);
-        _refreshTokensMock.Verify(
-            r => r.CreateAsync(It.IsAny<RefreshToken>(), It.IsAny<CancellationToken>()), Times.Never);
         _sessionsMock.Verify(
-            r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()), Times.Never);
+            r => r.CreateWithFirstTokenAsync(
+                It.IsAny<UserSession>(), It.IsAny<RefreshToken>(), It.IsAny<SignInPremise>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     // ---- The default: the feature is present and does nothing ----
@@ -176,10 +174,7 @@ public class SessionLimitTests
         // not yet see the sign-in that caused it — so the new session could be
         // the one evicted.
         var order = new List<string>();
-        _sessionsMock
-            .Setup(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
-            .Callback(() => order.Add("create"))
-            .ReturnsAsync((UserSession s, CancellationToken _) => s);
+        _sessionsMock.WritesSignIns((_, _) => order.Add("create"));
         _revocationMock
             .Setup(r => r.EnforceConcurrentSessionLimitAsync(
                 It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -249,23 +244,23 @@ public class SessionLimitTests
     }
 
     [Fact]
-    public async Task SessionInsertFailure_StillEnforcesTheLimit()
+    public async Task SessionInsertFailure_FailsTheSignIn_AndEndsNoOtherSession()
     {
-        // Separate guards, deliberately: the account can already be over the
-        // limit from earlier sign-ins, so a lost session row must not also mean
-        // a skipped enforcement.
+        // No row, no sign-in (OI-114): nothing took a place, so nobody else's session makes room for it.
+        // The next sign-in that is saved corrects an account already over its limit.
         _sessionsMock
-            .Setup(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.CreateWithFirstTokenAsync(
+                It.IsAny<UserSession>(), It.IsAny<RefreshToken>(), It.IsAny<SignInPremise>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database unavailable"));
         GivenEvicted();
 
-        var result = await Sign(new SessionSettings { MaxConcurrentSessions = 2 });
+        await FluentActions.Awaiting(() => Sign(new SessionSettings { MaxConcurrentSessions = 2 }))
+            .Should().ThrowAsync<InvalidOperationException>();
 
-        result.IsError.Should().BeFalse();
         _revocationMock.Verify(
             r => r.EnforceConcurrentSessionLimitAsync(
-                _user.Id, 2, "session_limit", It.IsAny<CancellationToken>()),
-            Times.Once);
+                It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     // ---- Refusal ----

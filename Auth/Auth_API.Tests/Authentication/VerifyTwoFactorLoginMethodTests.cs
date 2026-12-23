@@ -253,14 +253,14 @@ public class VerifyTwoFactorLoginMethodTests
         var issued = await ChallengeService(row, emailEnabled).CreateChallengeAsync(
             user, null, null, AuthenticationMethods.FromStored(primary), CancellationToken.None);
 
-        issued.Token.Should().Be("token");
+        issued.Value.Token.Should().Be("token");
         if (expected is null)
         {
-            issued.Methods.Should().BeNull();
+            issued.Value.Methods.Should().BeNull();
         }
         else
         {
-            issued.Methods.Should().Equal(expected);
+            issued.Value.Methods.Should().Equal(expected);
         }
     }
 

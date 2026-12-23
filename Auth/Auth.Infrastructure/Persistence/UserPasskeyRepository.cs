@@ -35,10 +35,11 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
     // lock (NamedLock), so of two registrations that would each be the eleventh, one is refused.
     // FORCESEEK reads the account's passkeys by its index: a small table is otherwise read whole,
     // and a registration waits for the rows of other people. The session that authorised the
-    // registration is read under a lock its end must wait for (REVIEW 150 F1), because what ends
-    // a session does not take the account's lock: a password change, a reset or a lock ends the
-    // sessions before it revokes the recent passkeys, so an insert either commits first, and that
-    // revocation catches it, or finds the session ended and stores nothing.
+    // registration is read under a lock its end must wait for (REVIEW 150 F1). A password change, a
+    // reset or a lock ends the sessions before it revokes the recent passkeys, so an insert either
+    // commits first, and that revocation catches it, or finds the session ended and stores nothing.
+    // Those endings take the account's lock too (OI-114); two do not, the sweep of expired sessions and
+    // the end of a whole application's sessions, so the row keeps a lock of its own.
     // With email off another factor must remain (REVIEW-FIXES 150 F19): the app or another live
     // passkey. What takes the app away takes the account's lock too, so of the two at the same
     // moment the second reads what the first left: never a passkey as an account's only factor

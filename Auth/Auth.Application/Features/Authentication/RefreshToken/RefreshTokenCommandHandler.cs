@@ -184,13 +184,12 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             // already-rotated token is a button that signs the user out of
             // everything, the sign-in page included, each time it is pressed.
             //
-            // Decided from the refresh tokens, never from the session row. The
-            // row's expiry slides with the refresh chain only through a
-            // best-effort write, and rows the expiry sweep ended before it did
-            // stay ended, so a session still in use can have an ended row; an
-            // ended row with a live token in its family is the very theft this
-            // branch exists to catch. A token with no session, or whose family
-            // cannot be read, still cascades: the safe side.
+            // Decided from the refresh tokens, not from the session row: an ending
+            // commits the row first and revokes its tokens after, so an ended row
+            // can still have a live token in its family for a moment, and a rotated
+            // token presented beside a live one is what this branch exists to
+            // catch. A token with no session, or whose family cannot be read, still
+            // cascades: the safe side.
             if (await IsFamilyDeadAsync(storedToken, cancellationToken))
             {
                 _logger.LogInformation(
@@ -379,7 +378,6 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
 
         string newRefreshToken;
         int refreshExpiresIn;
-        DateTime refreshExpiresAt;
 
         // Rotate refresh token if enabled
         if (_jwtSettings.RotateRefreshTokens)
@@ -417,10 +415,19 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                 TokenRevocationReasons.Rotated,
                 answeredFromGrace ? null : newTokenHash);
 
-            var won = await _refreshTokenRepository.TryRotateAsync(
+            // The session's row is written first in that transaction, and it is what
+            // decides (OI-114): a session that has ended renews nothing. Its expiry
+            // slides to the new token's there, so a session in use never reaches the
+            // expiry sweep (OI-103).
+            var rotation = await _refreshTokenRepository.TryRotateAsync(
                 storedToken, newRefreshTokenEntity, cancellationToken);
 
-            if (!won)
+            if (rotation == RefreshRotationOutcome.SessionEnded)
+            {
+                return await RefuseEndedSessionAsync(storedToken, request.IpAddress);
+            }
+
+            if (rotation == RefreshRotationOutcome.AlreadyRevoked)
             {
                 var refusal = await ResolveLostRotationAsync(
                     storedToken, newRefreshTokenEntity, answeredFromGrace, clientAuthenticated, request.IpAddress, cancellationToken);
@@ -443,25 +450,23 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             }
 
             refreshExpiresIn = (int)_jwtSettings.RefreshTokenLifetime.TotalSeconds;
-            refreshExpiresAt = newRefreshTokenEntity.ExpiresAt;
 
             _logger.LogDebug("Rotated refresh token for user {UserId}", user.Id);
         }
         else
         {
+            // Nothing is rotated, so the write on the session's row is the whole
+            // condition of the answer (OI-114): no live row, no new access token.
+            if (storedToken.SessionId is not { } sessionId
+                || !await _sessionRepository.TouchOnRefreshAsync(
+                    sessionId, user.Id, DateTime.UtcNow, storedToken.ExpiresAt, cancellationToken))
+            {
+                return await RefuseEndedSessionAsync(storedToken, request.IpAddress);
+            }
+
             // Return the same refresh token
             newRefreshToken = request.RefreshToken;
             refreshExpiresIn = (int)(storedToken.ExpiresAt - DateTime.UtcNow).TotalSeconds;
-            refreshExpiresAt = storedToken.ExpiresAt;
-        }
-
-        // The session row lives as long as the refresh token this response hands
-        // out, so a session in use never reaches the expiry sweep (OI-103). After
-        // the rotation decision, because that is what fixes the expiry; and only
-        // once a token is really handed out.
-        if (session is { IsActive: true })
-        {
-            await TouchSessionAsync(storedToken, refreshExpiresAt);
         }
 
         // The refresh is accepted: the person is still at work in the application,
@@ -546,8 +551,8 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             {
                 // The application learns it from this refusal: it is not told again (OI-155 PR B2).
                 await _credentialRevocation.TerminateSessionAsync(
-                    endedSessionId, null, TokenRevocationReasons.ApplicationMfaRequired, SessionEndOrigin.ThisApplication,
-                    CancellationToken.None);
+                    endedSessionId, storedToken.UserId, null, TokenRevocationReasons.ApplicationMfaRequired,
+                    SessionEndOrigin.ThisApplication, CancellationToken.None);
             }
             else
             {
@@ -567,8 +572,9 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
 
     /// <summary>
     /// The token's session row, or null when the token names none, the row is
-    /// missing, or reading it failed. Never an error to the client: a session row
-    /// is written on a path allowed to fail, and a refresh must not depend on it.
+    /// missing, or reading it failed. Never an error to the client: this read only says
+    /// what the session proved, and whether the session still stands is decided by the
+    /// write that follows (<see cref="IRefreshTokenRepository.TryRotateAsync"/>).
     /// </summary>
     private async Task<UserSession?> ReadSessionAsync(
         RefreshTokenEntity storedToken,
@@ -593,37 +599,39 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
     }
 
     /// <summary>
-    /// Records the session's activity and slides its expiry to
-    /// <paramref name="expiresAt"/>, the expiry of the refresh token this response
-    /// hands out. One guarded write: it never revives a session a sign-out ended
-    /// after the read (OI-97), and it never moves the expiry backwards. Best-effort,
-    /// like every session-row write on this path: a failure is a warning, never an
-    /// error to the client.
+    /// The refusal of a token whose session has ended, has no row, or is not named (OI-114): the
+    /// answer of a token revoked with its session, never the theft response, since the session's end
+    /// is what refused it. What is left of the session's tokens is revoked, the presented one
+    /// included, whatever the ending did or did not reach. Without the request's cancellation, and a
+    /// failure is a warning: the refusal stands either way, and the next refresh is refused the same way.
     /// </summary>
-    /// <remarks>
-    /// It runs without the request's cancellation. The token it follows is already
-    /// committed, so the row must follow it whether or not the client stays for the
-    /// answer; and a committed rotation must not end in an error because of
-    /// bookkeeping. A cancellation surfacing here is therefore a timeout, and a
-    /// failure like any other.
-    /// </remarks>
-    private async Task TouchSessionAsync(RefreshTokenEntity storedToken, DateTime expiresAt)
+    private async Task<Error> RefuseEndedSessionAsync(RefreshTokenEntity storedToken, string? ipAddress)
     {
-        if (storedToken.SessionId is not { } sessionId)
-        {
-            return;
-        }
+        _logger.LogInformation(
+            "Refresh rejected for user {UserId}: session {SessionId} has ended or has no row. IP: {IpAddress}",
+            storedToken.UserId, storedToken.SessionId, ipAddress);
 
         try
         {
-            await _sessionRepository.TouchOnRefreshAsync(
-                sessionId, storedToken.UserId, DateTime.UtcNow, expiresAt, CancellationToken.None);
+            if (storedToken.SessionId is { } sessionId)
+            {
+                await _refreshTokenRepository.RevokeBySessionIdAsync(
+                    sessionId, revokedBy: null, TokenRevocationReasons.SessionAlreadyEnded, CancellationToken.None);
+            }
+            else
+            {
+                storedToken.Revoke(revokedBy: null, TokenRevocationReasons.SessionAlreadyEnded);
+                await _refreshTokenRepository.UpdateAsync(storedToken, CancellationToken.None);
+            }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
-                "Failed to update session activity for session {SessionId}", sessionId);
+                "Failed to revoke the refresh tokens left under ended session {SessionId} of user {UserId}",
+                storedToken.SessionId, storedToken.UserId);
         }
+
+        return AuthErrors.RefreshTokenRevoked;
     }
 
     /// <summary>
@@ -654,8 +662,8 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             {
                 // The application learns it from this refusal: it is not told again (OI-155 PR B2).
                 await _credentialRevocation.TerminateSessionAsync(
-                    sessionId, null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication,
-                    CancellationToken.None);
+                    sessionId, storedToken.UserId, null, TokenRevocationReasons.IdpSessionEnded,
+                    SessionEndOrigin.ThisApplication, CancellationToken.None);
                 return;
             }
 
@@ -676,8 +684,8 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
     /// application (OI-155, D-155-9). Never revives one that is revoked, past its
     /// lifetime or idle (the write re-checks all three), and never refuses the
     /// refresh: the chain was checked before this, and only an accepted refresh
-    /// reaches it. Best-effort, without the request's cancellation, like the
-    /// session-row write above: a failure is a warning, never an error to the client.
+    /// reaches it. Best-effort, without the request's cancellation: a failure is a
+    /// warning, never an error to the client.
     /// </summary>
     private async Task RecordIdpSessionUseAsync(RefreshTokenEntity storedToken)
     {
@@ -903,7 +911,9 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
     /// bound chain.</item>
     /// <item>Otherwise another request of the same holder rotated it a moment
     /// earlier — concurrency, not theft. It is answered as it always was: with a
-    /// token of its own in the same session, and nothing revoked.</item>
+    /// token of its own in the same session, and nothing revoked. The session must
+    /// still be live when that token is written (OI-114); one that ended since is
+    /// refused.</item>
     /// </list>
     /// </summary>
     private async Task<Error?> ResolveLostRotationAsync(
@@ -938,7 +948,10 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             return await RevokeForReuseAsync(lost.UserId, ipAddress);
         }
 
-        await _refreshTokenRepository.CreateAsync(sibling, cancellationToken);
+        if (!await _refreshTokenRepository.TryCreateSiblingAsync(sibling, cancellationToken))
+        {
+            return await RefuseEndedSessionAsync(lost, ipAddress);
+        }
 
         _logger.LogWarning(
             "RefreshToken.ConcurrentRotation: two refreshes of one token raced for user {UserId}, session {SessionId}; the later one was answered with a sibling token. IP: {IpAddress}",

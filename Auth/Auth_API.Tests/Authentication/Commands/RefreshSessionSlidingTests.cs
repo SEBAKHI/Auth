@@ -3,6 +3,7 @@ using Auth.Application.Features.Authentication.RefreshToken;
 using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
+using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ValueObjects;
 using Auth_API.Tests.Helpers;
@@ -68,10 +69,18 @@ public class RefreshSessionSlidingTests
             .ReturnsAsync(first);
         _refreshTokens.Setup(r => r.TryRotateAsync(
                 It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .Callback((RefreshTokenEntity _, RefreshTokenEntity replacement, CancellationToken _) =>
+            .ReturnsAsync((RefreshTokenEntity presented, RefreshTokenEntity replacement, CancellationToken _) =>
+            {
+                // The row is written in the rotation's own transaction, and decides it.
+                if (presented.SessionId != SessionId || !Touch(DateTime.UtcNow, replacement.ExpiresAt))
+                {
+                    return RefreshRotationOutcome.SessionEnded;
+                }
+
                 _refreshTokens.Setup(r => r.GetByTokenHashAsync(FakeCredentialHasher.CandidatesOf(replacement.TokenHash), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(replacement))
-            .ReturnsAsync(true);
+                    .ReturnsAsync(replacement);
+                return RefreshRotationOutcome.Rotated;
+            });
 
         _jwt.Setup(s => s.GenerateAccessToken(
                 It.IsAny<User>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
@@ -96,31 +105,25 @@ public class RefreshSessionSlidingTests
         // WHERE [Id] = @Id AND [UserId] = @UserId AND [EndedAt] IS NULL
         _sessions.Setup(r => r.TouchOnRefreshAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Callback((Guid id, Guid userId, DateTime now, DateTime expiresAt, CancellationToken _) =>
-            {
-                if (id != SessionId || userId != UserId || _endedAt is not null)
-                {
-                    return;
-                }
+            .ReturnsAsync((Guid id, Guid userId, DateTime now, DateTime expiresAt, CancellationToken _) =>
+                id == SessionId && userId == UserId && Touch(now, expiresAt));
+    }
 
-                _lastActivityAt = now;
-                if (expiresAt > _expiresAt)
-                {
-                    _expiresAt = expiresAt;
-                }
-            })
-            .Returns(Task.CompletedTask);
+    /// <summary>The guarded write of a refresh: nothing of an ended row changes, and the caller is told.</summary>
+    private bool Touch(DateTime now, DateTime expiresAt)
+    {
+        if (_endedAt is not null)
+        {
+            return false;
+        }
 
-        // UPDATE … SET [LastActivityAt], [ExpiresAt], [EndedAt] = @TerminatedAt,
-        //   [EndReason] = @TerminationReason WHERE [Id] = @Id
-        _sessions.Setup(r => r.UpdateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
-            .Callback((UserSession session, CancellationToken _) =>
-            {
-                _lastActivityAt = session.LastActivityAt;
-                _expiresAt = session.ExpiresAt;
-                _endedAt = session.TerminatedAt;
-            })
-            .Returns(Task.CompletedTask);
+        _lastActivityAt = now;
+        if (expiresAt > _expiresAt)
+        {
+            _expiresAt = expiresAt;
+        }
+
+        return true;
     }
 
     private UserSession Row() => TestHelpers.CreateUserSession(
@@ -186,12 +189,13 @@ public class RefreshSessionSlidingTests
     }
 
     [Fact]
-    public async Task Handle_SignOutLandingBetweenTheReadAndTheTouch_StaysASignOut()
+    public async Task Handle_SignOutLandingBetweenTheReadAndTheTouch_StaysASignOut_AndTheRefreshIsRefused()
     {
         // OI-97: the row is read before the mint; a sign-out ends it during the mint.
+        // OI-114: the refresh that began before it gets no token.
         _duringTheMint = () => _endedAt ??= DateTime.UtcNow;
 
-        (await Refresh("first")).IsError.Should().BeFalse();
+        (await Refresh("first")).FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code);
 
         _endedAt.Should().NotBeNull("the refresh must never write over a sign-out");
         _expiresAt.Should().Be(_startedAt.AddDays(7), "an ended row is not slid either");

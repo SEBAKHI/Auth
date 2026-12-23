@@ -392,12 +392,16 @@ public class ExternalLoginCommandHandler : IRequestHandler<ExternalLoginCommand,
             {
                 var challenge = await _twoFactorChallengeService.CreateChallengeAsync(
                     user, request.IpAddress, request.UserAgent, AuthenticationMethods.ExternalIdentity, cancellationToken);
+                if (challenge.IsError)
+                {
+                    return challenge.Errors;
+                }
 
                 _logger.LogInformation(
                     "Two-factor verification pending for external login of user {UserId} via {Provider}",
                     user.Id, request.Provider);
 
-                return challenge.ToPendingLogin();
+                return challenge.Value.ToPendingLogin();
             }
         }
 

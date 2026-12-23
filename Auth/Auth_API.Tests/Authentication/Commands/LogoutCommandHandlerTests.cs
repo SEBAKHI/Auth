@@ -21,7 +21,6 @@ public class LogoutCommandHandlerTests
     private readonly Mock<IJwtTokenService> _jwtTokenServiceMock;
     private readonly Mock<IPublisher> _publisherMock;
     private readonly Mock<ICredentialRevocationService> _credentialRevocationMock;
-    private readonly Mock<IUserSessionRepository> _sessionRepositoryMock;
     private readonly Mock<ILogger<LogoutCommandHandler>> _loggerMock;
     private readonly JwtSettings _jwtSettings;
     private readonly LogoutCommandHandler _handler;
@@ -34,7 +33,6 @@ public class LogoutCommandHandlerTests
         _jwtTokenServiceMock = new Mock<IJwtTokenService>();
         _publisherMock = new Mock<IPublisher>();
         _credentialRevocationMock = new Mock<ICredentialRevocationService>();
-        _sessionRepositoryMock = new Mock<IUserSessionRepository>();
         _loggerMock = new Mock<ILogger<LogoutCommandHandler>>();
 
         // The user-wide sweep ends nothing unless a test says what it ended.
@@ -53,7 +51,6 @@ public class LogoutCommandHandlerTests
             _tokenBlacklistServiceMock.Object,
             _refreshTokenKeyServiceMock,
             _jwtTokenServiceMock.Object,
-            _sessionRepositoryMock.Object,
             _credentialRevocationMock.Object,
             new Mock<IIdpSessionRepository>().Object,
             _publisherMock.Object,
@@ -78,14 +75,8 @@ public class LogoutCommandHandlerTests
         await _handler.Handle(command, CancellationToken.None);
 
         _credentialRevocationMock.Verify(
-            c => c.TerminateSessionAsync(sessionId, userId, It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            c => c.TerminateSessionAsync(sessionId, userId, userId, It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Once());
-
-        // Ending the row on its own is what the bug was; it must not be the
-        // whole of what signing out does.
-        _sessionRepositoryMock.Verify(
-            s => s.TerminateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never());
     }
 
     private static LogoutCommand CreateCommand(

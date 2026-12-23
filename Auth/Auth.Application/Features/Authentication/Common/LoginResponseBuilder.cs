@@ -28,7 +28,6 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     private readonly IPlatformMfaPolicy _platformMfaPolicy;
     private readonly IJwtTokenService _jwtTokenService;
     private readonly ICredentialHasher _credentialHasher;
-    private readonly IRefreshTokenRepository _refreshTokenRepository;
     private readonly IAccountLockout _accountLockout;
     private readonly ILoginAttemptRepository _loginAttemptRepository;
     private readonly IUserSessionRepository _sessionRepository;
@@ -57,7 +56,6 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         IPlatformMfaPolicy platformMfaPolicy,
         IJwtTokenService jwtTokenService,
         ICredentialHasher credentialHasher,
-        IRefreshTokenRepository refreshTokenRepository,
         IAccountLockout accountLockout,
         ILoginAttemptRepository loginAttemptRepository,
         IUserSessionRepository sessionRepository,
@@ -79,7 +77,6 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         _platformMfaPolicy = platformMfaPolicy;
         _jwtTokenService = jwtTokenService;
         _credentialHasher = credentialHasher;
-        _refreshTokenRepository = refreshTokenRepository;
         _accountLockout = accountLockout;
         _loginAttemptRepository = loginAttemptRepository;
         _sessionRepository = sessionRepository;
@@ -243,8 +240,8 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // BEFORE the refresh token, so the token names it only when it exists: the
         // platform app's own refreshes count as its use (D-154-2 (b)) and stop with
         // it (D-74-1 (c)), and a link naming no row means a purged session, never a
-        // failed minting. Like session-row tracking below, minting must never break
-        // the sign-in itself: a failure leaves the token unlinked.
+        // failed minting. Minting must never break the sign-in itself: a failure
+        // leaves the token unlinked.
         var minted = establishIdpSession
             ? await MintIdpSessionAsync(user, persistentInForce, now.UtcDateTime, ipAddress, userAgent, deviceId, authenticationMethods, cancellationToken)
             : null;
@@ -259,7 +256,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             : linkedIdpSessionId;
         var idpSessionToken = minted?.Token;
 
-        // Save refresh token (only hash is stored, not plain token). The
+        // The first refresh token (only its hash is stored, not the plain token). The
         // ApplicationId scopes the token to the requesting app so refreshes
         // re-mint the same per-app audience, and the scope is the grant a
         // refresh narrows and never widens.
@@ -276,54 +273,76 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             idpSessionId,
             requiresClientAuthentication);
 
-        await _refreshTokenRepository.CreateAsync(refreshTokenEntity, cancellationToken);
+        // The session row, under the user's active sessions. Its Id equals the access
+        // token's "sid" claim, so it stays the current session across refreshes, and it
+        // decides whether they are answered (OI-114).
+        var startedAt = now.UtcDateTime;
+        var session = new UserSession(
+            sessionId,
+            user.Id,
+            applicationId,                               // which app this sign-in belongs to
+            refreshTokenEntity.Id,                       // refreshTokenId
+            refreshTokenHash,                            // sessionTokenHash
+            ipAddress ?? "unknown",                      // IpAddress is NOT NULL
+            userAgent,
+            parsedAgent.DeviceType,
+            deviceId,
+            deviceName,
+            deviceHash,
+            _geoIpLookup.Resolve(ipAddress),
+            startedAt,                                         // createdAt (StartedAt = auth_time)
+            startedAt.Add(_jwtSettings.RefreshTokenLifetime),  // expiresAt
+            startedAt,                                         // lastActivityAt
+            true,                                              // isActive
+            null,                                              // terminatedAt
+            null,                                              // terminationReason
+            authenticationMethods);                            // what this sign-in proved
 
-        // Persist a session row so the login appears under the user's active
-        // sessions. Its Id equals the access token's "sid" claim so it stays the
-        // current session across refreshes. Session tracking must never break the
-        // login flow, so failures are logged and swallowed.
+        // The session and its token are written together, after one more look at the account
+        // (OI-114): the password this sign-in proved may have been replaced since it was read,
+        // or the account deactivated or locked by an administrator. Refused or failed, nothing
+        // of the sign-in stays: neither of the two rows, nor the session minted above, whose
+        // cookie nobody has received.
+        var premise = SignInPremise.Of(passwordProven, user.PasswordChangedAt);
+        var started = false;
         try
         {
-            var startedAt = now.UtcDateTime;
-            var session = new UserSession(
-                sessionId,
-                user.Id,
-                applicationId,                               // which app this sign-in belongs to
-                refreshTokenEntity.Id,                       // refreshTokenId
-                refreshTokenHash,                            // sessionTokenHash
-                ipAddress ?? "unknown",                      // IpAddress is NOT NULL
-                userAgent,
-                parsedAgent.DeviceType,
-                deviceId,
-                deviceName,
-                deviceHash,
-                _geoIpLookup.Resolve(ipAddress),
-                startedAt,                                         // createdAt (StartedAt = auth_time)
-                startedAt.Add(_jwtSettings.RefreshTokenLifetime),  // expiresAt
-                startedAt,                                         // lastActivityAt
-                true,                                              // isActive
-                null,                                              // terminatedAt
-                null,                                              // terminationReason
-                authenticationMethods);                            // what this sign-in proved
-            await _sessionRepository.CreateAsync(session, cancellationToken);
+            var admitted = await _sessionRepository.CreateWithFirstTokenAsync(
+                session, refreshTokenEntity, premise, CancellationToken.None);
+            if (admitted.IsError)
+            {
+                // In the account's own history like any refused attempt, and never counted on its
+                // lock. After a two-factor ceremony it settles the row that ceremony opened.
+                await RecordOutcomeAsync(
+                    user, ipAddress, userAgent, applicationId, twoFactorChallengeId,
+                    succeeded: false,
+                    failureReason: premise.FailureReason(admitted.FirstError),
+                    cancellationToken);
+
+                _logger.LogWarning(
+                    "Refused sign-in for user {UserId}: the account changed after the sign-in was proven ({Reason})",
+                    user.Id, admitted.FirstError.Code);
+
+                return admitted.Errors;
+            }
+
+            started = true;
         }
-        catch (Exception ex)
+        finally
         {
-            _logger.LogWarning(ex,
-                "Failed to create session record for user {UserId}", user.Id);
+            if (!started && minted is { } unused)
+            {
+                await EndUnusedIdpSessionAsync(unused.Id, user.Id);
+            }
         }
 
-        // The eviction branch of the limit. A separate try/catch from the block
-        // above, in both directions: a session row that failed to insert must not
-        // skip enforcement (the account can already be over the limit from
-        // earlier sign-ins), and a failed eviction must not discard a session that
-        // was written successfully. Running after the insert is what guarantees
-        // the sign-in happening right now is the most recently used session and
-        // therefore always survives.
+        // The eviction branch of the limit. Running after the insert is what
+        // guarantees the sign-in happening right now is the most recently used
+        // session and therefore always survives.
         //
-        // Failure here is logged and swallowed like the rest of session tracking:
-        // the user is authenticated, and TerminateBeyondLimitAsync ends everything
-        // past the limit rather than one row, so the next sign-in corrects it.
+        // Failure here is logged and swallowed: the user is authenticated and the
+        // session is saved, and TerminateBeyondLimitAsync ends everything past the
+        // limit rather than one row, so the next sign-in corrects it.
         if (limit > 0 && _sessionSettings.TerminateOldestOnMax)
         {
             try
@@ -497,6 +516,24 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             _logger.LogWarning(ex,
                 "Failed to create IdP session for user {UserId}", user.Id);
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Ends the IdP session of a sign-in that was refused or failed after minting it. Its token was handed to
+    /// nobody, so a failure here is logged and changes nothing about the answer.
+    /// </summary>
+    private async Task EndUnusedIdpSessionAsync(Guid idpSessionId, Guid userId)
+    {
+        try
+        {
+            await _credentialRevocation.RevokeIdpSessionByIdAsync(idpSessionId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to end the unused IdP session {IdpSessionId} of a sign-in that did not complete for user {UserId}",
+                idpSessionId, userId);
         }
     }
 

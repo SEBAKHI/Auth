@@ -65,6 +65,7 @@ public class AccountDeletionRecoverer
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
     private readonly IPublisher _publisher;
     private readonly ISignInAllowance _signInAllowance;
+    private readonly ILoginAttemptRepository _loginAttemptRepository;
     private readonly ILogger<AccountDeletionRecoverer> _logger;
 
     public AccountDeletionRecoverer(
@@ -81,9 +82,11 @@ public class AccountDeletionRecoverer
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
         IPublisher publisher,
         ISignInAllowance signInAllowance,
+        ILoginAttemptRepository loginAttemptRepository,
         ILogger<AccountDeletionRecoverer> logger)
     {
         _signInAllowance = signInAllowance;
+        _loginAttemptRepository = loginAttemptRepository;
         _requestRepository = requestRepository;
         _userRepository = userRepository;
         _secondFactorVerifier = secondFactorVerifier;
@@ -222,6 +225,22 @@ public class AccountDeletionRecoverer
         if (restored is null)
         {
             return UserErrors.NotFound(user.Id);
+        }
+
+        // The password that opened this recovery was proven on the account as it was read then. One
+        // replaced since signs nobody in (OI-114). The builder below asks the same of the time it is
+        // given, which is this later read's, so the two are compared here first.
+        if (primaryMethod.ProvesPassword && restored.PasswordChangedAt != user.PasswordChangedAt)
+        {
+            await _loginAttemptRepository.CreateAsync(
+                LoginAttempt.CreateFailure(
+                    user.Email, LoginFailureReasons.InvalidPassword, ipAddress, userAgent, user.Id),
+                CancellationToken.None);
+
+            _logger.LogWarning(
+                "Account {UserId} recovered from pending deletion without a session: its password was replaced after it was proven",
+                user.Id);
+            return UserErrors.InvalidCredentials;
         }
 
         // D-151-1 (b): the proven recovery is accepted and the deletion stays cancelled, but the

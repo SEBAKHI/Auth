@@ -3,10 +3,10 @@ using System.Text.RegularExpressions;
 namespace Auth_API.Tests.Infrastructure;
 
 /// <summary>
-/// Guards the refresh-token statements OI-65 reads sessions from. A session still in use can have
-/// a session row the expiry sweep already ended (its expiry is fixed at sign-in while the refresh
-/// chain slides), so it is the refresh tokens, not the row, that say whether a family is alive
-/// (the reuse family rule) and which sessions an application's revocation reached (the blacklist).
+/// Guards the refresh-token statements OI-65 reads sessions from. A session whose row has ended can
+/// still have a live refresh token for a moment, since the row ends first (OI-114), so it is the refresh
+/// tokens, not the row, that say whether a family is alive (the reuse family rule) and which sessions
+/// an application's revocation reached (the blacklist).
 ///
 /// The repository is Dapper over raw SQL and this project has no database, so the SQL text is the
 /// unit under test.
@@ -29,7 +29,7 @@ public class RefreshTokenSessionSqlTests
     {
         var body = MethodBody($"public async Task<IReadOnlyList<Guid>> {method}(");
 
-        Regex.IsMatch(body, @"UPDATE\s+\[dbo\]\.\[RefreshTokens\]\s+SET").Should().BeTrue();
+        Regex.IsMatch(body, @"UPDATE\s+\[dbo\]\.\[RefreshTokens\]\s+SET|UPDATE\s+t\s+SET[^;]*?FROM\s+\[dbo\]\.\[RefreshTokens\]\s+t\s").Should().BeTrue();
         body.Should().Contain("OUTPUT inserted.[SessionId]",
             "a live token names a session whose row may already be ended, or never written");
         body.Should().Contain("QueryAsync<Guid?>(", "the OUTPUT rows are read, not discarded");

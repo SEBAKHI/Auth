@@ -59,6 +59,7 @@ public class ResetPasswordCommandHandlerTests
         _loggerMock = new Mock<ILogger<ResetPasswordCommandHandler>>();
 
         _tokenKeyServiceMock.MapAll(token => $"hmac({token})");
+        _userRepositoryMock.WritesPasswords();
 
         // Mirrors the real dispatcher: drain, then CLEAR. Capturing at publish time is what
         // makes the assertions meaningful - reading DomainEvents after the call would show
@@ -112,8 +113,8 @@ public class ResetPasswordCommandHandlerTests
 
         // Assert
         result.IsError.Should().BeFalse();
-        _userRepositoryMock.Verify(r => r.UpdatePasswordAsync(
-            user.Id, "NewHashedPassword", user.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _userRepositoryMock.Verify(r => r.ResetPasswordAsync(
+            user.Id, resetToken.Id, "NewHashedPassword", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -136,20 +137,20 @@ public class ResetPasswordCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_ValidReset_EndsEveryOpenChallenge_ThenRestoresTheEmailedCodesSendBudget()
+    public async Task Handle_ValidReset_RestoresTheEmailedCodesSendBudget_AfterTheReset()
     {
-        // S24 PR B, OI-220 (3) and (5): an enrollment or a switch-off begun before the
-        // reset is not finished after it, and the holder of the mailbox gets the send
-        // caps back. Ended first, so a restored budget never reopens a live challenge.
+        // S24 PR B, OI-220 (3) and (5): the holder of the mailbox gets the send caps back.
+        // Every open challenge ends in the reset's own transaction (PasswordActSqlTests), so
+        // a budget restored after it never reopens a live one.
         var user = TestHelpers.CreateUser(email: "john@example.com");
         var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
         SetupValidResetScenario(user, resetToken, command);
         var order = new List<string>();
-        _twoFactorChallengeRepositoryMock
-            .Setup(r => r.InvalidateEveryPurposeForUserAsync(user.Id, It.IsAny<CancellationToken>()))
-            .Callback(() => order.Add("ended"))
-            .Returns(Task.CompletedTask);
+        _userRepositoryMock
+            .Setup(r => r.ResetPasswordAsync(user.Id, resetToken.Id, "NewHashedPassword", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("reset"))
+            .ReturnsAsync(PasswordWriteDoubles.Ended());
         _twoFactorChallengeRepositoryMock
             .Setup(r => r.RestoreEmailCodeSendBudgetAsync(user.Id, It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("restored"))
@@ -158,21 +159,18 @@ public class ResetPasswordCommandHandlerTests
         var result = await _handler.Handle(command, CancellationToken.None);
 
         result.IsError.Should().BeFalse();
-        order.Should().Equal(["ended", "restored"]);
-        _twoFactorChallengeRepositoryMock.Verify(
-            r => r.InvalidateAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
-            "the sign-in-only invalidation is a new sign-in's, never the reset's");
+        order.Should().Equal(["reset", "restored"]);
     }
 
     [Fact]
-    public async Task Handle_ValidReset_WhenTheChallengesCannotBeEnded_StillSucceeds()
+    public async Task Handle_ValidReset_WhenTheSendBudgetCannotBeRestored_StillSucceeds()
     {
         var user = TestHelpers.CreateUser(email: "john@example.com");
         var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
         SetupValidResetScenario(user, resetToken, command);
         _twoFactorChallengeRepositoryMock
-            .Setup(r => r.InvalidateEveryPurposeForUserAsync(user.Id, It.IsAny<CancellationToken>()))
+            .Setup(r => r.RestoreEmailCodeSendBudgetAsync(user.Id, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Invalid column name 'Purpose'"));
 
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -184,7 +182,7 @@ public class ResetPasswordCommandHandlerTests
     public async Task Handle_ValidReset_ItsPostCommitSteps_AreNotStoppedByTheCaller()
     {
         // Review of #107 (F5): the password is changed once the link is spent, so the
-        // client going away must not leave the challenges open or the lock and caps set.
+        // client going away must not leave the lock and caps set.
         var user = TestHelpers.CreateUser(email: "john@example.com");
         var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
@@ -193,34 +191,8 @@ public class ResetPasswordCommandHandlerTests
 
         await _handler.Handle(command, request.Token);
 
-        _twoFactorChallengeRepositoryMock.Verify(r => r.InvalidateEveryPurposeForUserAsync(user.Id, CancellationToken.None), Times.Once);
         _twoFactorStateStoreMock.Verify(s => s.ClearEmailCodeLockAsync(user.Id, CancellationToken.None), Times.Once);
         _twoFactorChallengeRepositoryMock.Verify(r => r.RestoreEmailCodeSendBudgetAsync(user.Id, CancellationToken.None), Times.Once);
-    }
-
-    [Fact]
-    public async Task Handle_ValidReset_WhenTheEmailedLockCannotBeCleared_StillEndsEveryOpenChallenge_First()
-    {
-        // Review of #107: a failure of the lock or the caps must not leave an enrollment
-        // or a switch-off begun before the reset open after it.
-        var user = TestHelpers.CreateUser(email: "john@example.com");
-        var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
-        var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
-        SetupValidResetScenario(user, resetToken, command);
-        var order = new List<string>();
-        _twoFactorChallengeRepositoryMock
-            .Setup(r => r.InvalidateEveryPurposeForUserAsync(user.Id, It.IsAny<CancellationToken>()))
-            .Callback(() => order.Add("ended"))
-            .Returns(Task.CompletedTask);
-        _twoFactorStateStoreMock
-            .Setup(s => s.ClearEmailCodeLockAsync(user.Id, It.IsAny<CancellationToken>()))
-            .Callback(() => order.Add("emailed lock"))
-            .ThrowsAsync(new InvalidOperationException("Invalid column name 'EmailFailedAttempts'."));
-
-        var result = await _handler.Handle(command, CancellationToken.None);
-
-        result.IsError.Should().BeFalse();
-        order.Should().Equal(["ended", "emailed lock"]);
     }
 
     [Fact]
@@ -228,20 +200,18 @@ public class ResetPasswordCommandHandlerTests
     {
         // Review 99, F4: the statement fails deterministically while the API runs ahead
         // of the schema (a missing column). It runs last and its failure is logged, so
-        // the reset still evicts every session and spends the link. Since REVIEW-FIXES 150 (F14)
-        // the link is spent first, before the first write, and the sessions end right after it.
+        // the reset still evicts every session and spends the link, in one transaction (OI-114).
         var user = TestHelpers.CreateUser(email: "john@example.com");
         var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!", TerminateSessions: true);
         SetupValidResetScenario(user, resetToken, command);
         var order = new List<string>();
-        _passwordResetTokenRepositoryMock
-            .Setup(r => r.MarkAsUsedAsync(resetToken.Id, It.IsAny<CancellationToken>()))
-            .Callback(() => order.Add("link spent"))
-            .ReturnsAsync(true);
-        _credentialRevocationMock
-            .Setup(r => r.RevokeAllCredentialsAsync(user.Id, It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Callback(() => order.Add("sessions revoked"))
+        _userRepositoryMock
+            .Setup(r => r.ResetPasswordAsync(user.Id, resetToken.Id, "NewHashedPassword", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("reset"))
+            .ReturnsAsync(PasswordWriteDoubles.Ended());
+        AfterTheSessionsEnded(user.Id)
+            .Callback(() => order.Add("credentials revoked"))
             .ReturnsAsync(1);
         _twoFactorStateStoreMock
             .Setup(s => s.ClearEmailCodeLockAsync(user.Id, It.IsAny<CancellationToken>()))
@@ -251,7 +221,7 @@ public class ResetPasswordCommandHandlerTests
         var result = await _handler.Handle(command, CancellationToken.None);
 
         result.IsError.Should().BeFalse("the password is changed; only the emailed code's lock is left as it was");
-        order.Should().Equal("link spent", "sessions revoked", "emailed lock");
+        order.Should().Equal("reset", "credentials revoked", "emailed lock");
         _eventDispatcherMock.Verify(d => d.DispatchEventsAsync(It.IsAny<AggregateRoot>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -276,10 +246,10 @@ public class ResetPasswordCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_ExternalOnlyUserWithoutPassword_SetsFirstPasswordWithoutHistoryEntry()
+    public async Task Handle_ExternalOnlyUserWithoutPassword_SetsFirstPassword()
     {
         // Arrange - an external-only account uses the reset link to set its
-        // FIRST password; there is no previous hash to compare or archive.
+        // FIRST password; there is no previous hash to compare.
         var user = TestHelpers.CreateUser(email: "external@example.com", passwordHash: null);
         var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
@@ -291,10 +261,8 @@ public class ResetPasswordCommandHandlerTests
 
         // Assert
         result.IsError.Should().BeFalse();
-        _userRepositoryMock.Verify(r => r.UpdatePasswordAsync(
-            user.Id, "NewHashedPassword", user.Id, It.IsAny<CancellationToken>()), Times.Once);
-        _passwordHistoryRepositoryMock.Verify(r => r.AddAsync(
-            It.IsAny<PasswordHistory>(), It.IsAny<CancellationToken>()), Times.Never);
+        _userRepositoryMock.Verify(r => r.ResetPasswordAsync(
+            user.Id, resetToken.Id, "NewHashedPassword", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -403,24 +371,6 @@ public class ResetPasswordCommandHandlerTests
         // Assert
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be("User.PasswordRecentlyUsed");
-    }
-
-    [Fact]
-    public async Task Handle_ValidReset_MarksTokenAsUsed()
-    {
-        // Arrange
-        var user = TestHelpers.CreateUser(email: "john@example.com");
-        var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
-        var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
-
-        SetupValidResetScenario(user, resetToken, command);
-
-        // Act
-        await _handler.Handle(command, CancellationToken.None);
-
-        // Assert
-        _passwordResetTokenRepositoryMock.Verify(r => r.MarkAsUsedAsync(
-            resetToken.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -567,11 +517,12 @@ public class ResetPasswordCommandHandlerTests
         // Act
         await _handler.Handle(command, CancellationToken.None);
 
-        // Assert — the full wipe, not a session-row termination. Ending the rows
-        // left the refresh tokens alive, and nothing on the refresh path consults
-        // the session, so the reset used to lock nobody out.
-        _credentialRevocationMock.Verify(s => s.RevokeAllCredentialsAsync(
-            user.Id, user.Id, "Password reset", It.IsAny<CancellationToken>()), Times.Once);
+        // Assert — the sessions end with the password, and the rest of what they hold follows:
+        // their tokens, the access tokens already issued, and the SSO sessions.
+        _userRepositoryMock.Verify(r => r.ResetPasswordAsync(
+            user.Id, resetToken.Id, "NewHashedPassword", new SessionEnding(null, "Password reset"), CancellationToken.None), Times.Once);
+        _credentialRevocationMock.Verify(s => s.RevokeCredentialsAfterEndingAsync(
+            user.Id, _endedByTheReset, null, null, user.Id, "Password reset", CancellationToken.None), Times.Once);
     }
 
     [Fact]
@@ -591,34 +542,14 @@ public class ResetPasswordCommandHandlerTests
         // make; preserving single sign-on is not. An SSO cookie that predates the
         // reset still mints authorization codes for every entitled application, so
         // it goes regardless of the flag and no caller can opt out.
+        _userRepositoryMock.Verify(r => r.ResetPasswordAsync(
+            user.Id, resetToken.Id, "NewHashedPassword", null, It.IsAny<CancellationToken>()), Times.Once);
+        AfterTheSessionsEndedVerify(Times.Never());
         _credentialRevocationMock.Verify(s => s.RevokeAllCredentialsAsync(
             It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _credentialRevocationMock.Verify(s => s.RevokeIdpSessionsAsync(
             user.Id, null, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task Handle_ValidReset_SavesOldPasswordToHistory()
-    {
-        // Arrange
-        var user = TestHelpers.CreateUser(email: "john@example.com");
-        var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
-        var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
-
-        SetupValidResetScenario(user, resetToken, command);
-
-        // Captured before the act: the handler now mutates the aggregate, so reading
-        // user.PasswordHash at assert time would return the NEW hash.
-        var previousHash = user.PasswordHash;
-
-        // Act
-        await _handler.Handle(command, CancellationToken.None);
-
-        // Assert
-        _passwordHistoryRepositoryMock.Verify(r => r.AddAsync(
-            It.Is<PasswordHistory>(ph => ph.UserId == user.Id && ph.PasswordHash == previousHash),
-            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -700,13 +631,27 @@ public class ResetPasswordCommandHandlerTests
         refusal.Refusals.Should().Be(1);
         _passwordResetTokenRepositoryMock.Verify(
             r => r.GetByTokenHashAsync(It.IsAny<CredentialHashCandidates>(), It.IsAny<CancellationToken>()), Times.Never);
-        _passwordResetTokenRepositoryMock.Verify(r => r.MarkAsUsedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _userRepositoryMock.Verify(r => r.ResetPasswordAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()), Times.Never);
         _passwordHasherMock.Verify(h => h.HashPassword(It.IsAny<string>()), Times.Never);
 
         await gate.OpenAsync();
         (await sender.Send(command)).IsError.Should().BeFalse("with a permit free, the same link resets the password");
-        _passwordResetTokenRepositoryMock.Verify(r => r.MarkAsUsedAsync(resetToken.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _userRepositoryMock.Verify(r => r.ResetPasswordAsync(
+            user.Id, resetToken.Id, "NewHashedPassword", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    private readonly UserSession[] _endedByTheReset = [TestHelpers.CreateUserSession()];
+
+    private Moq.Language.Flow.ISetup<ICredentialRevocationService, Task<int>> AfterTheSessionsEnded(Guid userId) =>
+        _credentialRevocationMock.Setup(s => s.RevokeCredentialsAfterEndingAsync(
+            userId, It.IsAny<IReadOnlyList<UserSession>>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
+            It.IsAny<string>(), It.IsAny<CancellationToken>()));
+
+    private void AfterTheSessionsEndedVerify(Times times) =>
+        _credentialRevocationMock.Verify(s => s.RevokeCredentialsAfterEndingAsync(
+            It.IsAny<Guid>(), It.IsAny<IReadOnlyList<UserSession>>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
+            It.IsAny<string>(), It.IsAny<CancellationToken>()), times);
 
     private void SetupValidResetScenario(User user, PasswordResetToken resetToken, ResetPasswordCommand command)
     {
@@ -731,9 +676,7 @@ public class ResetPasswordCommandHandlerTests
             .ReturnsAsync(new List<string>());
 
         // The link is still unspent: this submission spends it (REVIEW-FIXES 150 F14).
-        _passwordResetTokenRepositoryMock
-            .Setup(r => r.MarkAsUsedAsync(resetToken.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+        _userRepositoryMock.WritesPasswords(_endedByTheReset);
     }
 
     /// <summary>
@@ -824,10 +767,10 @@ public class ResetPasswordCommandHandlerTests
 
     /// <summary>
     /// REVIEW-FIXES 150 F14 (OI-31): of two submissions of one link, only the one that spends it
-    /// goes on. The spend is conditional and its row count read, before the first write, so the
+    /// goes on. The spend is conditional and its row count read, in the reset's own transaction, so the
     /// other is refused as an invalid link and writes nothing.
     /// </summary>
-    /// <remarks>Deliberate break, verified red: the spend's answer ignored.</remarks>
+    /// <remarks>Deliberate break, verified red: the reset's answer ignored.</remarks>
     [Fact]
     public async Task Handle_TwoSubmissionsOfOneLink_TheSecondLosesTheSpend_AndWritesNothing()
     {
@@ -836,10 +779,11 @@ public class ResetPasswordCommandHandlerTests
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!", TerminateSessions: true);
         SetupValidResetScenario(user, resetToken, command);
         // Both found the link unspent; only the first spends it.
-        _passwordResetTokenRepositoryMock
-            .SetupSequence(r => r.MarkAsUsedAsync(resetToken.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true)
-            .ReturnsAsync(false);
+        _userRepositoryMock
+            .SetupSequence(r => r.ResetPasswordAsync(
+                user.Id, resetToken.Id, "NewHashedPassword", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PasswordWriteDoubles.Ended(_endedByTheReset))
+            .ReturnsAsync(PasswordResetErrors.InvalidOrExpiredToken);
 
         var first = await _handler.Handle(command, CancellationToken.None);
         var second = await _handler.Handle(command, CancellationToken.None);
@@ -847,11 +791,8 @@ public class ResetPasswordCommandHandlerTests
         first.IsError.Should().BeFalse();
         second.IsError.Should().BeTrue();
         second.FirstError.Code.Should().Be(PasswordResetErrors.InvalidOrExpiredToken.Code, "the first submission spent the link");
-        _userRepositoryMock.Verify(r => r.UpdatePasswordAsync(
-            user.Id, It.IsAny<string>(), user.Id, It.IsAny<CancellationToken>()), Times.Once, "the password is written once");
-        _passwordHistoryRepositoryMock.Verify(r => r.AddAsync(It.IsAny<PasswordHistory>(), It.IsAny<CancellationToken>()), Times.Once);
-        _credentialRevocationMock.Verify(s => s.RevokeAllCredentialsAsync(
-            user.Id, It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        AfterTheSessionsEndedVerify(Times.Once());
+        _userRepositoryMock.Verify(r => r.ClearAutomaticLockAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
         _eventDispatcherMock.Verify(d => d.DispatchEventsAsync(It.IsAny<AggregateRoot>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -874,9 +815,9 @@ public class ResetPasswordCommandHandlerTests
         using var request = new CancellationTokenSource();
         var order = new List<string>();
         _userRepositoryMock
-            .Setup(r => r.UpdatePasswordAsync(user.Id, "NewHashedPassword", user.Id, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ResetPasswordAsync(user.Id, resetToken.Id, "NewHashedPassword", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("password written"))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(PasswordWriteDoubles.Ended());
         _userRepositoryMock
             .Setup(r => r.ConfirmEmailAsync(user.Id, user.Id, CancellationToken.None))
             .Callback(() => order.Add("address confirmed"))
@@ -916,9 +857,9 @@ public class ResetPasswordCommandHandlerTests
         var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!");
         SetupValidResetScenario(user, resetToken, command);
-        _passwordResetTokenRepositoryMock
-            .Setup(r => r.MarkAsUsedAsync(resetToken.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        _userRepositoryMock
+            .Setup(r => r.ResetPasswordAsync(user.Id, resetToken.Id, "NewHashedPassword", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PasswordResetErrors.InvalidOrExpiredToken);
 
         var result = await _handler.Handle(command, CancellationToken.None);
 
@@ -941,14 +882,11 @@ public class ResetPasswordCommandHandlerTests
 
     /// <summary>
     /// REVIEW 150 F1, F2 and REVIEW-FIXES 150 F14: once the link is spent, a client that
-    /// disconnects cannot skip any step. The link goes before the password is written, and
-    /// every step after it — the sessions, the passkeys and their list, the lock, the other
-    /// links, the history, the event — runs with no request token.
+    /// disconnects cannot skip any step. The link, the sessions and the password go in one
+    /// transaction, and every step after it — the credentials of the ended sessions, the passkeys
+    /// and their list, the lock, the other links, the history, the event — runs with no request token.
     /// </summary>
-    /// <remarks>
-    /// Deliberate breaks, each verified red: the request's token back on the dispatch; the
-    /// spend moved after the write again.
-    /// </remarks>
+    /// <remarks>Deliberate break, verified red: the request's token back on the dispatch.</remarks>
     [Fact]
     public async Task Handle_ACallerThatDisconnectsAfterTheWrite_CannotSkipAnyStep()
     {
@@ -957,24 +895,17 @@ public class ResetPasswordCommandHandlerTests
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!", TerminateSessions: true);
         SetupValidResetScenario(user, resetToken, command);
         using var request = new CancellationTokenSource();
-        var order = new List<string>();
-        _passwordResetTokenRepositoryMock
-            .Setup(r => r.MarkAsUsedAsync(resetToken.Id, It.IsAny<CancellationToken>()))
-            .Returns((Guid _, CancellationToken token) =>
+        _userRepositoryMock
+            .Setup(r => r.ResetPasswordAsync(user.Id, resetToken.Id, "NewHashedPassword", It.IsAny<SessionEnding?>(), CancellationToken.None))
+            .Callback(request.Cancel)
+            .ReturnsAsync(PasswordWriteDoubles.Ended(_endedByTheReset));
+        // Every later step that takes a token stops on a cancelled one, as a database call does.
+        AfterTheSessionsEnded(user.Id)
+            .Returns((Guid _, IReadOnlyList<UserSession> _, Guid? _, string? _, Guid? _, string _, CancellationToken token) =>
             {
                 token.ThrowIfCancellationRequested();
-                order.Add("link spent");
-                return Task.FromResult(true);
+                return Task.FromResult(1);
             });
-        _userRepositoryMock
-            .Setup(r => r.UpdatePasswordAsync(user.Id, "NewHashedPassword", user.Id, It.IsAny<CancellationToken>()))
-            .Callback(() =>
-            {
-                order.Add("password written");
-                request.Cancel();
-            })
-            .Returns(Task.CompletedTask);
-        // Every later step that takes a token stops on a cancelled one, as a database call does.
         _credentialRevocationMock
             .Setup(s => s.RevokeAllCredentialsAsync(user.Id, It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns((Guid _, Guid? _, string _, CancellationToken token) =>
@@ -1011,10 +942,12 @@ public class ResetPasswordCommandHandlerTests
         var result = await _handler.Handle(command, request.Token);
 
         result.IsError.Should().BeFalse("the link is spent and the password written: the rest runs whatever the client does");
-        order.Should().Equal(["link spent", "password written"], "the link is spent before the first write");
+        _credentialRevocationMock.Verify(s => s.RevokeCredentialsAfterEndingAsync(
+            user.Id, _endedByTheReset, null, null, user.Id, "Password reset", CancellationToken.None), Times.Once,
+            "what the ended sessions hold goes whatever the client does");
         _credentialRevocationMock.Verify(s => s.RevokeAllCredentialsAsync(
-            user.Id, user.Id, "Password reset", CancellationToken.None), Times.Exactly(2),
-            "the sessions end whatever the client does, and once more after the recent passkey went (REVIEW 151 F2)");
+            user.Id, user.Id, "Password reset", CancellationToken.None), Times.Once,
+            "and everything once more after the recent passkey went (REVIEW 151 F2)");
         _passkeysMock.Verify(r => r.RevokeRegisteredAfterAsync(
             user.Id, It.IsAny<DateTime>(), Auth.Domain.Constants.PasskeyRemovalReasons.PasswordReset, user.Id, CancellationToken.None), Times.Once,
             "the recent passkeys go whatever the client does");
@@ -1040,8 +973,7 @@ public class ResetPasswordCommandHandlerTests
         var resetToken = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: ValidTokenHash);
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!", TerminateSessions: true);
         SetupValidResetScenario(user, resetToken, command);
-        _credentialRevocationMock
-            .Setup(s => s.RevokeAllCredentialsAsync(user.Id, It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        AfterTheSessionsEnded(user.Id)
             .ThrowsAsync(new InvalidOperationException("the token store is unreachable"));
         var recent = PasskeyTestDoubles.Live(user.Id, PasskeyNow.UtcDateTime.AddHours(-71), "Recent");
         PasskeyTestDoubles.AsTable(_passkeysMock, revocationFails: false, recent);
@@ -1089,6 +1021,9 @@ public class ResetPasswordCommandHandlerTests
         var command = new ResetPasswordCommand(ValidToken, "NewPass1!", TerminateSessions: terminateSessions);
         SetupValidResetScenario(user, resetToken, command);
         var calls = new List<string>();
+        AfterTheSessionsEnded(user.Id)
+            .Callback(() => calls.Add("sessions"))
+            .ReturnsAsync(1);
         _credentialRevocationMock
             .Setup(s => s.RevokeAllCredentialsAsync(user.Id, It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback(() => calls.Add("sessions"))

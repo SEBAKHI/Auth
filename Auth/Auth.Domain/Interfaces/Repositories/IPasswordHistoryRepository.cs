@@ -1,17 +1,11 @@
-using Auth.Domain.Entities;
-
 namespace Auth.Domain.Interfaces.Repositories;
 
 /// <summary>
-/// Repository interface for password history operations.
+/// Repository interface for password history operations. A password joins the history in the transaction
+/// that replaces it (<see cref="IUserRepository.ChangePasswordAsync"/> and the two beside it).
 /// </summary>
 public interface IPasswordHistoryRepository
 {
-    /// <summary>
-    /// Adds a password to history.
-    /// </summary>
-    Task AddAsync(PasswordHistory history, CancellationToken cancellationToken);
-
     /// <summary>
     /// Gets recent password hashes for a user.
     /// </summary>

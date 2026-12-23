@@ -47,7 +47,7 @@ public class UserSessionRepositorySqlGuardTests
         var command = await TouchAsync();
 
         command.CommandText.Should().MatchRegex(
-            @"UPDATE\s+\[dbo\]\.\[UserSessions\]\s+SET[\s\S]*?WHERE\s+\[Id\]\s*=\s*@Id\s+AND\s+\[UserId\]\s*=\s*@UserId\s+AND\s+\[EndedAt\]\s+IS\s+NULL\s*$",
+            @"UPDATE\s+\[dbo\]\.\[UserSessions\]\s+SET[\s\S]*?WHERE\s+\[Id\]\s*=\s*@SessionId\s+AND\s+\[UserId\]\s*=\s*@UserId\s+AND\s+\[EndedAt\]\s+IS\s+NULL\s*$",
             "an ended row stays ended, and a row of another user is never touched");
     }
 
@@ -77,7 +77,7 @@ public class UserSessionRepositorySqlGuardTests
         var command = await TouchAsync();
 
         SetClause(command.CommandText).Should().MatchRegex(@"\[LastActivityAt\]\s*=\s*@Now");
-        command.Parameters["Id"].Should().Be(SessionId);
+        command.Parameters["SessionId"].Should().Be(SessionId);
         command.Parameters["UserId"].Should().Be(UserId);
         command.Parameters["Now"].Should().Be(Now);
         command.Parameters["ExpiresAt"].Should().Be(ExpiresAt);

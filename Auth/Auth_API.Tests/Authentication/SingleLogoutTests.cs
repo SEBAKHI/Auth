@@ -98,7 +98,7 @@ public class SingleLogoutTests
         Token(name).ReasonRevoked.Should().Be(TokenRevocationReasons.SingleLogout);
         if (sessionId is { } id)
         {
-            _sessionRows.Verify(r => r.TerminateAsync(id, TokenRevocationReasons.SingleLogout, It.IsAny<CancellationToken>()), Times.Once);
+            _sessionRows.Verify(r => r.TerminateAsync(id, Token(name).UserId, TokenRevocationReasons.SingleLogout, It.IsAny<CancellationToken>()), Times.Once);
             _blacklist.Verify(b => b.BlacklistSession(id.ToString(), It.IsAny<DateTime>()), Times.Once,
                 "its access token already out must stop now");
         }
@@ -107,7 +107,7 @@ public class SingleLogoutTests
     private void ShouldBeLive(string name, string because) => Token(name).IsRevoked.Should().BeFalse(because);
 
     private LogoutCommandHandler LogoutHandler() => new(
-        _tokens, _blacklist.Object, _keys, new Mock<IJwtTokenService>().Object, _sessionRows.Object,
+        _tokens, _blacklist.Object, _keys, new Mock<IJwtTokenService>().Object,
         Revocation(), _idpSessions, _publisher.Object, TestHelpers.CreateOptions(new JwtSettings()),
         NullLogger<LogoutCommandHandler>.Instance);
 
@@ -573,7 +573,7 @@ public class SingleLogoutTests
         var crm = Issue(x, _application, "crm")!.Value;
         var other = Issue(x, _otherApplication, "other");
         _sessionRows
-            .Setup(r => r.TerminateAsync(crm, TokenRevocationReasons.SingleLogout, It.IsAny<CancellationToken>()))
+            .Setup(r => r.TerminateAsync(crm, _person, TokenRevocationReasons.SingleLogout, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("the database did not answer"));
 
         var act = () => SignOutOfTheConsole(console);
@@ -594,7 +594,7 @@ public class SingleLogoutTests
         var x = SignIn();
         var crm = Issue(x, _application, "crm")!.Value;
         _sessionRows
-            .Setup(r => r.TerminateAsync(crm, TokenRevocationReasons.SingleLogout, It.IsAny<CancellationToken>()))
+            .Setup(r => r.TerminateAsync(crm, _person, TokenRevocationReasons.SingleLogout, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("the database did not answer"));
 
         var ended = await Revocation().EndSignInsBornFromIdpSessionAsync(_person, x, SingleLogoutTriggers.SignOut, _person);
@@ -630,9 +630,9 @@ public class SingleLogoutTests
         await Revocation().RevokeIdpSessionAsync(BrowserX, caller.Token);
 
         ShouldHaveEnded("crm", crm);
-        _sessionRows.Verify(r => r.TerminateAsync(crm, TokenRevocationReasons.SingleLogout, CancellationToken.None), Times.Once,
+        _sessionRows.Verify(r => r.TerminateAsync(crm, _person, TokenRevocationReasons.SingleLogout, CancellationToken.None), Times.Once,
             "the cascade runs without the caller's token, so a client that leaves does not leave it half done");
-        _sessionRows.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<string>(), caller.Token), Times.Never);
+        _sessionRows.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), caller.Token), Times.Never);
     }
 
     /// <summary>
@@ -1054,7 +1054,7 @@ public class SingleLogoutTests
                 userId: old.UserId, tokenHash: "hash:" + to, sessionId: old.SessionId, applicationId: old.ApplicationId,
                 scope: old.Scope, expiresAt: DateTime.UtcNow.AddDays(7), idpSessionId: old.IdpSessionId);
             old.Revoke(old.UserId, TokenRevocationReasons.Rotated, replacement.TokenHash);
-            (await inner.TryRotateAsync(old, replacement, cancellationToken)).Should().BeTrue();
+            (await inner.TryRotateAsync(old, replacement, cancellationToken)).Should().Be(RefreshRotationOutcome.Rotated);
             return replacement;
         }
 
@@ -1103,13 +1103,13 @@ public class SingleLogoutTests
             Check(cancellationToken);
             return inner.GetByStoredTokenHashAsync(storedHash, cancellationToken);
         }
-        public Task<RefreshToken> CreateAsync(RefreshToken token, CancellationToken cancellationToken) => inner.CreateAsync(token, cancellationToken);
+        public Task<bool> TryCreateSiblingAsync(RefreshToken sibling, CancellationToken cancellationToken) => inner.TryCreateSiblingAsync(sibling, cancellationToken);
         public Task UpdateAsync(RefreshToken token, CancellationToken cancellationToken)
         {
             Check(cancellationToken);
             return inner.UpdateAsync(token, cancellationToken);
         }
-        public Task<bool> TryRotateAsync(RefreshToken revokedOld, RefreshToken replacement, CancellationToken cancellationToken) => inner.TryRotateAsync(revokedOld, replacement, cancellationToken);
+        public Task<RefreshRotationOutcome> TryRotateAsync(RefreshToken revokedOld, RefreshToken replacement, CancellationToken cancellationToken) => inner.TryRotateAsync(revokedOld, replacement, cancellationToken);
         public Task<UserTokenRevocation> RevokeAllForUserAsync(Guid userId, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeAllForUserAsync(userId, revokedBy, reason, cancellationToken);
         public Task RevokeByDeviceAsync(Guid userId, string deviceInfo, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeByDeviceAsync(userId, deviceInfo, revokedBy, reason, cancellationToken);
         public Task<IReadOnlyList<Guid>> RevokeAllForApplicationAsync(Guid applicationId, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeAllForApplicationAsync(applicationId, revokedBy, reason, cancellationToken);

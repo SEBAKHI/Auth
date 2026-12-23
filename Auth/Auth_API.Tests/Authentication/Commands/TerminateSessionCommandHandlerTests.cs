@@ -118,10 +118,10 @@ public class TerminateSessionCommandHandlerTests
         // X04: the one credential-kill primitive ends it (refresh tokens, row, session id
         // blacklisted until the revocation horizon), never moves of the handler's own.
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(sessionId, userId, "User terminated", It.IsAny<CancellationToken>()),
+            s => s.TerminateSessionAsync(sessionId, userId, userId, "User terminated", It.IsAny<CancellationToken>()),
             Times.Once);
         _sessionRepositoryMock.Verify(
-            r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -138,7 +138,7 @@ public class TerminateSessionCommandHandlerTests
 
         result.IsError.Should().BeTrue();
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 }

@@ -18,7 +18,6 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
     private readonly ITokenBlacklistService _tokenBlacklistService;
     private readonly ICredentialHasher _credentialHasher;
     private readonly IJwtTokenService _jwtTokenService;
-    private readonly IUserSessionRepository _sessionRepository;
     private readonly ICredentialRevocationService _credentialRevocation;
     private readonly IIdpSessionRepository _idpSessionRepository;
     private readonly IPublisher _publisher;
@@ -30,7 +29,6 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         ITokenBlacklistService tokenBlacklistService,
         ICredentialHasher credentialHasher,
         IJwtTokenService jwtTokenService,
-        IUserSessionRepository sessionRepository,
         ICredentialRevocationService credentialRevocation,
         IIdpSessionRepository idpSessionRepository,
         IPublisher publisher,
@@ -41,7 +39,6 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         _tokenBlacklistService = tokenBlacklistService;
         _credentialHasher = credentialHasher;
         _jwtTokenService = jwtTokenService;
-        _sessionRepository = sessionRepository;
         _credentialRevocation = credentialRevocation;
         _idpSessionRepository = idpSessionRepository;
         _publisher = publisher;
@@ -60,7 +57,7 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
 
         if (request.LogoutAllDevices)
         {
-            // Revoke all tokens for the user
+            // End every session of the user and revoke every token, in one transaction
             var revoked = await _refreshTokenRepository.RevokeAllForUserAsync(
                 request.UserId,
                 request.UserId, // revokedBy - user initiated
@@ -92,26 +89,20 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
             _logger.LogInformation("User {UserId} logout acknowledged (no token to revoke)", request.UserId);
         }
 
-        // End the session row(s). Best-effort: never fail logout.
+        // End the session of a sign-out from one device; the sweep above ended every row of a
+        // sign-out from all of them. Best-effort: never fail logout.
         try
         {
-            if (request.LogoutAllDevices)
+            if (!request.LogoutAllDevices && request.SessionId.HasValue)
             {
-                await _sessionRepository.TerminateAllForUserAsync(
-                    request.UserId, "logout", cancellationToken);
-            }
-            else if (request.SessionId.HasValue)
-            {
-                // Not TerminateAsync. Ending the row stops it showing as active
-                // and does nothing else, and the single-device branch above only
-                // revokes a refresh token when the client bothered to send one —
-                // the console does not. That left "log me out of this device"
-                // meaning the access token dies in fifteen minutes and the
-                // refresh token keeps working for a week. This ends the row,
-                // revokes the refresh tokens bound to that session whether or not
-                // the client sent one, and blacklists the sid.
+                // Not TerminateAsync. Ending the row stops the session renewing and
+                // does nothing else, and the branch above only revokes a refresh
+                // token when the client bothered to send one — the console does not.
+                // This ends the row, revokes the refresh tokens bound to that session
+                // whether or not the client sent one, and blacklists the sid, so the
+                // access token dies now and not in fifteen minutes.
                 await _credentialRevocation.TerminateSessionAsync(
-                    request.SessionId.Value, request.UserId, "logout", cancellationToken);
+                    request.SessionId.Value, request.UserId, request.UserId, "logout", cancellationToken);
             }
         }
         catch (Exception ex)

@@ -48,7 +48,7 @@ public class RefreshTokenMfaPolicyTests
             .ReturnsAsync(AdminClaims);
         _keys.MapAll(value => "hash:" + value);
         _refreshTokens.Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(RefreshRotationOutcome.Rotated);
         _access.Setup(r => r.IsUserEntitledAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 

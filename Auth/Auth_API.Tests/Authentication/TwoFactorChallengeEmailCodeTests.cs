@@ -77,8 +77,8 @@ public class TwoFactorChallengeEmailCodeTests
         var issued = await Service().CreateChallengeAsync(
             _user, "203.0.113.7", "agent", AuthenticationMethods.FromStored(primary), CancellationToken.None);
 
-        issued.Methods.Should().Equal(TwoFactorMethodNames.Email, TwoFactorMethodNames.Recovery);
-        issued.EmailCode.Should().Be(Sent);
+        issued.Value.Methods.Should().Equal(TwoFactorMethodNames.Email, TwoFactorMethodNames.Recovery);
+        issued.Value.EmailCode.Should().Be(Sent);
         _sender.Verify(s => s.SendAsync(
             _user,
             It.Is<TwoFactorChallenge>(c => c.UserId == _user.Id && c.PrimaryMethod == AuthenticationMethods.FromStored(primary)),
@@ -111,7 +111,7 @@ public class TwoFactorChallengeEmailCodeTests
         var issued = await Service(emailEnabled).CreateChallengeAsync(
             _user, null, null, AuthenticationMethods.FromStored(primary), CancellationToken.None);
 
-        issued.EmailCode.Should().BeNull(row);
+        issued.Value.EmailCode.Should().BeNull(row);
         VerifySends(Times.Never());
     }
 
@@ -136,9 +136,9 @@ public class TwoFactorChallengeEmailCodeTests
         var issued = await Service().CreateChallengeAsync(
             _user, null, null, AuthenticationMethods.Password, CancellationToken.None);
 
-        issued.Token.Should().Be("token");
-        issued.Methods.Should().Equal(TwoFactorMethodNames.Email, TwoFactorMethodNames.Recovery);
-        issued.EmailCode.Should().BeNull("the client then asks for a code, and its button answers the refusal precisely");
+        issued.Value.Token.Should().Be("token");
+        issued.Value.Methods.Should().Equal(TwoFactorMethodNames.Email, TwoFactorMethodNames.Recovery);
+        issued.Value.EmailCode.Should().BeNull("the client then asks for a code, and its button answers the refusal precisely");
     }
 
     [Fact]
@@ -151,8 +151,8 @@ public class TwoFactorChallengeEmailCodeTests
         var issued = await Service().CreateChallengeAsync(
             _user, null, null, AuthenticationMethods.Password, CancellationToken.None);
 
-        issued.Token.Should().Be("token");
-        issued.EmailCode.Should().BeNull();
+        issued.Value.Token.Should().Be("token");
+        issued.Value.EmailCode.Should().BeNull();
     }
 
     [Fact]
@@ -178,8 +178,8 @@ public class TwoFactorChallengeEmailCodeTests
 
         var issued = await Service().CreateChallengeAsync(_user, null, null, AuthenticationMethods.Password, CancellationToken.None);
 
-        issued.Token.Should().Be("token");
-        issued.EmailCode.Should().BeNull("the challenge and its ceremony row are written: the sign-in must not fail now");
+        issued.Value.Token.Should().Be("token");
+        issued.Value.EmailCode.Should().BeNull("the challenge and its ceremony row are written: the sign-in must not fail now");
     }
 
     // ── T2, V3: the response member ──

@@ -106,15 +106,16 @@ public class TwoFactorStateStoreSqlTests
         // Enable, both statements matched: both inside one transaction, committed.
         var enabled = new RecordingDbConnectionFactory(affectedRows: 1);
         (await Enable(new TwoFactorStateStore(enabled), userId)).Should().Be(LoginCommitOutcome.Committed);
-        // S08: the session the code was entered in is upgraded last, inside the same
-        // transaction (no SSO cookie here, so no SSO session statement).
+        // S08: the session the code was entered in is upgraded inside the same transaction
+        // (no SSO cookie here, so no SSO session statement), and the account's own row is
+        // taken last (OI-114): a refresh holds the session's row before it needs that one.
         enabled.Commands.Should().HaveCount(3);
         enabled.Commands.Should().OnlyContain(command => command.InTransaction,
             "the factor row and the account flag must change together or not at all");
-        Writes(enabled.Commands[0], "TwoFactorAuth").Should().BeTrue("the factor row first, then the account row");
-        Writes(enabled.Commands[1], "Users").Should().BeTrue();
-        enabled.Commands[1].Parameters["IsTwoFactorEnabled"].Should().Be(true);
-        Writes(enabled.Commands[2], "UserSessions").Should().BeTrue("then the session the code was entered in");
+        Writes(enabled.Commands[0], "TwoFactorAuth").Should().BeTrue("the factor row first");
+        Writes(enabled.Commands[1], "UserSessions").Should().BeTrue("then the session the code was entered in");
+        Writes(enabled.Commands[2], "Users").Should().BeTrue("and the account row last");
+        enabled.Commands[2].Parameters["IsTwoFactorEnabled"].Should().Be(true);
         enabled.Transactions.Should().ContainSingle();
         enabled.LastTransaction!.Committed.Should().BeTrue();
 
@@ -191,7 +192,7 @@ public class TwoFactorStateStoreSqlTests
         enable.Parameters["RecoveryCodes"].Should().Be(NewCodes);
         enable.Parameters["Step"].Should().Be(Step, "the code that switched the factor on is claimed in the same statement");
         enable.Parameters.Keys.Should().BeEquivalentTo(["UserId", "SecretSeen", "RecoveryCodes", "Step"]);
-        Sql(db.Commands[1]).Should().Be(ExpectedAccountFlag);
+        Sql(db.Commands[^1]).Should().Be(ExpectedAccountFlag);
     }
 
     [Theory]
@@ -235,15 +236,15 @@ public class TwoFactorStateStoreSqlTests
         var outcome = await Enable(new TwoFactorStateStore(db), userId, bindCodeId: codeId);
 
         outcome.Should().Be(LoginCommitOutcome.Committed);
-        // S08 adds the session upgrade as the transaction's last statement.
+        // S08 adds the session upgrade, before the account's own row (OI-114).
         db.Commands.Should().HaveCount(4);
         db.Commands.Should().OnlyContain(command => command.InTransaction,
             "the code, the factor row and the account flag change together or not at all");
         Sql(db.Commands[0]).Should().Be(ExpectedBindCodeConsume);
         db.Commands[0].Parameters["Id"].Should().Be(codeId);
         Sql(db.Commands[1]).Should().Be(ExpectedEnable);
-        Sql(db.Commands[2]).Should().Be(ExpectedAccountFlag);
-        Sql(db.Commands[3]).Should().Be(ExpectedUserSessionUpgrade);
+        Sql(db.Commands[2]).Should().Be(ExpectedUserSessionUpgrade);
+        Sql(db.Commands[3]).Should().Be(ExpectedAccountFlag);
         db.Transactions.Should().ContainSingle();
         db.LastTransaction!.Committed.Should().BeTrue();
     }

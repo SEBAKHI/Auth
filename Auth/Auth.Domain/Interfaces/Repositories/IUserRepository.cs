@@ -1,6 +1,7 @@
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.ValueObjects;
+using ErrorOr;
 
 namespace Auth.Domain.Interfaces.Repositories;
 
@@ -118,7 +119,9 @@ public interface IUserRepository
     Task<bool> TryCreateAsync(User user, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Updates an existing user.
+    /// Saves a person's profile: the names, the phone number, the picture, the language, the time zone,
+    /// the theme and the modified stamps. No other column, whatever the entity holds: each of the others
+    /// has a statement of its own, so a save built from an earlier read undoes none of them.
     /// </summary>
     Task UpdateAsync(User user, CancellationToken cancellationToken);
 
@@ -244,10 +247,49 @@ public interface IUserRepository
     Task<IAccountAuthorityChange> BeginAuthorityChangeAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// Updates a user's password: a new password, so it stamps
-    /// <c>LastPasswordChangeUtc</c> and clears <c>MustChangePassword</c>.
+    /// Replaces a password its owner proved, and ends the sessions that go with it, in one transaction
+    /// under the owner's lock (OI-114): both or neither.
     /// </summary>
-    Task UpdatePasswordAsync(Guid userId, string passwordHash, Guid modifiedBy, CancellationToken cancellationToken);
+    /// <remarks>
+    /// <para>
+    /// Only while the account still has the <see cref="User.PasswordChangedAt"/> of
+    /// <paramref name="user"/>: of two changes that proved the same password one wins, and a change begun
+    /// before a reset does not write over it.
+    /// </para>
+    /// <para>
+    /// In the same transaction the open second steps of a sign-in end, the outgoing password joins the
+    /// history, <c>LastPasswordChangeUtc</c> is stamped and <c>MustChangePassword</c> cleared.
+    /// </para>
+    /// </remarks>
+    /// <param name="user">The account as it was read with the hash the current password was verified against.</param>
+    /// <param name="passwordHash">The new password, hashed.</param>
+    /// <param name="ending">The sessions that end with it; null when every session stays.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>
+    /// The sessions it ended; or <c>User.InvalidCurrentPassword</c>, with nothing written, when the password
+    /// was replaced or removed since the account was read.
+    /// </returns>
+    Task<ErrorOr<IReadOnlyList<UserSession>>> ChangePasswordAsync(
+        User user, string passwordHash, SessionEnding? ending, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Replaces a password, or sets the first one, by a reset link, in one transaction under the owner's
+    /// lock (OI-114): the link is spent, every open challenge of the account ends, whatever its purpose
+    /// (OI-220 (3)), and so do the sessions; then the password is written, as
+    /// <see cref="ChangePasswordAsync"/> writes it. If any of it fails nothing is changed and the link is
+    /// still valid.
+    /// </summary>
+    /// <param name="userId">The account the link belongs to.</param>
+    /// <param name="resetTokenId">The link. Of two submissions of one link, only one spends it (OI-31).</param>
+    /// <param name="passwordHash">The new password, hashed.</param>
+    /// <param name="ending">The sessions that end with it; null when every session stays.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>
+    /// The sessions it ended; or <c>PasswordReset.InvalidOrExpiredToken</c>, with nothing written, when
+    /// another submission spent the link.
+    /// </returns>
+    Task<ErrorOr<IReadOnlyList<UserSession>>> ResetPasswordAsync(
+        Guid userId, Guid resetTokenId, string passwordHash, SessionEnding? ending, CancellationToken cancellationToken);
 
     /// <summary>
     /// Re-hashes the SAME password under new parameters (a sign-in found its hash
@@ -277,10 +319,16 @@ public interface IUserRepository
     /// while the stored hash is still <paramref name="readPasswordHash"/> and the
     /// address confirmed, and stamps the change, as a password change does; the
     /// removed hash goes into the password history in the same transaction. A reset
-    /// or change that landed in between is kept: nothing is written.
+    /// or change that landed in between is kept: nothing is written. The open second
+    /// steps of a sign-in and the sessions of <paramref name="ending"/> end with it, in
+    /// that transaction and under the owner's lock (OI-114).
     /// </summary>
-    /// <returns>Whether the password was removed.</returns>
-    Task<bool> RemovePasswordAsync(Guid userId, string readPasswordHash, Guid modifiedBy, CancellationToken cancellationToken);
+    /// <returns>
+    /// The sessions it ended; or <c>Auth.ReauthenticationRequired</c>, with nothing written, when the
+    /// password was not removed.
+    /// </returns>
+    Task<ErrorOr<IReadOnlyList<UserSession>>> RemovePasswordAsync(
+        Guid userId, string readPasswordHash, SessionEnding ending, CancellationToken cancellationToken);
 
     /// <summary>
     /// How many live accounts can sign in only with an emailed code (OI-215): no

@@ -74,7 +74,7 @@ public class EnableTwoFactorSessionUpgradeTests
 
         db.Commands.Select(c => Writes(c, "TwoFactorAuth") ? "factor" : Writes(c, "Users") ? "flag"
                 : Writes(c, "UserSessions") ? "session" : Writes(c, "IdpSessions") ? "sso" : c.CommandText)
-            .Should().Equal("factor", "flag", "session", "sso");
+            .Should().Equal(["factor", "session", "sso", "flag"], "the account's own row last (OI-114)");
         db.Commands.Should().OnlyContain(c => c.InTransaction, "the upgrades belong to the enable transaction");
         db.Transactions.Should().ContainSingle().Which.Committed.Should().BeTrue();
 
@@ -107,7 +107,7 @@ public class EnableTwoFactorSessionUpgradeTests
     }
 
     [Fact]
-    public async Task Enable_AccountFlagLost_RollsBack_BeforeAnyUpgrade()
+    public async Task Enable_AccountFlagLost_RollsBack_TheUpgradesWithIt()
     {
         var db = new RecordingDbConnectionFactory(
             affectedRows: 1,
@@ -118,8 +118,10 @@ public class EnableTwoFactorSessionUpgradeTests
 
         (await Enable(db, Guid.NewGuid(), null)).Should().Be(LoginCommitOutcome.FactorLost);
 
-        db.Commands.Should().NotContain(c => Writes(c, "UserSessions"));
+        db.Commands.Should().ContainSingle(c => Writes(c, "UserSessions")).Which.InTransaction.Should().BeTrue(
+            "the session is written before the account's row, and goes back with it");
         db.Transactions.Should().ContainSingle().Which.RolledBack.Should().BeTrue();
+        db.Transactions[0].Committed.Should().BeFalse();
     }
 
     [Fact]

@@ -31,11 +31,12 @@ public class RemovePasswordCommandHandlerTests
         var result = await scenario.RunAsync();
 
         result.IsError.Should().BeFalse();
-        scenario.Users.Verify(u => u.RemovePasswordAsync(scenario.User.Id, "TestPasswordHash", scenario.User.Id, It.IsAny<CancellationToken>()), Times.Once,
-            "only over the hash that was read, with its history row in the same transaction");
+        scenario.Users.Verify(u => u.RemovePasswordAsync(
+                scenario.User.Id, "TestPasswordHash", new SessionEnding(scenario.SessionId, "Password removed"), It.IsAny<CancellationToken>()), Times.Once,
+            "only over the hash that was read, with the end of the other sessions in the same transaction");
         scenario.User.PasswordHash.Should().BeNull();
-        scenario.Revocation.Verify(r => r.RevokeCredentialsAsync(
-            scenario.User.Id, scenario.SessionId, "idp-cookie", scenario.User.Id, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once,
+        scenario.Revocation.Verify(r => r.RevokeCredentialsAfterEndingAsync(
+            scenario.User.Id, scenario.Ended, scenario.SessionId, "idp-cookie", scenario.User.Id, "Password removed", It.IsAny<CancellationToken>()), Times.Once,
             "always, through the revocation service, keeping the current session");
         scenario.History.Verify(h => h.CleanupOldHistoryAsync(scenario.User.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
         scenario.Dispatched.OfType<PasswordRemovedEvent>().Should().ContainSingle()
@@ -69,7 +70,7 @@ public class RemovePasswordCommandHandlerTests
 
         result.FirstError.Code.Should().Be(AuthErrors.ReauthenticationRequired.Code,
             $"a {signIn} sign-in does not prove the password: whoever holds only the mailbox must not turn the account code-only quietly");
-        scenario.Users.Verify(u => u.RemovePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        scenario.Users.Verify(u => u.RemovePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<SessionEnding>(), It.IsAny<CancellationToken>()), Times.Never);
         scenario.Revocation.Invocations.Should().BeEmpty();
     }
 
@@ -122,7 +123,7 @@ public class RemovePasswordCommandHandlerTests
         var result = await scenario.RunAsync();
 
         result.FirstError.Should().Be(UserErrors.PasswordRemovalRequiresAuthenticatorApp);
-        scenario.Users.Verify(u => u.RemovePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        scenario.Users.Verify(u => u.RemovePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<SessionEnding>(), It.IsAny<CancellationToken>()), Times.Never);
         scenario.Guard.Invocations.Should().BeEmpty("the screen says to set up the app first, not to sign in again");
         scenario.Revocation.Invocations.Should().BeEmpty();
     }
@@ -167,7 +168,7 @@ public class RemovePasswordCommandHandlerTests
         var result = await scenario.RunAsync();
 
         result.FirstError.Should().Be(UserErrors.PasswordRemovalRequiresAuthenticatorApp, session);
-        scenario.Users.Verify(u => u.RemovePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never, session);
+        scenario.Users.Verify(u => u.RemovePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<SessionEnding>(), It.IsAny<CancellationToken>()), Times.Never, session);
         scenario.Revocation.Invocations.Should().BeEmpty(session);
     }
 
@@ -195,8 +196,8 @@ public class RemovePasswordCommandHandlerTests
     public async Task Handle_WhenThePasswordChangedUnderIt_RemovesNothing_AndRevokesNothing()
     {
         var scenario = new Scenario();
-        scenario.Users.Setup(u => u.RemovePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        scenario.Users.Setup(u => u.RemovePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<SessionEnding>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AuthErrors.ReauthenticationRequired);
 
         var result = await scenario.RunAsync();
 
@@ -218,13 +219,13 @@ public class RemovePasswordCommandHandlerTests
         public User User { get; }
         public Guid SessionId { get; } = Guid.NewGuid();
         public List<object> Dispatched { get; } = [];
+        public UserSession[] Ended { get; } = [TestHelpers.CreateUserSession()];
 
         public Scenario(bool emailConfirmed = true, string? passwordHash = "TestPasswordHash")
         {
             User = TestHelpers.CreateUser(emailConfirmed: emailConfirmed, passwordHash: passwordHash);
             Users.Setup(u => u.GetByIdAsync(User.Id, It.IsAny<CancellationToken>())).ReturnsAsync(User);
-            Users.Setup(u => u.RemovePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
+            Users.WritesPasswords(Ended);
             SignedInWith(PasswordSignIn);
             Claims.Setup(c => c.ResolveAsync(It.IsAny<Guid>(), null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new TokenClaims([], _permissions, []));

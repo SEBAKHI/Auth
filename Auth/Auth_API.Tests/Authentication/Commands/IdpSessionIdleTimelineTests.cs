@@ -324,7 +324,7 @@ public class IdpSessionIdleTimelineTests
         token.IsRevoked.Should().BeTrue();
         token.ReasonRevoked.Should().Be(TokenRevocationReasons.IdpSessionEnded);
         _sessionRows.Verify(
-            r => r.TerminateAsync(token.SessionId!.Value, TokenRevocationReasons.IdpSessionEnded, It.IsAny<CancellationToken>()),
+            r => r.TerminateAsync(token.SessionId!.Value, token.UserId, TokenRevocationReasons.IdpSessionEnded, It.IsAny<CancellationToken>()),
             Times.Once, "its session row ends");
         _blacklist.Verify(
             b => b.BlacklistSession(token.SessionId!.Value.ToString(), It.IsAny<DateTime>()), Times.Once,
@@ -797,9 +797,10 @@ public class IdpSessionIdleTimelineTests
         var sessions = new Mock<IUserSessionRepository>();
         sessions.Setup(r => r.GetActiveSessionPressureAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ActiveSessionPressure(0, null));
+        sessions.WritesSignIns((_, token) => _tokens.Seed(token));
 
         return new LoginResponseBuilder(
-            _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), _jwt.Object, _keys, _tokens,
+            _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), _jwt.Object, _keys,
             new Mock<IAccountLockout>().Object, new Mock<ILoginAttemptRepository>().Object, sessions.Object, _table,
             new Mock<IUserKnownDeviceRepository>().Object, new Mock<IGeoIpLookup>().Object, Revocation(),
             new Mock<IPublisher>().Object,

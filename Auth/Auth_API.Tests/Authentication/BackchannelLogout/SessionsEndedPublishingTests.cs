@@ -65,7 +65,7 @@ public class SessionsEndedPublishingTests
             .Setup(r => r.TerminateForUserAndApplicationAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _sessions
-            .Setup(r => r.GetActiveSessionsForUserAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.TerminateAllForUserAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _reader.Setup(r => r.IsLiveAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _publisher
@@ -103,7 +103,7 @@ public class SessionsEndedPublishingTests
         var sessionId = Guid.NewGuid();
         var admin = Guid.NewGuid();
 
-        await _service.TerminateSessionAsync(sessionId, admin, "User terminated", RequestToken);
+        await _service.TerminateSessionAsync(sessionId, Guid.NewGuid(), admin, "User terminated", RequestToken);
 
         var ended = TheOnlyEvent();
         ended.Sessions.Should().Equal(new SessionEnded(sessionId, null));
@@ -119,7 +119,7 @@ public class SessionsEndedPublishingTests
         var sessionId = Guid.NewGuid();
 
         await _service.TerminateSessionAsync(
-            sessionId, null, TokenRevocationReasonsForTest.Revoked, SessionEndOrigin.ThisApplication, RequestToken);
+            sessionId, Guid.NewGuid(), null, TokenRevocationReasonsForTest.Revoked, SessionEndOrigin.ThisApplication, RequestToken);
 
         TheOnlyEvent().Origin.Should().Be(SessionEndOrigin.ThisApplication);
     }
@@ -130,12 +130,12 @@ public class SessionsEndedPublishingTests
         var userId = Guid.NewGuid();
         var crm = Guid.NewGuid();
         var withApp = TestHelpers.CreateUserSession(userId: userId, applicationId: crm);
-        var spared = TestHelpers.CreateUserSession(userId: userId);
+        var spared = Guid.NewGuid();
         _sessions
-            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([withApp, spared]);
+            .Setup(r => r.TerminateOtherSessionsAsync(userId, spared, "User terminated others", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([withApp]);
 
-        await _service.TerminateSessionsAsync(userId, spared.Id, userId, "User terminated others", RequestToken);
+        await _service.TerminateSessionsAsync(userId, spared, userId, "User terminated others", RequestToken);
 
         var ended = TheOnlyEvent();
         ended.Sessions.Should().Equal(new SessionEnded(withApp.Id, crm));
@@ -148,9 +148,7 @@ public class SessionsEndedPublishingTests
     {
         var userId = Guid.NewGuid();
         var session = TestHelpers.CreateUserSession(userId: userId);
-        _sessions
-            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([session]);
+        EndingEverySessionReturns(userId, session);
 
         await _service.RevokeCredentialsAsync(userId, null, null, userId, "Password changed", RequestToken);
 
@@ -167,9 +165,7 @@ public class SessionsEndedPublishingTests
         var erp = Guid.NewGuid();
         var withRow = TestHelpers.CreateUserSession(userId: userId, applicationId: crm);
         var sweepOnly = Guid.NewGuid();
-        _sessions
-            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([withRow]);
+        EndingEverySessionReturns(userId, withRow);
         _tokens
             .Setup(r => r.RevokeAllForUserAsync(userId, userId, "Password changed", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserTokenRevocation(2, [new SessionEnded(withRow.Id, null), new SessionEnded(sweepOnly, erp)]));
@@ -188,9 +184,7 @@ public class SessionsEndedPublishingTests
         // The rows end first, whatever follows; a failure after them still reaches the caller.
         var userId = Guid.NewGuid();
         var session = TestHelpers.CreateUserSession(userId: userId);
-        _sessions
-            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([session]);
+        EndingEverySessionReturns(userId, session);
         _idpSessions
             .Setup(r => r.RevokeAllForUserExceptAsync(userId, It.IsAny<Auth.Domain.ValueObjects.CredentialHashCandidates?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("database"));
@@ -206,12 +200,12 @@ public class SessionsEndedPublishingTests
     {
         var userId = Guid.NewGuid();
         var other = TestHelpers.CreateUserSession(userId: userId);
-        var spared = TestHelpers.CreateUserSession(userId: userId);
+        var spared = Guid.NewGuid();
         _sessions
-            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([other, spared]);
+            .Setup(r => r.TerminateOtherSessionsAsync(userId, spared, "Password changed", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([other]);
 
-        await _service.RevokeCredentialsAsync(userId, spared.Id, null, userId, "Password changed", RequestToken);
+        await _service.RevokeCredentialsAsync(userId, spared, null, userId, "Password changed", RequestToken);
 
         TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(other.Id, other.ApplicationId));
         _tokens.Verify(r => r.RevokeAllForUserAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -319,38 +313,37 @@ public class SessionsEndedPublishingTests
         _published.Should().BeEmpty();
     }
 
-    // --- Review F7: a failure part way through a loop still tells the sessions ended before it ---
+    // --- Review F7: a failure part way still tells the sessions that ended. Since OI-114 that is every
+    // session whose row ended: none of them renews from there on, whatever the revocations after it do. ---
 
     [Fact]
-    public async Task EndingAPersonsSessions_ThatFailsAtTheSecond_TellsTheFirst_AndThrows()
+    public async Task EndingAPersonsSessions_ThatFailsAtTheSecondsTokens_TellsBoth_AndThrows()
     {
         var userId = Guid.NewGuid();
         var (first, second) = TwoSessions(userId);
-        _sessions
-            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([first, second]);
+        EndingEverySessionReturns(userId, first, second);
         FailRevokingTokensOf(second);
 
         var end = () => _service.TerminateSessionsAsync(userId, null, userId, "User terminated all sessions", RequestToken);
 
         await end.Should().ThrowAsync<TimeoutException>("the failure reaches the caller unchanged");
-        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(first.Id, first.ApplicationId));
+        TheOnlyEvent().Sessions.Should().Equal(
+            new SessionEnded(first.Id, first.ApplicationId), new SessionEnded(second.Id, second.ApplicationId));
     }
 
     [Fact]
-    public async Task APasswordChange_ThatFailsAtTheSecondSession_TellsTheFirst_AndThrows()
+    public async Task APasswordChange_ThatFailsAtTheSecondSessionsTokens_TellsBoth_AndThrows()
     {
         var userId = Guid.NewGuid();
         var (first, second) = TwoSessions(userId);
-        _sessions
-            .Setup(r => r.GetActiveSessionsForUserAsync(userId, It.IsAny<string?>(), It.IsAny<SortDirection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([first, second]);
         FailRevokingTokensOf(second);
 
-        var revoke = () => _service.RevokeCredentialsAsync(userId, null, null, userId, "Password changed", RequestToken);
+        var revoke = () => _service.RevokeCredentialsAfterEndingAsync(
+            userId, [first, second], null, null, userId, "Password changed", RequestToken);
 
         await revoke.Should().ThrowAsync<TimeoutException>();
-        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(first.Id, first.ApplicationId));
+        TheOnlyEvent().Sessions.Should().Equal(
+            new SessionEnded(first.Id, first.ApplicationId), new SessionEnded(second.Id, second.ApplicationId));
     }
 
     [Fact]
@@ -359,7 +352,10 @@ public class SessionsEndedPublishingTests
         var userId = Guid.NewGuid();
         var (first, second) = TwoSessions(userId);
         _sessions.Setup(r => r.GetActiveByDeviceHashAsync(userId, "device", It.IsAny<CancellationToken>())).ReturnsAsync([first, second]);
-        FailRevokingTokensOf(second);
+        // This one ends its rows one by one, so a row can fail after another ended.
+        _sessions
+            .Setup(r => r.TerminateAsync(second.Id, userId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
 
         var forget = () => _service.TerminateSessionsByDeviceAsync(userId, "device", "Device forgotten", RequestToken);
 
@@ -368,7 +364,7 @@ public class SessionsEndedPublishingTests
     }
 
     [Fact]
-    public async Task AnEvictionThatFailsAtTheSecondSession_TellsTheFirst_AndThrows()
+    public async Task AnEvictionThatFailsAtTheSecondSessionsTokens_TellsBoth_AndThrows()
     {
         var userId = Guid.NewGuid();
         var (first, second) = TwoSessions(userId);
@@ -378,8 +374,14 @@ public class SessionsEndedPublishingTests
         var evict = () => _service.EnforceConcurrentSessionLimitAsync(userId, 3, "session_limit", RequestToken);
 
         await evict.Should().ThrowAsync<TimeoutException>();
-        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(first.Id, first.ApplicationId));
+        TheOnlyEvent().Sessions.Should().Equal(
+            new SessionEnded(first.Id, first.ApplicationId), new SessionEnded(second.Id, second.ApplicationId));
     }
+
+    private void EndingEverySessionReturns(Guid userId, params UserSession[] ended) =>
+        _sessions
+            .Setup(r => r.TerminateAllForUserAsync(userId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ended);
 
     private static (UserSession First, UserSession Second) TwoSessions(Guid userId) =>
         (TestHelpers.CreateUserSession(userId: userId, applicationId: Guid.NewGuid()),
@@ -429,10 +431,10 @@ public class SessionsEndedPublishingTests
             .Setup(p => p.Publish(It.IsAny<SessionsEndedEvent>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("handler down"));
 
-        var end = () => _service.TerminateSessionAsync(Guid.NewGuid(), null, "logout", RequestToken);
+        var end = () => _service.TerminateSessionAsync(Guid.NewGuid(), Guid.NewGuid(), null, "logout", RequestToken);
 
         await end.Should().NotThrowAsync();
-        _sessions.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), "logout", It.IsAny<CancellationToken>()), Times.Once);
+        _sessions.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), "logout", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // --- The handler ---

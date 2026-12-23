@@ -50,11 +50,11 @@ public class TerminateSessionCommandHandler : IRequestHandler<TerminateSessionCo
             return SessionErrors.SessionAlreadyTerminated;
         }
 
-        // Truly kill the session through the one credential-kill primitive: revoke its
-        // refresh tokens (durable), end the row, and blacklist the session id so existing
+        // Truly kill the session through the one credential-kill primitive: end the row,
+        // revoke its refresh tokens, and blacklist the session id so existing
         // access tokens are rejected at once, for as long as any of them can live.
         await _credentialRevocation.TerminateSessionAsync(
-            request.SessionId, request.UserId, "User terminated", cancellationToken);
+            request.SessionId, request.UserId, request.UserId, "User terminated", cancellationToken);
 
         _logger.LogInformation(
             "Session {SessionId} terminated for user {UserId}",

@@ -409,9 +409,9 @@ public sealed class ConfidentialClientFlowTests : IDisposable
 
         ShouldBeInvalidClient(await Exchange(code, ServerSideUri, assertion: null));
 
-        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
+        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
             "seeing a redeemed code is no way to end the server's session");
-        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -425,7 +425,7 @@ public sealed class ConfidentialClientFlowTests : IDisposable
         var replay = await Exchange(code, ServerSideUri, _signInKey.Assertion());
 
         replay.FirstError.Code.Should().Be(AuthErrors.AuthorizationCodeInvalid.Code);
-        _revocation.Verify(r => r.TerminateSessionAsync(issuedSession!.Value, null, TokenRevocationReasons.AuthorizationCodeReplay, It.IsAny<CancellationToken>()), Times.Once);
+        _revocation.Verify(r => r.TerminateSessionAsync(issuedSession!.Value, _user.Id, null, TokenRevocationReasons.AuthorizationCodeReplay, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -438,8 +438,8 @@ public sealed class ConfidentialClientFlowTests : IDisposable
 
         ShouldBeInvalidClient(await Exchange(code, PublicUri, assertion: null));
 
-        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -450,7 +450,7 @@ public sealed class ConfidentialClientFlowTests : IDisposable
 
         (await Exchange(code, PublicUri, assertion: null)).FirstError.Code.Should().Be(AuthErrors.AuthorizationCodeInvalid.Code);
 
-        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // ===== TB10: one jti, one use, across the grants; aud is the issuer =====
@@ -757,7 +757,7 @@ public sealed class ConfidentialClientFlowTests : IDisposable
     {
         public bool Raced { get; private set; }
 
-        public async Task<bool> TryRotateAsync(RefreshToken revokedOld, RefreshToken replacement, CancellationToken cancellationToken)
+        public async Task<RefreshRotationOutcome> TryRotateAsync(RefreshToken revokedOld, RefreshToken replacement, CancellationToken cancellationToken)
         {
             if (!Raced)
             {
@@ -771,7 +771,7 @@ public sealed class ConfidentialClientFlowTests : IDisposable
         public Task<RefreshToken?> GetByIdAsync(Guid id, CancellationToken cancellationToken) => inner.GetByIdAsync(id, cancellationToken);
         public Task<RefreshToken?> GetByTokenHashAsync(CredentialHashCandidates candidates, CancellationToken cancellationToken) => inner.GetByTokenHashAsync(candidates, cancellationToken);
         public Task<RefreshToken?> GetByStoredTokenHashAsync(StoredCredentialHash storedHash, CancellationToken cancellationToken) => inner.GetByStoredTokenHashAsync(storedHash, cancellationToken);
-        public Task<RefreshToken> CreateAsync(RefreshToken token, CancellationToken cancellationToken) => inner.CreateAsync(token, cancellationToken);
+        public Task<bool> TryCreateSiblingAsync(RefreshToken sibling, CancellationToken cancellationToken) => inner.TryCreateSiblingAsync(sibling, cancellationToken);
         public Task UpdateAsync(RefreshToken token, CancellationToken cancellationToken) => inner.UpdateAsync(token, cancellationToken);
         public Task<UserTokenRevocation> RevokeAllForUserAsync(Guid userId, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeAllForUserAsync(userId, revokedBy, reason, cancellationToken);
         public Task RevokeByDeviceAsync(Guid userId, string deviceInfo, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeByDeviceAsync(userId, deviceInfo, revokedBy, reason, cancellationToken);

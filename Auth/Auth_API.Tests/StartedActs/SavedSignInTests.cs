@@ -47,7 +47,6 @@ public sealed class SavedSignInTests : IDisposable
 
     // Everything the builder and the handlers write to once the sign-in is being saved.
     private readonly Mock<IIdpSessionRepository> _idpSessions = new();
-    private readonly Mock<IRefreshTokenRepository> _refreshTokens = new();
     private readonly Mock<IUserSessionRepository> _sessions = new();
     private readonly Mock<ICredentialRevocationService> _revocation = new();
     private readonly Mock<IAccountLockout> _lockout = new();
@@ -66,6 +65,7 @@ public sealed class SavedSignInTests : IDisposable
         _revocation.Setup(r => r.EnforceConcurrentSessionLimitAsync(
                 It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([TestHelpers.CreateUserSession(userId: _user.Id)]);
+        _sessions.WritesSignIns();
     }
 
     public void Dispose() => _caller.Dispose();
@@ -90,21 +90,19 @@ public sealed class SavedSignInTests : IDisposable
     [Theory]
     [InlineData(Door.Password, "IIdpSessionRepository.CreateAsync")]
     [InlineData(Door.SecondStep, "IIdpSessionRepository.CreateAsync")]
-    [InlineData(Door.CodeExchange, "IRefreshTokenRepository.CreateAsync")]
+    [InlineData(Door.CodeExchange, "IUserSessionRepository.CreateWithFirstTokenAsync")]
     public async Task ACallerWhoLeavesDuringTheFirstWrite_IsSignedInAndRecordedWhole(Door door, string first)
     {
         _idpSessions.Setup(r => r.CreateAsync(It.IsAny<IdpSession>(), It.IsAny<CancellationToken>()))
             .Callback(_caller.Cancel).ReturnsAsync((IdpSession session, CancellationToken _) => session);
-        _refreshTokens.Setup(r => r.CreateAsync(It.IsAny<RefreshToken>(), It.IsAny<CancellationToken>()))
-            .Callback(_caller.Cancel).ReturnsAsync((RefreshToken token, CancellationToken _) => token);
+        _sessions.WritesSignIns((_, _) => _caller.Cancel());
 
         (await SignInAsync(door)).Should().BeFalse("the sign-in is saved, so it succeeded");
 
         var written = Written();
         written.Select(write => write.Name).Should().Contain(first).And.Contain(
         [
-            "IRefreshTokenRepository.CreateAsync",
-            "IUserSessionRepository.CreateAsync",
+            "IUserSessionRepository.CreateWithFirstTokenAsync",
             "ICredentialRevocationService.EnforceConcurrentSessionLimitAsync",
             "IPublisher.Publish",
             "IAccountLockout.RecordSignInAsync",
@@ -121,7 +119,6 @@ public sealed class SavedSignInTests : IDisposable
         new (string Port, IInvocationList Calls)[]
         {
             (nameof(IIdpSessionRepository), _idpSessions.Invocations),
-            (nameof(IRefreshTokenRepository), _refreshTokens.Invocations),
             (nameof(IUserSessionRepository), _sessions.Invocations),
             (nameof(ICredentialRevocationService), _revocation.Invocations),
             (nameof(IAccountLockout), _lockout.Invocations),
@@ -162,7 +159,7 @@ public sealed class SavedSignInTests : IDisposable
         hasher.MapAll(_ => "hash");
 
         return new LoginResponseBuilder(
-            _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), jwt.Object, hasher, _refreshTokens.Object, _lockout.Object,
+            _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), jwt.Object, hasher, _lockout.Object,
             _attempts.Object, _sessions.Object, _idpSessions.Object, _devices.Object, Mock.Of<IGeoIpLookup>(), _revocation.Object,
             _publisher.Object,
             TestHelpers.CreateOptions(new JwtSettings { Issuer = "test", AccessTokenLifetimeMinutes = 15, RefreshTokenLifetimeDays = 7 }),

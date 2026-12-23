@@ -1,8 +1,10 @@
+using System.Data;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ValueObjects;
 using Dapper;
+using ErrorOr;
 
 namespace Auth.Infrastructure.Persistence;
 
@@ -72,8 +74,8 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
     // Every open challenge of the account ends, whatever its purpose (S24, OI-220 (3)):
     // a completed password reset and an administrator's two-factor reset end what the
     // challenges were opened against, so an enrollment or a switch-off begun before
-    // them cannot be finished after. A new sign-in ends sign-ins alone. Shared with the
-    // administrator's reset, which runs it inside its own transaction. This and the two other
+    // them cannot be finished after. A new sign-in ends sign-ins alone. Each of the two
+    // resets runs it inside its own transaction. This and the two other
     // updates by account run under the account's lock, as the send does: each changes rows the
     // send sums. FORCESEEK, as there.
     internal const string InvalidateEveryPurposeSql = @"
@@ -155,7 +157,41 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        await connection.ExecuteAsync(@"
+        await InsertAsync(connection, transaction: null, challenge, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<ErrorOr<Success>> OpenSignInStepAsync(
+        TwoFactorChallenge challenge,
+        SignInPremise premise,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(challenge);
+        ArgumentNullException.ThrowIfNull(premise);
+
+        return NamedLock.DecideForOwnerAsync(
+            _connectionFactory,
+            challenge.UserId,
+            async (connection, transaction) =>
+            {
+                var verdict = await AccountLook.JudgeAsync(
+                    connection, transaction, challenge.UserId, premise, cancellationToken);
+                if (verdict.IsError)
+                {
+                    return verdict;
+                }
+
+                await EndOpenSignInStepsAsync(connection, transaction, challenge.UserId, cancellationToken);
+                await InsertAsync(connection, transaction, challenge, cancellationToken);
+
+                return verdict;
+            },
+            cancellationToken);
+    }
+
+    private static Task InsertAsync(
+        IDbConnection connection, IDbTransaction? transaction, TwoFactorChallenge challenge, CancellationToken cancellationToken) =>
+        connection.ExecuteAsync(new CommandDefinition(@"
             INSERT INTO [dbo].[TwoFactorChallenges] (
                 [Id], [UserId], [TokenHash], [IpAddress], [ExpiresAt], [UsedAt], [AttemptCount], [CreatedAt], [PrimaryMethod],
                 [Purpose]
@@ -175,8 +211,29 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
                 challenge.CreatedAt,
                 PrimaryMethod = challenge.PrimaryMethod.ToStored(),
                 challenge.Purpose
-            });
-    }
+            },
+            transaction,
+            cancellationToken: cancellationToken));
+
+    internal const string EndOpenSignInStepsSql = @"
+            UPDATE t SET
+                [UsedAt] = GETUTCDATE()
+            FROM [dbo].[TwoFactorChallenges] t WITH (FORCESEEK)
+            WHERE t.[UserId] = @UserId
+              AND t.[UsedAt] IS NULL
+              AND t.[Purpose] = @Purpose";
+
+    /// <summary>
+    /// Ends the account's open sign-in steps, inside a transaction that holds the owner's lock. A challenge of
+    /// any other purpose stays: a new sign-in does not end a recovery or an enrollment.
+    /// </summary>
+    internal static Task EndOpenSignInStepsAsync(
+        IDbConnection connection, IDbTransaction transaction, Guid userId, CancellationToken cancellationToken) =>
+        connection.ExecuteAsync(new CommandDefinition(
+            EndOpenSignInStepsSql,
+            new { UserId = userId, Purpose = TwoFactorChallengePurpose.SignIn },
+            transaction,
+            cancellationToken: cancellationToken));
 
     // Opening the account's challenge of one purpose only while none of that purpose is
     // live (S24, review of #107): ONE statement, run under the account's lock (NamedLock). Of
@@ -295,22 +352,6 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
     }
 
     /// <inheritdoc />
-    public Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken) =>
-        ChangeForUserAsync(userId, @"
-            UPDATE t SET
-                [UsedAt] = GETUTCDATE()
-            FROM [dbo].[TwoFactorChallenges] t WITH (FORCESEEK)
-            WHERE t.[UserId] = @UserId
-              AND t.[UsedAt] IS NULL
-              AND t.[Purpose] = @Purpose",
-            new { UserId = userId, Purpose = TwoFactorChallengePurpose.SignIn },
-            cancellationToken);
-
-    /// <inheritdoc />
-    public Task InvalidateEveryPurposeForUserAsync(Guid userId, CancellationToken cancellationToken) =>
-        ChangeForUserAsync(userId, InvalidateEveryPurposeSql, new { UserId = userId }, cancellationToken);
-
-    /// <inheritdoc />
     public Task RestoreEmailCodeSendBudgetAsync(Guid userId, CancellationToken cancellationToken) =>
         ChangeForUserAsync(userId, RestoreEmailCodeSendBudgetSql, new { UserId = userId }, cancellationToken);
 
@@ -324,18 +365,21 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
                 sql, parameters, transaction, cancellationToken: cancellationToken)),
             cancellationToken);
 
+    // The sweep yields to people (OI-114): when it and someone's act each hold what the other waits for,
+    // the database fails the sweep, which runs again at its next round.
+    internal const string CleanupExpiredSql = @"
+            SET DEADLOCK_PRIORITY LOW;
+            DELETE TOP (@BatchSize) FROM [dbo].[TwoFactorChallenges]
+            WHERE [ExpiresAt] < @OlderThan";
+
     /// <inheritdoc />
     public async Task<int> CleanupExpiredAsync(
         DateTime olderThanUtc, int batchSize, CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        var deleted = await connection.ExecuteAsync(@"
-            DELETE TOP (@BatchSize) FROM [dbo].[TwoFactorChallenges]
-            WHERE [ExpiresAt] < @OlderThan",
-            new { OlderThan = olderThanUtc, BatchSize = batchSize });
-
-        return deleted;
+        return await connection.ExecuteAsync(
+            CleanupExpiredSql, new { OlderThan = olderThanUtc, BatchSize = batchSize });
     }
 
     // Internal DTO for mapping from database

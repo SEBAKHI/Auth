@@ -3,6 +3,7 @@ using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ValueObjects;
 using ErrorOr;
 using MediatR;
 using Microsoft.Extensions.Options;
@@ -32,8 +33,9 @@ namespace Auth.Application.Features.Authentication.RemovePassword;
 /// mailbox must not be able to turn an account code-only quietly.</item>
 /// </list>
 /// <para>
-/// The confirmation (condition 3) is the screen's. Then, in one transaction, the hash
-/// is removed (only over the one that was read) and joins the password history; the
+/// The confirmation (condition 3) is the screen's. Then, in one transaction, the other
+/// sessions end and the hash is removed (only over the one that was read) and joins the
+/// password history (OI-114); the
 /// account's other credentials are revoked through the revocation service, always,
 /// whatever <c>Session:TerminateSessionsOnPasswordChange</c> says, because the owner
 /// listed it as a condition (4), and the current session is kept; the event is audited
@@ -43,6 +45,8 @@ namespace Auth.Application.Features.Authentication.RemovePassword;
 /// </remarks>
 public class RemovePasswordCommandHandler : IRequestHandler<RemovePasswordCommand, ErrorOr<Success>>
 {
+    private const string EndReason = "Password removed";
+
     private readonly IUserRepository _userRepository;
     private readonly ITwoFactorStateStore _twoFactorStateStore;
     private readonly IReauthenticationGuard _reauthenticationGuard;
@@ -144,26 +148,31 @@ public class RemovePasswordCommandHandler : IRequestHandler<RemovePasswordComman
             return removal.Errors;
         }
 
-        if (!await _userRepository.RemovePasswordAsync(user.Id, readHash, user.Id, cancellationToken))
+        // The other sessions end with it, always (condition 4), in one transaction: no
+        // password without their end, and no end without it.
+        var removed = await _userRepository.RemovePasswordAsync(
+            user.Id, readHash, new SessionEnding(request.CurrentSessionId, EndReason), cancellationToken);
+        if (removed.IsError)
         {
             // The password changed between the read and the write (a reset, another
             // tab): nothing was removed, and the person is asked to sign in again
             // with the password the account has now.
             _logger.LogWarning("Password removal for user {UserId} found the password changed under it", user.Id);
-            return AuthErrors.ReauthenticationRequired;
+            return removed.Errors;
         }
 
         await _passwordHistoryRepository.CleanupOldHistoryAsync(
             user.Id, _passwordSettings.HistoryCount, cancellationToken);
 
-        // Always, and through the revocation service: ending UserSessions rows alone
-        // evicts nobody.
-        await _credentialRevocation.RevokeCredentialsAsync(
+        // And through the revocation service: the end of the rows stops their refreshes, and
+        // the access tokens already issued and the other browsers are still to go.
+        await _credentialRevocation.RevokeCredentialsAfterEndingAsync(
             user.Id,
+            removed.Value,
             request.CurrentSessionId,
             request.IdpSessionToken,
             revokedBy: user.Id,
-            "Password removed",
+            EndReason,
             cancellationToken);
 
         _logger.LogInformation(

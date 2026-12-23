@@ -1,5 +1,6 @@
 using Auth.Domain.Entities;
 using Auth.Domain.ValueObjects;
+using ErrorOr;
 
 namespace Auth.Domain.Interfaces.Repositories;
 
@@ -18,6 +19,11 @@ public readonly record struct ActiveSessionPressure(int Count, DateTime? Earlies
 /// <summary>
 /// Repository interface for user session operations.
 /// </summary>
+/// <remarks>
+/// Every ending of one person's sessions waits for that person's lock, ends the rows in one statement
+/// and returns the rows THAT statement ended (OI-114). From its commit on, no refresh of those sessions
+/// is answered (<see cref="IRefreshTokenRepository.TryRotateAsync"/>).
+/// </remarks>
 public interface IUserSessionRepository
 {
     /// <summary>
@@ -39,20 +45,25 @@ public interface IUserSessionRepository
     Task<UserSession?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Creates a new session.
-    /// </summary>
-    Task<UserSession> CreateAsync(UserSession session, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Updates a session.
+    /// Writes a sign-in's session and its first refresh token, in one transaction under the owner's lock
+    /// (OI-114): both or neither, so a session is never without its token nor a token without its session.
     /// </summary>
     /// <remarks>
-    /// Writes the whole row back, its end included, from what the caller read. A
-    /// sign-out that ended the row after that read is undone by it, so a path that
-    /// can race a sign-out uses a guarded write instead, as the refresh does with
-    /// <see cref="TouchOnRefreshAsync"/>.
+    /// The account is looked at again first, under the same lock its password is replaced under
+    /// (<see cref="IUserRepository.ChangePasswordAsync"/> and the two beside it). A sign-in that proved a
+    /// password replaced since therefore writes nothing, and one that wrote its session before the
+    /// replacement is ended by it.
     /// </remarks>
-    Task UpdateAsync(UserSession session, CancellationToken cancellationToken);
+    /// <param name="session">The session to start.</param>
+    /// <param name="firstToken">Its first refresh token, naming that session.</param>
+    /// <param name="premise">What the sign-in took for true about the account when its proof was accepted.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success, or <see cref="SignInPremise.Judge"/>'s refusal, with nothing written.</returns>
+    Task<ErrorOr<Success>> CreateWithFirstTokenAsync(
+        UserSession session,
+        RefreshToken firstToken,
+        SignInPremise premise,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// What a refresh writes to its session row: the activity time, and the expiry
@@ -60,18 +71,21 @@ public interface IUserSessionRepository
     /// the refresh hands out, so the row lives as long as its refresh chain.
     /// </summary>
     /// <remarks>
-    /// One guarded statement. It touches only a row of <paramref name="userId"/>
-    /// that is not ended, so it never revives a session a sign-out ended after the
-    /// refresh read it; and it never moves the expiry backwards, so a refresh racing
-    /// another, or one with rotation off, cannot shorten it. It never writes the
-    /// row's end.
+    /// One guarded statement, and the condition of the refresh (OI-114). It touches only a
+    /// row of <paramref name="userId"/> that is not ended, so it never revives a session a
+    /// sign-out ended after the refresh read it; and it never moves the expiry backwards, so
+    /// a refresh racing another, or one with rotation off, cannot shorten it. It never writes
+    /// the row's end. Called on its own only while rotation is off: a rotation writes the same
+    /// statement inside its transaction
+    /// (<see cref="IRefreshTokenRepository.TryRotateAsync"/>).
     /// </remarks>
     /// <param name="sessionId">The session the refreshed token belongs to.</param>
     /// <param name="userId">The token's owner; a row of anyone else is left alone.</param>
     /// <param name="now">The activity time to record (UTC).</param>
     /// <param name="expiresAt">The expiry of the refresh token handed out (UTC).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task TouchOnRefreshAsync(
+    /// <returns><c>false</c> when the session has ended or has no row: the refresh is refused.</returns>
+    Task<bool> TouchOnRefreshAsync(
         Guid sessionId,
         Guid userId,
         DateTime now,
@@ -140,17 +154,19 @@ public interface IUserSessionRepository
     /// <summary>
     /// Terminates all sessions for a user.
     /// </summary>
-    Task TerminateAllForUserAsync(Guid userId, string reason, CancellationToken cancellationToken);
+    /// <returns>The sessions THIS call ended.</returns>
+    Task<IReadOnlyList<UserSession>> TerminateAllForUserAsync(Guid userId, string reason, CancellationToken cancellationToken);
 
     /// <summary>
     /// Terminates all sessions for a user except the specified one.
     /// </summary>
-    Task TerminateOtherSessionsAsync(Guid userId, Guid exceptSessionId, string reason, CancellationToken cancellationToken);
+    /// <returns>The sessions THIS call ended.</returns>
+    Task<IReadOnlyList<UserSession>> TerminateOtherSessionsAsync(Guid userId, Guid exceptSessionId, string reason, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Terminates a specific session.
+    /// Terminates a specific session of <paramref name="userId"/>; a session of anyone else is left alone.
     /// </summary>
-    Task TerminateAsync(Guid sessionId, string reason, CancellationToken cancellationToken);
+    Task TerminateAsync(Guid sessionId, Guid userId, string reason, CancellationToken cancellationToken);
 
     /// <summary>
     /// Terminates every active session belonging to one application. Only the

@@ -315,7 +315,7 @@ public class IdpSessionRepositorySqlTests
     }
 
     [Fact]
-    public async Task RefreshToken_CreateAsync_SendsTheIdpSession()
+    public async Task RefreshToken_ItsInsert_SendsTheIdpSession()
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var idpSessionId = Guid.NewGuid();
@@ -323,7 +323,7 @@ public class IdpSessionRepositorySqlTests
             Guid.NewGuid(), "hash", "jti", Guid.NewGuid(), TimeSpan.FromDays(7), "127.0.0.1", null,
             Guid.NewGuid(), "openid", idpSessionId);
 
-        await new RefreshTokenRepository(db).CreateAsync(token, CancellationToken.None);
+        await new RefreshTokenRepository(db).TryCreateSiblingAsync(token, CancellationToken.None);
 
         db.LastCommand!.Parameters["IdpSessionId"].Should().Be(idpSessionId);
     }
@@ -340,7 +340,7 @@ public class IdpSessionRepositorySqlTests
         await new RefreshTokenRepository(db).TryRotateAsync(old, replacement, CancellationToken.None);
 
         replacement.IdpSessionId.Should().Be(idpSessionId, "the entity's own rotation copies the link");
-        db.Commands[1].Parameters["IdpSessionId"].Should().Be(idpSessionId);
+        db.LastCommand!.Parameters["IdpSessionId"].Should().Be(idpSessionId);
     }
 
     [Fact]

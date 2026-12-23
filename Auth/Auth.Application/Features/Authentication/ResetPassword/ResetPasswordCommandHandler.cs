@@ -8,6 +8,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Errors;
+using Auth.Domain.ValueObjects;
 using ErrorOr;
 using MediatR;
 using Microsoft.Extensions.Options;
@@ -19,6 +20,8 @@ namespace Auth.Application.Features.Authentication.ResetPassword;
 /// </summary>
 public class ResetPasswordCommandHandler : IRequestHandler<ResetPasswordCommand, ErrorOr<Success>>
 {
+    private const string EndReason = "Password reset";
+
     private readonly IUserRepository _userRepository;
     private readonly IPasswordResetTokenRepository _passwordResetTokenRepository;
     private readonly IPasswordHistoryRepository _passwordHistoryRepository;
@@ -147,50 +150,40 @@ public class ResetPasswordCommandHandler : IRequestHandler<ResetPasswordCommand,
         var settingFirstPassword = user.PasswordHash is null;
         var passkeyCutoff = _recentPasskeys.CutoffNow();
 
-        // The link is spent first, right after the last check that can refuse and before the
-        // first write (REVIEW-FIXES 150 F14, OI-31): the statement is conditional and its row
-        // count is read, so of two submissions of one link only one goes on, and the other
-        // writes nothing. From the spend on, no step takes the request's token: the link is
-        // gone, so a reset a client stopped halfway would leave the account half taken back,
-        // with no link left to finish it.
-        if (!await _passwordResetTokenRepository.MarkAsUsedAsync(resetToken.Id, CancellationToken.None))
+        // One transaction, right after the last check that can refuse (OI-114): the link is spent,
+        // the open challenges and the sessions end, and the password is written. The link's
+        // statement is conditional and its row count is read, so of two submissions of one link
+        // only one goes on, and the other writes nothing (REVIEW-FIXES 150 F14, OI-31). If any of
+        // it fails, nothing happened and the link still works. The challenges are every open one
+        // of the account, of every purpose (OI-220 (3)): an enrollment or a switch-off begun
+        // before the reset is not finished after it. From here on, no step takes the request's
+        // token: a reset a client stopped halfway would leave the account half taken back, with
+        // no link left to finish it.
+        var shouldTerminateSessions = request.TerminateSessions
+            ?? _sessionSettings.TerminateSessionsOnPasswordReset;
+
+        var reset = await _userRepository.ResetPasswordAsync(
+            user.Id,
+            resetToken.Id,
+            newPasswordHash,
+            shouldTerminateSessions ? new SessionEnding(exceptSessionId: null, EndReason) : null,
+            CancellationToken.None);
+        if (reset.IsError)
         {
             _logger.LogWarning(
                 "Password reset token {TokenId} was spent by another submission; nothing was written",
                 resetToken.Id);
-            return PasswordResetErrors.InvalidOrExpiredToken;
+            return reset.Errors;
         }
 
-        // Add current password to history
-        if (user.PasswordHash is not null)
-        {
-            var passwordHistory = new PasswordHistory(
-                Guid.NewGuid(),
-                user.Id,
-                user.PasswordHash,
-                DateTime.UtcNow);
-
-            await _passwordHistoryRepository.AddAsync(passwordHistory, CancellationToken.None);
-        }
-
-        // Update the password
-        await _userRepository.UpdatePasswordAsync(
-            user.Id,
-            newPasswordHash,
-            user.Id,
-            CancellationToken.None);
-
-        // What takes the account back: the sessions first, so a passkey registration in flight
+        // What takes the account back: the sessions have ended, so a passkey registration in flight
         // from one of them either committed already, and the revocation below catches it, or
         // finds its session ended and stores nothing (REVIEW 150 F1, F2). The passkeys then go
-        // even when ending the sessions throws, whose exception surfaces after it (F14).
-        var shouldTerminateSessions = request.TerminateSessions
-            ?? _sessionSettings.TerminateSessionsOnPasswordReset;
-
+        // even when what follows the sessions throws, whose exception surfaces after it (F14).
         var recentRevoked = 0;
         try
         {
-            await EndSessionsAsync(user.Id, shouldTerminateSessions);
+            await RevokeEndedSessionsAsync(user.Id, shouldTerminateSessions, reset.Value);
         }
         finally
         {
@@ -250,30 +243,15 @@ public class ResetPasswordCommandHandler : IRequestHandler<ResetPasswordCommand,
         // And the emailed second factor's count and lock (S24, LK4 (c)): the reset
         // proved the same mailbox the code goes to, so it is that factor's way out
         // of its hard lock. The authenticator app's count is not a reset's to clear.
-        // With them (OI-220 (3), (5)): every open challenge of the account ends, of
-        // every purpose — an enrollment or a switch-off begun before the reset is not
-        // finished after it — and the emailed codes already sent stop counting
+        // With them (OI-220 (5)): the emailed codes already sent stop counting
         // against the send caps, which the holder of the mailbox just proved. Only
         // a completed reset gives the budget back: a changed password, a new sign-in
         // or an ended challenge never does.
-        // After the link is spent and the sessions are settled, never allowed to fail
-        // the reset, and never stopped by a client that disconnects: the password is
-        // already changed (CancellationToken.None, as for the session revocation).
-        // The challenges end first and on their own: a failure of the other two (the
-        // API running before the schema it reads, say) must not leave
-        // an enrollment or a switch-off open. A failure of those two leaves the lock
-        // and the caps as they were, the safe side, and nothing else undone.
-        try
-        {
-            await _twoFactorChallengeRepository.InvalidateEveryPurposeForUserAsync(user.Id, CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex,
-                "Password reset for user {UserId} completed, but its open second-factor challenges could not be ended",
-                user.Id);
-        }
-
+        // After the password is written and the sessions are settled, never allowed to
+        // fail the reset, and never stopped by a client that disconnects: the password
+        // is already changed (CancellationToken.None, as for the session revocation).
+        // A failure of these two leaves the lock and the caps as they were, the safe
+        // side, and nothing else undone: the challenges ended with the password.
         try
         {
             await _twoFactorStateStore.ClearEmailCodeLockAsync(user.Id, CancellationToken.None);
@@ -312,33 +290,42 @@ public class ResetPasswordCommandHandler : IRequestHandler<ResetPasswordCommand,
     }
 
     /// <summary>
-    /// Ends what the reset must end, with no token a client can cancel: every credential, or,
+    /// What follows the end of the sessions, with no token a client can cancel: every credential, or,
     /// when the application sessions are kept, the SSO sessions alone.
     /// </summary>
-    private async Task EndSessionsAsync(Guid userId, bool terminateSessions)
+    private async Task RevokeEndedSessionsAsync(
+        Guid userId, bool terminateSessions, IReadOnlyList<UserSession> ended)
     {
-        var ended = await SweepSessionsAsync(userId, terminateSessions);
-
         if (terminateSessions)
         {
+            await _credentialRevocation.RevokeCredentialsAfterEndingAsync(
+                userId,
+                ended,
+                exceptSessionId: null,
+                exceptIdpSessionToken: null,
+                revokedBy: userId,
+                EndReason,
+                CancellationToken.None);
+
             _logger.LogInformation(
                 "Password reset for user {UserId}, revoked all credentials",
                 userId);
             return;
         }
 
+        var idpSessions = await SweepSessionsAsync(userId, terminateSessions: false);
+
         _logger.LogInformation(
             "Password reset for user {UserId}, application sessions preserved per request/configuration; revoked {IdpSessionCount} SSO sessions",
-            userId, ended);
+            userId, idpSessions);
     }
 
     /// <summary>
     /// The sweep itself: every credential, or the SSO sessions alone; how many ended.
     /// </summary>
     /// <remarks>
-    /// The full wipe, not a session-row termination. Ending the rows alone evicts nobody:
-    /// nothing on the refresh path consults the session, so an unrevoked refresh token mints
-    /// a fresh access token and the reset locks nothing out. It also revokes the SSO
+    /// The full wipe, not a session-row termination: the end of a row stops its refreshes, and
+    /// the service also ends the access tokens already issued. It also revokes the SSO
     /// sessions. Preserving application sessions is a usability choice the operator may
     /// make. Preserving single sign-on is not: this is the action someone takes when they
     /// believe they have been compromised, and an SSO cookie that predates the reset still
@@ -350,7 +337,7 @@ public class ResetPasswordCommandHandler : IRequestHandler<ResetPasswordCommand,
             ? _credentialRevocation.RevokeAllCredentialsAsync(
                 userId,
                 revokedBy: userId,
-                "Password reset",
+                EndReason,
                 CancellationToken.None)
             : _credentialRevocation.RevokeIdpSessionsAsync(
                 userId,

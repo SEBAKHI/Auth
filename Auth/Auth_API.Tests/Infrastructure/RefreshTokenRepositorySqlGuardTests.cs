@@ -9,11 +9,12 @@ namespace Auth_API.Tests.Infrastructure;
 /// <summary>
 /// Guards the refresh primitive's single write, <c>TryRotateAsync</c>.
 /// <para>
-/// Atomicity is three facts about the SQL, and losing any one of them silently
-/// reopens a hole: without <c>AND [RevokedAt] IS NULL</c> two concurrent refreshes
-/// both "win" and the token chain forks; without the affected-rows check the loser
-/// creates a token anyway; without the insert inside the same transaction a failed
-/// insert leaves the old token revoked with no replacement, and the retry looks
+/// Atomicity is four facts about the SQL, and losing any one of them silently
+/// reopens a hole: without the session's own write first, in the same transaction, a
+/// session that has ended gets a new token (OI-114); without <c>AND [RevokedAt] IS NULL</c>
+/// two concurrent refreshes both "win" and the token chain forks; without the affected-rows
+/// check the loser creates a token anyway; without the insert inside the same transaction a
+/// failed insert leaves the old token revoked with no replacement, and the retry looks
 /// like theft. The test project has no database, so the source text and a recording
 /// connection are the units under test — until S30b proves the same on SQL Server
 /// under real concurrency.
@@ -25,7 +26,7 @@ public class RefreshTokenRepositorySqlGuardTests
     {
         var source = File.ReadAllText(Path.Combine(
             ApiSourceScan.SolutionDirectory(), "Auth.Infrastructure", "Persistence", "RefreshTokenRepository.cs"));
-        var start = source.IndexOf("public async Task<bool> TryRotateAsync(", StringComparison.Ordinal);
+        var start = source.IndexOf("public async Task<RefreshRotationOutcome> TryRotateAsync(", StringComparison.Ordinal);
         start.Should().BeGreaterThan(0, "TryRotateAsync must exist in RefreshTokenRepository");
         var end = source.IndexOf("public async Task", start + 10, StringComparison.Ordinal);
         return source[start..end];
@@ -46,7 +47,7 @@ public class RefreshTokenRepositorySqlGuardTests
         var body = TryRotateBody();
 
         body.Should().MatchRegex(@"var\s+revoked\s*=\s*await\s+connection\.ExecuteAsync");
-        body.Should().MatchRegex(@"if\s*\(\s*revoked\s*!=\s*1\s*\)[\s\S]*?Rollback\(\)[\s\S]*?return\s+false");
+        body.Should().MatchRegex(@"if\s*\(\s*revoked\s*!=\s*1\s*\)[\s\S]*?Rollback\(\)[\s\S]*?return\s+RefreshRotationOutcome\.AlreadyRevoked");
     }
 
     [Fact]
@@ -55,19 +56,22 @@ public class RefreshTokenRepositorySqlGuardTests
         var body = TryRotateBody();
 
         var begin = body.IndexOf("BeginTransaction()", StringComparison.Ordinal);
-        var create = body.IndexOf("sp_CreateRefreshToken", StringComparison.Ordinal);
+        var create = body.IndexOf("await InsertAsync(connection, transaction, replacement", StringComparison.Ordinal);
         var commit = body.IndexOf("Commit()", StringComparison.Ordinal);
 
         begin.Should().BeGreaterThan(0);
         create.Should().BeGreaterThan(begin);
         commit.Should().BeGreaterThan(create);
-        Regex.Matches(body, @"\btransaction,").Count.Should().Be(2, "both commands must be enlisted in the transaction");
+        Regex.Matches(body, @"\btransaction,").Count.Should().Be(3, "the session, the revocation and the insert must be enlisted in the transaction");
         body.Should().NotContain(".Open(", "the factory returns an already-open connection");
     }
 
-    private static (Auth.Domain.Entities.RefreshToken Old, Auth.Domain.Entities.RefreshToken Replacement) Pair()
+    private static (Auth.Domain.Entities.RefreshToken Old, Auth.Domain.Entities.RefreshToken Replacement) Pair() =>
+        Pair(Guid.NewGuid());
+
+    private static (Auth.Domain.Entities.RefreshToken Old, Auth.Domain.Entities.RefreshToken Replacement) Pair(Guid? sessionId)
     {
-        var old = TestHelpers.CreateRefreshToken(expiresAt: DateTime.UtcNow.AddDays(7), sessionId: Guid.NewGuid());
+        var old = TestHelpers.CreateRefreshToken(expiresAt: DateTime.UtcNow.AddDays(7), sessionId: sessionId);
         old.Revoke(old.UserId, TokenRevocationReasons.Rotated, "new-hash");
         var replacement = Auth.Domain.Entities.RefreshToken.Create(
             old.UserId, "new-hash", "jti", null, TimeSpan.FromDays(7), "127.0.0.1", null, old.SessionId);
@@ -82,25 +86,89 @@ public class RefreshTokenRepositorySqlGuardTests
 
         var won = await new RefreshTokenRepository(db).TryRotateAsync(old, replacement, CancellationToken.None);
 
-        won.Should().BeTrue();
-        db.Commands.Should().HaveCount(2);
+        won.Should().Be(RefreshRotationOutcome.Rotated);
+        db.Commands.Should().HaveCount(3);
         db.Commands.Should().OnlyContain(command => command.InTransaction);
-        db.Commands[0].Parameters["ReplacedByTokenHash"].Should().Be("new-hash");
-        db.Commands[1].CommandText.Should().Contain("sp_CreateRefreshToken");
-        db.Commands[1].Parameters["SessionId"].Should().Be(old.SessionId);
+        db.Commands[1].Parameters["ReplacedByTokenHash"].Should().Be("new-hash");
+        db.Commands[2].CommandText.Should().Contain("sp_CreateRefreshToken");
+        db.Commands[2].Parameters["SessionId"].Should().Be(old.SessionId);
         db.LastTransaction!.Committed.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// OI-114 T1, T2: the first statement is the session's own activity, written only while its row is live and the
+    /// token's owner's. It is the check, the lock and the activity at once, so an ending either came first and nothing
+    /// is written, or waits for the commit and finds the new token.
+    /// </summary>
+    /// <remarks>Deliberate breaks, each verified red: [EndedAt] IS NULL taken out; the statement moved out of the transaction.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheSessionsRow_IsWrittenFirst_InTheTransactionOfTheNewToken(bool rotated)
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var (old, replacement) = Pair();
+
+        await WriteAsync(db, rotated, old, replacement);
+
+        var first = db.Commands[0];
+        first.CommandText.Should().Be(UserSessionRepository.TouchOnRefreshSql);
+        first.CommandText.Should().MatchRegex(
+            @"WHERE \[Id\] = @SessionId\s+AND \[UserId\] = @UserId\s+AND \[EndedAt\] IS NULL\s*$");
+        first.Parameters["SessionId"].Should().Be(replacement.SessionId);
+        first.Parameters["UserId"].Should().Be(replacement.UserId);
+        first.Parameters["Now"].Should().Be(replacement.CreatedAt);
+        first.Parameters["ExpiresAt"].Should().Be(replacement.ExpiresAt, "the session lives as long as its newest token");
+        db.Commands.Should().OnlyContain(command => command.InTransaction);
+        db.Transactions.Should().ContainSingle().Which.Committed.Should().BeTrue();
+    }
+
+    /// <summary>OI-114 T1, T6: a session that ended, or has no row, or is not named by the token, gets no token.</summary>
+    /// <remarks>Deliberate break, verified red: the sibling written without the session's statement.</remarks>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task ASessionThatIsNotLive_GetsNoToken_AndNothingIsWritten(bool rotated, bool named)
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, affectedFor: command =>
+            command.CommandText.Contains("[UserSessions]", StringComparison.Ordinal) ? 0 : 1);
+        var (old, replacement) = Pair(named ? Guid.NewGuid() : null);
+
+        var created = await WriteAsync(db, rotated, old, replacement);
+
+        created.Should().BeFalse();
+        db.Commands.Should().HaveCount(named ? 1 : 0, "neither the old token's revocation nor the new token was written");
+        db.Transactions.Should().ContainSingle().Which.RolledBack.Should().BeTrue();
+        db.Transactions[0].Committed.Should().BeFalse();
+    }
+
+    private static async Task<bool> WriteAsync(
+        RecordingDbConnectionFactory db, bool rotated, Auth.Domain.Entities.RefreshToken old, Auth.Domain.Entities.RefreshToken replacement)
+    {
+        var tokens = new RefreshTokenRepository(db);
+        if (!rotated)
+        {
+            return await tokens.TryCreateSiblingAsync(replacement, CancellationToken.None);
+        }
+
+        var outcome = await tokens.TryRotateAsync(old, replacement, CancellationToken.None);
+        outcome.Should().BeOneOf(RefreshRotationOutcome.Rotated, RefreshRotationOutcome.SessionEnded);
+        return outcome == RefreshRotationOutcome.Rotated;
     }
 
     [Fact]
     public async Task Loser_CreatesNothing_AndRollsBack()
     {
-        var db = new RecordingDbConnectionFactory(affectedRows: 0);
+        var db = new RecordingDbConnectionFactory(affectedRows: 0, affectedFor: command =>
+            command.CommandText.Contains("[UserSessions]", StringComparison.Ordinal) ? 1 : 0);
         var (old, replacement) = Pair();
 
         var won = await new RefreshTokenRepository(db).TryRotateAsync(old, replacement, CancellationToken.None);
 
-        won.Should().BeFalse();
-        db.Commands.Should().ContainSingle();
+        won.Should().Be(RefreshRotationOutcome.AlreadyRevoked);
+        db.Commands.Should().HaveCount(2);
         db.LastTransaction!.Committed.Should().BeFalse();
         db.LastTransaction.RolledBack.Should().BeTrue();
     }
@@ -144,7 +212,7 @@ public class RefreshTokenRepositorySqlGuardTests
             .Select(match => match.Value)
             .ToList();
 
-        calls.Should().HaveCount(2, "CreateAsync and TryRotateAsync each call the procedure once");
+        calls.Should().ContainSingle("a sign-in, a rotation and a sibling write their token through one insert");
         calls.Should().OnlyContain(
             call => call.TrimEnd().EndsWith("@SessionId, @Scope, @IdpSessionId, @RequiresClientAuthentication", StringComparison.Ordinal),
             "the call is positional, so @Scope, @IdpSessionId and @RequiresClientAuthentication must sit where the procedure declares them: last, in that order");
@@ -165,14 +233,14 @@ public class RefreshTokenRepositorySqlGuardTests
     }
 
     [Fact]
-    public async Task CreateAsync_SendsTheGrant()
+    public async Task ASibling_SendsTheGrant()
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var token = Auth.Domain.Entities.RefreshToken.Create(
             Guid.NewGuid(), "hash", "jti", Guid.NewGuid(), TimeSpan.FromDays(7), "127.0.0.1", null,
             Guid.NewGuid(), "openid email");
 
-        await new RefreshTokenRepository(db).CreateAsync(token, CancellationToken.None);
+        await new RefreshTokenRepository(db).TryCreateSiblingAsync(token, CancellationToken.None);
 
         db.LastCommand!.Parameters["Scope"].Should().Be("openid email");
     }
@@ -189,7 +257,7 @@ public class RefreshTokenRepositorySqlGuardTests
 
         await new RefreshTokenRepository(db).TryRotateAsync(old, replacement, CancellationToken.None);
 
-        db.Commands[1].Parameters["Scope"].Should().Be("openid phone");
+        db.LastCommand!.Parameters["Scope"].Should().Be("openid phone");
     }
 
     [Fact]

@@ -3562,21 +3562,18 @@ application is refused with `Auth.InvalidClient`, and nothing about the token ch
 ### L.2 The session row follows its refresh token
 
 Each refresh moves the session row's expiry (`UserSessions.ExpiresAt`) to the expiry of the refresh
-token it hands out, and never backwards. A session that a sign-out ended stays ended. The write is
-best-effort: if it fails, the refresh still succeeds and the next refresh slides the row. So a session
-in daily use stays in the console's list of active sessions after `Jwt:RefreshTokenLifetimeDays`, the
-daily expiry sweep ends the sessions nobody refreshed, and the platform-administrator rule of
+token it hands out, and never backwards. The move is the condition of the refresh: a session that has
+ended is not renewed, whatever ended it, and the answer is `Auth.RefreshTokenRevoked`. If the write
+fails, the refresh fails with it, and the application's next try works. So a session in daily use stays in the console's list of active sessions after `Jwt:RefreshTokenLifetimeDays`, the daily expiry
+sweep ends the sessions nobody refreshed, and the platform-administrator rule of
 [§K](#k-two-factor-authentication-for-platform-administrators-twofactorenforceforplatformadmins) keeps
 reading what a long-lived session proved, instead of asking its administrator to sign in again every
 `Jwt:RefreshTokenLifetimeDays`.
 
-**Rows the sweep ended before this version stay ended, and their sessions do not.** Nothing in the
-refresh reads a row's end, so the refresh chains behind those rows keep working. They do not appear in
-the list of active sessions, and they survive a password change, "sign out other sessions" and
-switching two-factor off, because those keep the current session and end only the sessions the list
-shows. [L.3](#l3-end-the-sessions-the-sweep-left-behind-once-after-the-api-deploy) ends them once. A
-chain whose row is missing, or ended by something other than the sweep, still survives those three
-actions until follow-up OI-114 changes how they revoke.
+**A refresh token whose session has ended, or has no row, does not renew.** That holds from the release
+of [§AI](#ai-an-ended-session-stays-ended-and-a-replaced-password-does-not-come-back) on, for the rows
+the sweep ended before it too. On an API older than that release,
+[L.3](#l3-end-the-sessions-the-sweep-left-behind-once-after-the-api-deploy) ends their tokens once.
 
 **Check it (read only)**, after the API deploy and after a console page has refreshed its token (about
 15 minutes after signing in). Each row refreshed since the deploy must carry exactly the expiry of its
@@ -3606,7 +3603,9 @@ show it.
 
 ### L.3 End the sessions the sweep left behind (once, after the API deploy)
 
-Run this once, on the database, **after** the API deploy (so no new row of this kind appears in
+Not needed from the release of
+[§AI](#ai-an-ended-session-stays-ended-and-a-replaced-password-does-not-come-back) on: its refresh asks the
+row. On an older API, run this once, on the database, **after** the API deploy (so no new row of this kind appears in
 between). It revokes the still-live refresh tokens of every session whose row is already ended. The
 reason it writes, `Token revocation requested`, is an existing one
 (`TokenRevocationReasons.RevocationRequested`, what the revocation endpoint writes). Any reason other
@@ -5233,7 +5232,7 @@ previous sign-in. Five things change for the people who sign in:
 * **The list of devices keeps filling while `Notifications:NewDeviceAlertEnabled` is off.** Switching the
   alert back on no longer makes the next device look like the account's first.
 * **Recording the device and arranging the email each have their own guard and log line**, after the
-  sign-in is recorded; a failed session row no longer skips the device. Neither can fail the sign-in.
+  sign-in is recorded. Neither can fail the sign-in.
 * **A successful two-step sign-in's row in the person's sign-in history shows the address and browser of
   the step that completed it**, in place of the password step's. A refused one keeps the password step's:
   that is where the password was proven, and the failing-address figures count it there. The password
@@ -5553,6 +5552,42 @@ was added included, and the console shows the reason when it is sooner. Manual e
 requests a minute from one network, like the welcome message.
 
 **Rollback:** redeploy the previous Auth API, then the previous Gateway. The console can stay.
+
+---
+
+## AI. An ended session stays ended, and a replaced password does not come back
+
+A session that has ended does not renew. A password that has been changed, reset or removed signs nobody in, a
+sign-in that was already on its way included, and nothing saved from an earlier read brings it back (developer
+guide, «Token Security»). For each existing deployment, in this order:
+
+1. **Count, before deploying.** This only reads. Each row is a kind of end, with the refresh tokens that are still
+   live behind it; the row without a reason also counts the tokens whose session has no row at all. Their holders
+   sign in once more after step 2. No row means nobody does.
+
+   ```sql
+   SELECT s.[EndReason], COUNT(*) AS [Tokens]
+   FROM [dbo].[RefreshTokens] t
+   LEFT JOIN [dbo].[UserSessions] s ON s.[Id] = t.[SessionId]
+   WHERE t.[RevokedAt] IS NULL AND t.[ExpiresAt] > SYSUTCDATETIME()
+     AND (s.[Id] IS NULL OR s.[EndedAt] IS NOT NULL)
+   GROUP BY s.[EndReason];
+   ```
+
+2. **The database, then the Auth API.** The database change is the text of one procedure,
+   `sp_RevokeAllUserTokens`: no table, no column and no data change. The Gateway, the console and the accounts
+   application need nothing.
+
+**Check, with a test account signed in on two browsers:** end one browser's session from the other (**Revoke** on
+its row in the list of browsers): the ended browser asks for a sign-in at its next action. Change the password: the
+browser that changed it stays signed in, and the old password is refused. The query of step 1 may still show a count
+for a while: these tokens no longer renew, and each is gone once it expires or is presented.
+
+**What people notice:** somebody who is on the second step of a sign-in when the password is changed on another
+device starts that sign-in again. When the database cannot save a session, the sign-in fails instead of going on
+without one.
+
+**Rollback:** redeploy the previous Auth API. The procedure can stay: the previous API works with it as it is.
 
 ---
 

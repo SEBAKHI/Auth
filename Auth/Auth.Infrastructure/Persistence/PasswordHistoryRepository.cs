@@ -1,4 +1,4 @@
-using Auth.Domain.Entities;
+using System.Data;
 using Auth.Domain.Interfaces.Repositories;
 using Dapper;
 
@@ -16,25 +16,23 @@ public class PasswordHistoryRepository : IPasswordHistoryRepository
         _connectionFactory = connectionFactory;
     }
 
-    /// <inheritdoc />
-    public async Task AddAsync(PasswordHistory history, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+    // From the account's own row, so the password that joins the history is the one being replaced, also
+    // when a reset follows a change it did not see. An account with no password adds nothing.
+    internal const string AddOutgoingSql = @"
+            INSERT INTO [dbo].[PasswordHistory] ([Id], [UserId], [PasswordHash], [CreatedAt])
+            SELECT NEWID(), [Id], [PasswordHash], GETUTCDATE()
+            FROM [dbo].[Users]
+            WHERE [Id] = @UserId
+              AND [PasswordHash] IS NOT NULL";
 
-        await connection.ExecuteAsync(@"
-            INSERT INTO [dbo].[PasswordHistory] (
-                [Id], [UserId], [PasswordHash], [CreatedAt]
-            ) VALUES (
-                @Id, @UserId, @PasswordHash, @CreatedAt
-            )",
-            new
-            {
-                history.Id,
-                history.UserId,
-                history.PasswordHash,
-                history.CreatedAt
-            });
-    }
+    /// <summary>
+    /// The account's password joins its history, inside the transaction that replaces it and before the
+    /// statement that does.
+    /// </summary>
+    internal static Task AddOutgoingAsync(
+        IDbConnection connection, IDbTransaction transaction, Guid userId, CancellationToken cancellationToken) =>
+        connection.ExecuteAsync(new CommandDefinition(
+            AddOutgoingSql, new { UserId = userId }, transaction, cancellationToken: cancellationToken));
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<string>> GetRecentHashesAsync(

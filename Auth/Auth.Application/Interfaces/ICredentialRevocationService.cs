@@ -80,13 +80,16 @@ public interface ICredentialRevocationService
     /// </para>
     /// </remarks>
     /// <param name="sessionId">The session to kill.</param>
+    /// <param name="userId">The session's owner: the row is ended under the owner's lock, and never one
+    /// of anyone else.</param>
     /// <param name="revokedBy">Actor recorded on the revocations.</param>
     /// <param name="reason">Human-readable reason recorded on the row.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task TerminateSessionAsync(Guid sessionId, Guid? revokedBy, string reason, CancellationToken cancellationToken);
+    Task TerminateSessionAsync(
+        Guid sessionId, Guid userId, Guid? revokedBy, string reason, CancellationToken cancellationToken);
 
     /// <summary>
-    /// <see cref="TerminateSessionAsync(Guid, Guid?, string, CancellationToken)"/>, naming who ended
+    /// <see cref="TerminateSessionAsync(Guid, Guid, Guid?, string, CancellationToken)"/>, naming who ended
     /// the session as far as its application is concerned (OI-155 PR B2, amendment A-D5). The
     /// overload without it is <see cref="SessionEndOrigin.Elsewhere"/>: the application is told
     /// (back-channel logout). <see cref="SessionEndOrigin.ThisApplication"/> is for the
@@ -95,7 +98,7 @@ public interface ICredentialRevocationService
     /// SSO session ended.
     /// </summary>
     Task TerminateSessionAsync(
-        Guid sessionId, Guid? revokedBy, string reason, SessionEndOrigin origin, CancellationToken cancellationToken);
+        Guid sessionId, Guid userId, Guid? revokedBy, string reason, SessionEndOrigin origin, CancellationToken cancellationToken);
 
     /// <summary>
     /// Tells whoever listens that a path outside this service ended these sessions of a person
@@ -129,16 +132,15 @@ public interface ICredentialRevocationService
     /// <paramref name="applicationId"/> are touched: platform sessions and other
     /// applications' sessions stay up.
     /// <para>
-    /// The refresh tokens go first, so nothing can mint a new access token for a
-    /// session whose id is about to be blacklisted. Safe to call again: a repeat
-    /// finds no open row and adds nothing, and a call that failed before the rows
-    /// were ended is completed by the next one.
+    /// The rows go first (OI-114): once they have ended nothing can mint a new
+    /// access token for these sessions, and their ids are blacklisted. Safe to call
+    /// again: a repeat finds no open row and adds nothing, and a call that failed
+    /// before the refresh tokens were revoked is completed by the next one.
     /// </para>
     /// <para>
-    /// The ended rows alone are not enough: a session still in use can have a row
-    /// the expiry sweep already ended (its expiry is fixed at sign-in while the
-    /// refresh chain slides), or no row at all (that insert is best-effort). The
-    /// live refresh token it holds names it, so those sessions are blacklisted too.
+    /// The ended rows alone are not enough: a session whose row had already ended may
+    /// have left a live refresh token, and an access token of it may still be accepted.
+    /// The live refresh token names it, so those sessions are blacklisted too.
     /// </para>
     /// </remarks>
     /// <param name="applicationId">The application whose sessions to kill.</param>
@@ -173,14 +175,11 @@ public interface ICredentialRevocationService
     /// own session and browser.
     /// </summary>
     /// <remarks>
-    /// This exists because ending a <c>UserSessions</c> row on its own evicts
-    /// nobody, and three paths used to do exactly that. Nothing on the refresh
-    /// path consults the session row: <c>RefreshTokenCommandHandler</c> validates
-    /// the refresh-token row and re-mints an access token even when the session
-    /// it belongs to was ended, so an unrevoked refresh token walks a terminated
-    /// session straight back in. Access tokens already issued likewise stay valid
-    /// until they expire unless the session id is blacklisted, and the SSO cookie
-    /// keeps minting authorization codes until it is revoked in its own table.
+    /// Ending a <c>UserSessions</c> row stops its refreshes (OI-114) and nothing
+    /// else. Access tokens already issued stay valid until they expire unless the
+    /// session id is blacklisted, the SSO cookie keeps minting authorization codes
+    /// until it is revoked in its own table, and the refresh tokens left in the
+    /// database say nothing of their end until they are revoked.
     /// <para>
     /// Session-less refresh tokens (legacy/device flows) are swept only when
     /// nothing is spared — the blanket revocation that reaches them would also
@@ -201,6 +200,31 @@ public interface ICredentialRevocationService
     /// <returns>The number of sessions terminated.</returns>
     Task<int> RevokeCredentialsAsync(
         Guid userId,
+        Guid? exceptSessionId,
+        string? exceptIdpSessionToken,
+        Guid? revokedBy,
+        string reason,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <see cref="RevokeCredentialsAsync"/> for an act that already ended the session rows in the transaction
+    /// that replaced or removed the password (OI-114): what is left of the wipe, after that commit.
+    /// </summary>
+    /// <remarks>
+    /// No refresh of those sessions is answered from that commit on, so a failure here keeps nobody in: what it
+    /// leaves are access tokens until they expire, and the SSO sessions.
+    /// </remarks>
+    /// <param name="userId">The user whose credentials to revoke.</param>
+    /// <param name="ended">The sessions the act ended, as its statement returned them.</param>
+    /// <param name="exceptSessionId">The session the act spared, or null when it spared none.</param>
+    /// <param name="exceptIdpSessionToken">As in <see cref="RevokeCredentialsAsync"/>.</param>
+    /// <param name="revokedBy">Actor recorded on the revocations.</param>
+    /// <param name="reason">Human-readable reason recorded on the revocations.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The number of sessions in <paramref name="ended"/>.</returns>
+    Task<int> RevokeCredentialsAfterEndingAsync(
+        Guid userId,
+        IReadOnlyList<UserSession> ended,
         Guid? exceptSessionId,
         string? exceptIdpSessionToken,
         Guid? revokedBy,

@@ -64,7 +64,8 @@ public class LogoutWithRefreshCookieCommandHandler
 
         if (token.SessionId is { } sessionId)
         {
-            await _credentialRevocation.TerminateSessionAsync(sessionId, token.UserId, Reason, CancellationToken.None);
+            await _credentialRevocation.TerminateSessionAsync(
+                sessionId, token.UserId, token.UserId, Reason, CancellationToken.None);
         }
         else if (!token.IsRevoked)
         {

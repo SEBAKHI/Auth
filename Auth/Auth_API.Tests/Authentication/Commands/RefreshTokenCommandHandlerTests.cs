@@ -65,6 +65,12 @@ public class RefreshTokenCommandHandlerTests
         // A rotation wins unless a test says it lost the race.
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RefreshRotationOutcome.Rotated);
+
+        // The session's row is live, and a sibling joins it, unless a test says otherwise.
+        ArrangeTouch(alive: true);
+        _refreshTokenRepositoryMock
+            .Setup(r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
         // A session's refresh family is alive (it holds the rotated token's
@@ -1108,7 +1114,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenKeyServiceMock.Map("new-refresh-token", "new-hashed-token");
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(storedToken, It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(RefreshRotationOutcome.Rotated);
 
         var result = await _handler.Handle(command, CancellationToken.None);
 
@@ -1260,7 +1266,7 @@ public class RefreshTokenCommandHandlerTests
             Times.Once());
         // The old non-atomic pair is gone: no separate create, no unconditional update.
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
+            r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
         _refreshTokenRepositoryMock.Verify(
             r => r.UpdateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
     }
@@ -1273,7 +1279,7 @@ public class RefreshTokenCommandHandlerTests
         var (_, presented) = ArrangeRefresh("t0");
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         // What the winner left behind: the same token, rotated a moment ago, and
         // the winner's replacement, still live.
         _refreshTokenRepositoryMock
@@ -1289,7 +1295,7 @@ public class RefreshTokenCommandHandlerTests
         result.IsError.Should().BeFalse();
         result.Value.RefreshToken.Should().Be("new-refresh-token");
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(
+            r => r.TryCreateSiblingAsync(
                 It.Is<RefreshTokenEntity>(t => t.TokenHash == "new-hash" && t.SessionId == presented.SessionId),
                 It.IsAny<CancellationToken>()),
             Times.Once());
@@ -1304,7 +1310,7 @@ public class RefreshTokenCommandHandlerTests
         var (_, presented) = ArrangeRefresh("t0");
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByIdAsync(presented.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(TestHelpers.CreateRefreshToken(
@@ -1315,7 +1321,7 @@ public class RefreshTokenCommandHandlerTests
 
         result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code);
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
+            r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
         VerifyNoBulkRevocationAndNoMail();
     }
 
@@ -1394,7 +1400,7 @@ public class RefreshTokenCommandHandlerTests
             .ReturnsAsync(t1);
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         // Another holder spent T1 first, and its chain is live: two parties hold it.
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByIdAsync(t1.Id, It.IsAny<CancellationToken>()))
@@ -1409,7 +1415,7 @@ public class RefreshTokenCommandHandlerTests
         result.FirstError.Code.Should().Be(AuthErrors.TokenRevoked.Code);
         VerifyBulkRevocation(userId);
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
+            r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 
     [Fact]
@@ -1425,7 +1431,7 @@ public class RefreshTokenCommandHandlerTests
             .ReturnsAsync(t1);
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByIdAsync(t1.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(TestHelpers.CreateRefreshToken(
@@ -1447,7 +1453,7 @@ public class RefreshTokenCommandHandlerTests
         var (_, presented) = ArrangeRefresh("t0");
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByIdAsync(presented.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(RotatedToken(presented.UserId, TimeSpan.FromMilliseconds(5), "winner-hash"));
@@ -1460,7 +1466,7 @@ public class RefreshTokenCommandHandlerTests
 
         result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code);
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
+            r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
         VerifyNoBulkRevocationAndNoMail();
     }
 
@@ -1545,7 +1551,8 @@ public class RefreshTokenCommandHandlerTests
         // (9)
         _jwtSettings.RotateRefreshTokens = false;
         var userId = Guid.NewGuid();
-        var presented = TestHelpers.CreateRefreshToken(userId: userId, expiresAt: DateTime.UtcNow.AddHours(2));
+        var presented = TestHelpers.CreateRefreshToken(
+            userId: userId, expiresAt: DateTime.UtcNow.AddHours(2), sessionId: Guid.NewGuid());
         ArrangeRefresh("t0", presented);
 
         var result = await _handler.Handle(
@@ -1682,7 +1689,7 @@ public class RefreshTokenCommandHandlerTests
         var presented = ArrangeApplicationRefresh(storedScope: "openid email phone", allowedNow: "email");
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByIdAsync(presented.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(RotatedToken(presented.UserId, TimeSpan.FromMilliseconds(5), "winner-hash"));
@@ -1694,7 +1701,7 @@ public class RefreshTokenCommandHandlerTests
 
         result.Value.Scope.Should().Be("openid email");
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(
+            r => r.TryCreateSiblingAsync(
                 It.Is<RefreshTokenEntity>(t => t.TokenHash == "new-hash" && t.Scope == "openid email"),
                 It.IsAny<CancellationToken>()),
             Times.Once());
@@ -1782,7 +1789,7 @@ public class RefreshTokenCommandHandlerTests
                     .Setup(r => r.GetByStoredTokenHashAsync(Stored(replacement.TokenHash), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(replacement);
             })
-            .ReturnsAsync(true);
+            .ReturnsAsync(RefreshRotationOutcome.Rotated);
 
     /// <summary>A replacement pointer as the handler passes it: the stored value, never re-derived.</summary>
     private static StoredCredentialHash Stored(string value) =>
@@ -1813,7 +1820,7 @@ public class RefreshTokenCommandHandlerTests
         _refreshTokenRepositoryMock.Verify(
             r => r.UpdateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
+            r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
         _refreshTokenRepositoryMock.Verify(
             r => r.HasLiveTokenInSessionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never());
         _sessionRepositoryMock.Verify(
@@ -1888,7 +1895,7 @@ public class RefreshTokenCommandHandlerTests
         var (_, t0, t1) = ArrangeApplicationReplay(TimeSpan.FromSeconds(5));
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByIdAsync(t1.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(RotatedToken(t0.UserId, TimeSpan.FromMilliseconds(5), "t2-hash"));
@@ -1902,7 +1909,7 @@ public class RefreshTokenCommandHandlerTests
         VerifyBulkRevocation(t0.UserId);
         VerifyReuseAlert(t0.UserId);
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
+            r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 
     [Theory]
@@ -1929,7 +1936,7 @@ public class RefreshTokenCommandHandlerTests
 
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByIdAsync(t1.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(TestHelpers.CreateRefreshToken(
@@ -1944,7 +1951,7 @@ public class RefreshTokenCommandHandlerTests
         VerifyBulkRevocation(t1.UserId);
         VerifyReuseAlert(t1.UserId);
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
+            r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 
     [Fact]
@@ -2115,189 +2122,186 @@ public class RefreshTokenCommandHandlerTests
     }
 
     // ------------------------------------------------------------------
-    // OI-103 and OI-97: the session row slides with the refresh token handed
-    // out, through one guarded write that never revives an ended row.
+    // OI-114 T1, T2: the session's row decides. A rotation and a sibling are
+    // written by one guarded statement of their own transaction (the repository's,
+    // read in RefreshTokenRepositorySqlGuardTests); with rotation off the same
+    // statement is the whole condition of the answer. OI-103 and OI-97, the sliding
+    // of a live row and the ended row that stays ended, live in that statement.
     // ------------------------------------------------------------------
 
-    private void ArrangeLiveSessionRow(RefreshTokenEntity token)
-    {
-        var sessionId = token.SessionId!.Value;
-        _sessionRepositoryMock
-            .Setup(r => r.GetByIdAsync(sessionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(TestHelpers.CreateUserSession(
-                id: sessionId, userId: token.UserId,
-                createdAt: DateTime.UtcNow.AddDays(-6), expiresAt: DateTime.UtcNow.AddDays(1)));
-    }
-
-    private void VerifyTouch(RefreshTokenEntity token, DateTime expiresAt)
-    {
-        _sessionRepositoryMock.Verify(
-            r => r.TouchOnRefreshAsync(
-                token.SessionId!.Value, token.UserId, It.IsAny<DateTime>(), expiresAt, It.IsAny<CancellationToken>()),
-            Times.Once());
-        _sessionRepositoryMock.Verify(
-            r => r.UpdateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()), Times.Never(),
-            "the whole-row write could undo a sign-out that landed after the read");
-    }
-
-    private void VerifyNoTouch() =>
-        _sessionRepositoryMock.Verify(
-            r => r.TouchOnRefreshAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
-            Times.Never());
-
-    [Fact]
-    public async Task Handle_Rotation_SlidesTheSessionToTheExpiryOfTheTokenHandedOut()
-    {
-        var (_, presented) = ArrangeRefresh("t0");
-        ArrangeLiveSessionRow(presented);
-        RefreshTokenEntity? replacement = null;
+    private void ArrangeSessionEnded() =>
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .Callback((RefreshTokenEntity _, RefreshTokenEntity created, CancellationToken _) => replacement = created)
-            .ReturnsAsync(true);
+            .ReturnsAsync(RefreshRotationOutcome.SessionEnded);
+
+    /// <summary>
+    /// The refusal of a token revoked with its session, never the theft response, and what is left of
+    /// the session's tokens is revoked.
+    /// </summary>
+    private void ShouldBeRefusedWithItsSession(ErrorOr.ErrorOr<Auth.Application.DTOs.TokenResponse> result, Guid sessionId)
+    {
+        result.IsError.Should().BeTrue("an ended session renews nothing");
+        result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code);
+        _refreshTokenRepositoryMock.Verify(
+            r => r.RevokeBySessionIdAsync(sessionId, null, TokenRevocationReasons.SessionAlreadyEnded, CancellationToken.None),
+            Times.Once());
+        VerifyNoBulkRevocationAndNoMail();
+    }
+
+    [Fact]
+    public async Task Handle_Rotation_OfAnEndedSession_IsRefused()
+    {
+        var (_, presented) = ArrangeRefresh("t0");
+        ArrangeSessionEnded();
 
         var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
 
-        result.IsError.Should().BeFalse();
-        replacement!.ExpiresAt.Should().BeCloseTo(DateTime.UtcNow.AddDays(7), TimeSpan.FromMinutes(1));
-        VerifyTouch(presented, replacement.ExpiresAt);
+        ShouldBeRefusedWithItsSession(result, presented.SessionId!.Value);
+        _refreshTokenRepositoryMock.Verify(
+            r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 
     [Fact]
-    public async Task Handle_LostRotationRace_SlidesTheSessionToTheSiblingsExpiry()
+    public async Task Handle_CookieGraceAnswer_OfAnEndedSession_IsRefused()
     {
+        var userId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+        ArrangeRefresh("t0", TestHelpers.CreateRefreshToken(
+            userId: userId, expiresAt: DateTime.UtcNow.AddDays(7),
+            revokedAt: DateTime.UtcNow.AddSeconds(-2), revokedBy: userId, reasonRevoked: TokenRevocationReasons.Rotated,
+            replacedByTokenHash: "t1-hash", sessionId: sessionId));
+        _refreshTokenRepositoryMock
+            .Setup(r => r.GetByStoredTokenHashAsync(Stored("t1-hash"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestHelpers.CreateRefreshToken(
+                userId: userId, tokenHash: "t1-hash", expiresAt: DateTime.UtcNow.AddDays(7), sessionId: sessionId));
+        ArrangeSessionEnded();
+
+        var result = await _handler.Handle(
+            CreateCommand("t0") with { ReplayGraceEligible = true }, CancellationToken.None);
+
+        ShouldBeRefusedWithItsSession(result, sessionId);
+    }
+
+    [Fact]
+    public async Task Handle_ApplicationGraceAnswer_OfAnEndedSession_IsRefused()
+    {
+        var (_, _, t1) = ArrangeApplicationReplay(TimeSpan.FromSeconds(5));
+        ArrangeSessionEnded();
+
+        var result = await _handler.Handle(ApplicationCommand("t0"), CancellationToken.None);
+
+        ShouldBeRefusedWithItsSession(result, t1.SessionId!.Value);
+    }
+
+    [Fact]
+    public async Task Handle_ASibling_OfASessionThatEndedAfterTheRace_IsRefused()
+    {
+        // The race itself was the holder's own; the session ended between the winner's
+        // rotation and the sibling's write.
         var (_, presented) = ArrangeRefresh("t0");
-        ArrangeLiveSessionRow(presented);
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByIdAsync(presented.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(RotatedToken(presented.UserId, TimeSpan.FromMilliseconds(5), "winner-hash"));
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByStoredTokenHashAsync(Stored("winner-hash"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(TestHelpers.CreateRefreshToken(userId: presented.UserId, expiresAt: DateTime.UtcNow.AddDays(7)));
-        RefreshTokenEntity? sibling = null;
         _refreshTokenRepositoryMock
-            .Setup(r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .Callback((RefreshTokenEntity created, CancellationToken _) => sibling = created)
-            .ReturnsAsync((RefreshTokenEntity created, CancellationToken _) => created);
+            .Setup(r => r.TryCreateSiblingAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
 
         var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
 
-        result.IsError.Should().BeFalse();
-        VerifyTouch(presented, sibling!.ExpiresAt);
+        ShouldBeRefusedWithItsSession(result, presented.SessionId!.Value);
     }
 
     [Fact]
-    public async Task Handle_ApplicationGraceAnswer_SlidesTheSessionToTheExpiryOfTheTokenHandedOut()
-    {
-        var (_, _, t1) = ArrangeApplicationReplay(TimeSpan.FromSeconds(5));
-        ArrangeLiveSessionRow(t1);
-        RefreshTokenEntity? replacement = null;
-        _refreshTokenRepositoryMock
-            .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .Callback((RefreshTokenEntity _, RefreshTokenEntity created, CancellationToken _) => replacement = created)
-            .ReturnsAsync(true);
-
-        var result = await _handler.Handle(ApplicationCommand("t0"), CancellationToken.None);
-
-        result.IsError.Should().BeFalse();
-        VerifyTouch(t1, replacement!.ExpiresAt);
-    }
-
-    [Fact]
-    public async Task Handle_RotationOff_SlidesTheSessionToThePresentedTokensOwnExpiry()
+    public async Task Handle_RotationOff_TouchesTheLiveRow_ToThePresentedTokensOwnExpiry()
     {
         _jwtSettings.RotateRefreshTokens = false;
-        var presented = TestHelpers.CreateRefreshToken(
-            expiresAt: DateTime.UtcNow.AddHours(2), sessionId: Guid.NewGuid());
-        ArrangeRefresh("t0", presented);
-        ArrangeLiveSessionRow(presented);
+        var (_, presented) = ArrangeRefresh("t0", TestHelpers.CreateRefreshToken(
+            expiresAt: DateTime.UtcNow.AddHours(2), sessionId: Guid.NewGuid()));
 
         var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
-
-        result.IsError.Should().BeFalse();
-        VerifyTouch(presented, presented.ExpiresAt);
-    }
-
-    [Fact]
-    public async Task Handle_EndedOrMissingSessionRow_IsNotTouched()
-    {
-        var (_, presented) = ArrangeRefresh("t0");
-        var sessionId = presented.SessionId!.Value;
-        _sessionRepositoryMock
-            .Setup(r => r.GetByIdAsync(sessionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(TestHelpers.CreateUserSession(
-                id: sessionId, userId: presented.UserId,
-                isActive: false, terminatedAt: DateTime.UtcNow.AddMinutes(-1), terminationReason: "logout"));
-
-        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
-
-        result.IsError.Should().BeFalse();
-        VerifyNoTouch();
-        _sessionRepositoryMock.Verify(
-            r => r.UpdateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()), Times.Never());
-    }
-
-    [Fact]
-    public async Task Handle_TheTouch_RunsWithoutTheRequestsCancellation()
-    {
-        // The rotation it follows is committed: the row must follow the token even
-        // when the client hangs up, and must not turn that commit into an error.
-        var (_, presented) = ArrangeRefresh("t0");
-        ArrangeLiveSessionRow(presented);
-        using var request = new CancellationTokenSource();
-
-        var result = await _handler.Handle(CreateCommand("t0"), request.Token);
 
         result.IsError.Should().BeFalse();
         _sessionRepositoryMock.Verify(
             r => r.TouchOnRefreshAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.Is<CancellationToken>(t => !t.CanBeCanceled)),
+                presented.SessionId!.Value, presented.UserId, It.IsAny<DateTime>(), presented.ExpiresAt, It.IsAny<CancellationToken>()),
             Times.Once());
     }
 
     [Fact]
-    public async Task Handle_TouchFails_IsAWarning_NotAnError()
+    public async Task Handle_RotationOff_OfAnEndedSession_IsRefused()
     {
+        _jwtSettings.RotateRefreshTokens = false;
         var (_, presented) = ArrangeRefresh("t0");
-        ArrangeLiveSessionRow(presented);
+        ArrangeTouch(alive: false);
+
+        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+
+        ShouldBeRefusedWithItsSession(result, presented.SessionId!.Value);
+    }
+
+    [Fact]
+    public async Task Handle_RotationOff_WhenTheRowCannotBeWritten_FailsTheRefresh()
+    {
+        // The row is the condition, not bookkeeping: unknown is not "live".
+        _jwtSettings.RotateRefreshTokens = false;
+        ArrangeRefresh("t0");
         _sessionRepositoryMock
             .Setup(r => r.TouchOnRefreshAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database down"));
 
-        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
-
-        result.IsError.Should().BeFalse("the token is already rotated; the row is bookkeeping");
-        result.Value.RefreshToken.Should().Be("new-refresh-token");
-        VerifyWarningLogged("Failed to update session activity", Times.Once());
+        await FluentActions.Awaiting(() => _handler.Handle(CreateCommand("t0"), CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>();
     }
 
-    [Fact]
-    public async Task Handle_RefusedRefresh_DoesNotTouchTheSession()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_ATokenThatNamesNoSession_IsRefused_AndRevoked(bool rotation)
     {
-        // The rotation lost to a sign-out in flight: no token is handed out, so
-        // there is no expiry to slide to.
-        var (_, presented) = ArrangeRefresh("t0");
-        ArrangeLiveSessionRow(presented);
-        _refreshTokenRepositoryMock
-            .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-        _refreshTokenRepositoryMock
-            .Setup(r => r.GetByIdAsync(presented.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(TestHelpers.CreateRefreshToken(
-                id: presented.Id, userId: presented.UserId,
-                revokedAt: DateTime.UtcNow, reasonRevoked: "User logout"));
+        // Nothing could ever end it, so it does not renew.
+        _jwtSettings.RotateRefreshTokens = rotation;
+        ArrangeSessionEnded();
+        var (_, presented) = ArrangeRefresh("t0", TestHelpers.CreateRefreshToken(
+            expiresAt: DateTime.UtcNow.AddDays(7), sessionId: null));
 
         var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
 
         result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code);
-        VerifyNoTouch();
+        _refreshTokenRepositoryMock.Verify(
+            r => r.UpdateAsync(
+                It.Is<RefreshTokenEntity>(t => t.Id == presented.Id && t.IsRevoked && t.ReasonRevoked == TokenRevocationReasons.SessionAlreadyEnded),
+                CancellationToken.None),
+            Times.Once());
+        VerifyNoBulkRevocationAndNoMail();
     }
+
+    [Fact]
+    public async Task Handle_WhenRevokingWhatIsLeftFails_TheRefusalStands()
+    {
+        ArrangeRefresh("t0");
+        ArrangeSessionEnded();
+        _refreshTokenRepositoryMock
+            .Setup(r => r.RevokeBySessionIdAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database down"));
+
+        var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code);
+        VerifyWarningLogged("left under ended session", Times.Once());
+    }
+
+    private void ArrangeTouch(bool alive) =>
+        _sessionRepositoryMock
+            .Setup(r => r.TouchOnRefreshAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(alive);
 
     // ------------------------------------------------------------------
     // OI-154 (D-154-2 (b)): a refresh token names the IdP session its chain was
@@ -2475,7 +2479,7 @@ public class RefreshTokenCommandHandlerTests
         ArrangeIdpSessionLive(idpSessionId, live: true);
         _refreshTokenRepositoryMock
             .Setup(r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(RefreshRotationOutcome.AlreadyRevoked);
         _refreshTokenRepositoryMock
             .Setup(r => r.GetByIdAsync(presented.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(RotatedToken(presented.UserId, TimeSpan.FromMilliseconds(5), "winner-hash"));
@@ -2487,7 +2491,7 @@ public class RefreshTokenCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         _refreshTokenRepositoryMock.Verify(
-            r => r.CreateAsync(
+            r => r.TryCreateSiblingAsync(
                 It.Is<RefreshTokenEntity>(t => t.TokenHash == "new-hash" && t.IdpSessionId == idpSessionId),
                 It.IsAny<CancellationToken>()),
             Times.Once());
@@ -2573,7 +2577,7 @@ public class RefreshTokenCommandHandlerTests
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code, "a final refusal: the application signs the person in again");
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication, CancellationToken.None),
+            s => s.TerminateSessionAsync(sessionId, It.IsAny<Guid>(), null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication, CancellationToken.None),
             Times.Once());
         _refreshTokenRepositoryMock.Verify(
             r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()),
@@ -2598,10 +2602,10 @@ public class RefreshTokenCommandHandlerTests
         await act.Should().ThrowAsync<InvalidOperationException>();
         // Both overloads (review F9): an end through either is an end.
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()),
+            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never());
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            s => s.TerminateSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never());
         _refreshTokenRepositoryMock.Verify(
             r => r.UpdateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()), Times.Never(),
@@ -2640,7 +2644,7 @@ public class RefreshTokenCommandHandlerTests
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code, "a final refusal: the app lands on its sign-in page");
         _credentialRevocationMock.Verify(
-            s => s.TerminateSessionAsync(sessionId, null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication, CancellationToken.None),
+            s => s.TerminateSessionAsync(sessionId, It.IsAny<Guid>(), null, TokenRevocationReasons.IdpSessionEnded, SessionEndOrigin.ThisApplication, CancellationToken.None),
             Times.Once());
         _refreshTokenRepositoryMock.Verify(
             r => r.TryRotateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()),
@@ -2674,7 +2678,7 @@ public class RefreshTokenCommandHandlerTests
         ArrangeIdpSessionLive(idpSessionId, live: false);
         _credentialRevocationMock
             .Setup(s => s.TerminateSessionAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database down"));
 
         var result = await _handler.Handle(CreateCommand("t0"), CancellationToken.None);

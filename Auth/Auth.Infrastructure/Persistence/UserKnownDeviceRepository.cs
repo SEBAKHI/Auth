@@ -181,11 +181,17 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         }
 
         // Sessions filed under the old signature follow the row, or they would
-        // drop into the unattributed bucket the moment the row moved.
+        // drop into the unattributed bucket the moment the row moved. The live ones
+        // alone: nothing reads the signature of a session that has ended, and the
+        // index of a person's browsers holds live rows only, so without the condition
+        // the statement reads everyone's sessions (OI-114). The hint names the person
+        // alone: the signature is CHAR and arrives as NVARCHAR, which the database cannot
+        // seek by, and it refuses a statement whose hint asks it to.
         await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserSessions]
+            UPDATE s
             SET [DeviceHash] = @CurrentHash
-            WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash",
+            FROM [dbo].[UserSessions] s WITH (FORCESEEK ([IX_UserSessions_DeviceHash] ([UserId])))
+            WHERE s.[UserId] = @UserId AND s.[DeviceHash] = @LegacyHash AND s.[EndedAt] IS NULL",
             parameters, transaction);
 
         transaction.Commit();

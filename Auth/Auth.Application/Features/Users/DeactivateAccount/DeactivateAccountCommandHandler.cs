@@ -62,11 +62,9 @@ public class DeactivateAccountCommandHandler : IRequestHandler<DeactivateAccount
         }
 
         // Deactivation is the offboarding kill switch, so it has to end every way
-        // back in, not just the session rows. Ending a UserSessions row evicts
-        // nobody: the refresh grant reads that row only to touch LastActivity, so
-        // a held refresh token walks the session straight back and mints a fresh
-        // access token with the user's full authority — and rotation restarts the
-        // whole refresh window each time, indefinitely.
+        // back in, not just the session rows. The end of a UserSessions row stops
+        // its refreshes (OI-114); the access tokens already issued, and the
+        // browsers' single sign-on, are ended only by this service.
         //
         // This REPLACES the direct TerminateAllForUserAsync rather than joining
         // it. Called after it, the enumeration inside this service would come

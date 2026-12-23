@@ -1,8 +1,8 @@
 using Auth.Application.Configuration;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
-using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ValueObjects;
 using ErrorOr;
 
 namespace Auth.Application.Features.Authentication.Common;
@@ -96,14 +96,6 @@ internal static class AuthenticationHelper
     internal static ErrorOr<Success> CheckAccountStatus(User user) => CheckAccountStatus(user.Status);
 
     /// <inheritdoc cref="CheckAccountStatus(User)"/>
-    internal static ErrorOr<Success> CheckAccountStatus(UserStatus status)
-    {
-        return status switch
-        {
-            UserStatus.Inactive => UserErrors.AccountInactive,
-            UserStatus.Pending => UserErrors.AccountPending,
-            _ => Result.Success
-        };
-    }
-
+    internal static ErrorOr<Success> CheckAccountStatus(UserStatus status) =>
+        AccountLockState.StatusRefusal(status) is { } refusal ? refusal : Result.Success;
 }

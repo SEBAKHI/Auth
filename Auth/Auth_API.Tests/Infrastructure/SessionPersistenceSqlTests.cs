@@ -24,7 +24,7 @@ public class SessionPersistenceSqlTests
         // the anonymous object throws "Must declare the scalar variable", which
         // the caller's catch then hides.
         var createAsync = MethodBody(
-            "public async Task<UserSession> CreateAsync", "public async Task UpdateAsync");
+            "private static Task InsertAsync(", "internal const string TouchOnRefreshSql");
 
         var parameters = Regex.Matches(ValuesClause(createAsync), @"@(?<name>\w+)")
             .Select(match => match.Groups["name"].Value)
@@ -50,7 +50,7 @@ public class SessionPersistenceSqlTests
     public void CreateInsert_ColumnsAndValuesLineUp()
     {
         var createAsync = MethodBody(
-            "public async Task<UserSession> CreateAsync", "public async Task UpdateAsync");
+            "private static Task InsertAsync(", "internal const string TouchOnRefreshSql");
 
         var columns = Regex.Matches(ColumnClause(createAsync), @"\[(?<column>\w+)\]").Count;
         var values = Regex.Matches(ValuesClause(createAsync), @"@\w+").Count;
@@ -67,7 +67,7 @@ public class SessionPersistenceSqlTests
         // particular is the join key: without it a session can never be
         // attributed to the browser that started it.
         var createAsync = MethodBody(
-            "public async Task<UserSession> CreateAsync", "public async Task UpdateAsync");
+            "private static Task InsertAsync(", "internal const string TouchOnRefreshSql");
         var columns = Regex.Matches(ColumnClause(createAsync), @"\[(?<column>\w+)\]")
             .Select(match => match.Groups["column"].Value)
             .ToList();
@@ -215,7 +215,7 @@ public class SessionPersistenceSqlTests
 
     private static string EvictionMethod() => MethodBody(
         "public async Task<IReadOnlyList<UserSession>> TerminateBeyondLimitAsync",
-        "public async Task TerminateAllForUserAsync");
+        "private const string EndAllSql");
 
     private static string ColumnClause(string method) =>
         Match(method, @"INSERT\s+INTO\s+\[dbo\]\.\[UserSessions\]\s*\((?<columns>[^)]*)\)", "columns");

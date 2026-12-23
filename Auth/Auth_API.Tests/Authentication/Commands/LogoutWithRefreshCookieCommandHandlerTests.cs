@@ -46,7 +46,7 @@ public class LogoutWithRefreshCookieCommandHandlerTests
         var result = await _handler.Handle(new LogoutWithRefreshCookieCommand("cookie-token", session, "sso"), default);
 
         result.Value.Ended.Should().BeTrue();
-        _revocation.Verify(r => r.TerminateSessionAsync(session, token.UserId, "logout", It.IsAny<CancellationToken>()), Times.Once());
+        _revocation.Verify(r => r.TerminateSessionAsync(session, token.UserId, token.UserId, "logout", It.IsAny<CancellationToken>()), Times.Once());
         _revocation.Verify(r => r.RevokeIdpSessionAsync("sso", It.IsAny<CancellationToken>()), Times.Once());
         _publisher.Verify(p => p.Publish(It.Is<UserLoggedOutEvent>(e => e.UserId == token.UserId), It.IsAny<CancellationToken>()), Times.Once());
     }
@@ -55,12 +55,12 @@ public class LogoutWithRefreshCookieCommandHandlerTests
     public async Task WithoutAnExpectedSession_TheCookiesSessionIsTerminated()
     {
         var session = Guid.NewGuid();
-        Stored(session);
+        var token = Stored(session);
 
         (await _handler.Handle(new LogoutWithRefreshCookieCommand("cookie-token", null, null), default)).Value.Ended
             .Should().BeTrue();
 
-        _revocation.Verify(r => r.TerminateSessionAsync(session, It.IsAny<Guid?>(), "logout", It.IsAny<CancellationToken>()), Times.Once());
+        _revocation.Verify(r => r.TerminateSessionAsync(session, token.UserId, It.IsAny<Guid?>(), "logout", It.IsAny<CancellationToken>()), Times.Once());
     }
 
     [Fact]

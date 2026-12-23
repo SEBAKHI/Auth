@@ -483,7 +483,7 @@ public class ExchangeAuthorizationCodeCommandHandlerTests
         result.FirstError.Should().Be(AuthErrors.AuthorizationCodeInvalid);
         _credentialRevocationMock.Verify(
             s => s.TerminateSessionAsync(
-                sessionId, null, TokenRevocationReasons.AuthorizationCodeReplay, It.IsAny<CancellationToken>()),
+                sessionId, consumed.UserId, null, TokenRevocationReasons.AuthorizationCodeReplay, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -511,11 +511,11 @@ public class ExchangeAuthorizationCodeCommandHandlerTests
         result.FirstError.Should().Be(AuthErrors.AuthorizationCodeInvalid);
         _credentialRevocationMock.Verify(
             s => s.TerminateSessionAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _credentialRevocationMock.Verify(
             s => s.TerminateSessionAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()),
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<SessionEndOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -539,7 +539,7 @@ public class ExchangeAuthorizationCodeCommandHandlerTests
             .ReturnsAsync(consumed);
         _credentialRevocationMock
             .Setup(s => s.TerminateSessionAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database unreachable"));
 
         var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
@@ -858,7 +858,7 @@ public class ExchangeAuthorizationCodeCommandHandlerTests
         result.IsError.Should().BeTrue("no tokens leave for a sign-in whose browser signed out meanwhile");
         result.FirstError.Code.Should().Be(AuthErrors.AuthorizationCodeInvalid.Code);
         _credentialRevocationMock.Verify(
-            r => r.TerminateSessionAsync(issued, userId, TokenRevocationReasons.SingleLogout, SessionEndOrigin.ThisApplication, CancellationToken.None), Times.Once);
+            r => r.TerminateSessionAsync(issued, userId, userId, TokenRevocationReasons.SingleLogout, SessionEndOrigin.ThisApplication, CancellationToken.None), Times.Once);
         _authorizationCodeRepositoryMock.Verify(
             r => r.RecordIssuedSessionAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }

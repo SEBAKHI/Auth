@@ -163,17 +163,23 @@ public class SignInOriginPersistenceTests
     {
         // The session row now carries the code's browser facts (OI-178); the user agent, device
         // name and device id are still cut to UserSessions.sql's widths, not refused by the insert.
-        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, rowFor: command => AccountLookDoubles.Row(command));
         var session = new UserSession(
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "hash", "198.51.100.23",
-            new string('u', 600), DeviceType.Desktop, new string('d', 80), new string('n', 150), null, null,
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "hash", new string('1', 60),
+            new string('u', 600), DeviceType.Desktop, new string('d', 80), new string('n', 150), null, new string('l', 250),
             DateTime.UtcNow, DateTime.UtcNow.AddDays(7), DateTime.UtcNow, isActive: true, null, null);
 
-        await new UserSessionRepository(db).CreateAsync(session, CancellationToken.None);
+        var written = await new UserSessionRepository(db).CreateWithFirstTokenAsync(
+            session, TestHelpers.CreateRefreshToken(userId: session.UserId, sessionId: session.Id),
+            SignInPremise.Of(passwordProven: false, null), CancellationToken.None);
 
-        ((string)db.LastCommand!.Parameters["UserAgent"]!).Should().HaveLength(500);
-        ((string)db.LastCommand.Parameters["DeviceId"]!).Should().HaveLength(64);
-        ((string)db.LastCommand.Parameters["DeviceName"]!).Should().HaveLength(100);
+        written.IsError.Should().BeFalse();
+        var insert = db.Statements.Single(command => command.CommandText.Contains("INSERT INTO [dbo].[UserSessions]", StringComparison.Ordinal));
+        ((string)insert.Parameters["IpAddress"]!).Should().HaveLength(45);
+        ((string)insert.Parameters["UserAgent"]!).Should().HaveLength(500);
+        ((string)insert.Parameters["DeviceId"]!).Should().HaveLength(64);
+        ((string)insert.Parameters["DeviceName"]!).Should().HaveLength(100);
+        ((string)insert.Parameters["Location"]!).Should().HaveLength(200);
     }
 
     private static object IdpSessionRow(string? deviceId) => new

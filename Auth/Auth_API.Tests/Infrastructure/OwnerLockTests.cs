@@ -17,7 +17,8 @@ namespace Auth_API.Tests.Infrastructure;
 /// </summary>
 /// <remarks>
 /// Deliberate breaks, verified red: the lock taken out of one site; taken after the statement in one site; another
-/// owner's id in its name; a count under a range lock added to another repository; a revocation that is not on the list.
+/// owner's id in its name; a count under a range lock added to another repository; a revocation that is not on the list;
+/// an ending of a session that is not on its list (OI-114).
 /// </remarks>
 public sealed class OwnerLockTests
 {
@@ -74,12 +75,45 @@ public sealed class OwnerLockTests
             db => Challenges(db).GetOrOpenLiveAsync(
                 TwoFactorChallenge.Create(Owner, "hash", null, purpose: TwoFactorChallengePurpose.EmailDisable), CancellationToken.None),
             ["INSERT INTO [dbo].[TwoFactorChallenges]"]),
-        ["a new sign-in ends the older ones"] = new(
-            db => Challenges(db).InvalidateAllForUserAsync(Owner, CancellationToken.None),
-            ["UPDATE t SET"]),
-        ["every open challenge ends"] = new(
-            db => Challenges(db).InvalidateEveryPurposeForUserAsync(Owner, CancellationToken.None),
-            ["UPDATE t SET"]),
+        ["a sign-in opens its second step, and ends the older ones"] = new(
+            db => Challenges(db).OpenSignInStepAsync(
+                TwoFactorChallenge.Create(Owner, "hash", null), SignInPremise.Of(passwordProven: true, null), CancellationToken.None),
+            [AccountLook.Sql, "FROM [dbo].[TwoFactorChallenges] t", "INSERT INTO [dbo].[TwoFactorChallenges]"]),
+        ["a sign-in writes its session and its first token"] = new(
+            db => Sessions(db).CreateWithFirstTokenAsync(
+                TestHelpers.CreateUserSession(userId: Owner), TestHelpers.CreateRefreshToken(userId: Owner),
+                SignInPremise.Of(passwordProven: true, null), CancellationToken.None),
+            [AccountLook.Sql, "INSERT INTO [dbo].[UserSessions]", "[sp_CreateRefreshToken]"]),
+        ["a password is changed"] = new(
+            db => PasswordActSqlTests.Users(db).ChangePasswordAsync(
+                PasswordActSqlTests.Account(Owner), "new-hash", new SessionEnding(Guid.NewGuid(), "r"), CancellationToken.None),
+            [AccountLook.Sql, "FROM [dbo].[TwoFactorChallenges] t", "FROM [dbo].[UserSessions] t", "[PasswordHistory]", "UPDATE [dbo].[Users]"]),
+        ["a password is reset"] = new(
+            db => PasswordActSqlTests.Users(db).ResetPasswordAsync(
+                Owner, Guid.NewGuid(), "new-hash", new SessionEnding(null, "r"), CancellationToken.None),
+            ["[PasswordResetTokens]", "FROM [dbo].[TwoFactorChallenges] t", "FROM [dbo].[UserSessions] t", "[PasswordHistory]", "UPDATE [dbo].[Users]"]),
+        ["a password is removed"] = new(
+            db => PasswordActSqlTests.Users(db).RemovePasswordAsync(
+                Owner, "read-hash", new SessionEnding(Guid.NewGuid(), "r"), CancellationToken.None),
+            ["FROM [dbo].[TwoFactorChallenges] t", "FROM [dbo].[UserSessions] t", "[PasswordHistory]", "UPDATE [dbo].[Users]"]),
+        ["every session ends"] = new(
+            db => Sessions(db).TerminateAllForUserAsync(Owner, "r", CancellationToken.None),
+            ["FROM [dbo].[UserSessions] t"]),
+        ["every other session ends"] = new(
+            db => Sessions(db).TerminateOtherSessionsAsync(Owner, Guid.NewGuid(), "r", CancellationToken.None),
+            ["FROM [dbo].[UserSessions] t"]),
+        ["one session ends"] = new(
+            db => Sessions(db).TerminateAsync(Guid.NewGuid(), Owner, "r", CancellationToken.None),
+            ["FROM [dbo].[UserSessions] t"]),
+        ["a person's sessions of one application end"] = new(
+            db => Sessions(db).TerminateForUserAndApplicationAsync(Owner, Guid.NewGuid(), "r", CancellationToken.None),
+            ["FROM [dbo].[UserSessions] t"]),
+        ["the sessions beyond the limit end"] = new(
+            db => Sessions(db).TerminateBeyondLimitAsync(Owner, 3, "r", CancellationToken.None),
+            ["UPDATE [s] SET"]),
+        ["every session ends, and every token with it"] = new(
+            db => new RefreshTokenRepository(db).RevokeAllForUserAsync(Owner, Owner, "r", CancellationToken.None),
+            ["[sp_RevokeAllUserTokens]"]),
         ["the budget of codes returns"] = new(
             db => Challenges(db).RestoreEmailCodeSendBudgetAsync(Owner, CancellationToken.None),
             ["UPDATE t SET"]),
@@ -188,12 +222,48 @@ public sealed class OwnerLockTests
             ], "a revocation runs under the owner's lock (NamedLock), and its act needs a row in Sites");
     }
 
+    private static readonly Regex OfAnEnding = new(@"\bEndedAt\]?\s*=(?!=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// OI-114: a session's row is the judge of its refresh, and an ending takes the row and its entry in the owner's
+    /// index, as a revocation above does. The last two of the list have no owner to name, and hold no lock: the sessions
+    /// of one application, whoever their person is, and the sweep of those that expired.
+    /// </summary>
+    [Fact]
+    public void EveryEndingOfASession_IsOnTheList()
+    {
+        ApiSourceScan.ProductionSources()
+            .Where(source => source.File.Contains("Auth.Infrastructure", StringComparison.Ordinal))
+            .SelectMany(source => Update.Matches(source.Source)
+                .Where(update => OfAnEnding.IsMatch(update.Value) && update.Value.Contains("[UserSessions]", StringComparison.OrdinalIgnoreCase))
+                .Select(update => $"{Path.GetFileName(source.File)}: {Member.Matches(source.Source[..update.Index])[^1].Groups["name"].Value}"))
+            .Should().BeEquivalentTo(
+            [
+                "UserSessionRepository.cs: EndAllSql",
+                "UserSessionRepository.cs: EndOneSql",
+                "UserSessionRepository.cs: TerminateBeyondLimitAsync",
+                "UserSessionRepository.cs: TerminateForUserAndApplicationAsync",
+                "UserSessionRepository.cs: TerminateForApplicationAsync",
+                "UserSessionRepository.cs: MarkExpiredSql",
+            ], "an ending of one person's sessions runs under the owner's lock (NamedLock), and its act needs a row in Sites");
+
+        ApiSourceScan.DatabaseScripts()
+            .Where(path => OfAnEnding.IsMatch(File.ReadAllText(path)))
+            .Select(Path.GetFileName)
+            .Should().Equal(["sp_RevokeAllUserTokens.sql"], "and its one caller holds the lock (every session ends, and every token with it)");
+    }
+
     /// <summary>Every act succeeds, unless <paramref name="failing"/> names the command that does not.</summary>
-    private static RecordingDbConnectionFactory Database(Func<RecordedCommand, bool>? failing = null) => new(
+    internal static RecordingDbConnectionFactory Database(Func<RecordedCommand, bool>? failing = null) => new(
         affectedRows: 1,
+        rowFor: command => command.CommandText.Contains("[sp_RevokeAllUserTokens]", StringComparison.Ordinal)
+            ? new { RevokedTokenCount = 1 }
+            : AccountLookDoubles.Row(command),
         throwOn: command => failing?.Invoke(command) == true ? new TimeoutException() : null);
 
     private static UserPasskeyRepository Passkeys(IDbConnectionFactory db) => new(db, PasskeyTestDoubles.Schema(present: true));
 
     private static TwoFactorChallengeRepository Challenges(IDbConnectionFactory db) => new(db);
+
+    private static UserSessionRepository Sessions(IDbConnectionFactory db) => new(db);
 }
