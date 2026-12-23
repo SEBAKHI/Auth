@@ -79,7 +79,7 @@ public class DefaultMemberRoleSettingTests
         Mock.Of<IAuthorizationCodeRepository>(),
         ApplicationTestImages.Composer(),
         new ApplicationRoleUsabilityCheck(_roles.Object, _permissions.Object),
-        new PermissionGrantGuard(_permissions.Object),
+        Held.GrantGuard(_permissions),
         ApplicationTestImages.Guard(new Mock<IUploadedImageRepository>()),
         _publisher.Object,
         new Auth.Infrastructure.MediatRDomainEventDispatcher(_publisher.Object),
@@ -147,7 +147,7 @@ public class DefaultMemberRoleSettingTests
     [Fact]
     public async Task AnAdministratorMissingOneOfTheRolesPermissions_IsRefusedByTheGrantGuard_AndNothingIsSaved()
     {
-        AdminHolds("shop:orders:read");
+        AdminHolds("applications:update", "shop:orders:read");
 
         var result = await Handler().Handle(Update(_roleId), CancellationToken.None);
 
@@ -160,7 +160,7 @@ public class DefaultMemberRoleSettingTests
     [Fact]
     public async Task AnAdministratorHoldingAWildcardOverTheRole_Passes()
     {
-        AdminHolds("shop:*");
+        AdminHolds("applications:update", "shop:*");
 
         var result = await Handler().Handle(Update(_roleId), CancellationToken.None);
 
@@ -258,7 +258,7 @@ public class DefaultMemberRoleSettingTests
         // could grant it. Opening it turns the role on for everyone who enters, the opener included.
         Restrict(_application);
         _application.LoadDefaultMemberRole(_roleId);
-        AdminHolds("shop:orders:read");
+        AdminHolds("applications:update", "shop:orders:read");
 
         var result = await Handler().Handle(Open(), CancellationToken.None);
 

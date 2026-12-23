@@ -89,7 +89,7 @@ public sealed class TwoFactorResetAdministrators
                 continue;
             }
 
-            var covered = await _grantGuard.EnsureCanGrantAsync(
+            var covered = await _grantGuard.EnsureCoversAsync(
                 candidate.UserId, accountPermissions, cancellationToken);
             if (covered.IsError)
             {

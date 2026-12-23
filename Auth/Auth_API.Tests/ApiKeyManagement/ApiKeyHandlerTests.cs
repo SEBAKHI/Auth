@@ -56,7 +56,7 @@ public class CreateApiKeyCommandHandlerTests
             _apiKeyRepositoryMock.Object,
             _applicationRepositoryMock.Object,
             _apiKeyGeneratorMock.Object,
-            new ApiKeyScopePolicy(_permissionRepositoryMock.Object, new PermissionGrantGuard(_permissionRepositoryMock.Object)),
+            new ApiKeyScopePolicy(_permissionRepositoryMock.Object, Held.GrantGuard(_permissionRepositoryMock)),
             _publisherMock.Object,
             _loggerMock.Object);
 
@@ -417,7 +417,7 @@ public class RotateApiKeyCommandHandlerTests
         _handler = new RotateApiKeyCommandHandler(
             _apiKeyRepositoryMock.Object,
             _apiKeyGeneratorMock.Object,
-            new ApiKeyScopePolicy(_permissionRepositoryMock.Object, new PermissionGrantGuard(_permissionRepositoryMock.Object)),
+            new ApiKeyScopePolicy(_permissionRepositoryMock.Object, Held.GrantGuard(_permissionRepositoryMock)),
             _publisherMock.Object,
             new FixedTimeProvider(Now),
             _loggerMock.Object);
@@ -512,6 +512,53 @@ public class RotateApiKeyCommandHandlerTests
                     && e.EventId != Guid.Empty),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    private ApiKey KeyThatEnds(DateTime endsAt)
+    {
+        var key = TestHelpers.CreateApiKey(applicationId: _applicationId, expiresAt: endsAt);
+        _apiKeyRepositoryMock.Setup(r => r.GetByIdAsync(key.Id, It.IsAny<CancellationToken>())).ReturnsAsync(key);
+        _apiKeyRepositoryMock.Setup(r => r.GetScopePermissionIdsAsync(key.Id, It.IsAny<CancellationToken>())).ReturnsAsync([_read.Id]);
+        return key;
+    }
+
+    /// <summary>OI-341: a grace period never keeps a key working past its own end, whatever is asked for.</summary>
+    /// <remarks>Deliberate break, verified red: the end set to the grace period's, whichever is later.</remarks>
+    [Fact]
+    public async Task Handle_GracePeriodPastTheKeysOwnEnd_LeavesThatEnd_AndSaysSo()
+    {
+        var end = Now.UtcDateTime.AddMinutes(30);
+        var key = KeyThatEnds(end);
+
+        var result = await _handler.Handle(Command(key.Id) with { GracePeriodMinutes = int.MaxValue }, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        key.ExpiresAt.Should().Be(end);
+        result.Value.OldKeyExpiresAt.Should().Be(end);
+        _apiKeyRepositoryMock.Verify(
+            r => r.TryRotateAsync(
+                It.Is<ApiKey>(old => old.Id == key.Id && old.ExpiresAt == end), It.Is<ApiKey>(created => created.ExpiresAt == end),
+                It.IsAny<IReadOnlyCollection<ApiKeyScope>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _publisherMock.Verify(p => p.Publish(It.Is<ApiKeyRotatedEvent>(e => e.ReplacedKeyExpiresAt == end), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>OI-341: a key that has ended stays ended, at the very moment too.</summary>
+    /// <remarks>Deliberate break, verified red: the refusal dropped.</remarks>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-60)]
+    public async Task Handle_ExpiredKey_ReturnsCannotRotateExpired_AndLeavesItAsItWas(int minutes)
+    {
+        var end = Now.UtcDateTime.AddMinutes(minutes);
+        var key = KeyThatEnds(end);
+
+        var result = await _handler.Handle(Command(key.Id), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be("ApiKey.CannotRotateExpired");
+        result.FirstError.Type.Should().Be(ErrorType.Conflict);
+        key.ExpiresAt.Should().Be(end);
+        NoKeyWasMinted();
     }
 
     [Fact]

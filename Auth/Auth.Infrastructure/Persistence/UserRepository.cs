@@ -818,6 +818,12 @@ public class UserRepository : IUserRepository
 
         var parameters = new DynamicParameters();
         var where = UserListFilterSql.Where(filter, parameters);
+        if (filter.AccountType is not null)
+        {
+            parameters.Add("PlatformAuthorityRoleIds", (await connection.QueryAsync<Guid>(new CommandDefinition(
+                UserAccessSql.RolesWithPlatformAuthority, cancellationToken: cancellationToken))).AsList());
+        }
+
         parameters.Add("Offset", (pageNumber - 1) * pageSize);
         parameters.Add("PageSize", pageSize);
         var orderBy = SortSql.OrderBy(

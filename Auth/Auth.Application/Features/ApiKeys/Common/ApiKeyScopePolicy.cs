@@ -11,8 +11,8 @@ namespace Auth.Application.Features.ApiKeys.Common;
 /// What a key being minted may carry (OI-128 PR B), asked the same way at creation and at
 /// rotation: every scope resolves, the key's application may carry them all
 /// (<see cref="ApiKey.EnsureCanCarry"/>), and the administrator minting the key holds each one
-/// and <c>applications:update</c>, as granting the same permission to a role asks
-/// (<see cref="PermissionGrantGuard"/>).
+/// and <c>applications:update</c>, as granting the same permission to a role asks, for as long as
+/// the key works (<see cref="PermissionGrantGuard"/>).
 /// </summary>
 /// <remarks>
 /// Rotation mints a fresh plain key with the old key's scopes. Without the grant guard there, an
@@ -32,12 +32,14 @@ public sealed class ApiKeyScopePolicy
 
     /// <summary>
     /// The distinct permission ids a key of <paramref name="applicationId"/>, minted by
-    /// <paramref name="actorId"/>, may carry; or the first refusal.
+    /// <paramref name="actorId"/>, may carry until <paramref name="keyEndsAt"/> (UTC; null: with no
+    /// end); or the first refusal.
     /// </summary>
     public async Task<ErrorOr<IReadOnlyList<Guid>>> ResolveAsync(
         Guid applicationId,
         IEnumerable<Guid> permissionIds,
         Guid actorId,
+        DateTime? keyEndsAt,
         CancellationToken cancellationToken)
     {
         // Resolve every requested scope before anything is written, and refuse an id that does
@@ -73,7 +75,7 @@ public sealed class ApiKeyScopePolicy
             requestedCodes.Add(PermissionCodes.Applications.Update);
         }
 
-        var canGrant = await _grantGuard.EnsureCanGrantAsync(actorId, requestedCodes, cancellationToken);
+        var canGrant = await _grantGuard.EnsureCanGrantAsync(actorId, requestedCodes, keyEndsAt, cancellationToken);
         if (canGrant.IsError)
         {
             return canGrant.Errors;

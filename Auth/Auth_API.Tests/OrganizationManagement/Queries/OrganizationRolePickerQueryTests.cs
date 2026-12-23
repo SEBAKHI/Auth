@@ -122,8 +122,9 @@ public class GetAssignableAppRolesQueryHandlerTests
         // An organization owner who manages the application through the organization, with
         // nothing on the platform.
         _orgRepoMock
-            .Setup(r => r.GetEffectivePermissionCodesAsync(_orgId, _actorId, _appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(["crm:leads:read", "crm:leads:manage"]);
+            .Setup(r => r.GetEffectiveGrantsAsync(_orgId, _actorId, _appId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Held.WithoutEnd("crm:leads:read", "crm:leads:manage"));
+        _permRepoMock.GrantsFollowCodes();
         _permRepoMock
             .Setup(r => r.GetUserEffectivePermissionsAsync(_actorId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(["*"]);
@@ -191,7 +192,7 @@ public class GetAssignableAppRolesQueryHandlerTests
         foreach (var role in new[] { _representative, _manager, _viewer })
         {
             var accepted = await check.EnsureAssignableAsync(
-                _orgId, _actorId, _appId, role.Id, platformAuthorityInToken, CancellationToken.None);
+                _orgId, _actorId, _appId, role.Id, grantEndsAt: null, platformAuthorityInToken, CancellationToken.None);
 
             offered.Contains(role.Id).Should().Be(!accepted.IsError, $"{role.Code} is offered exactly when it is accepted");
         }

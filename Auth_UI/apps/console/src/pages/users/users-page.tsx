@@ -52,6 +52,7 @@ import {
   ACCOUNT_TYPE_CODES,
   ACCOUNT_TYPES,
   accountTypeOf,
+  moveAction,
   otherAccountType,
   type AccountTypeKey,
 } from "./account-type"
@@ -489,7 +490,7 @@ export function UsersPage() {
                         {t("users.resendWelcome")}
                       </DropdownMenuItem>
                     ) : null}
-                    {moveTo && canUpdate && allows("update") ? (
+                    {moveTo && canUpdate && allows(moveAction(moveTo)) ? (
                       <DropdownMenuItem
                         onClick={() =>
                           user.id &&

@@ -16,6 +16,11 @@ namespace Auth.Application.Features.Notifications.SendTestNotification;
 /// data and delivers it through the real channel strategy. Every message that left is
 /// recorded: it carries the platform's name to an address the sender chose.
 /// </summary>
+/// <remarks>
+/// To the administrator's own confirmed address it goes at once; to any other only after a recent
+/// proof of who they are. The address is read from the account, never from the token, which keeps the
+/// one it was issued with.
+/// </remarks>
 public class SendTestNotificationCommandHandler
     : IRequestHandler<SendTestNotificationCommand, ErrorOr<Success>>
 {
@@ -24,6 +29,8 @@ public class SendTestNotificationCommandHandler
     private readonly INotificationRenderer _renderer;
     private readonly INotificationChannelFactory _channelFactory;
     private readonly IOptionsSnapshot<EmailSettings> _emailSettings;
+    private readonly IUserRepository _userRepository;
+    private readonly IReauthenticationGuard _reauthenticationGuard;
     private readonly IPublisher _publisher;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SendTestNotificationCommandHandler> _logger;
@@ -34,6 +41,8 @@ public class SendTestNotificationCommandHandler
         INotificationRenderer renderer,
         INotificationChannelFactory channelFactory,
         IOptionsSnapshot<EmailSettings> emailSettings,
+        IUserRepository userRepository,
+        IReauthenticationGuard reauthenticationGuard,
         IPublisher publisher,
         TimeProvider timeProvider,
         ILogger<SendTestNotificationCommandHandler> logger)
@@ -43,6 +52,8 @@ public class SendTestNotificationCommandHandler
         _renderer = renderer;
         _channelFactory = channelFactory;
         _emailSettings = emailSettings;
+        _userRepository = userRepository;
+        _reauthenticationGuard = reauthenticationGuard;
         _publisher = publisher;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -52,6 +63,16 @@ public class SendTestNotificationCommandHandler
         SendTestNotificationCommand request,
         CancellationToken cancellationToken)
     {
+        if (!await IsOwnAddressAsync(request, cancellationToken))
+        {
+            var recent = await _reauthenticationGuard.EnsureRecentSignInAsync(
+                request.RequestedBy, request.ActorSessionId, cancellationToken);
+            if (recent.IsError)
+            {
+                return recent.Errors;
+            }
+        }
+
         var template = await _templateRepository.GetByIdAsync(request.TemplateId, cancellationToken);
         if (template is null)
         {
@@ -133,5 +154,14 @@ public class SendTestNotificationCommandHandler
         }
 
         return sendResult;
+    }
+
+    /// <summary>Whether the message goes to the address the administrator's account has now, and has confirmed.</summary>
+    private async Task<bool> IsOwnAddressAsync(SendTestNotificationCommand request, CancellationToken cancellationToken)
+    {
+        var sender = await _userRepository.GetByIdAsync(request.RequestedBy, cancellationToken);
+
+        return sender is { EmailConfirmed: true }
+            && string.Equals(sender.Email, request.RecipientEmail, StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -118,6 +118,7 @@ public class InviteMemberCommandHandler : IRequestHandler<InviteMemberCommand, E
                 request.InvitedBy,
                 requested.ApplicationId,
                 requested.RoleId,
+                grantEndsAt: null,
                 request.PlatformAuthorityInToken,
                 cancellationToken);
             if (assignable.IsError)

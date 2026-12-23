@@ -1,5 +1,6 @@
 using Auth.Application.Common;
 using Auth.Application.Interfaces;
+using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
@@ -11,9 +12,9 @@ namespace Auth.Application.Features.Users.SetAccountType;
 /// Handler for moving an account between the team and the people who use the applications.
 /// </summary>
 /// <remarks>
-/// It changes what the console's lists show and nothing the account may do, so an administrator's
-/// account may be moved too. It is still a change to somebody else's account: the rules of editing
-/// one apply, and it is audited.
+/// It changes what the console's lists show and nothing the account may do. Whoever holds a
+/// permission on the platform stays in the team's list (<see cref="AccountAction.LeaveTeam"/>). It is
+/// still a change to somebody else's account: the rules of editing one apply, and it is audited.
 /// </remarks>
 public class SetAccountTypeCommandHandler : IRequestHandler<SetAccountTypeCommand, ErrorOr<Success>>
 {
@@ -42,8 +43,9 @@ public class SetAccountTypeCommandHandler : IRequestHandler<SetAccountTypeComman
             return UserErrors.NotFound(request.UserId);
         }
 
+        var action = request.AccountType == AccountType.Team ? AccountAction.Update : AccountAction.LeaveTeam;
         var allowed = await _accountActionPolicy.EnsureAllowedAsync(
-            new AccountActionRequest(request.ChangedBy, user.Id, AccountAction.Update), cancellationToken);
+            new AccountActionRequest(request.ChangedBy, user.Id, action), cancellationToken);
         if (allowed.IsError)
         {
             return allowed.Errors;

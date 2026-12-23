@@ -67,7 +67,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/VerifyTwoFactorLogin/VerifyTwoFactorLoginCommandHandler.cs:82 Candidates TwoFactorChallenge",
         App + "Organizations/AcceptInvitation/AcceptInvitationCommandHandler.cs:57 Candidates Invitation",
         App + "Organizations/GetInvitationByToken/GetInvitationByTokenQueryHandler.cs:52 Candidates Invitation",
-        App + "Organizations/InviteMember/InviteMemberCommandHandler.cs:187 Hash Invitation",
+        App + "Organizations/InviteMember/InviteMemberCommandHandler.cs:188 Hash Invitation",
         App + "Organizations/RegisterWithInvitation/RegisterWithInvitationCommandHandler.cs:102 Candidates Invitation",
         App + "Organizations/ResendInvitation/ResendInvitationCommandHandler.cs:77 Hash Invitation",
         // S20 (PK6): a passkey ceremony's challenge, issued under its own purpose and found by

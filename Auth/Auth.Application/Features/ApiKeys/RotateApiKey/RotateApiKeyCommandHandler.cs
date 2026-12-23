@@ -60,9 +60,16 @@ public class RotateApiKeyCommandHandler : IRequestHandler<RotateApiKeyCommand, E
             return ApiKeyErrors.AlreadyRevoked;
         }
 
+        var now = _time.GetUtcNow();
+        if (existingKey.ExpiresAt <= now.UtcDateTime)
+        {
+            return ApiKeyErrors.CannotRotateExpired;
+        }
+
         var permissionIds = await _apiKeyRepository.GetScopePermissionIdsAsync(existingKey.Id, cancellationToken);
+        // The replacement ends when this key was to end (ApiKey.CreateReplacement).
         var scopes = await _scopePolicy.ResolveAsync(
-            existingKey.ApplicationId, permissionIds, request.RotatedBy, cancellationToken);
+            existingKey.ApplicationId, permissionIds, request.RotatedBy, existingKey.ExpiresAt, cancellationToken);
         if (scopes.IsError)
         {
             _logger.LogWarning(
@@ -72,14 +79,13 @@ public class RotateApiKeyCommandHandler : IRequestHandler<RotateApiKeyCommand, E
         }
 
         var generated = _apiKeyGenerator.Generate(existingKey.Environment);
-        var now = _time.GetUtcNow();
 
         var newApiKey = existingKey.CreateReplacement(
             generated.KeyPrefix, generated.KeySelector, generated.KeyHash, request.RotatedBy, now.UtcDateTime);
 
-        // Schedule the old key to expire after the grace period
-        var gracePeriodEnd = now.UtcDateTime.AddMinutes(request.GracePeriodMinutes);
-        existingKey.ScheduleExpiration(gracePeriodEnd);
+        // The old key ends with the grace period, or at its own end when that comes first.
+        existingKey.ScheduleExpiration(now.UtcDateTime.AddMinutes(request.GracePeriodMinutes));
+        var gracePeriodEnd = existingKey.ExpiresAt!.Value;
 
         var rotated = await _apiKeyRepository.TryRotateAsync(
             existingKey,

@@ -18,6 +18,13 @@ public enum AccountAction
     /// <summary>Setting or removing the account's profile image.</summary>
     ProfileImage,
 
+    /// <summary>
+    /// Moving the account from the team's list to the people who use the applications: never while
+    /// it holds a platform permission, one's own account included. Its list is the only thing that
+    /// changes, so the third rule never applies.
+    /// </summary>
+    LeaveTeam,
+
     /// <summary>Soft-deleting the account.</summary>
     Delete,
 
@@ -329,13 +336,15 @@ public sealed class AccountActionPolicy
 
     /// <summary>
     /// What rule 2 compares: both accounts' live platform permissions, read only when
-    /// the actor acts on someone else (rule 1 needs nothing read).
+    /// the actor acts on someone else (rule 1 needs nothing read), or when what the
+    /// account holds decides by itself (<see cref="AccountAction.LeaveTeam"/>).
     /// </summary>
     private async Task<(IReadOnlyList<string> Actor, IReadOnlyList<string> Account)> ReadPermissionsAsync(
         AccountActionRequest request,
         CancellationToken cancellationToken)
     {
-        if (request.AccountId == WellKnownUserIds.System || request.ActorId == request.AccountId)
+        if (request.AccountId == WellKnownUserIds.System
+            || (request.ActorId == request.AccountId && request.Action != AccountAction.LeaveTeam))
         {
             return ([], []);
         }
@@ -411,6 +420,11 @@ public sealed class AccountActionPolicy
             && !PermissionGrantGuard.Covers(actorPermissions, accountPermissions))
         {
             return new Refusal(2, "the account holds platform permissions the actor does not", UserErrors.AuthorityNotCovered);
+        }
+
+        if (request.Action == AccountAction.LeaveTeam && accountPermissions.Count > 0)
+        {
+            return new Refusal(2, "whoever holds platform permissions is listed with the team", UserErrors.PlatformAuthorityStaysInTeam);
         }
 
         if (IsSubjectToRuleThree(request.Action)

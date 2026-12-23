@@ -2,6 +2,7 @@ using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Domain.ReadModels.Organizations;
 using Auth.Domain.ValueObjects;
 using Dapper;
@@ -1501,7 +1502,7 @@ public class OrganizationRepository : IOrganizationRepository
     #region Authorization Helpers
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> GetEffectivePermissionCodesAsync(
+    public async Task<IReadOnlyList<HeldPermission>> GetEffectiveGrantsAsync(
         Guid organizationId,
         Guid userId,
         Guid applicationId,
@@ -1512,10 +1513,13 @@ public class OrganizationRepository : IOrganizationRepository
         // Get permissions from both app-level roles AND individual grants, through an
         // active, unexpired membership in this organization only (OI-231): a grant row
         // that outlived its membership is no authority. The organization's own state and
-        // its subscription are checked by the callers before they ask.
-        var permissionCodes = await connection.QueryAsync<string>(@"
+        // its subscription are checked by the callers before they ask. Each ends with the
+        // grant or with the membership, whichever comes first.
+        var grants = await connection.QueryAsync<HeldPermission>(@"
             -- Permissions from app-level roles (via RolePermissions)
-            SELECT DISTINCT p.[Code]
+            SELECT DISTINCT p.[Code],
+                CASE WHEN our.[ExpiresAt] IS NULL OR ou.[ExpiresAt] < our.[ExpiresAt]
+                    THEN ou.[ExpiresAt] ELSE our.[ExpiresAt] END AS [EndsAt]
             FROM [dbo].[OrganizationUserRoles] our
             INNER JOIN [dbo].[OrganizationUsers] ou
                 ON ou.[OrganizationId] = our.[OrganizationId]
@@ -1534,7 +1538,9 @@ public class OrganizationRepository : IOrganizationRepository
             UNION
 
             -- Permissions from individual grants
-            SELECT DISTINCT p.[Code]
+            SELECT DISTINCT p.[Code],
+                CASE WHEN oup.[ExpiresAt] IS NULL OR ou.[ExpiresAt] < oup.[ExpiresAt]
+                    THEN ou.[ExpiresAt] ELSE oup.[ExpiresAt] END AS [EndsAt]
             FROM [dbo].[OrganizationUserPermissions] oup
             INNER JOIN [dbo].[OrganizationUsers] ou
                 ON ou.[OrganizationId] = oup.[OrganizationId]
@@ -1550,7 +1556,7 @@ public class OrganizationRepository : IOrganizationRepository
               AND p.[IsActive] = 1",
             new { OrganizationId = organizationId, UserId = userId, ApplicationId = applicationId });
 
-        return permissionCodes.ToList().AsReadOnly();
+        return grants.ToList().AsReadOnly();
     }
 
     /// <inheritdoc />

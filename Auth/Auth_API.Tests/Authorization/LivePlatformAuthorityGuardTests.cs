@@ -60,8 +60,8 @@ public class LivePlatformAuthorityGuardTests
     {
         [typeof(IPermissionRepository)] =
         [
-            "GetUserEffectivePermissionsAsync", "UserHasPermissionAsync", "GetUsersHoldingPlatformPermissionsAsync",
-            "GetUsersEffectivePermissionsAsync", "GetUsersHoldingWildcardPermissionAsync",
+            "GetUserEffectivePermissionsAsync", "GetUserEffectiveGrantsAsync", "UserHasPermissionAsync",
+            "GetUsersHoldingPlatformPermissionsAsync", "GetUsersEffectivePermissionsAsync", "GetUsersHoldingWildcardPermissionAsync",
         ],
         [typeof(IPermissionChecker)] = ["HasPermissionAsync", "HasAnyPermissionAsync", "HasAllPermissionsAsync", "GetUserPermissionsAsync"],
         [typeof(IRoleRepository)] = ["GetUserRolesAsync", "GetUserRolesForApplicationAsync", "GetUserRolesForUsersAsync"],
@@ -91,6 +91,9 @@ public class LivePlatformAuthorityGuardTests
         ["AssignRoleCommandHandler.cs"] = "whether the target already holds the role (a duplicate); authorizes nothing",
         ["GrantApplicationAccessCommandHandler.cs"] = "whether the target already holds the role (a re-invitation); authorizes nothing",
         ["GrantUserPermissionCommandHandler.cs"] = "whether the target already holds the permission (a duplicate); authorizes nothing",
+        // OI-341: whether an account that loses its app would keep authority with neither password nor
+        // app. It reads the account's own grants, or those of the account an administrator resets.
+        ["PasswordOrAppGuard.cs"] = "refuses only: the grants of the account that would lose its app; authorizes nothing",
         // OI-223: the role and permission lists say which items their caller may
         // grant (canGrant), from the caller's own live grants read once per request.
         // A client hides what is false; the grant itself runs PermissionGrantGuard
@@ -147,7 +150,8 @@ public class LivePlatformAuthorityGuardTests
         {
             var userGrantReads = type.GetMethods()
                 .Select(method => method.Name)
-                .Where(name => (name.Contains("Role", StringComparison.Ordinal) || name.Contains("Permission", StringComparison.Ordinal))
+                .Where(name => (name.Contains("Role", StringComparison.Ordinal) || name.Contains("Permission", StringComparison.Ordinal)
+                                   || name.Contains("Grant", StringComparison.Ordinal))
                                && (name.Contains("User", StringComparison.Ordinal) || name.StartsWith("Has", StringComparison.Ordinal)))
                 .Distinct();
 
@@ -172,6 +176,12 @@ public class LivePlatformAuthorityGuardTests
         ["ResetUserTwoFactorCommandHandler.cs"] = ("UsersController.cs", "ResetUserTwoFactorCommand", "PermissionCodes.Users.ResetTwoFactor"),
         // OI-224 T6: granting application access with a role hands the role over.
         ["GrantApplicationAccessCommandHandler.cs"] = ("ApplicationsController.cs", "GrantApplicationAccessCommand", "PermissionCodes.Applications.Update"),
+        // OI-341: a batch asks once, before the first person; each person's own command asks again.
+        ["AssignRoleToUsersCommandHandler.cs"] = ("RolesController.cs", "AssignRoleToUsersCommand", "PermissionCodes.Users.ManageRoles"),
+        ["GrantPermissionToUsersCommandHandler.cs"] = ("PermissionsController.cs", "GrantPermissionToUsersCommand", "PermissionCodes.Users.ManagePermissions"),
+        // A role in the batch asks for users:manage-roles as well (pinned below).
+        ["CreateUsersCommandHandler.cs"] = ("UsersController.cs", "CreateUsersCommand", "PermissionCodes.Users.Create"),
+        ["CreateUsersWithWelcomeCommandHandler.cs"] = ("UsersController.cs", "CreateUsersWithWelcomeCommand", "PermissionCodes.Users.Create"),
     };
 
     /// <summary>
@@ -182,6 +192,7 @@ public class LivePlatformAuthorityGuardTests
     private static readonly Dictionary<string, string[]> PermissionGrantGuardPolicies = new()
     {
         ["ApiKeyScopePolicy.cs"] = ["CreateApiKeyCommandHandler.cs", "RotateApiKeyCommandHandler.cs"],
+        ["BulkAccountCreation.cs"] = ["CreateUsersCommandHandler.cs", "CreateUsersWithWelcomeCommandHandler.cs"],
     };
 
     /// <summary>
@@ -279,6 +290,11 @@ public class LivePlatformAuthorityGuardTests
             source[attribute..source.IndexOf(')', attribute)].Should().Contain(gate)
                 .And.NotContain("PermissionCodes.Org.", "an org: code would open on org_perm alone");
         }
+
+        Regex.Matches(
+                Source("UsersController.cs"),
+                @"if \(people\.Any\(person => person\.RoleId is not null\) && !HasPermissionClaim\(PermissionCodes\.Users\.ManageRoles\)\)")
+            .Should().HaveCount(2, "a batch of new accounts gives a role only to whoever may give one");
     }
 
     [Fact]

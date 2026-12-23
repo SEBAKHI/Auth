@@ -795,14 +795,15 @@ public class UsersController : ApiController
 
     /// <summary>
     /// Move an account to the team or to the people who use the applications. It changes which list
-    /// shows the account and nothing it may do. An account given a permission on the platform joins
-    /// the team by itself; this moves any account either way.
+    /// shows the account and nothing it may do. An account that holds a permission on the platform is
+    /// in the team's list and stays there; any other moves either way.
     /// </summary>
     [HttpPut("{id:guid}/account-type")]
     [RequirePermission(PermissionCodes.Users.Update)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> SetAccountType(

@@ -65,7 +65,16 @@ internal static class UserListFilterSql
 
         if (filter.AccountType is { } accountType)
         {
-            And("u.[AccountType] = @AccountType");
+            // User.ListedAs, as SQL: an administrator is in the team's list, whatever the row says.
+            // The team is gathered, not asked of each account: written as an OR of the two, the first
+            // page walks everybody by date to find a handful. The index on the type holds live
+            // accounts only, so a list without the deleted ones says so here as well.
+            var live = filter.IncludeDeleted || filter.OnlyDeleted ? "" : " AND t.[IsDeleted] = 0";
+            And(accountType == AccountType.Team
+                ? $@"u.[Id] IN (
+                    SELECT t.[Id] FROM [dbo].[Users] t WHERE t.[AccountType] = @AccountType{live}
+                    UNION ALL{UserAccessSql.PlatformAuthorityHolders})"
+                : $"u.[AccountType] = @AccountType AND u.[Id] NOT IN ({UserAccessSql.PlatformAuthorityHolders})");
             parameters.Add("AccountType", (int)accountType);
         }
 

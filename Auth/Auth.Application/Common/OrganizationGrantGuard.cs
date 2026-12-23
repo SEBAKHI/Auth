@@ -1,5 +1,5 @@
-using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Domain.ValueObjects;
 using ErrorOr;
 
@@ -8,7 +8,7 @@ namespace Auth.Application.Common;
 /// <summary>
 /// The organization-scoped half of the rule <see cref="PermissionGrantGuard"/>
 /// enforces on the platform: <b>no principal may grant a permission it does not
-/// itself hold.</b>
+/// itself hold, nor for longer than it holds it.</b>
 /// </summary>
 /// <remarks>
 /// <para>
@@ -71,7 +71,7 @@ public class OrganizationGrantGuard
     /// <summary>
     /// Confirms the actor's own effective authority — inside this organization
     /// for this application, or platform-wide — covers every code it is trying
-    /// to hand over.
+    /// to hand over, for as long as it hands them over.
     /// </summary>
     /// <remarks>
     /// Matching uses <see cref="PermissionCode.Matches"/>, the same wildcard
@@ -79,6 +79,10 @@ public class OrganizationGrantGuard
     /// <c>crm:*</c> may grant <c>crm:leads:read</c> but not <c>billing:read</c>,
     /// and a holder of the global <c>*</c> passes everything.
     /// </remarks>
+    /// <param name="grantEndsAt">
+    /// When the grant ends (UTC); null when it does not. Required, with no default, as in
+    /// <see cref="PermissionGrantGuard.EnsureCanGrantAsync"/>.
+    /// </param>
     /// <param name="platformAuthorityInToken">
     /// Whether the actor's access token carries platform permissions. False — none
     /// in the token, including while they are withheld for a missing second factor —
@@ -89,6 +93,7 @@ public class OrganizationGrantGuard
         Guid actorId,
         Guid applicationId,
         IEnumerable<string> requestedCodes,
+        DateTime? grantEndsAt,
         bool platformAuthorityInToken,
         CancellationToken cancellationToken)
     {
@@ -102,12 +107,10 @@ public class OrganizationGrantGuard
             return Result.Success;
         }
 
-        var heldCodes = await GetHeldCodesAsync(
+        var held = await GetHeldAsync(
             organizationId, actorId, applicationId, platformAuthorityInToken, cancellationToken);
 
-        return Covers(heldCodes, requested)
-            ? Result.Success
-            : PermissionErrors.CannotGrantHigherPermission;
+        return HeldPermission.EnsureMayGrant(held, requested, grantEndsAt);
     }
 
     /// <summary>
@@ -115,27 +118,34 @@ public class OrganizationGrantGuard
     /// organization for this application, unioned with its live platform set when the
     /// token carries platform authority. Read once, then tested against many roles
     /// with <see cref="Covers"/>, which is how a role picker offers exactly the roles
-    /// <see cref="EnsureCanGrantAsync"/> will then accept.
+    /// <see cref="EnsureCanGrantAsync"/> will then accept, for an actor whose own authority has no
+    /// end; one whose has is told the date when the grant would pass it.
     /// </summary>
     public async Task<IReadOnlyList<PermissionCode>> GetHeldCodesAsync(
         Guid organizationId,
         Guid actorId,
         Guid applicationId,
         bool platformAuthorityInToken,
-        CancellationToken cancellationToken)
-    {
-        var withinOrganization = await _organizationRepository.GetEffectivePermissionCodesAsync(
-            organizationId, actorId, applicationId, cancellationToken);
-
-        IReadOnlyList<string> acrossPlatform = platformAuthorityInToken
-            ? await _permissionRepository.GetUserEffectivePermissionsAsync(actorId, cancellationToken)
-            : [];
-
-        return withinOrganization
-            .Concat(acrossPlatform)
+        CancellationToken cancellationToken) =>
+        (await GetHeldAsync(organizationId, actorId, applicationId, platformAuthorityInToken, cancellationToken))
+            .Select(grant => grant.Code)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(PermissionCode.From)
             .ToList();
+
+    private async Task<IEnumerable<HeldPermission>> GetHeldAsync(
+        Guid organizationId,
+        Guid actorId,
+        Guid applicationId,
+        bool platformAuthorityInToken,
+        CancellationToken cancellationToken)
+    {
+        var withinOrganization = await _organizationRepository.GetEffectiveGrantsAsync(
+            organizationId, actorId, applicationId, cancellationToken);
+
+        return platformAuthorityInToken
+            ? withinOrganization.Concat(await _permissionRepository.GetUserEffectiveGrantsAsync(actorId, cancellationToken))
+            : withinOrganization;
     }
 
     /// <summary>

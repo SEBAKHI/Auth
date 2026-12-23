@@ -59,7 +59,7 @@ public class CreateApiKeyCommandHandler : IRequestHandler<CreateApiKeyCommand, E
         // At least one scope, each the application's own active permission, and each held by the
         // creator (OI-128 PR B).
         var scopes = await _scopePolicy.ResolveAsync(
-            request.ApplicationId, request.PermissionIds ?? [], request.CreatedBy, cancellationToken);
+            request.ApplicationId, request.PermissionIds ?? [], request.CreatedBy, request.ExpiresAt, cancellationToken);
         if (scopes.IsError)
         {
             _logger.LogWarning(

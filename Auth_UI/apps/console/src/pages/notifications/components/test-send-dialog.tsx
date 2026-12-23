@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { api } from "@authsystem/api/client"
 import { getErrorMessage } from "@authsystem/api/errors"
 import { unwrap } from "@authsystem/api/helpers"
+import { useRecentProof } from "@authsystem/auth/recent-proof"
 import { SUPPORTED_LANGUAGES } from "@authsystem/i18n"
 import { ConfirmDialog } from "@authsystem/ui/common/confirm-dialog"
 import { Field, FieldGroup, FieldLabel } from "@authsystem/ui/field"
@@ -22,7 +23,9 @@ import {
 /**
  * Sends a real test message rendered from the current draft (or the published
  * version) with the type's sample data. Honors Email.Enabled: in development
- * the API logs the message instead of delivering it.
+ * the API logs the message instead of delivering it. To anybody but the
+ * administrator themself it needs a recent proof of who they are; the dialog
+ * stays as it was filled in while they give it.
  */
 export function TestSendDialog({
   open,
@@ -36,16 +39,19 @@ export function TestSendDialog({
   defaultLanguage: string
 }) {
   const { t } = useTranslation()
+  const withRecentProof = useRecentProof()
   const [recipientEmail, setRecipientEmail] = React.useState("")
   const [languageCode, setLanguageCode] = React.useState(defaultLanguage)
 
   const sendMutation = useMutation({
     mutationFn: () =>
-      unwrap(
-        api.POST("/api/v1/notification-templates/{id}/test-send", {
-          params: { path: { id: templateId } },
-          body: { languageCode, recipientEmail },
-        })
+      withRecentProof(() =>
+        unwrap(
+          api.POST("/api/v1/notification-templates/{id}/test-send", {
+            params: { path: { id: templateId } },
+            body: { languageCode, recipientEmail },
+          })
+        )
       ),
     onSuccess: () => {
       toast.success(t("notifications.testSent"))

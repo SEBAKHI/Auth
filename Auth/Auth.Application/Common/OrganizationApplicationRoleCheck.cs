@@ -9,8 +9,8 @@ namespace Auth.Application.Common;
 /// <summary>
 /// The one answer to "may this actor give this application role to a member of this
 /// organization": the application exists and the organization has it enabled, the role
-/// belongs to that application, and the actor holds every permission the role carries
-/// (<see cref="OrganizationGrantGuard"/>).
+/// belongs to that application, and the actor holds every permission the role carries, for as
+/// long as the role is given (<see cref="OrganizationGrantGuard"/>).
 /// </summary>
 /// <remarks>
 /// Three writes ask it: assigning an application role to a member, naming one in an
@@ -46,6 +46,9 @@ public class OrganizationApplicationRoleCheck
     /// <paramref name="applicationId"/> inside <paramref name="organizationId"/>, and
     /// returns the application and the role for the caller's response.
     /// </summary>
+    /// <param name="grantEndsAt">
+    /// When the assignment ends (UTC); null when it does not, as a role an invitation names never does.
+    /// </param>
     /// <param name="platformAuthorityInToken">
     /// Whether the actor's platform permissions count: the token's word, passed through
     /// to <see cref="OrganizationGrantGuard.EnsureCanGrantAsync"/>.
@@ -55,6 +58,7 @@ public class OrganizationApplicationRoleCheck
         Guid actorId,
         Guid applicationId,
         Guid roleId,
+        DateTime? grantEndsAt,
         bool platformAuthorityInToken,
         CancellationToken cancellationToken)
     {
@@ -91,6 +95,7 @@ public class OrganizationApplicationRoleCheck
             actorId,
             applicationId,
             rolePermissions.Select(permission => permission.Code.Value),
+            grantEndsAt,
             platformAuthorityInToken,
             cancellationToken);
         if (canGrant.IsError)

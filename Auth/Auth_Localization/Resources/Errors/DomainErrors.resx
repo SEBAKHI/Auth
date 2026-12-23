@@ -483,6 +483,9 @@
   <data name="ApiKey.AlreadyRevoked" xml:space="preserve">
     <value>The API key has already been revoked.</value>
   </data>
+  <data name="ApiKey.CannotRotateExpired" xml:space="preserve">
+    <value>The API key has expired, so it cannot be rotated. Create a new key.</value>
+  </data>
   <data name="MachineKey.NotFound" xml:space="preserve">
     <value>The machine key was not found.</value>
   </data>
@@ -1905,5 +1908,23 @@
   </data>
   <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
     <value>Your browser sent this request in a way this service does not accept, for example from a page on another site. Open the app you want to use directly and try again.</value>
+  </data>
+  <data name="Permission.CannotGrantBeyondOwnEnd" xml:space="preserve">
+    <value>Your own permissions for this end on {0}. If you can choose an end date here, choose one no later than that. Otherwise ask an administrator whose permissions have no end date.</value>
+  </data>
+  <data name="User.PlatformAuthorityNeedsPasswordOrApp" xml:space="preserve">
+    <value>This account has neither a password nor an authenticator app, so it cannot be given permissions on the platform. Ask the person to set a password with "Forgot password" on the sign-in page, or to add an authenticator app, then try again.</value>
+  </data>
+  <data name="User.PlatformAuthorityStaysInTeam" xml:space="preserve">
+    <value>This account has permissions on the platform, so it stays in the team's list. Remove its platform roles and permissions first, then move it.</value>
+  </data>
+  <data name="Role.HolderNeedsPasswordOrApp" xml:space="preserve">
+    <value>Somebody who has this role has neither a password nor an authenticator app, so the role cannot be given a permission on the platform. To find them, open the Users page and filter by this role and by "No password" in both tabs, deleted accounts included. They set a password or add the app, or you take the role from them, then try again. An account waiting for deletion stops counting once it is deleted.</value>
+  </data>
+  <data name="TwoFactor.AppNeededWithoutPassword" xml:space="preserve">
+    <value>Your account has permissions on the platform and no password, so the authenticator app has to stay. Set a password first, then turn the app off.</value>
+  </data>
+  <data name="TwoFactor.ResetNeedsPassword" xml:space="preserve">
+    <value>This account has permissions on the platform and no password, so its two-factor authentication cannot be reset yet. Ask the person to set a password with "Forgot password" on the sign-in page, then try again.</value>
   </data>
 </root>

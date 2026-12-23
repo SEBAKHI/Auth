@@ -779,10 +779,11 @@ public class AssignAppRoleCommandHandlerTests
             .Setup(r => r.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { "*" });
         _orgRepoMock
-            .Setup(r => r.GetEffectivePermissionCodesAsync(
+            .Setup(r => r.GetEffectiveGrantsAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<string>());
+            .ReturnsAsync([]);
 
+        _permRepoMock.GrantsFollowCodes();
         _handler = new AssignAppRoleCommandHandler(
             _orgRepoMock.Object,
             _userRepoMock.Object,
@@ -956,9 +957,9 @@ public class AssignAppRoleCommandHandlerTests
             .ReturnsAsync(new[] { TestHelpers.CreatePermission(code: "crm:admin", applicationId: appId) });
         _permRepoMock.Setup(r => r.GetUserEffectivePermissionsAsync(assignedBy, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { "org:permissions:manage" });
-        _orgRepoMock.Setup(r => r.GetEffectivePermissionCodesAsync(
+        _orgRepoMock.Setup(r => r.GetEffectiveGrantsAsync(
                 orgId, assignedBy, appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { "crm:leads:read" });
+            .ReturnsAsync(Held.WithoutEnd("crm:leads:read"));
 
         var result = await _handler.Handle(
             new AssignAppRoleCommand(orgId, userId, appId, roleId) { AssignedBy = assignedBy },
@@ -990,10 +991,11 @@ public class OrgGrantPermissionCommandHandlerTests
             .Setup(r => r.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { "*" });
         _orgRepoMock
-            .Setup(r => r.GetEffectivePermissionCodesAsync(
+            .Setup(r => r.GetEffectiveGrantsAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<string>());
+            .ReturnsAsync([]);
 
+        _permRepoMock.GrantsFollowCodes();
         _handler = new GrantPermissionCommandHandler(
             _orgRepoMock.Object,
             _appRepoMock.Object,
@@ -1079,9 +1081,9 @@ public class OrgGrantPermissionCommandHandlerTests
         // The actor administers grants here, but holds only a narrow code.
         _permRepoMock.Setup(r => r.GetUserEffectivePermissionsAsync(grantedBy, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { "org:permissions:manage" });
-        _orgRepoMock.Setup(r => r.GetEffectivePermissionCodesAsync(
+        _orgRepoMock.Setup(r => r.GetEffectiveGrantsAsync(
                 orgId, grantedBy, appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { "crm:leads:read" });
+            .ReturnsAsync(Held.WithoutEnd("crm:leads:read"));
 
         var result = await _handler.Handle(
             new GrantPermissionCommand(orgId, userId, appId, permId) { GrantedBy = grantedBy },
@@ -1124,9 +1126,9 @@ public class OrgGrantPermissionCommandHandlerTests
 
         _permRepoMock.Setup(r => r.GetUserEffectivePermissionsAsync(grantedBy, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<string>());
-        _orgRepoMock.Setup(r => r.GetEffectivePermissionCodesAsync(
+        _orgRepoMock.Setup(r => r.GetEffectiveGrantsAsync(
                 orgId, grantedBy, appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { "crm:*" });
+            .ReturnsAsync(Held.WithoutEnd("crm:*"));
 
         var result = await _handler.Handle(
             new GrantPermissionCommand(orgId, userId, appId, permId) { GrantedBy = grantedBy },

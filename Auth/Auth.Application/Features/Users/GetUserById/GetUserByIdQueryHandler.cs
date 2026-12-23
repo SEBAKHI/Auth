@@ -122,7 +122,7 @@ public class GetUserByIdQueryHandler : IRequestHandler<GetUserByIdQuery, ErrorOr
             PasswordChangedAt = user.PasswordChangedAt,
             PasswordExpiresUtc = user.PasswordExpiresUtc,
             MustChangePassword = user.MustChangePassword,
-            AccountType = user.AccountType,
+            AccountType = user.ListedAs(holdsPlatformAuthority: permissions.Count > 0),
             HasPassword = user.PasswordHash is not null,
             CreatedAt = user.CreatedAt,
             CreatedBy = user.CreatedBy,

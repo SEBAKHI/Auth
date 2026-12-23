@@ -34,6 +34,9 @@ namespace Auth.Application.Features.Users.ResetUserTwoFactor;
 /// password (LK4 (4), <c>TwoFactor.PasswordResetRequiredFirst</c>). Nothing has
 /// been revoked when this refuses. The owner's emergency script is not gated: it
 /// carries the same rule as a comment for the owner to apply.</item>
+/// <item>An account that holds platform authority and has no password only after
+/// its owner set one (<c>TwoFactor.ResetNeedsPassword</c>): the reset would leave
+/// it opened by its mailbox alone (<see cref="PasswordOrAppGuard"/>).</item>
 /// <item>Every session, refresh token and SSO session of the account is revoked
 /// first, so a thief who held the old factor's session is out; then the row and
 /// the flag go in one transaction; then the audit row and the email to the owner.
@@ -53,6 +56,7 @@ public class ResetUserTwoFactorCommandHandler : IRequestHandler<ResetUserTwoFact
     private readonly IUserRepository _userRepository;
     private readonly IPermissionRepository _permissionRepository;
     private readonly PermissionGrantGuard _grantGuard;
+    private readonly PasswordOrAppGuard _passwordOrAppGuard;
     private readonly ITwoFactorStateStore _twoFactorStateStore;
     private readonly ICredentialRevocationService _credentialRevocationService;
     private readonly IDomainEventDispatcher _eventDispatcher;
@@ -67,6 +71,7 @@ public class ResetUserTwoFactorCommandHandler : IRequestHandler<ResetUserTwoFact
         IUserRepository userRepository,
         IPermissionRepository permissionRepository,
         PermissionGrantGuard grantGuard,
+        PasswordOrAppGuard passwordOrAppGuard,
         ITwoFactorStateStore twoFactorStateStore,
         ICredentialRevocationService credentialRevocationService,
         IDomainEventDispatcher eventDispatcher,
@@ -82,6 +87,7 @@ public class ResetUserTwoFactorCommandHandler : IRequestHandler<ResetUserTwoFact
         _userRepository = userRepository;
         _permissionRepository = permissionRepository;
         _grantGuard = grantGuard;
+        _passwordOrAppGuard = passwordOrAppGuard;
         _twoFactorStateStore = twoFactorStateStore;
         _credentialRevocationService = credentialRevocationService;
         _eventDispatcher = eventDispatcher;
@@ -121,7 +127,7 @@ public class ResetUserTwoFactorCommandHandler : IRequestHandler<ResetUserTwoFact
         //    all be ones the administrator holds.
         var targetPermissions = await _permissionRepository.GetUserEffectivePermissionsAsync(
             request.UserId, cancellationToken);
-        var covered = await _grantGuard.EnsureCanGrantAsync(request.ResetBy, targetPermissions, cancellationToken);
+        var covered = await _grantGuard.EnsureCoversAsync(request.ResetBy, targetPermissions, cancellationToken);
         if (covered.IsError)
         {
             _logger.LogWarning(
@@ -153,6 +159,16 @@ public class ResetUserTwoFactorCommandHandler : IRequestHandler<ResetUserTwoFact
                 "Refused a two-factor reset of user {UserId} by {ResetBy}: the factor is hard-locked and the owner has not reset the password since",
                 request.UserId, request.ResetBy);
             return gate.Errors;
+        }
+
+        // 3c. The app is all that keeps this account from its mailbox: it goes only once the
+        //     person has a password.
+        if (await _passwordOrAppGuard.MustKeepAppAsync(user, cancellationToken))
+        {
+            _logger.LogWarning(
+                "Refused a two-factor reset of user {UserId} by {ResetBy}: the account holds platform permissions and has no password",
+                request.UserId, request.ResetBy);
+            return TwoFactorErrors.ResetNeedsPassword;
         }
 
         // 4. Everything that might have been signed in with the factor goes first;

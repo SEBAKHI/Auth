@@ -152,8 +152,75 @@ public class NotificationAuditTrailTests
         _publisher.Invocations.Should().BeEmpty();
     }
 
-    private async Task<(NotificationTemplate Template, ErrorOr<Success> Result)> SendTestAsync(bool enabled, CancellationToken cancellationToken)
+    // ── Whose address it is (OI-341, T13) ───────────────────────────────────
+
+    private static readonly Guid Session = Guid.NewGuid();
+
+    /// <summary>To their own address, as the account has it now and has confirmed it, the message goes at once.</summary>
+    [Theory]
+    [InlineData("jane@example.org")]
+    [InlineData("Jane@Example.ORG")]
+    public async Task SendTest_ToOnesOwnConfirmedAddress_AsksForNoProof(string to)
     {
+        var proof = GrantProofs.Guard(proved: false);
+        GivenTheMessageLeaves();
+
+        var (_, result) = await SendTestAsync(
+            enabled: true, CancellationToken.None, to, TestHelpers.CreateUser(id: Admin, email: "jane@example.org"), proof);
+
+        result.IsError.Should().BeFalse();
+        proof.VerifyNoOtherCalls();
+        VerifySentAndAnnounced(Times.Once());
+    }
+
+    /// <summary>
+    /// To any other it waits for the proof. An address with a "+" in it is another address, and so is
+    /// one the account has not confirmed, or has left: the token keeps the address it was issued with,
+    /// and is never asked.
+    /// </summary>
+    /// <remarks>Deliberate breaks, verified red: the question dropped; an unconfirmed address counted as one's own.</remarks>
+    [Theory]
+    [InlineData("someone@example.org", "jane@example.org", true)]
+    [InlineData("jane+x@example.org", "jane@example.org", true)]
+    [InlineData("jane@example.org", "jane@example.org", false)]
+    [InlineData("jane@example.org", "jane.new@example.org", true)]
+    [InlineData("jane@example.org", null, false)]
+    public async Task SendTest_ToAnyOtherAddress_GoesOut_OnlyAfterARecentProof(string to, string? account, bool confirmed)
+    {
+        var sender = account is null ? null : TestHelpers.CreateUser(id: Admin, email: account, emailConfirmed: confirmed);
+        var notProved = GrantProofs.Guard(proved: false);
+        GivenTheMessageLeaves();
+
+        var (_, refused) = await SendTestAsync(enabled: true, CancellationToken.None, to, sender, notProved);
+
+        refused.FirstError.Should().Be(AuthErrors.ReauthenticationRequired);
+        notProved.Verify(g => g.EnsureRecentSignInAsync(Admin, Session, It.IsAny<CancellationToken>()), Times.Once);
+        VerifySentAndAnnounced(Times.Never());
+
+        var (_, sent) = await SendTestAsync(enabled: true, CancellationToken.None, to, sender, GrantProofs.Guard(proved: true));
+
+        sent.IsError.Should().BeFalse();
+        VerifySentAndAnnounced(Times.Once());
+    }
+
+    private void GivenTheMessageLeaves() =>
+        _channel.Setup(c => c.SendAsync(It.IsAny<RenderedNotification>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Success);
+
+    private void VerifySentAndAnnounced(Times times)
+    {
+        _channel.Verify(c => c.SendAsync(It.IsAny<RenderedNotification>(), It.IsAny<CancellationToken>()), times);
+        _publisher.Verify(p => p.Publish(It.IsAny<NotificationTestSentEvent>(), It.IsAny<CancellationToken>()), times);
+    }
+
+    private async Task<(NotificationTemplate Template, ErrorOr<Success> Result)> SendTestAsync(
+        bool enabled,
+        CancellationToken cancellationToken,
+        string to = "someone@example.org",
+        User? sender = null,
+        Mock<IReauthenticationGuard>? proof = null)
+    {
+        var users = new Mock<IUserRepository>();
+        users.Setup(r => r.GetByIdAsync(Admin, It.IsAny<CancellationToken>())).ReturnsAsync(sender);
         var typeId = Guid.NewGuid();
         var template = NotificationTemplate.Create(typeId, null, NotificationChannelType.Email, "en", Admin).Value;
         template.UpsertTranslation("en", "Hello {{ UserName }}", "<p>x</p>", null, Admin);
@@ -167,9 +234,10 @@ public class NotificationAuditTrailTests
 
         var result = await new SendTestNotificationCommandHandler(
                 templates.Object, types.Object, new Finishing.MessageKit().Service, channels.Object,
-                TestHelpers.CreateOptions(new EmailSettings { Enabled = enabled }), _publisher.Object, TimeProvider.System,
+                TestHelpers.CreateOptions(new EmailSettings { Enabled = enabled }), users.Object, (proof ?? GrantProofs.Guard(proved: true)).Object,
+                _publisher.Object, TimeProvider.System,
                 new Mock<ILogger<SendTestNotificationCommandHandler>>().Object)
-            .Handle(new SendTestNotificationCommand(template.Id, "en", "someone@example.org") { RequestedBy = Admin }, cancellationToken);
+            .Handle(new SendTestNotificationCommand(template.Id, "en", to) { RequestedBy = Admin, ActorSessionId = Session }, cancellationToken);
         return (template, result);
     }
 }

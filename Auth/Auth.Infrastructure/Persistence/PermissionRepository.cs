@@ -124,7 +124,7 @@ public class PermissionRepository : IPermissionRepository
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> GetUserEffectivePermissionsAsync(
+    public async Task<IReadOnlyList<HeldPermission>> GetUserEffectiveGrantsAsync(
         Guid userId,
         CancellationToken cancellationToken)
     {
@@ -144,10 +144,10 @@ public class PermissionRepository : IPermissionRepository
         //
         // Twin of the application-scoped overload below, which enforces the same
         // boundary from the other side. Change one, change the other.
-        var permissions = await connection.QueryAsync<string>(@"
+        var grants = await connection.QueryAsync<HeldPermission>(@"
             WITH RolePermissions AS (
                 -- Permissions from roles
-                SELECT DISTINCT p.[Code]
+                SELECT DISTINCT p.[Code], ur.[ExpiresAt] AS [EndsAt]
                 FROM [dbo].[Permissions] p
                 INNER JOIN [dbo].[RolePermissions] rp ON p.[Id] = rp.[PermissionId]
                 INNER JOIN [dbo].[UserRoles] ur ON rp.[RoleId] = ur.[RoleId]
@@ -162,7 +162,7 @@ public class PermissionRepository : IPermissionRepository
             ),
             DirectPermissions AS (
                 -- Direct user permission grants
-                SELECT DISTINCT p.[Code]
+                SELECT DISTINCT p.[Code], up.[ExpiresAt] AS [EndsAt]
                 FROM [dbo].[Permissions] p
                 INNER JOIN [dbo].[UserPermissions] up ON p.[Id] = up.[PermissionId]
                 WHERE up.[UserId] = @UserId
@@ -171,13 +171,22 @@ public class PermissionRepository : IPermissionRepository
                   AND p.[IsActive] = 1
                   AND (up.[ExpiresAt] IS NULL OR up.[ExpiresAt] > GETUTCDATE())
             )
-            SELECT [Code] FROM RolePermissions
+            SELECT [Code], [EndsAt] FROM RolePermissions
             UNION
-            SELECT [Code] FROM DirectPermissions",
+            SELECT [Code], [EndsAt] FROM DirectPermissions",
             new { UserId = userId });
 
-        return permissions.ToList();
+        return grants.ToList();
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> GetUserEffectivePermissionsAsync(
+        Guid userId,
+        CancellationToken cancellationToken) =>
+        (await GetUserEffectiveGrantsAsync(userId, cancellationToken))
+            .Select(grant => grant.Code)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<string>> GetUserEffectivePermissionsAsync(

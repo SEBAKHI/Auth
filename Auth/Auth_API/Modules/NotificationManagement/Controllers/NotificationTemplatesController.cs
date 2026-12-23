@@ -306,7 +306,8 @@ public class NotificationTemplatesController : ApiController
     }
 
     /// <summary>
-    /// Sends a test message rendered with sample data to the given address.
+    /// Sends a test message rendered with sample data to the given address. To any address but the
+    /// caller's own confirmed one it asks for a recent sign-in.
     /// </summary>
     [HttpPost("{id:guid}/test-send")]
     [RequirePermission(PermissionCodes.NotificationTemplates.Manage)]
@@ -319,7 +320,8 @@ public class NotificationTemplatesController : ApiController
         var command = new SendTestNotificationCommand(
             id, request.LanguageCode, request.RecipientEmail, request.VersionId)
         {
-            RequestedBy = GetCurrentUserId()
+            RequestedBy = GetCurrentUserId(),
+            ActorSessionId = GetCurrentSessionId()
         };
 
         var result = await _sender.Send(command, cancellationToken);

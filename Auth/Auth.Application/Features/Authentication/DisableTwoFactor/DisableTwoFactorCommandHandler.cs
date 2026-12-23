@@ -1,3 +1,4 @@
+using Auth.Application.Common;
 using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
@@ -23,6 +24,11 @@ namespace Auth.Application.Features.Authentication.DisableTwoFactor;
 /// rests on. Refused after the recent sign-in and before any attempt is counted.
 /// </para>
 /// <para>
+/// An account that holds platform authority and has no password keeps the app too, whatever that
+/// switch says (<see cref="PasswordOrAppGuard"/>): it sets a password first. Asked before any attempt
+/// is counted, and again on the account read just before the write.
+/// </para>
+/// <para>
 /// While <c>Email:Enabled</c> is off, the app cannot be switched off while the account holds
 /// a live passkey of the RP ID in force (S20, D-150-5 (a), REVIEW-FIXES 150 F19): no notice can
 /// reach the owner, so a passkey is never an account's first factor (REVIEW 150 F13) nor its
@@ -42,6 +48,7 @@ public class DisableTwoFactorCommandHandler : IRequestHandler<DisableTwoFactorCo
     private readonly ICredentialRevocationService _credentialRevocation;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly FirstFactorEmailProofPolicy _emailProofPolicy;
+    private readonly PasswordOrAppGuard _passwordOrAppGuard;
     private readonly ILogger<DisableTwoFactorCommandHandler> _logger;
 
     public DisableTwoFactorCommandHandler(
@@ -53,9 +60,11 @@ public class DisableTwoFactorCommandHandler : IRequestHandler<DisableTwoFactorCo
         ICredentialRevocationService credentialRevocation,
         IDomainEventDispatcher eventDispatcher,
         FirstFactorEmailProofPolicy emailProofPolicy,
+        PasswordOrAppGuard passwordOrAppGuard,
         ILogger<DisableTwoFactorCommandHandler> logger)
     {
         _emailProofPolicy = emailProofPolicy;
+        _passwordOrAppGuard = passwordOrAppGuard;
         _reauthenticationGuard = reauthenticationGuard;
         _platformMfaPolicy = platformMfaPolicy;
         _secondFactorVerifier = secondFactorVerifier;
@@ -100,6 +109,18 @@ public class DisableTwoFactorCommandHandler : IRequestHandler<DisableTwoFactorCo
             return TwoFactorErrors.PasskeyNeedsApp;
         }
 
+        // 2c. Nor does the app leave an administrator who has no password.
+        var account = await _userRepository.GetByIdAsync(request.UserId, cancellationToken);
+        if (account is null)
+        {
+            return UserErrors.NotFound(request.UserId);
+        }
+
+        if (await MustKeepAppAsync(account, cancellationToken))
+        {
+            return TwoFactorErrors.AppNeededWithoutPassword;
+        }
+
         // 3. One attempt counted against the factor before the code is checked: a
         //    locked factor checks nothing, and the fifth wrong code locks it.
         var reservation = await _secondFactorVerifier.ReserveAsync(
@@ -127,6 +148,12 @@ public class DisableTwoFactorCommandHandler : IRequestHandler<DisableTwoFactorCo
         if (user is null)
         {
             return UserErrors.NotFound(request.UserId);
+        }
+
+        // The password may have gone, or the authority come, since step 2c.
+        if (await MustKeepAppAsync(user, cancellationToken))
+        {
+            return TwoFactorErrors.AppNeededWithoutPassword;
         }
 
         // 4. The factor row and the account flag, in one transaction.
@@ -195,5 +222,18 @@ public class DisableTwoFactorCommandHandler : IRequestHandler<DisableTwoFactorCo
         await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
 
         return Result.Success;
+    }
+
+    private async Task<bool> MustKeepAppAsync(Domain.Entities.User account, CancellationToken cancellationToken)
+    {
+        var mustKeep = await _passwordOrAppGuard.MustKeepAppAsync(account, cancellationToken);
+        if (mustKeep)
+        {
+            _logger.LogInformation(
+                "Switching two-factor off was refused for user {UserId}: the account holds platform permissions and has no password",
+                account.Id);
+        }
+
+        return mustKeep;
     }
 }
