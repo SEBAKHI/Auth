@@ -26,8 +26,7 @@ public sealed class OwnerLockTests
 
     /// <param name="Act">The act, for <see cref="Owner"/>.</param>
     /// <param name="Statements">What it runs under the lock, in order: a part of each statement.</param>
-    /// <param name="ReadsAfter">Reads it makes once the transaction has ended.</param>
-    private sealed record Site(Func<IDbConnectionFactory, Task> Act, string[] Statements, int ReadsAfter = 0);
+    private sealed record Site(Func<IDbConnectionFactory, Task> Act, string[] Statements);
 
     private static readonly Dictionary<string, Site> Sites = new()
     {
@@ -74,8 +73,7 @@ public sealed class OwnerLockTests
         ["a challenge opened if none is live"] = new(
             db => Challenges(db).GetOrOpenLiveAsync(
                 TwoFactorChallenge.Create(Owner, "hash", null, purpose: TwoFactorChallengePurpose.EmailDisable), CancellationToken.None),
-            ["INSERT INTO [dbo].[TwoFactorChallenges]"],
-            ReadsAfter: 1),
+            ["INSERT INTO [dbo].[TwoFactorChallenges]"]),
         ["a new sign-in ends the older ones"] = new(
             db => Challenges(db).InvalidateAllForUserAsync(Owner, CancellationToken.None),
             ["UPDATE t SET"]),
@@ -101,7 +99,7 @@ public sealed class OwnerLockTests
 
         await site.Act(db);
 
-        var held = db.Commands.Take(db.Commands.Count - site.ReadsAfter).ToList();
+        var held = db.Commands;
         held[0].CommandText.Should().Be(NamedLock.Sql, "the lock is the first thing the transaction holds, so it cannot deadlock");
         held[0].Parameters.Should().ContainSingle().Which.Value.Should().Be(OwnersLock);
         held.Skip(1).Select(command => command.CommandText).Should().SatisfyRespectively(
@@ -193,9 +191,6 @@ public sealed class OwnerLockTests
     /// <summary>Every act succeeds, unless <paramref name="failing"/> names the command that does not.</summary>
     private static RecordingDbConnectionFactory Database(Func<RecordedCommand, bool>? failing = null) => new(
         affectedRows: 1,
-        rowFor: command => command.CommandText.Contains("SELECT TOP (1)", StringComparison.Ordinal)
-            ? new { Id = Guid.NewGuid(), UserId = Owner, TokenHash = "hash", Purpose = (byte)TwoFactorChallengePurpose.EmailDisable }
-            : null,
         throwOn: command => failing?.Invoke(command) == true ? new TimeoutException() : null);
 
     private static UserPasskeyRepository Passkeys(IDbConnectionFactory db) => new(db, PasskeyTestDoubles.Schema(present: true));

@@ -198,7 +198,7 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
     {
         ArgumentNullException.ThrowIfNull(candidate);
 
-        await ChangeForUserAsync(
+        var opened = await ChangeForUserAsync(
             candidate.UserId,
             OpenLiveIfNoneSql,
             new
@@ -217,9 +217,16 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
             },
             cancellationToken);
 
-        // The one live challenge now: the candidate, or the one a request at the same
-        // instant opened first. Null only when that one died in between; the candidate
-        // is then opened as before, and the next request reuses it.
+        // The candidate is written: it is the answer even when something ends it right after.
+        // Read back, it would then be missing, and be written a second time below.
+        if (opened == 1)
+        {
+            return candidate;
+        }
+
+        // The one live challenge now, which an earlier request opened, or one at the same
+        // instant. Null only when that one died in between; the candidate is then opened,
+        // and the next request reuses it.
         var live = await GetLiveForUserAsync(candidate.UserId, candidate.Purpose, cancellationToken);
         if (live is not null)
         {
@@ -301,7 +308,8 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
         ChangeForUserAsync(userId, RestoreEmailCodeSendBudgetSql, new { UserId = userId }, cancellationToken);
 
     /// <summary>One statement over the account's challenges, under the account's lock.</summary>
-    private Task ChangeForUserAsync(Guid userId, string sql, object parameters, CancellationToken cancellationToken) =>
+    /// <returns>The rows it wrote.</returns>
+    private Task<int> ChangeForUserAsync(Guid userId, string sql, object parameters, CancellationToken cancellationToken) =>
         NamedLock.RunForOwnerAsync(
             _connectionFactory,
             userId,

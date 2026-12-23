@@ -559,6 +559,54 @@ public class TwoFactorEmailSqlTests
             "the one live challenge is then read back, the one every request at that instant shares");
     }
 
+    /// <summary>
+    /// The insert's own row count says whose challenge is live. A challenge just written may be ended by a reset at
+    /// the same instant: read back, it was missing, and the same row was inserted a second time.
+    /// </summary>
+    /// <remarks>Deliberate breaks, each verified red: the early return taken out; the candidate answered whatever the insert wrote; the last insert taken out.</remarks>
+    [Fact]
+    public async Task AnAccountsChallenge_ThatTheInsertWrote_IsTheAnswer_WithNothingReadBack()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var candidate = Candidate();
+
+        var challenge = await new TwoFactorChallengeRepository(db).GetOrOpenLiveAsync(candidate, CancellationToken.None);
+
+        challenge.Should().BeSameAs(candidate);
+        db.Statements.Should().ContainSingle("the row is written once, and nothing is asked about it");
+    }
+
+    [Fact]
+    public async Task AnAccountsChallenge_ThatWasLiveAlready_IsTheAnswer()
+    {
+        var live = Guid.NewGuid();
+        var db = new RecordingDbConnectionFactory(
+            affectedRows: 0,
+            rowFor: _ => new { Id = live, UserId = Account, TokenHash = "hash", Purpose = (byte)TwoFactorChallengePurpose.EmailDisable });
+
+        var challenge = await new TwoFactorChallengeRepository(db).GetOrOpenLiveAsync(Candidate(), CancellationToken.None);
+
+        challenge.Id.Should().Be(live);
+        db.Statements.Should().HaveCount(2, "the insert that wrote nothing, then the read");
+    }
+
+    [Fact]
+    public async Task AnAccountsChallenge_WhenTheLiveOneDiedInBetween_IsTheCandidate_OpenedOnce()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 0);
+        var candidate = Candidate();
+
+        var challenge = await new TwoFactorChallengeRepository(db).GetOrOpenLiveAsync(candidate, CancellationToken.None);
+
+        challenge.Should().BeSameAs(candidate);
+        db.Statements.Should().HaveCount(3, "the insert that wrote nothing, the read that found none, then the insert");
+        Sql(db.Statements[2]).Should().StartWith("INSERT INTO dbo.TwoFactorChallenges").And.Contain("VALUES");
+        db.Statements[2].Parameters["Id"].Should().Be(candidate.Id);
+    }
+
+    private static TwoFactorChallenge Candidate() =>
+        TwoFactorChallenge.Create(Account, "token-hash", "203.0.113.7", purpose: TwoFactorChallengePurpose.EmailDisable);
+
     [Fact]
     public async Task ThePasswordReset_EndsEveryPurpose_AndRestoresTheSendBudgetOnEndedChallengesOnly()
     {
