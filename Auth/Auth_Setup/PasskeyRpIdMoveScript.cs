@@ -44,7 +44,8 @@ public static class PasskeyRpIdMoveScript
             "-- Before you run this: announce the move, and ask people to add another way to sign in.\n" +
             "-- After it: set Passkeys:RpId to the new domain, then recycle the API's application pool.\n" +
             "-- The count it prints is the number of passkeys retired; their audit rows say rp-id-move.\n" +
-            "SET XACT_ABORT ON; BEGIN TRANSACTION;\n" +
+            // For a client that leaves the option off: see SeededAdministratorBootstrap.
+            "SET QUOTED_IDENTIFIER ON; SET XACT_ABORT ON; BEGIN TRANSACTION;\n" +
             "IF OBJECT_ID(N'[dbo].[UserPasskeys]', N'U') IS NULL THROW 50002, N'No passkey table: nothing to retire', 1;\n" +
             BreakGlassScript.PasskeyRevocation($"[RpId] = {literal}", PasskeyRemovalReasons.RpIdMove) +
             "COMMIT;";

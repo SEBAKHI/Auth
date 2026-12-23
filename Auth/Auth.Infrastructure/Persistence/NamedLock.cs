@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using ErrorOr;
 
 namespace Auth.Infrastructure.Persistence;
 
@@ -15,7 +16,14 @@ namespace Auth.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// A revocation is among them because it takes two things as well: the row, then its entry in the index of the live
-/// ones. An act that changes a row and leaves it live takes no lock.
+/// ones. An act that changes a row and leaves it live takes no lock, unless it finds the row by an entry that an
+/// ending removes, as the move of a browser's signature does (OI-114).
+/// </para>
+/// <para>
+/// A sign-in takes it too, before it writes its session or opens its second step, and so does every act that
+/// replaces or removes a password (OI-114): the sign-in looks at the account under the lock
+/// (<see cref="AccountLook"/>), so a password replaced meanwhile is seen, or its replacement ends what the
+/// sign-in wrote.
 /// </para>
 /// <para>
 /// It is always the first statement of its transaction: a transaction that waits for it holds nothing another one
@@ -68,5 +76,32 @@ internal static class NamedLock
 
         transaction.Commit();
         return result;
+    }
+
+    /// <summary>
+    /// <see cref="RunForOwnerAsync{T}"/> for an act that may refuse: a refusal takes back everything the act wrote.
+    /// </summary>
+    internal static async Task<ErrorOr<T>> DecideForOwnerAsync<T>(
+        IDbConnectionFactory connectionFactory,
+        Guid ownerId,
+        Func<IDbConnection, IDbTransaction, Task<ErrorOr<T>>> act,
+        CancellationToken cancellationToken)
+    {
+        using var connection = await connectionFactory.CreateConnectionAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+
+        await TakeAsync(connection, transaction, OfOwner(ownerId), cancellationToken);
+        var decision = await act(connection, transaction);
+
+        if (decision.IsError)
+        {
+            transaction.Rollback();
+        }
+        else
+        {
+            transaction.Commit();
+        }
+
+        return decision;
     }
 }

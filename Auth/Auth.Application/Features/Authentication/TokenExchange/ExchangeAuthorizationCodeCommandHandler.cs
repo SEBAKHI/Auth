@@ -346,7 +346,8 @@ public class ExchangeAuthorizationCodeCommandHandler
 
         if (built.IsError)
         {
-            // At the concurrent session limit. The authorization code has already
+            // At the concurrent session limit, or the account changed since it was
+            // read (OI-114). The authorization code has already
             // been consumed single-use; that is correct — the code was spent, and
             // the client must start a fresh authorize round after the user frees
             // a session.
@@ -449,8 +450,8 @@ public class ExchangeAuthorizationCodeCommandHandler
                 // Nothing is returned to the application, which therefore holds no such session:
                 // it is not told (OI-155 PR B2).
                 await _credentialRevocation.TerminateSessionAsync(
-                    issuedSessionId, userId, TokenRevocationReasons.SingleLogout, SessionEndOrigin.ThisApplication,
-                    CancellationToken.None);
+                    issuedSessionId, userId, userId, TokenRevocationReasons.SingleLogout,
+                    SessionEndOrigin.ThisApplication, CancellationToken.None);
             }
             catch (Exception ex)
             {
@@ -526,6 +527,7 @@ public class ExchangeAuthorizationCodeCommandHandler
         {
             await _credentialRevocation.TerminateSessionAsync(
                 sessionId,
+                replayed.UserId,
                 revokedBy: null, // a system reaction, not an administrator acting now
                 TokenRevocationReasons.AuthorizationCodeReplay,
                 cancellationToken);

@@ -1,11 +1,14 @@
+using Auth.Application.Common;
 using Auth.Application.Interfaces;
 using Auth.Application.Configuration;
 using Auth.Application.Features.Passkeys.Common;
 using Auth.Application.Validators;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
+using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Errors;
+using Auth.Domain.ValueObjects;
 using ErrorOr;
 using MediatR;
 using Microsoft.Extensions.Options;
@@ -17,10 +20,13 @@ namespace Auth.Application.Features.Authentication.ChangePassword;
 /// </summary>
 public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordCommand, ErrorOr<Success>>
 {
+    private const string EndReason = "Password changed";
+
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHistoryRepository _passwordHistoryRepository;
     private readonly ICredentialRevocationService _credentialRevocation;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly ICredentialHasher _credentialHasher;
     private readonly PasswordValidator _passwordValidator;
     private readonly IPasswordBreachEvaluator _breachEvaluator;
     private readonly IDomainEventDispatcher _eventDispatcher;
@@ -35,6 +41,7 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         IPasswordHistoryRepository passwordHistoryRepository,
         ICredentialRevocationService credentialRevocation,
         IPasswordHasher passwordHasher,
+        ICredentialHasher credentialHasher,
         PasswordValidator passwordValidator,
         IPasswordBreachEvaluator breachEvaluator,
         IDomainEventDispatcher eventDispatcher,
@@ -49,6 +56,7 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         _passwordHistoryRepository = passwordHistoryRepository;
         _credentialRevocation = credentialRevocation;
         _passwordHasher = passwordHasher;
+        _credentialHasher = credentialHasher;
         _passwordValidator = passwordValidator;
         _breachEvaluator = breachEvaluator;
         _eventDispatcher = eventDispatcher;
@@ -125,15 +133,6 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         // Hash the new password
         var newPasswordHash = _passwordHasher.HashPassword(request.NewPassword);
 
-        // Add current password to history before updating
-        var passwordHistory = new PasswordHistory(
-            Guid.NewGuid(),
-            request.UserId,
-            user.PasswordHash,
-            DateTime.UtcNow);
-
-        await _passwordHistoryRepository.AddAsync(passwordHistory, cancellationToken);
-
         // Update the password. S20 (D-T19 D): the passkeys registered in the 72 hours before
         // the change go once it has committed — a phishing proxy holding a two-factor
         // session could have planted one — and the older ones stay, listed in the notice.
@@ -143,28 +142,46 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         // From the write on, no step takes the request's token (REVIEW 150 F1, F2; REVIEW-FIXES
         // 150 F14): a client that disconnects must not leave the password changed and the rest
         // undone — the sessions, the passkeys, the notice, the lock.
-        await _userRepository.UpdatePasswordAsync(
-            request.UserId,
-            newPasswordHash,
-            request.UserId,
-            CancellationToken.None);
-
-        // The other sessions first, so a passkey registration in flight from one of them either
-        // committed already, and the revocation below catches it, or finds its session ended
-        // and stores nothing; then the passkeys, even when ending the sessions throws, whose
-        // exception surfaces after it (F14).
+        //
+        // The password, the end of the other sessions and the end of the other browsers' single
+        // sign-on are one transaction (OI-114): if any of it fails, none of it happened, and the
+        // person tries again with the password they have.
         var shouldTerminateSessions = request.TerminateSessions
             ?? _sessionSettings.TerminateSessionsOnPasswordChange;
 
-        var recentRevoked = 0;
-        try
+        var changed = await _userRepository.ChangePasswordAsync(
+            user,
+            newPasswordHash,
+            shouldTerminateSessions
+                ? new SessionEnding(
+                    request.CurrentSessionId,
+                    EndReason,
+                    IdpSessionCandidates.ToSpare(_credentialHasher, request.IdpSessionToken))
+                : null,
+            CancellationToken.None);
+        if (changed.IsError)
         {
-            await EndOtherSessionsAsync(request, shouldTerminateSessions);
+            _logger.LogWarning(
+                "Password change for user {UserId} found the password changed under it; nothing was written",
+                request.UserId);
+            return changed.Errors;
         }
-        finally
-        {
-            recentRevoked = await _recentPasskeys.RevokeRecentAsync(user, passkeyCutoff, PasskeyRemovalReasons.PasswordChange, request.UserId);
-        }
+
+        // The change is made. Every step from here on stands alone (AfterCommit): one that fails is
+        // logged, the ones after it still run, and the answer says what happened.
+        await AfterCommit.RunAsync(_logger, request.UserId, "revoke the tokens of the ended sessions", () =>
+            RevokeEndedSessionsAsync(request, shouldTerminateSessions, changed.Value));
+
+        // The other sessions have ended, so a passkey registration in flight from one of them either
+        // committed already, and this revocation catches it, or finds its session ended
+        // and stores nothing.
+        var recentRevoked = await AfterCommit.RunAsync(
+            _logger,
+            request.UserId,
+            "revoke the recent passkeys",
+            () => _recentPasskeys.RevokeRecentAsync(
+                user, passkeyCutoff, PasskeyRemovalReasons.PasswordChange, request.UserId),
+            whenItFails: 0);
 
         // Write, then read, on both sides (REVIEW 151 F2): a passkey sign-in in flight with one
         // of those passkeys writes its session, then reads the passkey again. One whose session
@@ -172,35 +189,46 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         // passkey revoked and ends its own.
         if (recentRevoked > 0 && shouldTerminateSessions)
         {
-            await RevokeOtherCredentialsAsync(request);
+            await AfterCommit.RunAsync(_logger, request.UserId, "end the sessions of the revoked passkeys", () =>
+                RevokeOtherCredentialsAsync(request));
         }
 
         // The entity raises PasswordChangedEvent with the passkeys still live now, read after
-        // the revocation: a failed one leaves the recent passkeys listed, never hidden.
-        var passkeysThatStay = await _recentPasskeys.StillLiveAsync(request.UserId, CancellationToken.None);
+        // the revocation: a failed one leaves the recent passkeys listed, never hidden. If they
+        // cannot be read, the notice goes without them, and says nothing of passkeys.
+        IReadOnlyList<PasskeySummary> unread = [];
+        var passkeysThatStay = await AfterCommit.RunAsync(
+            _logger,
+            request.UserId,
+            "read the passkeys the notice lists",
+            () => _recentPasskeys.StillLiveAsync(request.UserId, CancellationToken.None),
+            whenItFails: unread);
         user.ChangePassword(newPasswordHash, request.UserId, passkeysThatStay);
 
         // The current password was just proved, and replaced: a lock raised by
         // strangers' wrong passwords is lifted and the count starts again (owner
         // decision G8). An administrator's lock is left as it is.
-        await _accountLockout.ClearAutomaticLockAsync(request.UserId, CancellationToken.None);
+        await AfterCommit.RunAsync(_logger, request.UserId, "lift the automatic lock", () =>
+            _accountLockout.ClearAutomaticLockAsync(request.UserId, CancellationToken.None));
 
         // Cleanup old password history entries beyond the limit
-        await _passwordHistoryRepository.CleanupOldHistoryAsync(
-            request.UserId,
-            _passwordSettings.HistoryCount,
-            CancellationToken.None);
+        await AfterCommit.RunAsync(_logger, request.UserId, "clean up the password history", () =>
+            _passwordHistoryRepository.CleanupOldHistoryAsync(
+                request.UserId,
+                _passwordSettings.HistoryCount,
+                CancellationToken.None));
 
-        await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
+        await AfterCommit.RunAsync(_logger, request.UserId, "record the change and tell the person", () =>
+            _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None));
 
         return Result.Success;
     }
 
     /// <summary>
-    /// Ends the account's other sessions when the change asks for it, with no token a client
-    /// can cancel.
+    /// What follows the end of the account's other sessions when the change asked for it: their tokens.
     /// </summary>
-    private async Task EndOtherSessionsAsync(ChangePasswordCommand request, bool terminateSessions)
+    private async Task RevokeEndedSessionsAsync(
+        ChangePasswordCommand request, bool terminateSessions, IReadOnlyList<UserSession> ended)
     {
         if (!terminateSessions)
         {
@@ -210,7 +238,13 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
             return;
         }
 
-        await RevokeOtherCredentialsAsync(request);
+        await _credentialRevocation.RevokeCredentialsAfterEndingAsync(
+            request.UserId,
+            ended,
+            request.CurrentSessionId,
+            request.IdpSessionToken,
+            revokedBy: request.UserId,
+            EndReason);
 
         _logger.LogInformation(
             request.CurrentSessionId.HasValue
@@ -220,15 +254,13 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
     }
 
     /// <summary>
-    /// Every credential of the account but the caller's own session and browser.
+    /// Every credential of the account but the caller's own session and browser, once more.
     /// </summary>
     /// <remarks>
-    /// Through the revocation service, never the session repository alone. Ending a
-    /// UserSessions row evicts nobody: nothing on the refresh path consults it, so an
-    /// unrevoked refresh token mints a new access token and walks the ended session
-    /// straight back in. The service is what also revokes the refresh tokens, blacklists
-    /// the session ids so already-issued access tokens die now, and revokes the SSO
-    /// sessions.
+    /// Through the revocation service, never the session repository alone: ending a
+    /// UserSessions row stops its refreshes, and the service is what also revokes the refresh
+    /// tokens, blacklists the session ids so already-issued access tokens die now, and revokes
+    /// the SSO sessions.
     /// </remarks>
     private Task<int> RevokeOtherCredentialsAsync(ChangePasswordCommand request) =>
         _credentialRevocation.RevokeCredentialsAsync(
@@ -236,6 +268,6 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
             request.CurrentSessionId,
             request.IdpSessionToken,
             revokedBy: request.UserId,
-            "Password changed",
+            EndReason,
             CancellationToken.None);
 }

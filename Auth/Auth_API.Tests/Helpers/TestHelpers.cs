@@ -435,22 +435,6 @@ public static class TestHelpers
     }
 
     /// <summary>
-    /// Creates a test PasswordHistory entity.
-    /// </summary>
-    public static PasswordHistory CreatePasswordHistory(
-        Guid? id = null,
-        Guid? userId = null,
-        string? passwordHash = null,
-        DateTime? createdAt = null)
-    {
-        return new PasswordHistory(
-            id: id ?? Guid.NewGuid(),
-            userId: userId ?? Guid.NewGuid(),
-            passwordHash: passwordHash ?? $"OldHash_{Guid.NewGuid():N}",
-            createdAt: createdAt ?? DateTime.UtcNow);
-    }
-
-    /// <summary>
     /// Creates a test PasswordResetToken entity.
     /// </summary>
     public static PasswordResetToken CreatePasswordResetToken(

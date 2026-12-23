@@ -1,3 +1,4 @@
+using Auth.Application.Common;
 using Auth.Application.Interfaces;
 using Auth.Application.Configuration;
 using Auth.Domain.Events;
@@ -18,9 +19,7 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
     private readonly ITokenBlacklistService _tokenBlacklistService;
     private readonly ICredentialHasher _credentialHasher;
     private readonly IJwtTokenService _jwtTokenService;
-    private readonly IUserSessionRepository _sessionRepository;
     private readonly ICredentialRevocationService _credentialRevocation;
-    private readonly IIdpSessionRepository _idpSessionRepository;
     private readonly IPublisher _publisher;
     private readonly JwtSettings _jwtSettings;
     private readonly ILogger<LogoutCommandHandler> _logger;
@@ -30,9 +29,7 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         ITokenBlacklistService tokenBlacklistService,
         ICredentialHasher credentialHasher,
         IJwtTokenService jwtTokenService,
-        IUserSessionRepository sessionRepository,
         ICredentialRevocationService credentialRevocation,
-        IIdpSessionRepository idpSessionRepository,
         IPublisher publisher,
         IOptionsSnapshot<JwtSettings> jwtSettings,
         ILogger<LogoutCommandHandler> logger)
@@ -41,9 +38,7 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         _tokenBlacklistService = tokenBlacklistService;
         _credentialHasher = credentialHasher;
         _jwtTokenService = jwtTokenService;
-        _sessionRepository = sessionRepository;
         _credentialRevocation = credentialRevocation;
-        _idpSessionRepository = idpSessionRepository;
         _publisher = publisher;
         _jwtSettings = jwtSettings.Value;
         _logger = logger;
@@ -51,8 +46,11 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
 
     public async Task<ErrorOr<Success>> Handle(LogoutCommand request, CancellationToken cancellationToken)
     {
-        // Blacklist the access token to immediately invalidate it
-        BlacklistAccessToken(request.AccessToken, request.UserId, request.LogoutAllDevices);
+        if (!request.LogoutAllDevices)
+        {
+            // Blacklist the access token to immediately invalidate it
+            BlacklistAccessToken(request.AccessToken, request.UserId);
+        }
 
         // The sessions the sweep below ended, told to their applications once this sign-out's
         // writes are done (back-channel logout, OI-155 PR B2, D-B2-5 (a)).
@@ -60,13 +58,25 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
 
         if (request.LogoutAllDevices)
         {
-            // Revoke all tokens for the user
-            var revoked = await _refreshTokenRepository.RevokeAllForUserAsync(
+            // The act: every session of the user, every token and every browser's single
+            // sign-on, in one transaction. If it fails nothing has changed, the caller hears
+            // it, and a second press starts again.
+            var revoked = await _refreshTokenRepository.RevokeAllWithBrowsersAsync(
                 request.UserId,
+                exceptIdpSession: null,
                 request.UserId, // revokedBy - user initiated
                 "User initiated logout from all devices",
                 cancellationToken);
             endedEverywhere = revoked.Sessions;
+
+            // Only after it (OI-114): the instant refuses what was issued before it, and until
+            // the sessions had ended one of them could still be answered with a newer token.
+            await AfterCommit.RunAsync(
+                _logger, request.UserId, "reject every access token issued until now", () =>
+                {
+                    _tokenBlacklistService.BlacklistAllUserTokens(request.UserId, DateTime.UtcNow);
+                    return Task.CompletedTask;
+                });
 
             _logger.LogInformation("User {UserId} logged out from all devices", request.UserId);
         }
@@ -92,26 +102,20 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
             _logger.LogInformation("User {UserId} logout acknowledged (no token to revoke)", request.UserId);
         }
 
-        // End the session row(s). Best-effort: never fail logout.
+        // End the session of a sign-out from one device; the sweep above ended every row of a
+        // sign-out from all of them. Best-effort: never fail logout.
         try
         {
-            if (request.LogoutAllDevices)
+            if (!request.LogoutAllDevices && request.SessionId.HasValue)
             {
-                await _sessionRepository.TerminateAllForUserAsync(
-                    request.UserId, "logout", cancellationToken);
-            }
-            else if (request.SessionId.HasValue)
-            {
-                // Not TerminateAsync. Ending the row stops it showing as active
-                // and does nothing else, and the single-device branch above only
-                // revokes a refresh token when the client bothered to send one —
-                // the console does not. That left "log me out of this device"
-                // meaning the access token dies in fifteen minutes and the
-                // refresh token keeps working for a week. This ends the row,
-                // revokes the refresh tokens bound to that session whether or not
-                // the client sent one, and blacklists the sid.
+                // Not TerminateAsync. Ending the row stops the session renewing and
+                // does nothing else, and the branch above only revokes a refresh
+                // token when the client bothered to send one — the console does not.
+                // This ends the row, revokes the refresh tokens bound to that session
+                // whether or not the client sent one, and blacklists the sid, so the
+                // access token dies now and not in fifteen minutes.
                 await _credentialRevocation.TerminateSessionAsync(
-                    request.SessionId.Value, request.UserId, "logout", cancellationToken);
+                    request.SessionId.Value, request.UserId, request.UserId, "logout", cancellationToken);
             }
         }
         catch (Exception ex)
@@ -125,14 +129,11 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         }
 
         // End the IdP SSO session so future authorize requests require a fresh
-        // interactive login. Best-effort: never fail logout.
+        // interactive login; a sign-out from every device ended them all above.
+        // Best-effort: never fail logout.
         try
         {
-            if (request.LogoutAllDevices)
-            {
-                await _idpSessionRepository.RevokeAllForUserAsync(request.UserId, cancellationToken);
-            }
-            else
+            if (!request.LogoutAllDevices)
             {
                 // The signed-in user, so that a console tab left open by someone else does not
                 // end the applications of the person whose cookie the browser now holds.
@@ -150,23 +151,16 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         await _credentialRevocation.NotifySessionsEndedAsync(
             request.UserId, endedEverywhere, SessionEndOrigin.Elsewhere, triggeredBy: request.UserId);
 
-        await _publisher.Publish(
-            new UserLoggedOutEvent(request.UserId, request.LogoutAllDevices),
-            cancellationToken);
+        await AfterCommit.RunAsync(_logger, request.UserId, "record the sign-out", () =>
+            _publisher.Publish(
+                new UserLoggedOutEvent(request.UserId, request.LogoutAllDevices),
+                CancellationToken.None));
 
         return Result.Success;
     }
 
-    private void BlacklistAccessToken(string? accessToken, Guid userId, bool logoutAllDevices)
+    private void BlacklistAccessToken(string? accessToken, Guid userId)
     {
-        if (logoutAllDevices)
-        {
-            // Blacklist all tokens for this user issued before now
-            _tokenBlacklistService.BlacklistAllUserTokens(userId, DateTime.UtcNow);
-            _logger.LogDebug("Blacklisted all access tokens for user {UserId}", userId);
-            return;
-        }
-
         if (string.IsNullOrEmpty(accessToken))
         {
             return;

@@ -384,9 +384,18 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             WHERE [TokenHash] IN @IdpHashes
               AND [UserId] = @UserId
               AND [RevokedAt] IS NULL
-              AND [Id] IN (
-                  SELECT rt.[IdpSessionId] FROM [dbo].[RefreshTokens] rt
-                  WHERE rt.[SessionId] = @SessionId AND rt.[UserId] = @UserId)";
+              AND [Id] IN @Linked";
+
+    // The SSO sessions those refresh tokens name. Read before the statement above, never
+    // inside it (OI-114): there the database holds the SSO session's row while it reads the
+    // tokens, and an ending of every session holds the tokens while it takes that row, so
+    // the database would stop one of the two.
+    internal const string LinkedIdpSessionsSql = @"
+            SELECT DISTINCT rt.[IdpSessionId]
+            FROM [dbo].[RefreshTokens] rt WITH (FORCESEEK ([IX_RefreshTokens_UserId] ([UserId])))
+            WHERE rt.[UserId] = @UserId
+              AND rt.[SessionId] = @SessionId
+              AND rt.[IdpSessionId] IS NOT NULL";
 
     // A person proved themself again inside this session (owner decision, 2026-11-09): raised
     // by what they proved, as a step-up raises it, and stamped with that proof alone, which is
@@ -1389,10 +1398,10 @@ public class TwoFactorStateStore : ITwoFactorStateStore
     }
 
     /// <summary>
-    /// The bind code (when the bind needed one), the replacement proof, the row and
-    /// the account flag, in one transaction committed only when each matched exactly
-    /// one row; then the session upgrades, where no match is accepted (as in
-    /// <see cref="EnableAsync"/>).
+    /// The bind code (when the bind needed one), the replacement proof and the row; then the
+    /// session upgrades, where no match is accepted, then the account flag (as in
+    /// <see cref="EnableAsync"/>). One transaction, committed only when each of the others
+    /// matched exactly one row.
     /// </summary>
     private static async Task<(LoginCommitOutcome Outcome, UpgradeCounts Upgraded)> ReplaceEmailCodeWithTotpAsync(
         IDbConnection connection,
@@ -1441,13 +1450,20 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             transaction,
             cancellationToken: cancellationToken));
 
-        if (enabled != 1 || !await SetAccountFlagAsync(connection, transaction, userId, true, cancellationToken))
+        if (enabled != 1)
         {
             transaction.Rollback();
             return (LoginCommitOutcome.FactorLost, UpgradeCounts.None);
         }
 
+        // The sessions before the account row, as in EnableAsync.
         var upgraded = await UpgradeSessionsAsync(connection, transaction, userId, sessionUpgrade, cancellationToken);
+
+        if (!await SetAccountFlagAsync(connection, transaction, userId, true, cancellationToken))
+        {
+            transaction.Rollback();
+            return (LoginCommitOutcome.FactorLost, UpgradeCounts.None);
+        }
 
         transaction.Commit();
         return (LoginCommitOutcome.Committed, upgraded);
@@ -1721,7 +1737,10 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             transaction,
             cancellationToken: cancellationToken));
 
-    /// <returns>The rows matched; 0 without a cookie, when nothing is sent.</returns>
+    /// <returns>
+    /// The rows matched; 0 without a cookie, when nothing is sent, and 0 when the caller's
+    /// session names no SSO session, when no row is written.
+    /// </returns>
     private static async Task<int> UpgradeIdpSessionAsync(
         IDbConnection connection,
         IDbTransaction transaction,
@@ -1734,13 +1753,24 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             return 0;
         }
 
+        var linked = (await connection.QueryAsync<Guid>(new CommandDefinition(
+            LinkedIdpSessionsSql,
+            new { UserId = userId, SessionId = sessionUpgrade.SessionId },
+            transaction,
+            cancellationToken: cancellationToken))).ToArray();
+
+        if (linked.Length == 0)
+        {
+            return 0;
+        }
+
         return await connection.ExecuteAsync(new CommandDefinition(
             UpgradeIdpSessionSql,
             new
             {
                 IdpHashes = sessionUpgrade.IdpHashes.ValuesFor(CredentialPurpose.IdpSession),
                 UserId = userId,
-                SessionId = sessionUpgrade.SessionId,
+                Linked = linked,
                 Method = sessionUpgrade.Method.Value
             },
             transaction,
@@ -1887,10 +1917,10 @@ public class TwoFactorStateStore : ITwoFactorStateStore
 
     /// <summary>
     /// Switches the factor on: the emailed code (when the bind needs one), then the
-    /// pending row, then the account flag, in one transaction committed only when
-    /// each matched exactly one row; then the caller's session and SSO session are
-    /// upgraded in the same transaction, where no match is accepted (contract A4's
-    /// exception for the session upgrades).
+    /// pending row; then the caller's session and SSO session are upgraded, where no
+    /// match is accepted (contract A4's exception for the session upgrades); then the
+    /// account flag. One transaction, committed only when each of the others matched
+    /// exactly one row.
     /// </summary>
     private static async Task<(LoginCommitOutcome Outcome, UpgradeCounts Upgraded)> EnableAsync(
         IDbConnection connection,
@@ -1922,8 +1952,10 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             }
         }
 
-        // The factor row, then the account row — the order every lifecycle
-        // transaction takes, so two of them can never deadlock each other.
+        // The factor row, then the sessions, then the account row — the order every
+        // transaction on these tables takes, so two of them can never deadlock each other.
+        // The account row is last because a refresh holds its session's row and then needs
+        // the account's, for the foreign key of the token it stores (OI-114).
         var enabled = await connection.ExecuteAsync(new CommandDefinition(
             EnableSql,
             new
@@ -1936,7 +1968,7 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             transaction,
             cancellationToken: cancellationToken));
 
-        if (enabled != 1 || !await SetAccountFlagAsync(connection, transaction, userId, true, cancellationToken))
+        if (enabled != 1)
         {
             // Refused; the caller names why, once nothing is held.
             transaction.Rollback();
@@ -1946,6 +1978,12 @@ public class TwoFactorStateStore : ITwoFactorStateStore
         // The session the code was entered in now holds the factor too, so its next
         // refresh counts it. Matching no row does not stop the factor switching on.
         var upgraded = await UpgradeSessionsAsync(connection, transaction, userId, sessionUpgrade, cancellationToken);
+
+        if (!await SetAccountFlagAsync(connection, transaction, userId, true, cancellationToken))
+        {
+            transaction.Rollback();
+            return (LoginCommitOutcome.FactorLost, UpgradeCounts.None);
+        }
 
         transaction.Commit();
         return (LoginCommitOutcome.Committed, upgraded);

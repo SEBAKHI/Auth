@@ -2,6 +2,8 @@ using Auth.Application.Configuration;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
+using Auth.Domain.Errors;
+using Auth.Domain.ValueObjects;
 using Auth.Infrastructure.Persistence;
 using Auth_API.Tests.Helpers;
 
@@ -95,28 +97,31 @@ public class EmailCodeSignInSqlTests
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var userId = Guid.NewGuid();
 
-        var removed = await Users(db).RemovePasswordAsync(userId, "read-hash", userId, CancellationToken.None);
+        var removed = await Users(db).RemovePasswordAsync(
+            userId, "read-hash", new SessionEnding(null, "Password removed"), CancellationToken.None);
 
-        removed.Should().BeTrue();
-        db.Commands.Should().HaveCount(2);
-        db.Commands[0].CommandText.Should().Contain("[PasswordHash] = NULL").And.Contain("[LastPasswordChangeUtc] = GETUTCDATE()")
+        removed.IsError.Should().BeFalse();
+        db.Statements[^2].CommandText.Should().Be(PasswordHistoryRepository.AddOutgoingSql, "read before it is removed");
+        db.Statements[^2].Parameters["UserId"].Should().Be(userId);
+        db.Statements[^1].CommandText.Should().Contain("[PasswordHash] = NULL").And.Contain("[LastPasswordChangeUtc] = GETUTCDATE()")
             .And.Contain("[PasswordHash] = @ReadPasswordHash").And.Contain("[IsEmailConfirmed] = 1");
-        db.Commands[1].CommandText.Should().Contain("INSERT INTO [dbo].[PasswordHistory]");
-        db.Commands[1].Parameters["PasswordHash"].Should().Be("read-hash");
+        db.Statements[^1].Parameters["ReadPasswordHash"].Should().Be("read-hash");
         db.Commands.Should().OnlyContain(command => command.InTransaction);
         db.Transactions.Should().ContainSingle().Which.Committed.Should().BeTrue();
     }
 
     [Fact]
-    public async Task RemovePassword_WhenThePasswordChanged_RecordsNothing()
+    public async Task RemovePassword_WhenThePasswordChanged_LeavesNothing()
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 0);
 
-        var removed = await Users(db).RemovePasswordAsync(Guid.NewGuid(), "read-hash", Guid.NewGuid(), CancellationToken.None);
+        var removed = await Users(db).RemovePasswordAsync(
+            Guid.NewGuid(), "read-hash", new SessionEnding(null, "Password removed"), CancellationToken.None);
 
-        removed.Should().BeFalse();
-        db.Commands.Should().ContainSingle("no history row for a removal that did not happen");
-        db.Transactions.Single().RolledBack.Should().BeTrue();
+        removed.FirstError.Code.Should().Be(AuthErrors.ReauthenticationRequired.Code);
+        db.Commands.Should().OnlyContain(command => command.InTransaction, "the history row and the ended sessions go back with it");
+        db.Transactions.Should().ContainSingle().Which.RolledBack.Should().BeTrue();
+        db.Transactions[0].Committed.Should().BeFalse();
     }
 
     [Fact]

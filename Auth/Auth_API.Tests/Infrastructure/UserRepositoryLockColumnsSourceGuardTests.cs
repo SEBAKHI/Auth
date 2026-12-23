@@ -53,6 +53,20 @@ public class UserRepositoryLockColumnsSourceGuardTests
         @"(?:(?:(?:\[dbo\]|dbo)\s*\.\s*)?(?:\[Users\]|Users)\s*\.\s*)?\[?\b(Status|FailedLoginAttempts|LockoutEndUtc)\b\]?\s*=(?!=)",
         RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// OI-114: the password, when it changed, and the address with its confirmation. A profile saved from an
+    /// earlier read leaves them as they are, so each is written by its own statement alone.
+    /// </summary>
+    private static readonly string[] ColumnsOfTheirOwn =
+    [
+        "PasswordHash", "LastPasswordChangeUtc", "MustChangePassword", "PasswordExpiresUtc",
+        "Email", "NormalizedEmail", "IsEmailConfirmed", "IsPhoneConfirmed",
+    ];
+
+    private static readonly Regex OwnColumn = new(
+        $@"(?:(?:(?:\[dbo\]|dbo)\s*\.\s*)?(?:\[Users\]|Users)\s*\.\s*)?\[?\b({string.Join('|', ColumnsOfTheirOwn)})\b\]?\s*=(?!=)",
+        RegexOptions.IgnoreCase);
+
     private static readonly Regex Where = new(@"\bWHERE\b", RegexOptions.IgnoreCase);
 
     private static readonly Regex SetKeyword = new(@"\bSET\b", RegexOptions.IgnoreCase);
@@ -62,30 +76,33 @@ public class UserRepositoryLockColumnsSourceGuardTests
     private static readonly Regex ConstantDeclaration = new(@"\bconst\s+string\s+(?<name>\w+)\s*=\s*");
 
     private static readonly Regex Member = new(
-        @"\b(?:const\s+string|Task(?:<[^\r\n]*?>)?)\s+(\w+)\s*(?:=|\()");
+        @"\b(?:(?:const|static)\s+string|Task(?:<[^\r\n]*?>)?)\s+(\w+)\s*(?:=|\()");
 
-    /// <summary>Every assignment of a lock column inside an UPDATE or MERGE of Users in <paramref name="source"/>.</summary>
-    internal static List<(string Member, string Column)> Assignments(string source)
+    /// <summary>
+    /// Every assignment of a lock column, or of one of <paramref name="columns"/>, inside an UPDATE or MERGE of Users in
+    /// <paramref name="source"/>.
+    /// </summary>
+    internal static List<(string Member, string Column)> Assignments(string source, Regex? columns = null)
     {
         var found = new List<(string, string)>();
         foreach (var (at, sql) in Statements(source))
         {
             var owner = Member.Matches(source[..at]).LastOrDefault()?.Groups[1].Value ?? "?";
-            found.AddRange(AssignedLockColumns(sql).Select(column => (owner, column)));
+            found.AddRange(AssignedColumns(sql, columns ?? LockColumn).Select(column => (owner, column)));
         }
 
         return found;
     }
 
     /// <summary>
-    /// The lock columns one UPDATE or MERGE of Users assigns, read from its start up to
+    /// The <paramref name="columns"/> one UPDATE or MERGE of Users assigns, read from its start up to
     /// its <c>WHERE</c>, with SQL comments removed.
     /// </summary>
-    private static IEnumerable<string> AssignedLockColumns(string sql)
+    private static IEnumerable<string> AssignedColumns(string sql, Regex columns)
     {
         var where = Where.Match(sql);
         var statement = SqlComment.Replace(where.Success ? sql[..where.Index] : sql, " ");
-        foreach (Match column in LockColumn.Matches(statement))
+        foreach (Match column in columns.Matches(statement))
         {
             // An assignment opens a SET item: nothing but layout between it and
             // the SET keyword or the previous comma. A comparison inside a CASE
@@ -105,7 +122,7 @@ public class UserRepositoryLockColumnsSourceGuardTests
     /// a SQL script (a procedure, a seed, an upgrade): the statement from its start to
     /// its own <c>WHERE</c>, or to the end of its batch when it has none.
     /// </summary>
-    internal static List<string> SqlAssignments(string script)
+    internal static List<string> SqlAssignments(string script, Regex? columns = null)
     {
         var found = new List<string>();
         script = SqlComment.Replace(script, " ");
@@ -113,7 +130,7 @@ public class UserRepositoryLockColumnsSourceGuardTests
         {
             var rest = script[write.Index..];
             var batchEnd = Regex.Match(rest, @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
-            found.AddRange(AssignedLockColumns(batchEnd.Success ? rest[..batchEnd.Index] : rest));
+            found.AddRange(AssignedColumns(batchEnd.Success ? rest[..batchEnd.Index] : rest, columns ?? LockColumn));
         }
 
         return found;
@@ -186,7 +203,7 @@ public class UserRepositoryLockColumnsSourceGuardTests
                 continue;
             }
 
-            if (char.IsWhiteSpace(c) || c is '+' or '@')
+            if (char.IsWhiteSpace(c) || c is '+' or '@' or '$')
             {
                 i++;
             }
@@ -214,10 +231,43 @@ public class UserRepositoryLockColumnsSourceGuardTests
         return sql.ToString();
     }
 
-    private static List<(string File, string Member, string Column)> Writers() =>
+    private static List<(string File, string Member, string Column)> Writers(Regex? columns = null) =>
         ApiSourceScan.ProductionSources()
-            .SelectMany(file => Assignments(file.Source).Select(w => (Path.GetFileName(file.File), w.Member, w.Column)))
+            .SelectMany(file => Assignments(file.Source, columns).Select(w => (Path.GetFileName(file.File), w.Member, w.Column)))
             .ToList();
+
+    /// <summary>OI-114, E8: who writes the password and the confirmed address of an account that exists.</summary>
+    /// <remarks>
+    /// Deliberate breaks, each verified red: <c>[PasswordHash] = @PasswordHash</c>, then
+    /// <c>[IsEmailConfirmed] = @IsEmailConfirmed</c>, put back into UpdateAsync.
+    /// </remarks>
+    [Fact]
+    public void ThePasswordAndTheConfirmedAddress_AreWrittenByTheirOwnStatementsAlone()
+    {
+        Writers(OwnColumn).GroupBy(w => $"{w.File}: {w.Member}", w => w.Column)
+            .ToDictionary(writer => writer.Key, writer => writer.ToArray())
+            .Should().BeEquivalentTo(new Dictionary<string, string[]>
+            {
+                // The same password, hashed again: neither the time nor anything else moves.
+                ["UserRepository.cs: RehashPasswordSql"] = ["PasswordHash"],
+                // Its change and its reset.
+                ["UserRepository.cs: UpdatePasswordSql"] = ["PasswordHash", "LastPasswordChangeUtc", "MustChangePassword"],
+                ["UserRepository.cs: RemovePasswordSql"] = ["PasswordHash", "LastPasswordChangeUtc", "MustChangePassword", "PasswordExpiresUtc"],
+                ["UserRepository.cs: ConfirmEmailAsync"] = ["IsEmailConfirmed"],
+                // The script the operator runs for the seeded account. Run again, it replaces a password, so the time moves too.
+                ["SeededAdministratorBootstrap.cs: Build"] =
+                    ["Email", "NormalizedEmail", "IsEmailConfirmed", "PasswordHash", "LastPasswordChangeUtc", "MustChangePassword"],
+            });
+
+        ApiSourceScan.ProductionSources()
+            .Where(source => source.Source.Contains("INSERT INTO [dbo].[Users]", StringComparison.Ordinal))
+            .Select(source => Path.GetFileName(source.File))
+            .Should().Equal(["UserRepository.cs"], "and a new account is added in one place");
+
+        DatabaseScripts()
+            .SelectMany(path => SqlAssignments(File.ReadAllText(path), OwnColumn).Select(column => $"{Path.GetFileName(path)}: {column}"))
+            .Should().BeEmpty("no procedure, seed or upgrade writes them");
+    }
 
     [Fact]
     public void OnlyTheLockStatementsWriteTheLockColumns()

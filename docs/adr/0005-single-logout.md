@@ -10,6 +10,8 @@ Amended — 2026-10-19 (OI-155, PR B1): §7, §8 and §9. One index change (`IX_
 
 Amended — 2026-10-20 (OI-155, PR C): §10, the tree model (owner decision D-155-9, which supersedes D-155-1 (a)). It supersedes §2's third bullet and its "even from a session that went idle" clause, two consequences in Consequences, and moves one alternative to chosen. Behind `IdentityProvider:ApplicationSessionsEndWithSsoSession`, on by default. No schema change, no contract change.
 
+Amended — 2026-12-23 (OI-114): §1 and §4. A session's row ends first, under its owner's lock, and a refresh asks that row before it hands out a token. One procedure's text changes, no table and no contract change.
+
 ## Context
 
 Ending the single sign-on (SSO) session of a browser used to end that session alone. The platform's own console and accounts application ended their sign-ins at their next refresh (OI-154); every other application signed in through that SSO session kept its session: its refresh token renewed for up to `Jwt:RefreshTokenLifetimeDays` (7 by default), its access token stayed valid. On a shared device, a person signs out and walks away, and the next person opens another application's tab in the same browser, still signed in as the first.
@@ -20,7 +22,7 @@ Mature identity providers end the applications' sessions with the user session (
 
 ### 1. An explicit end of an SSO session ends every sign-in born from it
 
-When the SSO session of a browser is ended on purpose, every session of that person whose refresh chain is linked to it ends, applications' and platform apps' alike, with the three moves IAM already makes for one session: the refresh tokens revoked, the session row ended, the session id blacklisted. A token issued without a session row is revoked alone. One service method does it (`ICredentialRevocationService.EndSignInsBornFromIdpSessionAsync`), and returns the sessions it ended.
+When the SSO session of a browser is ended on purpose, every session of that person whose refresh chain is linked to it ends, applications' and platform apps' alike, with the three moves IAM already makes for one session: the session row ended, the session id blacklisted, the refresh tokens revoked (in that order since OI-114; the tokens came first before). A token issued without a session row is revoked alone. One service method does it (`ICredentialRevocationService.EndSignInsBornFromIdpSessionAsync`), and returns the sessions it ended.
 
 ### 2. Which ends count (owner decision D-155-1 (a))
 
@@ -35,7 +37,7 @@ Introspection answers `active: false` for an access token whose session id is bl
 
 ### 4. Best effort, never cancelled, race-safe
 
-From the first database call of a sign-out on (the cookie lookup, and the refresh-token lookups of the two logout handlers), nothing takes the caller's cancellation; a failure ending one session is logged and the others still end; a session counts as ended once its refresh tokens are revoked, even when ending its row then fails; a failed read is retried within the cap; nothing in it fails the sign-out. A refresh rotating a token while the cascade runs either loses (a pass revoked the token first, so its conditional update matches nothing) or wins and holds the token's row lock until its replacement, which keeps the session id and the IdP session, is committed; a statement that met that lock waits and may still miss the replacement. The read is therefore repeated until two reads in a row find nothing: the first may have waited on a rotation, the second sees its replacement.
+From the first database call of a sign-out on (the cookie lookup, and the refresh-token lookups of the two logout handlers), nothing takes the caller's cancellation; a failure ending one session is logged and the others still end; a session counts as ended once its row has ended or its refresh tokens are revoked, even when the other then fails (*amended by OI-114:* either one stops its refreshes); a failed read is retried within the cap; nothing in it fails the sign-out. A refresh rotating a token while the cascade runs either loses (a pass revoked the token first, so its conditional update matches nothing) or wins and holds the token's row lock until its replacement, which keeps the session id and the IdP session, is committed; a statement that met that lock waits and may still miss the replacement. The read is therefore repeated until two reads in a row find nothing: the first may have waited on a rotation, the second sees its replacement. *Since OI-114* a rotation also needs the session's row, which it holds until its replacement is committed: a session whose row ended renews nothing, so a replacement the read missed is refused at its next use. The repeated read still finds the chains that have no session row, and the sessions a sign-in wrote in between.
 
 ### 5. Audit
 

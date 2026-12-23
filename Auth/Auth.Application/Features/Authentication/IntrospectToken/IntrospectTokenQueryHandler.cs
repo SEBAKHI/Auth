@@ -21,7 +21,9 @@ namespace Auth.Application.Features.Authentication.IntrospectToken;
 /// code, by the userinfo scheme's own validation) that no revocation reaches: the token's
 /// <c>jti</c>, its session, and the person's sign-out of everything, the checks this platform's
 /// own API applies (<see cref="IAccessTokenRevocationCheck"/>, the token-exchange grant's own
-/// check); or for a refresh token of the caller's that is neither revoked nor expired.
+/// check); or for a refresh token of the caller's that is neither revoked nor expired, and
+/// whose session has not ended: an ended session cannot renew (OI-114), so its token is not
+/// active either, whether or not the token itself was revoked yet.
 /// Every other token, a platform token included, is <c>{"active": false}</c> (RFC 7662 §2.2), so
 /// the answer tells a caller nothing about tokens that are not its own.
 /// </para>
@@ -37,6 +39,7 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
     private readonly IApplicationRepository _applicationRepository;
     private readonly IAccessTokenRevocationCheck _revocation;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
+    private readonly IUserSessionRepository _sessionRepository;
     private readonly ICredentialHasher _credentialHasher;
     private readonly ILogger<IntrospectTokenQueryHandler> _logger;
 
@@ -45,6 +48,7 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
         IApplicationRepository applicationRepository,
         IAccessTokenRevocationCheck revocation,
         IRefreshTokenRepository refreshTokenRepository,
+        IUserSessionRepository sessionRepository,
         ICredentialHasher credentialHasher,
         ILogger<IntrospectTokenQueryHandler> logger)
     {
@@ -52,6 +56,7 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
         _applicationRepository = applicationRepository;
         _revocation = revocation;
         _refreshTokenRepository = refreshTokenRepository;
+        _sessionRepository = sessionRepository;
         _credentialHasher = credentialHasher;
         _logger = logger;
     }
@@ -221,6 +226,17 @@ public class IntrospectTokenQueryHandler : IRequestHandler<IntrospectTokenQuery,
         if (refreshToken.IsRevoked || refreshToken.IsExpired())
         {
             _logger.LogDebug("Token introspection - refresh token is not active");
+            return Inactive;
+        }
+
+        // The refresh grant asks the token's session, and refuses a token that names none, or one
+        // that ended or has no row. So does this.
+        var session = refreshToken.SessionId is { } sessionId
+            ? await _sessionRepository.GetByIdAsync(sessionId, cancellationToken)
+            : null;
+        if (session is not { IsActive: true })
+        {
+            _logger.LogDebug("Token introspection - the refresh token's session has ended");
             return Inactive;
         }
 

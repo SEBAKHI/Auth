@@ -102,4 +102,10 @@ public static class TokenRevocationReasons
     /// got there in between. The session just issued goes, and its tokens are never returned.
     /// </summary>
     public const string PasskeyRevokedMeanwhile = "Passkey revoked during the sign-in";
+
+    /// <summary>
+    /// A refresh found the token's session already ended, or without a row (OI-114): the session's
+    /// row decides whether a token may be renewed, so what is left of its tokens goes with it.
+    /// </summary>
+    public const string SessionAlreadyEnded = "Session already ended";
 }

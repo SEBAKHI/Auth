@@ -45,6 +45,7 @@ public sealed class IntrospectTokenQueryHandlerHorizonTests : IDisposable
             _applications.Object,
             new AccessTokenRevocationCheck(_blacklist),
             new Mock<IRefreshTokenRepository>().Object,
+            new Mock<IUserSessionRepository>().Object,
             new FakeCredentialHasher(),
             NullLogger<IntrospectTokenQueryHandler>.Instance);
     }

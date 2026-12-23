@@ -145,12 +145,12 @@ public class IdpSessionRepositorySqlTests
         ended.Should().Be(3);
         db.Commands.Should().ContainSingle("one set-based statement, not a read and a write per session");
         var sql = Regex.Replace(db.LastCommand!.CommandText, @"\s+", " ");
-        sql.Should().Contain("UPDATE [dbo].[IdpSessions] SET [RevokedAt] = @Now");
-        sql.Should().Contain("WHERE [RevokedAt] IS NULL");
-        sql.Should().Contain("AND ISNULL([IsPersistent], 0) = 0", "a «Stay signed in» session has no idle limit; NULL is a browser session");
-        sql.Should().Contain("AND [ExpiresAt] > @Now");
+        sql.Should().Contain("UPDATE t SET [RevokedAt] = @Now FROM [dbo].[IdpSessions] t ");
+        sql.Should().Contain("WHERE t.[RevokedAt] IS NULL");
+        sql.Should().Contain("AND ISNULL(t.[IsPersistent], 0) = 0", "a «Stay signed in» session has no idle limit; NULL is a browser session");
+        sql.Should().Contain("AND t.[ExpiresAt] > @Now");
         sql.Should().Contain(
-            "AND COALESCE([LastActivityAt], [CreatedAt]) <= @IdleCutoff",
+            "AND COALESCE(t.[LastActivityAt], t.[CreatedAt]) <= @IdleCutoff",
             "the complement of the activity write's idle condition");
         db.LastCommand.Parameters["Now"].Should().Be(Now);
         db.LastCommand.Parameters["IdleCutoff"].Should().Be(cutoff);
@@ -305,17 +305,17 @@ public class IdpSessionRepositorySqlTests
 
         moved.Should().Be(2);
         var sql = Regex.Replace(db.LastCommand!.CommandText, @"\s+", " ");
-        sql.Should().Contain("UPDATE [dbo].[RefreshTokens] SET [IdpSessionId] = @ToIdpSessionId");
-        sql.Should().Contain("WHERE [IdpSessionId] = @FromIdpSessionId");
-        sql.Should().Contain("AND [UserId] = @UserId", "another person's chains end with the session they were born with");
-        sql.Should().Contain("AND [RevokedAt] IS NULL");
+        sql.Should().Contain("UPDATE t SET [IdpSessionId] = @ToIdpSessionId FROM [dbo].[RefreshTokens] t ");
+        sql.Should().Contain("WHERE t.[UserId] = @UserId", "another person's chains end with the session they were born with");
+        sql.Should().Contain("AND t.[IdpSessionId] = @FromIdpSessionId");
+        sql.Should().Contain("AND t.[RevokedAt] IS NULL");
         db.LastCommand.Parameters["UserId"].Should().Be(userId);
         db.LastCommand.Parameters["FromIdpSessionId"].Should().Be(from);
         db.LastCommand.Parameters["ToIdpSessionId"].Should().Be(to);
     }
 
     [Fact]
-    public async Task RefreshToken_CreateAsync_SendsTheIdpSession()
+    public async Task RefreshToken_ItsInsert_SendsTheIdpSession()
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var idpSessionId = Guid.NewGuid();
@@ -323,7 +323,7 @@ public class IdpSessionRepositorySqlTests
             Guid.NewGuid(), "hash", "jti", Guid.NewGuid(), TimeSpan.FromDays(7), "127.0.0.1", null,
             Guid.NewGuid(), "openid", idpSessionId);
 
-        await new RefreshTokenRepository(db).CreateAsync(token, CancellationToken.None);
+        await new RefreshTokenRepository(db).TryCreateSiblingAsync(token, CancellationToken.None);
 
         db.LastCommand!.Parameters["IdpSessionId"].Should().Be(idpSessionId);
     }
@@ -340,7 +340,7 @@ public class IdpSessionRepositorySqlTests
         await new RefreshTokenRepository(db).TryRotateAsync(old, replacement, CancellationToken.None);
 
         replacement.IdpSessionId.Should().Be(idpSessionId, "the entity's own rotation copies the link");
-        db.Commands[1].Parameters["IdpSessionId"].Should().Be(idpSessionId);
+        db.LastCommand!.Parameters["IdpSessionId"].Should().Be(idpSessionId);
     }
 
     [Fact]

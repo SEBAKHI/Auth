@@ -851,7 +851,7 @@ public class LoginCommandHandlerTests
             Times.Once,
             "written only over the hash the sign-in verified");
         _userRepositoryMock.Verify(
-            r => r.UpdatePasswordAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            r => r.ChangePasswordAsync(It.IsAny<User>(), It.IsAny<string>(), It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

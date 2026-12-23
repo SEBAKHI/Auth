@@ -44,12 +44,10 @@ public class StaySignedInModeCookieTests
         var sessions = new Mock<IUserSessionRepository>();
         sessions.Setup(r => r.GetActiveSessionPressureAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ActiveSessionPressure(0, null));
+        sessions.WritesSignIns();
         var idpSessions = new Mock<IIdpSessionRepository>();
         idpSessions.Setup(r => r.CreateAsync(It.IsAny<IdpSession>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IdpSession row, CancellationToken _) => row);
-        var refreshTokens = new Mock<IRefreshTokenRepository>();
-        refreshTokens.Setup(r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((RefreshTokenEntity token, CancellationToken _) => token);
         var keys = new FakeCredentialHasher();
         keys.MapAll(value => "hash:" + value);
         var claims = new Mock<ITokenClaimsResolver>();
@@ -69,7 +67,7 @@ public class StaySignedInModeCookieTests
         jwt.Setup(s => s.GenerateRateLimitIdentity(It.IsAny<Guid>(), It.IsAny<DateTime>())).Returns("rate-limit-identity");
 
         return new LoginResponseBuilder(
-            claims.Object, TestHelpers.CreatePlatformMfaPolicy(), jwt.Object, keys, refreshTokens.Object,
+            claims.Object, TestHelpers.CreatePlatformMfaPolicy(), jwt.Object, keys,
             new Mock<IAccountLockout>().Object, new Mock<ILoginAttemptRepository>().Object, sessions.Object,
             idpSessions.Object, new Mock<IUserKnownDeviceRepository>().Object, new Mock<IGeoIpLookup>().Object,
             new Mock<ICredentialRevocationService>().Object, new Mock<IPublisher>().Object,

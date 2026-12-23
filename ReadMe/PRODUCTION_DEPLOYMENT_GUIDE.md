@@ -444,19 +444,25 @@ then execute the statement it prints against the database you just published:
 dotnet run --project Auth/Auth_Setup -- --email <a mailbox you read>
 ```
 
-What the statement does, in one `UPDATE` keyed on the seeded **Id** (never on the address):
+What it prints is one transaction, keyed on the seeded **Id** (never on the address). Run all of it, from
+`SET QUOTED_IDENTIFIER ON` to `COMMIT`, in one batch. It:
 
 - sets `[Email]` to your address and `[NormalizedEmail]` to the same address in capitals (the form
   the sign-in lookup compares);
 - marks the address **confirmed, on your word** — so it must be a mailbox you read. The code that
   turns on two-step verification for this account, and its security notices (a new sign-in, a
   change to its second factor), will be sent there;
-- sets the password hash, and `[MustChangePassword] = 0`.
+- sets the password hash, the time of the change, and `[MustChangePassword] = 0`;
+- ends what the account had open: its sign-in steps, sessions, refresh tokens and single sign-on. On a new
+  database there is nothing to end. On an account already in use, sign in again afterwards; an access token
+  issued before it is refused within five minutes.
 
-It is followed by a check: if the statement changed anything but exactly one row, it stops with
-*"The seeded administrator is missing or deleted; nothing was changed."* Two failures to know:
+It checks itself: if it would change anything but exactly one account, it stops with
+*"The seeded administrator is missing or deleted; nothing was changed."* Three failures to know:
 
-- **That message.** The seeded row is gone or soft-deleted. Nothing changed. Do not restore a deleted
+- **"Another change of this account is still running; nothing was changed."** Somebody was changing or
+  signing in to the account at that moment. Run it again.
+- **"The seeded administrator is missing or deleted; nothing was changed."** The seeded row is gone or soft-deleted. Nothing changed. Do not restore a deleted
   administrator to run this; ask whoever deleted it.
 - **Error 2627 on `UQ_Users_NormalizedEmail`.** Another account already holds that address (deleted
   accounts included: the unique key covers every row). Nothing changed. Choose another address.
@@ -472,7 +478,7 @@ placeholder address itself. Give no password argument and it prompts instead, wh
 password out of your shell history (what you type is shown on screen; nobody should watch). It opens
 no database connection and changes nothing on its own — you run the statement it prints.
 *In code:* `Auth/Auth_Setup/Program.cs` (parsing, prompting, printing),
-`Auth/Auth_Setup/SeededAdministratorBootstrap.cs` (the statement).
+`Auth/Auth_Setup/SeededAdministratorBootstrap.cs` (the script).
 
 > **Why this is a step and not a convenience.** `MustChangePassword` is carried in the sign-in
 > response and acted on by the browser; no server path reads it. A seeded password is therefore a
@@ -1566,7 +1572,7 @@ Reading the results:
   `confirmNewPassword` must match `newPassword` exactly.
 * **`User.InvalidCredentials`** — the address or the password is not the one you gave `Auth_Setup`, or
   its statement was never run. Run [Phase 2 step 5](#phase-2--database) again with the same `--email`
-  and the password you want; the statement only ever changes the seeded administrator's row.
+  and the password you want; the script only ever touches the seeded administrator's account.
 * **HTTP 403 on every call** — the gateway token does not match. Re-read the "one secret, two names"
   box in [Phase 5](#phase-5--optional-api-gateway).
 
@@ -1955,7 +1961,7 @@ name. Both are created the same way.
 | Gateway 500.30 while the API is healthy | The **Gateway's own** `web.config` is missing `AUTH_DP_CERT_PASSWORD`, so it cannot open the `.pfx` | Add the same value to the Gateway's `web.config` — it is a separate file from the API's |
 | Every proxied request returns 403, both applications report healthy | The Gateway's `Gateway:Token` and the API's `Gateway:ExpectedToken` have drifted apart | Point both at one shared secrets file ([Phase 5](#phase-5--optional-api-gateway)) |
 | Tokens suddenly invalid, everyone signed out after a deploy | A re-publish wiped or overwrote `secrets.dpapi` and the keys regenerated. Outside Development a used database now stops this with `Refusing to generate …` ([§D.1](#d1-startup-refusals-about-key-material)); in Development it still happens, with a Warning | Keep the secrets folder outside the deploy target and set `AutoGenerateKeys: false` ([§E](#e-first-publish-vs-every-publish-after-dont-wipe-your-keys)) |
-| Login returns `User.InvalidCredentials` for the seeded admin | The address or the password is not the one given to `Auth_Setup`, or the statement was never run | Run `Auth_Setup -- --email <your address>` again and run the statement it prints; it must report one row ([Phase 2 Step 5](#step-5--give-the-seeded-admin-your-address-and-a-password-it-has-neither-until-you-do)). If it throws "missing or deleted", the seeded row is gone: do not recreate it by hand |
+| Login returns `User.InvalidCredentials` for the seeded admin | The address or the password is not the one given to `Auth_Setup`, or the statement was never run | Run `Auth_Setup -- --email <your address>` again and run all of the script it prints; it must finish without an error ([Phase 2 Step 5](#step-5--give-the-seeded-admin-your-address-and-a-password-it-has-neither-until-you-do)). If it throws "missing or deleted", the seeded row is gone: do not recreate it by hand |
 | Generated keys not saved | The secrets folder is not writable by the application pool identity | Fix the folder permission and restart |
 | A permission you granted still returns 403 | The person's access token predates the grant — permissions travel inside the token | Wait for their next token refresh (at most `Jwt:AccessTokenLifetimeMinutes`), or have them sign in again |
 | No email arrives, and nothing is logged | `Email:Enabled` is false — the send path reports success and discards the message | [Phase 6](#phase-6--email-and-notifications) |
@@ -3562,21 +3568,18 @@ application is refused with `Auth.InvalidClient`, and nothing about the token ch
 ### L.2 The session row follows its refresh token
 
 Each refresh moves the session row's expiry (`UserSessions.ExpiresAt`) to the expiry of the refresh
-token it hands out, and never backwards. A session that a sign-out ended stays ended. The write is
-best-effort: if it fails, the refresh still succeeds and the next refresh slides the row. So a session
-in daily use stays in the console's list of active sessions after `Jwt:RefreshTokenLifetimeDays`, the
-daily expiry sweep ends the sessions nobody refreshed, and the platform-administrator rule of
+token it hands out, and never backwards. The move is the condition of the refresh: a session that has
+ended is not renewed, whatever ended it, and the answer is `Auth.RefreshTokenRevoked`. If the write
+fails, the refresh fails with it, and the application's next try works. So a session in daily use stays in the console's list of active sessions after `Jwt:RefreshTokenLifetimeDays`, the daily expiry
+sweep ends the sessions nobody refreshed, and the platform-administrator rule of
 [§K](#k-two-factor-authentication-for-platform-administrators-twofactorenforceforplatformadmins) keeps
 reading what a long-lived session proved, instead of asking its administrator to sign in again every
 `Jwt:RefreshTokenLifetimeDays`.
 
-**Rows the sweep ended before this version stay ended, and their sessions do not.** Nothing in the
-refresh reads a row's end, so the refresh chains behind those rows keep working. They do not appear in
-the list of active sessions, and they survive a password change, "sign out other sessions" and
-switching two-factor off, because those keep the current session and end only the sessions the list
-shows. [L.3](#l3-end-the-sessions-the-sweep-left-behind-once-after-the-api-deploy) ends them once. A
-chain whose row is missing, or ended by something other than the sweep, still survives those three
-actions until follow-up OI-114 changes how they revoke.
+**A refresh token whose session has ended, or has no row, does not renew.** That holds from the release
+of [§AI](#ai-an-ended-session-stays-ended-and-a-replaced-password-does-not-come-back) on, for the rows
+the sweep ended before it too. On an API older than that release,
+[L.3](#l3-end-the-sessions-the-sweep-left-behind-once-after-the-api-deploy) ends their tokens once.
 
 **Check it (read only)**, after the API deploy and after a console page has refreshed its token (about
 15 minutes after signing in). Each row refreshed since the deploy must carry exactly the expiry of its
@@ -3606,7 +3609,9 @@ show it.
 
 ### L.3 End the sessions the sweep left behind (once, after the API deploy)
 
-Run this once, on the database, **after** the API deploy (so no new row of this kind appears in
+Not needed from the release of
+[§AI](#ai-an-ended-session-stays-ended-and-a-replaced-password-does-not-come-back) on: its refresh asks the
+row. On an older API, run this once, on the database, **after** the API deploy (so no new row of this kind appears in
 between). It revokes the still-live refresh tokens of every session whose row is already ended. The
 reason it writes, `Token revocation requested`, is an existing one
 (`TokenRevocationReasons.RevocationRequested`, what the revocation endpoint writes). Any reason other
@@ -5233,7 +5238,7 @@ previous sign-in. Five things change for the people who sign in:
 * **The list of devices keeps filling while `Notifications:NewDeviceAlertEnabled` is off.** Switching the
   alert back on no longer makes the next device look like the account's first.
 * **Recording the device and arranging the email each have their own guard and log line**, after the
-  sign-in is recorded; a failed session row no longer skips the device. Neither can fail the sign-in.
+  sign-in is recorded. Neither can fail the sign-in.
 * **A successful two-step sign-in's row in the person's sign-in history shows the address and browser of
   the step that completed it**, in place of the password step's. A refused one keeps the password step's:
   that is where the password was proven, and the failing-address figures count it there. The password
@@ -5589,6 +5594,58 @@ first, what is recorded, and who is told»). For each existing deployment, in th
   own. A script that does either signs in again first.
 
 **Rollback:** redeploy the previous console, then the previous Auth API.
+
+---
+
+## AI. An ended session stays ended, and a replaced password does not come back
+
+A session that has ended does not renew. A password that has been changed, reset or removed signs nobody in, a
+sign-in that was already on its way included, and nothing saved from an earlier read brings it back (developer
+guide, «Token Security»). The single sign-on sessions of the account's other browsers end with its sessions, in the
+same transaction, so none of them enters an application without a new sign-in. Forgetting a browser ends that browser's
+sessions and its single sign-on the same way: it asks for a sign-in before it enters any application. For each
+existing deployment, in this order:
+
+1. **Count, before deploying.** This only reads. Each row is a kind of end, with the refresh tokens that are still
+   live behind it; the row without a reason also counts the tokens whose session has no row at all. Their holders
+   sign in once more after step 2. No row means nobody does.
+
+   ```sql
+   SELECT s.[EndReason], COUNT(*) AS [Tokens]
+   FROM [dbo].[RefreshTokens] t
+   LEFT JOIN [dbo].[UserSessions] s ON s.[Id] = t.[SessionId]
+   WHERE t.[RevokedAt] IS NULL AND t.[ExpiresAt] > SYSUTCDATETIME()
+     AND (s.[Id] IS NULL OR s.[EndedAt] IS NOT NULL)
+   GROUP BY s.[EndReason];
+   ```
+
+2. **The database, then the Auth API.** The database change is the text of one procedure,
+   `sp_RevokeAllUserTokens`: no table, no column and no data change. The Gateway, the console and the accounts
+   application need nothing.
+
+**Check, with a test account signed in on two browsers:** end one browser's session from the other (**Revoke** on
+its row in the list of browsers): the ended browser asks for a sign-in at its next action. Change the password: the
+browser that changed it stays signed in, and the old password is refused. Sign in on the second browser again and
+forget it from the first (**Forget** on its entry): the forgotten browser asks for a sign-in in the accounts
+application and in every application it opens, and the first one stays signed in. The query of step 1 may still show a
+count for a while: these tokens no longer renew, and each is gone once it expires or is presented.
+
+**What people notice:** somebody who is on the second step of a sign-in when the password is changed on another
+device starts that sign-in again. When the database cannot save a session, the sign-in fails instead of going on
+without one. An application that introspects its own refresh token gets `active: false` once the token's session has
+ended.
+
+**If the log shows an Error line that starts with `The act of user`:** the act that the person or the administrator
+made is saved, and its sessions have ended. The step that the line names was not done, and the exception says why. For
+`revoke the recent passkeys`, look at that account's passkeys and remove any the person does not recognise. After any
+other step the ended sessions still cannot renew: an access token issued to one of them before works at most until it
+expires (`Jwt:AccessTokenLifetimeMinutes`).
+
+**The first administrator's script** (`Auth_Setup --email`) now signs that account out everywhere when it is run on an
+account already in use. It and the two other scripts that `Auth_Setup` prints run in `sqlcmd` as they are, without
+its `-I` option.
+
+**Rollback:** redeploy the previous Auth API. The procedure can stay: the previous API works with it as it is.
 
 ---
 

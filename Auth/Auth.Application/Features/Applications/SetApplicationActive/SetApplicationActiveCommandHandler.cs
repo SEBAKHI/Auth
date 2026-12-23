@@ -73,9 +73,8 @@ public class SetApplicationActiveCommandHandler : IRequestHandler<SetApplication
             // stop too: every session of the application ends and its id is
             // blacklisted, so its access tokens are refused from the next request.
             //
-            // Residual window, stated plainly: a token whose session row was never
-            // written (that insert is best-effort), or one minted in the same
-            // instant as this runs, stays valid until it expires on its own
+            // Residual window, stated plainly: a token minted in the same instant
+            // as this runs stays valid until it expires on its own
             // (Jwt:AccessTokenLifetime).
             await RevokeApplicationSessionsAsync(application.Id, request.ModifiedBy);
         }

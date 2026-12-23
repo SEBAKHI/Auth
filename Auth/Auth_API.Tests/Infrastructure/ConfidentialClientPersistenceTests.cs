@@ -237,12 +237,12 @@ public class ConfidentialClientPersistenceTests
     public async Task CreateAndRotate_WriteTheRefreshTokensFlag_OneOrNull(bool bound, bool? stored)
     {
         var token = RefreshToken.Create(Guid.NewGuid(), "hash", "jti", Guid.NewGuid(), TimeSpan.FromDays(7), null, null,
-            requiresClientAuthentication: bound);
+            sessionId: Guid.NewGuid(), requiresClientAuthentication: bound);
         var old = TestHelpers.CreateRefreshToken();
         old.Revoke(null, TokenRevocationReasons.Rotated, "hash");
 
         var created = new RecordingDbConnectionFactory(affectedRows: 1);
-        await new RefreshTokenRepository(created).CreateAsync(token, CancellationToken.None);
+        await new RefreshTokenRepository(created).TryCreateSiblingAsync(token, CancellationToken.None);
         var rotated = new RecordingDbConnectionFactory(affectedRows: 1);
         await new RefreshTokenRepository(rotated).TryRotateAsync(old, token, CancellationToken.None);
 

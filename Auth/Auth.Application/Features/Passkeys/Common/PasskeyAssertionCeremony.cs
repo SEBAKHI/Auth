@@ -231,7 +231,8 @@ public sealed class PasskeyAssertionCeremony
         if (issued.SessionId is Guid sessionId)
         {
             await _credentialRevocation.TerminateSessionAsync(
-                sessionId, passkey.UserId, TokenRevocationReasons.PasskeyRevokedMeanwhile, CancellationToken.None);
+                sessionId, passkey.UserId, passkey.UserId, TokenRevocationReasons.PasskeyRevokedMeanwhile,
+                CancellationToken.None);
         }
 
         // Its cookie was never sent, and the single sign-on session ends with the session.

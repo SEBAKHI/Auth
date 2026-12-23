@@ -48,7 +48,7 @@ public class LockExitResetTests
     }
 
     private ChangePasswordCommandHandler Change() => new(
-        _users.Object, _history.Object, new Mock<ICredentialRevocationService>().Object, _hasher.Object,
+        _users.Object, _history.Object, new Mock<ICredentialRevocationService>().Object, _hasher.Object, new FakeCredentialHasher(),
         new PasswordValidator(TestHelpers.CreateOptions(_settings)), TestHelpers.CreatePassingBreachEvaluator(),
         new Mock<IDomainEventDispatcher>().Object, TestHelpers.CreateAccountLockout(_users.Object, _settings),
         TestHelpers.CreateOptions(_settings), TestHelpers.CreateOptions(TestHelpers.CreateSessionSettings()),
@@ -60,6 +60,7 @@ public class LockExitResetTests
             status: UserStatus.Locked, failedLoginAttempts: count,
             lockoutEnd: minutes is { } m ? DateTime.UtcNow.AddMinutes(m) : null);
         _users.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _users.WritesPasswords();
         _hasher.Setup(h => h.HashPassword(It.IsAny<string>())).Returns("NewHash");
         _history.Setup(r => r.GetRecentHashesAsync(user.Id, It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         return user;
@@ -74,7 +75,6 @@ public class LockExitResetTests
         _tokens
             .Setup(r => r.GetByTokenHashAsync(FakeCredentialHasher.CandidatesOf("hmac(reset-token)"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: "hmac(reset-token)"));
-        _tokens.Setup(r => r.MarkAsUsedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _hasher.Setup(h => h.VerifyPassword(It.IsAny<string>(), It.IsAny<string>())).Returns(false);
 
         var result = await Reset().Handle(new ResetPasswordCommand("reset-token", "NewPass1!"), CancellationToken.None);
@@ -87,17 +87,17 @@ public class LockExitResetTests
     public async Task CompletedReset_SpendsTheLinkFirst_ThenLiftsTheLock()
     {
         // REVIEW-FIXES 150 F14 (OI-31) reverses the order an earlier security review chose:
-        // the link is spent first, conditionally, before the first write, so of two
-        // submissions of one link only one changes anything. Should lifting the lock fail
-        // after it, the way out is a new link, which a lock raised by guessing does not stop.
+        // the link is spent with the password, conditionally, so of two submissions of one
+        // link only one changes anything. Should lifting the lock fail after it, the way out
+        // is a new link, which a lock raised by guessing does not stop.
         var user = Given(100, null);
         var order = new List<string>();
         var token = TestHelpers.CreatePasswordResetToken(userId: user.Id, tokenHash: "hmac(reset-token)");
         _tokens.Setup(r => r.GetByTokenHashAsync(FakeCredentialHasher.CandidatesOf("hmac(reset-token)"), It.IsAny<CancellationToken>())).ReturnsAsync(token);
-        _tokens
-            .Setup(r => r.MarkAsUsedAsync(token.Id, It.IsAny<CancellationToken>()))
+        _users
+            .Setup(r => r.ResetPasswordAsync(user.Id, token.Id, "NewHash", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("spend"))
-            .ReturnsAsync(true);
+            .ReturnsAsync(PasswordWriteDoubles.Ended());
         _users
             .Setup(r => r.ClearAutomaticLockAsync(user.Id, It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("lift"))

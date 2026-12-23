@@ -1,6 +1,7 @@
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.ValueObjects;
+using ErrorOr;
 
 namespace Auth.Domain.Interfaces.Repositories;
 
@@ -34,6 +35,25 @@ public interface ITwoFactorChallengeRepository
     Task<TwoFactorChallenge?> GetLiveForUserAsync(
         Guid userId,
         TwoFactorChallengePurpose purpose,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Opens the second step of a sign-in and ends the account's open ones, in one transaction under the
+    /// owner's lock (OI-114).
+    /// </summary>
+    /// <remarks>
+    /// The account is looked at again first, as when a session is written
+    /// (<see cref="IUserSessionRepository.CreateWithFirstTokenAsync"/>), and replacing a password ends the
+    /// open steps under the same lock. So a step still open after a password means that the password has not
+    /// been replaced since it was opened, whatever any clock says.
+    /// </remarks>
+    /// <param name="challenge">The sign-in challenge to open. A challenge of any other purpose stays.</param>
+    /// <param name="premise">What the first step took for true about the account when its proof was accepted.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success, or <see cref="SignInPremise.Judge"/>'s refusal, with nothing opened or ended.</returns>
+    Task<ErrorOr<Success>> OpenSignInStepAsync(
+        TwoFactorChallenge challenge,
+        SignInPremise premise,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -101,22 +121,6 @@ public interface ITwoFactorChallengeRepository
     Task<EmailCodeSendReceipt?> TryReserveEmailCodeSendAsync(
         EmailCodeSendReservation reservation,
         CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Invalidates all unused sign-in challenges for a user. A challenge of any
-    /// other purpose stays: a new sign-in does not end a recovery or an enrollment.
-    /// </summary>
-    /// <param name="userId">The user ID.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Ends every open challenge of the account, of every purpose: a sign-in,
-    /// switching the emailed code on or off, a recovery (S24). For the changes that
-    /// end what the challenges were opened against — a completed password reset —
-    /// never a new sign-in, which ends sign-ins alone.
-    /// </summary>
-    Task InvalidateEveryPurposeForUserAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gives the account back its emailed-code send budget (S24, OI-220 (5)): the

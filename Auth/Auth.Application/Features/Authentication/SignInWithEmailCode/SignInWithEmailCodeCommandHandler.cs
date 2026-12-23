@@ -197,11 +197,15 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
             {
                 var challenge = await _twoFactorChallengeService.CreateChallengeAsync(
                     user, request.IpAddress, request.UserAgent, methods, cancellationToken);
+                if (challenge.IsError)
+                {
+                    return challenge.Errors;
+                }
 
                 _logger.LogInformation(
                     "Two-factor verification pending for the sign-in by code of user {UserId}", user.Id);
 
-                return challenge.ToPendingLogin();
+                return challenge.Value.ToPendingLogin();
             }
         }
 
@@ -213,7 +217,8 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
 
         if (loginResponse.IsError)
         {
-            // At the concurrent session limit: the pending UserLoggedInEvent is dropped.
+            // At the concurrent session limit, or the account changed since it was read
+            // (OI-114): the pending UserLoggedInEvent is dropped.
             return loginResponse.Errors;
         }
 

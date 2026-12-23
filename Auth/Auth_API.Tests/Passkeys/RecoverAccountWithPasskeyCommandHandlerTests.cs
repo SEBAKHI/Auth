@@ -213,7 +213,7 @@ public class RecoverAccountWithPasskeyCommandHandlerTests
         deletion.Status.Should().Be(AccountDeletionStatus.Cancelled);
         fixture.Users.Verify(u => u.RestoreAsync(fixture.Owner.Id, It.IsAny<CancellationToken>()), Times.Once);
         fixture.Revocation.Verify(r => r.TerminateSessionAsync(
-                sessionId, fixture.Owner.Id, Auth.Domain.Constants.TokenRevocationReasons.PasskeyRevokedMeanwhile, CancellationToken.None),
+                sessionId, fixture.Owner.Id, fixture.Owner.Id, Auth.Domain.Constants.TokenRevocationReasons.PasskeyRevokedMeanwhile, CancellationToken.None),
             Times.Once);
         fixture.Revocation.Verify(r => r.RevokeIdpSessionAsync("idp-cookie-value", CancellationToken.None), Times.Once);
     }
@@ -275,7 +275,8 @@ public class RecoverAccountWithPasskeyCommandHandlerTests
         DateTime? lockoutEnd = null) =>
         TestHelpers.CreateUser(
             id: fixture.Owner.Id, email: "owner@example.com", status: status, failedLoginAttempts: failures,
-            lockoutEnd: lockoutEnd, twoFactorEnabled: twoFactorEnabled, isDeleted: true, deletedAt: DateTime.UtcNow);
+            lockoutEnd: lockoutEnd, twoFactorEnabled: twoFactorEnabled, isDeleted: true, deletedAt: DateTime.UtcNow,
+            passwordChangedAt: fixture.Owner.PasswordChangedAt);
 
     /// <summary>
     /// The recoverer's read after the restore: the same row, live again. The restore writes the
@@ -286,7 +287,8 @@ public class RecoverAccountWithPasskeyCommandHandlerTests
         var deleted = fixture.DeletedOwner!;
         var restored = TestHelpers.CreateUser(
             id: deleted.Id, email: "owner@example.com", status: deleted.Status, failedLoginAttempts: deleted.FailedLoginAttempts,
-            lockoutEnd: deleted.LockoutEnd, twoFactorEnabled: deleted.TwoFactorEnabled);
+            lockoutEnd: deleted.LockoutEnd, twoFactorEnabled: deleted.TwoFactorEnabled,
+            passwordChangedAt: deleted.PasswordChangedAt);
         fixture.Users.Setup(u => u.GetByIdAsync(fixture.Owner.Id, It.IsAny<CancellationToken>())).ReturnsAsync(restored);
     }
 
@@ -320,6 +322,7 @@ public class RecoverAccountWithPasskeyCommandHandlerTests
         rule,
         _publisher.Object,
         fixture.SignInAllowance,
+        new Mock<ILoginAttemptRepository>().Object,
         NullLogger<AccountDeletionRecoverer>.Instance);
 
     private async Task<ErrorOr<LoginResponse>> Recover(PasskeySignInFixture fixture, PasskeyOnlyAdministratorRule rule) =>

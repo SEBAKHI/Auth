@@ -182,8 +182,6 @@ public class StepUpTwoFactorCommandHandlerTests
                 It.IsAny<CancellationToken>()),
             Times.Once,
             "the session upgrade is inside the store's transaction, never a separate write");
-        _sessions.Verify(r => r.UpdateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()), Times.Never,
-            "the session row is never written outside that transaction");
     }
 
     [Fact]

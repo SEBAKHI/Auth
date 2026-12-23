@@ -38,6 +38,7 @@ public sealed class IntrospectExchangedTokenTests : IDisposable
             _applications.Object,
             new AccessTokenRevocationCheck(new Mock<ITokenBlacklistService>().Object),
             new Mock<IRefreshTokenRepository>().Object,
+            new Mock<IUserSessionRepository>().Object,
             new FakeCredentialHasher(),
             NullLogger<IntrospectTokenQueryHandler>.Instance);
     }

@@ -92,8 +92,8 @@ public class LockAccountCommandHandler : IRequestHandler<LockAccountCommand, Err
             {
                 // An administrator locking an account is usually answering an incident, so
                 // the already-issued access tokens are the point. Ending the session rows
-                // leaves them working for their full lifetime, and leaves the refresh
-                // token able to mint more. Replaces the direct TerminateAllForUserAsync —
+                // stops the refreshes and leaves those tokens working for their full
+                // lifetime. Replaces the direct TerminateAllForUserAsync —
                 // appending to it would find no active sessions left to blacklist.
                 await _credentialRevocation.RevokeAllCredentialsAsync(
                     request.UserId,

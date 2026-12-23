@@ -93,9 +93,14 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
 
         // The UserId predicate is the authorization check, not a convenience:
         // it must be impossible to delete another user's row by guessing an id.
+        //
+        // The entry of the person's index first, and exclusive from the start (OI-114): a
+        // sign-in of the same browser takes that entry and then the row, and a delete that
+        // took the row first would meet it halfway, where the database stops one of the two.
         var affected = await connection.ExecuteAsync(@"
-            DELETE FROM [dbo].[UserKnownDevices]
-            WHERE [Id] = @Id AND [UserId] = @UserId",
+            DELETE d
+            FROM [dbo].[UserKnownDevices] d WITH (XLOCK, INDEX ([UQ_UserKnownDevices_UserDevice]))
+            WHERE d.[UserId] = @UserId AND d.[Id] = @Id",
             new { Id = deviceId, UserId = userId });
 
         return affected > 0;
@@ -113,6 +118,10 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // CreateConnectionAsync hands back an open connection; opening it again
         // throws, and the failure surfaces far from here.
         using var transaction = connection.BeginTransaction();
+
+        // The person's lock first (OI-114): the last statement below takes a session's entry in the
+        // index of the person's browsers and then its row, and an ending takes the two the other way round.
+        await NamedLock.TakeAsync(connection, transaction, NamedLock.OfOwner(userId), cancellationToken);
 
         var parameters = new DynamicParameters();
         parameters.Add("UserId", userId);
@@ -181,11 +190,17 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         }
 
         // Sessions filed under the old signature follow the row, or they would
-        // drop into the unattributed bucket the moment the row moved.
+        // drop into the unattributed bucket the moment the row moved. The live ones
+        // alone: nothing reads the signature of a session that has ended, and the
+        // index of a person's browsers holds live rows only, so without the condition
+        // the statement reads everyone's sessions (OI-114). The hint names the person
+        // alone: the signature is CHAR and arrives as NVARCHAR, which the database cannot
+        // seek by, and it refuses a statement whose hint asks it to.
         await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserSessions]
+            UPDATE s
             SET [DeviceHash] = @CurrentHash
-            WHERE [UserId] = @UserId AND [DeviceHash] = @LegacyHash",
+            FROM [dbo].[UserSessions] s WITH (FORCESEEK ([IX_UserSessions_DeviceHash] ([UserId])))
+            WHERE s.[UserId] = @UserId AND s.[DeviceHash] = @LegacyHash AND s.[EndedAt] IS NULL",
             parameters, transaction);
 
         transaction.Commit();
@@ -207,11 +222,16 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // stamp nothing. The one other writer is StampAlertAsync, for a platform
         // sign-in that sent no identifier (OI-305, rule 2), and it decides by its
         // own condition.
+        //
+        // This UPDATE, the one below it and the one of the alert name the person's index
+        // (OI-114): on a small table the database would read every row by its key instead,
+        // and wait for one that a forgetting holds after taking its entry (DeleteAsync).
         var updated = await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserKnownDevices]
+            UPDATE d
             SET [LastSeenAt] = @LastSeenAt,
-                [DeviceName] = COALESCE(@DeviceName, [DeviceName])
-            WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash",
+                [DeviceName] = COALESCE(@DeviceName, d.[DeviceName])
+            FROM [dbo].[UserKnownDevices] d WITH (INDEX ([UQ_UserKnownDevices_UserDevice]))
+            WHERE d.[UserId] = @UserId AND d.[DeviceHash] = @DeviceHash",
             new
             {
                 device.UserId,
@@ -250,9 +270,10 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
             // A concurrent sign-in inserted first; fold this sighting into it
             // and report that this call did not discover the device.
             await connection.ExecuteAsync(@"
-                UPDATE [dbo].[UserKnownDevices]
+                UPDATE d
                 SET [LastSeenAt] = @LastSeenAt
-                WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash",
+                FROM [dbo].[UserKnownDevices] d WITH (INDEX ([UQ_UserKnownDevices_UserDevice]))
+                WHERE d.[UserId] = @UserId AND d.[DeviceHash] = @DeviceHash",
                 new { device.UserId, device.DeviceHash, device.LastSeenAt });
 
             return false;
@@ -283,10 +304,11 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // inside the floor, and changes nothing. With the floor set to zero minutes
         // no stamp is inside it, and both write: the floor is off.
         var stamped = await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserKnownDevices]
+            UPDATE d
             SET [LastAlertSentAt] = @AlertedAt
-            WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash
-              AND ([LastAlertSentAt] IS NULL OR [LastAlertSentAt] <= @FloorStartsAt)",
+            FROM [dbo].[UserKnownDevices] d WITH (INDEX ([UQ_UserKnownDevices_UserDevice]))
+            WHERE d.[UserId] = @UserId AND d.[DeviceHash] = @DeviceHash
+              AND (d.[LastAlertSentAt] IS NULL OR d.[LastAlertSentAt] <= @FloorStartsAt)",
             parameters);
 
         return stamped > 0;

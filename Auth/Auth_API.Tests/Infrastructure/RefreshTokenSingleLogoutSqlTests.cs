@@ -45,11 +45,11 @@ public class RefreshTokenSingleLogoutSqlTests
 
         moved.Should().Be(2);
         var sql = Sql(db);
-        sql.Should().Contain("UPDATE [dbo].[RefreshTokens] SET [IdpSessionId] = @ToIdpSessionId");
-        sql.Should().Contain("WHERE [IdpSessionId] = @FromIdpSessionId");
-        sql.Should().Contain("AND [UserId] = @UserId");
-        sql.Should().Contain("AND [ApplicationId] IS NOT NULL", "a platform app's own chain never moves from a session that is over");
-        sql.Should().Contain("AND [RevokedAt] IS NULL");
+        sql.Should().Contain("UPDATE t SET [IdpSessionId] = @ToIdpSessionId FROM [dbo].[RefreshTokens] t ");
+        sql.Should().Contain("WHERE t.[UserId] = @UserId");
+        sql.Should().Contain("AND t.[IdpSessionId] = @FromIdpSessionId");
+        sql.Should().Contain("AND t.[ApplicationId] IS NOT NULL", "a platform app's own chain never moves from a session that is over");
+        sql.Should().Contain("AND t.[RevokedAt] IS NULL");
         db.LastCommand!.Parameters["UserId"].Should().Be(userId);
         db.LastCommand.Parameters["FromIdpSessionId"].Should().Be(from);
         db.LastCommand.Parameters["ToIdpSessionId"].Should().Be(to);

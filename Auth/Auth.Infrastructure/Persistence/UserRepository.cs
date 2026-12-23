@@ -4,10 +4,12 @@ using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
+using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ReadModels.Access;
 using Auth.Domain.ValueObjects;
 using Dapper;
+using ErrorOr;
 using Microsoft.Extensions.Options;
 
 namespace Auth.Infrastructure.Persistence;
@@ -488,20 +490,18 @@ public class UserRepository : IUserRepository
         //
         // AccountType is absent as well: SetAccountTypeAsync owns it, so a profile or an
         // avatar saved from an earlier read never undoes a move an administrator made.
+        //
+        // PasswordHash, LastPasswordChangeUtc, MustChangePassword and PasswordExpiresUtc are
+        // absent (OI-114), and so are Email, NormalizedEmail, IsEmailConfirmed and
+        // IsPhoneConfirmed: a password changed or an address confirmed after this save's read
+        // stays as it is. The password statements and ConfirmEmailAsync own them;
+        // UserRepositoryLockColumnsSourceGuardTests lists every statement that writes one.
         await connection.ExecuteAsync(@"
             UPDATE [dbo].[Users] SET
-                [Email] = @Email,
-                [NormalizedEmail] = @NormalizedEmail,
-                [PasswordHash] = @PasswordHash,
                 [FirstName] = @FirstName,
                 [LastName] = @LastName,
                 [PhoneNumber] = @PhoneNumber,
-                [IsEmailConfirmed] = @IsEmailConfirmed,
-                [IsPhoneConfirmed] = @IsPhoneConfirmed,
-                [LastPasswordChangeUtc] = @LastPasswordChangeUtc,
-                [MustChangePassword] = @MustChangePassword,
                 [ProfileImageUrl] = @ProfileImageUrl,
-                [PasswordExpiresUtc] = @PasswordExpiresUtc,
                 [PreferredLanguage] = @PreferredLanguage,
                 [TimeZone] = @TimeZone,
                 [Theme] = @Theme,
@@ -511,18 +511,10 @@ public class UserRepository : IUserRepository
             new
             {
                 user.Id,
-                Email = user.Email.Value,
-                user.NormalizedEmail,
-                user.PasswordHash,
                 user.FirstName,
                 user.LastName,
                 PhoneNumber = encryptedPhone,
-                IsEmailConfirmed = user.EmailConfirmed,
-                IsPhoneConfirmed = user.PhoneConfirmed,
-                LastPasswordChangeUtc = user.PasswordChangedAt,
-                user.MustChangePassword,
                 user.ProfileImageUrl,
-                PasswordExpiresUtc = user.PasswordExpiresUtc,
                 user.PreferredLanguage,
                 user.TimeZone,
                 user.Theme,
@@ -619,9 +611,10 @@ public class UserRepository : IUserRepository
             -- token) unrecoverable, in this database and in every backup.
             DELETE FROM [dbo].[UserEncryptionKeys] WHERE [UserId] = @Id;
 
-            -- Credentials, sessions and security artifacts owned by the user
-            DELETE FROM [dbo].[RefreshTokens] WHERE [UserId] = @Id;
+            -- Credentials, sessions and security artifacts owned by the user. The sessions
+            -- before their tokens, the order a refresh takes them in (OI-114).
             DELETE FROM [dbo].[UserSessions] WHERE [UserId] = @Id;
+            DELETE FROM [dbo].[RefreshTokens] WHERE [UserId] = @Id;
             DELETE FROM [dbo].[IdpSessions] WHERE [UserId] = @Id;
             DELETE FROM [dbo].[AuthorizationCodes] WHERE [UserId] = @Id;
             -- The pending requests the user's sign-ins completed (OI-326 PR E, R1):
@@ -1248,29 +1241,96 @@ public class UserRepository : IUserRepository
             cancellationToken: cancellationToken));
     }
 
-    /// <inheritdoc />
-    public async Task UpdatePasswordAsync(
-        Guid userId,
-        string passwordHash,
-        Guid modifiedBy,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        await connection.ExecuteAsync(@"
+    // A new password, by its owner: the change stamp, which a sign-in in flight compares, and nothing
+    // left of an administrator's request to change it.
+    internal const string UpdatePasswordSql = @"
             UPDATE [dbo].[Users] SET
                 [PasswordHash] = @PasswordHash,
                 [LastPasswordChangeUtc] = GETUTCDATE(),
                 [MustChangePassword] = 0,
                 [ModifiedAt] = GETUTCDATE(),
-                [ModifiedBy] = @ModifiedBy
-            WHERE [Id] = @UserId",
-            new
+                [ModifiedBy] = @UserId
+            WHERE [Id] = @UserId";
+
+    // The three acts below replace or remove a password, each one transaction under the owner's lock
+    // (OI-114). Their rows come in the one order every transaction that touches two of these tables keeps:
+    // TwoFactorChallenges, TwoFactorAuth, UserPasskeys, UserSessions, RefreshTokens, IdpSessions, and Users
+    // last. A refresh holds its session's row and then asks for the account's, when its token is inserted;
+    // an act that wrote the account first and then waited for that session would wait for the refresh while
+    // the refresh waited for it.
+
+    /// <inheritdoc />
+    public Task<ErrorOr<IReadOnlyList<UserSession>>> ChangePasswordAsync(
+        User user, string passwordHash, SessionEnding? ending, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        return NamedLock.DecideForOwnerAsync<IReadOnlyList<UserSession>>(
+            _connectionFactory,
+            user.Id,
+            async (connection, transaction) =>
             {
-                UserId = userId,
-                PasswordHash = passwordHash,
-                ModifiedBy = modifiedBy
-            });
+                // Compared here, by the time and not by the hash: see SignInPremise.
+                var now = await AccountLook.ReadAsync(connection, transaction, user.Id, cancellationToken);
+                if (now is null || now.PasswordChangedAt != user.PasswordChangedAt)
+                {
+                    return UserErrors.InvalidCurrentPassword;
+                }
+
+                await TwoFactorChallengeRepository.EndOpenSignInStepsAsync(
+                    connection, transaction, user.Id, cancellationToken);
+                var ended = await UserSessionRepository.EndWithBrowsersAsync(
+                    connection, transaction, user.Id, ending, cancellationToken);
+                await ReplacePasswordAsync(connection, transaction, user.Id, passwordHash, cancellationToken);
+
+                return ErrorOrFactory.From(ended);
+            },
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<ErrorOr<IReadOnlyList<UserSession>>> ResetPasswordAsync(
+        Guid userId, Guid resetTokenId, string passwordHash, SessionEnding? ending, CancellationToken cancellationToken) =>
+        NamedLock.DecideForOwnerAsync<IReadOnlyList<UserSession>>(
+            _connectionFactory,
+            userId,
+            async (connection, transaction) =>
+            {
+                if (!await PasswordResetTokenRepository.SpendAsync(
+                        connection, transaction, resetTokenId, cancellationToken))
+                {
+                    return PasswordResetErrors.InvalidOrExpiredToken;
+                }
+
+                await connection.ExecuteAsync(new CommandDefinition(
+                    TwoFactorChallengeRepository.InvalidateEveryPurposeSql,
+                    new { UserId = userId },
+                    transaction,
+                    cancellationToken: cancellationToken));
+                var ended = await UserSessionRepository.EndAsync(
+                    connection, transaction, userId, ending, cancellationToken);
+                // Whatever the application sessions do: a reset takes the account back.
+                await IdpSessionRepository.EndAsync(
+                    connection, transaction, userId, ending?.ExceptIdpSession, cancellationToken);
+                await ReplacePasswordAsync(connection, transaction, userId, passwordHash, cancellationToken);
+
+                return ErrorOrFactory.From(ended);
+            },
+            cancellationToken);
+
+    private static async Task ReplacePasswordAsync(
+        IDbConnection connection,
+        IDbTransaction transaction,
+        Guid userId,
+        string passwordHash,
+        CancellationToken cancellationToken)
+    {
+        await PasswordHistoryRepository.AddOutgoingAsync(connection, transaction, userId, cancellationToken);
+        await connection.ExecuteAsync(new CommandDefinition(
+            UpdatePasswordSql,
+            new { UserId = userId, PasswordHash = passwordHash },
+            transaction,
+            cancellationToken: cancellationToken));
     }
 
     /// <inheritdoc />
@@ -1320,42 +1380,37 @@ public class UserRepository : IUserRepository
                 [MustChangePassword] = 0,
                 [PasswordExpiresUtc] = NULL,
                 [ModifiedAt] = GETUTCDATE(),
-                [ModifiedBy] = @ModifiedBy
+                [ModifiedBy] = @UserId
             WHERE [Id] = @UserId
               AND [IsEmailConfirmed] = 1
               AND [PasswordHash] = @ReadPasswordHash";
 
     /// <inheritdoc />
-    public async Task<bool> RemovePasswordAsync(
-        Guid userId, string readPasswordHash, Guid modifiedBy, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-        using var transaction = connection.BeginTransaction();
+    public Task<ErrorOr<IReadOnlyList<UserSession>>> RemovePasswordAsync(
+        Guid userId, string readPasswordHash, SessionEnding ending, CancellationToken cancellationToken) =>
+        NamedLock.DecideForOwnerAsync<IReadOnlyList<UserSession>>(
+            _connectionFactory,
+            userId,
+            async (connection, transaction) =>
+            {
+                await TwoFactorChallengeRepository.EndOpenSignInStepsAsync(
+                    connection, transaction, userId, cancellationToken);
+                var ended = await UserSessionRepository.EndWithBrowsersAsync(
+                    connection, transaction, userId, ending, cancellationToken);
 
-        var removed = await connection.ExecuteAsync(new CommandDefinition(
-            RemovePasswordSql,
-            new { UserId = userId, ReadPasswordHash = readPasswordHash, ModifiedBy = modifiedBy },
-            transaction,
-            cancellationToken: cancellationToken)) == 1;
+                // The removed hash joins the history, as a change's old hash does, so the history checks
+                // that read it still see it. The condition is the last statement's: it writes no row when
+                // the password changed since it was read, and everything above goes back with it.
+                await PasswordHistoryRepository.AddOutgoingAsync(connection, transaction, userId, cancellationToken);
+                var removed = await connection.ExecuteAsync(new CommandDefinition(
+                    RemovePasswordSql,
+                    new { UserId = userId, ReadPasswordHash = readPasswordHash },
+                    transaction,
+                    cancellationToken: cancellationToken)) == 1;
 
-        if (!removed)
-        {
-            transaction.Rollback();
-            return false;
-        }
-
-        // The removed hash joins the history in the same transaction, as a change's
-        // old hash does, so the history checks that read it still see it.
-        await connection.ExecuteAsync(new CommandDefinition(@"
-            INSERT INTO [dbo].[PasswordHistory] ([Id], [UserId], [PasswordHash], [CreatedAt])
-            VALUES (NEWID(), @UserId, @PasswordHash, GETUTCDATE())",
-            new { UserId = userId, PasswordHash = readPasswordHash },
-            transaction,
-            cancellationToken: cancellationToken));
-
-        transaction.Commit();
-        return true;
-    }
+                return removed ? ErrorOrFactory.From(ended) : AuthErrors.ReauthenticationRequired;
+            },
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> CountEmailCodeOnlyAccountsAsync(CancellationToken cancellationToken)

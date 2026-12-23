@@ -41,7 +41,7 @@ public class UserKnownDeviceRuleSqlTests
 
         (await Adopt(db)).Should().BeTrue();
 
-        var probe = db.Commands[0];
+        var probe = db.Statements[0];
         probe.CommandText.Should().Contain("[DeviceHash] = @LegacyHash").And.Contain(FirstSeenCondition);
         probe.Parameters["FirstSeenBefore"].Should().Be(UserKnownDevice.IdentifierHeaderShippedAtUtc);
         probe.ParameterTypes["FirstSeenBefore"].Should().Be(DbType.DateTime2, "Dapper's default DATETIME rounds to about 3 ms");
@@ -80,7 +80,7 @@ public class UserKnownDeviceRuleSqlTests
 
         (await Adopt(db)).Should().BeFalse();
 
-        db.Commands.Should().ContainSingle("the probe alone: no write, no session re-filed");
+        db.Statements.Should().ContainSingle("the probe alone: no write, no session re-filed");
         db.LastTransaction!.RolledBack.Should().BeTrue();
     }
 
@@ -109,10 +109,64 @@ public class UserKnownDeviceRuleSqlTests
 
         (await Adopt(db)).Should().BeFalse("the older row was gone by the time of the write");
 
-        db.Commands.Should().HaveCount(3, "the two probes and the write that moved nothing");
+        db.Statements.Should().HaveCount(3, "the two probes and the write that moved nothing");
         db.Commands.Should().NotContain(c => c.CommandText.Contains("[dbo].[UserSessions]", StringComparison.Ordinal));
         db.LastTransaction!.RolledBack.Should().BeTrue();
         db.LastTransaction.Committed.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// OI-114: forgetting a browser takes its entry in the person's index first, exclusive from the start, as a sign-in of
+    /// that browser does, so neither stops the other. And it reaches nobody else's row.
+    /// </summary>
+    /// <remarks>Deliberate breaks, each verified red: the name of the index taken out; the exclusive lock taken out.</remarks>
+    [Fact]
+    public async Task TheForgetting_TakesThePersonsEntryFirst_AndNobodyElsesRow()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var deviceId = Guid.NewGuid();
+
+        (await new UserKnownDeviceRepository(db).DeleteAsync(UserId, deviceId, CancellationToken.None)).Should().BeTrue();
+
+        var delete = db.Commands.Should().ContainSingle().Subject;
+        delete.CommandText.Should()
+            .Contain("FROM [dbo].[UserKnownDevices] d WITH (XLOCK, INDEX ([UQ_UserKnownDevices_UserDevice]))")
+            .And.Contain("WHERE d.[UserId] = @UserId AND d.[Id] = @Id");
+        delete.Parameters["UserId"].Should().Be(UserId);
+        delete.Parameters["Id"].Should().Be(deviceId);
+
+        File.ReadAllText(Path.Combine(
+                ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Tables", "Authentication", "UserKnownDevices.sql"))
+            .Should().Contain(
+                "CONSTRAINT [UQ_UserKnownDevices_UserDevice] UNIQUE ([UserId], [DeviceHash])",
+                "the database refuses a whole statement that names an index it does not have");
+    }
+
+    /// <summary>
+    /// OI-114: what marks a browser as seen, or as told, finds it by the person's index, whatever the size of the table, as
+    /// the forgetting does; and it marks that one browser of that person.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red for each of the three: the name of the index taken out.</remarks>
+    [Fact]
+    public async Task WhatMarksABrowser_FindsItByThePersonsIndex()
+    {
+        // The first UPDATE finds no row and another sign-in inserts first, so the second one runs too.
+        var db = new RecordingDbConnectionFactory(
+            affectedRows: 0,
+            throwOn: command => command.CommandText.Contains("INSERT INTO", StringComparison.Ordinal)
+                ? SqlExceptions.WithNumber(2627)
+                : null);
+        var devices = new UserKnownDeviceRepository(db);
+
+        await devices.UpsertAsync(UserKnownDevice.Create(UserId, "signature", "Chrome on Windows", AlertedAt), CancellationToken.None);
+        await devices.StampAlertAsync(UserId, "signature", AlertedAt, AlertedAt.AddHours(-1), CancellationToken.None);
+
+        var marks = db.Commands.Where(c => !c.CommandText.Contains("INSERT INTO", StringComparison.Ordinal)).ToList();
+        marks.Should().HaveCount(3).And.OnlyContain(c =>
+            LockSql.Normalize(c.CommandText).Contains(
+                "FROM dbo.UserKnownDevices d WITH (INDEX (UQ_UserKnownDevices_UserDevice)) WHERE d.UserId = @UserId AND d.DeviceHash = @DeviceHash",
+                StringComparison.Ordinal));
+        marks.Should().OnlyContain(c => UserId.Equals(c.Parameters["UserId"]) && "signature".Equals(c.Parameters["DeviceHash"]));
     }
 
     [Fact]
@@ -126,8 +180,8 @@ public class UserKnownDeviceRuleSqlTests
         stamped.Should().BeTrue();
         var update = db.Commands.Should().ContainSingle().Subject;
         update.CommandText.Should().Contain("SET [LastAlertSentAt] = @AlertedAt")
-            .And.Contain("[UserId] = @UserId AND [DeviceHash] = @DeviceHash")
-            .And.Contain("AND ([LastAlertSentAt] IS NULL OR [LastAlertSentAt] <= @FloorStartsAt)");
+            .And.Contain("d.[UserId] = @UserId AND d.[DeviceHash] = @DeviceHash")
+            .And.Contain("AND (d.[LastAlertSentAt] IS NULL OR d.[LastAlertSentAt] <= @FloorStartsAt)");
         update.Parameters["AlertedAt"].Should().Be(AlertedAt);
         update.Parameters["FloorStartsAt"].Should().Be(AlertedAt.AddHours(-1));
         update.ParameterTypes["AlertedAt"].Should().Be(DbType.DateTime2);

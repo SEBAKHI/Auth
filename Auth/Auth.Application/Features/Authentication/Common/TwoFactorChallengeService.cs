@@ -5,6 +5,7 @@ using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ValueObjects;
+using ErrorOr;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Auth.Domain.Enums;
@@ -67,7 +68,7 @@ public class TwoFactorChallengeService : ITwoFactorChallengeService
     }
 
     /// <inheritdoc />
-    public async Task<IssuedTwoFactorChallenge> CreateChallengeAsync(
+    public async Task<ErrorOr<IssuedTwoFactorChallenge>> CreateChallengeAsync(
         User user,
         string? ipAddress,
         string? userAgent,
@@ -78,11 +79,26 @@ public class TwoFactorChallengeService : ITwoFactorChallengeService
         var token = _jwtTokenService.GenerateRefreshToken();
         var tokenHash = _credentialHasher.Hash(CredentialPurpose.TwoFactorChallenge, token);
 
-        // A new login supersedes any pending challenge for the same user.
-        await _challengeRepository.InvalidateAllForUserAsync(user.Id, cancellationToken);
-
+        // A new login supersedes any pending challenge for the same user. It opens nothing once the
+        // password it proved was replaced, or the account no longer accepts a sign-in (OI-114). From
+        // here on the step is written whole, whether or not its caller still waits (OI-341).
+        cancellationToken.ThrowIfCancellationRequested();
         var challenge = TwoFactorChallenge.Create(user.Id, tokenHash, ipAddress, primaryMethod: primaryMethod);
-        await _challengeRepository.CreateAsync(challenge, cancellationToken);
+        var premise = SignInPremise.Of(primaryMethod.ProvesPassword, user.PasswordChangedAt);
+        var opened = await _challengeRepository.OpenSignInStepAsync(challenge, premise, CancellationToken.None);
+        if (opened.IsError)
+        {
+            await _loginAttemptRepository.CreateAsync(
+                LoginAttempt.CreateFailure(
+                    user.Email, premise.FailureReason(opened.FirstError), ipAddress, userAgent, user.Id),
+                CancellationToken.None);
+
+            _logger.LogWarning(
+                "No second step opened for user {UserId}: the account changed after the first one was proven ({Reason})",
+                user.Id, opened.FirstError.Code);
+
+            return opened.Errors;
+        }
 
         // Open the ceremony. Nothing else will write a row for this sign-in: the
         // verify step settles this one. If the code never arrives, the row stays
@@ -90,7 +106,7 @@ public class TwoFactorChallengeService : ITwoFactorChallengeService
         // went no further, which is the single most useful thing this table holds.
         await _loginAttemptRepository.CreateAsync(
             LoginAttempt.CreateChallenged(user.Id, user.Email, challenge.Id, ipAddress, userAgent),
-            cancellationToken);
+            CancellationToken.None);
 
         _logger.LogInformation(
             "Two-factor challenge issued for user {UserId} from {IpAddress}",

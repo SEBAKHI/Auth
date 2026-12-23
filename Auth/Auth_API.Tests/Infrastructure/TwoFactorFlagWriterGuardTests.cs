@@ -67,7 +67,7 @@ public class TwoFactorFlagWriterGuardTests
         await repository.UpdateAsync(user, CancellationToken.None);
 
         var update = db.Commands.Single(command => command.CommandText.Contains("UPDATE [dbo].[Users] SET", StringComparison.Ordinal));
-        update.CommandText.Should().Contain("[Email] = @Email", "the write under test must have been recorded");
+        update.CommandText.Should().Contain("[FirstName] = @FirstName", "the write under test must have been recorded");
         update.CommandText.Should().NotContain("IsTwoFactorEnabled",
             "a whole-row write built from a stale copy must never switch two-factor off");
         update.Parameters.Keys.Should().NotContain("IsTwoFactorEnabled");

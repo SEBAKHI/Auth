@@ -783,6 +783,7 @@ public class EmailCodeSignInHandlerTests
             PasskeyRule,
             Publisher.Object,
             SignInAllowance,
+            new Mock<ILoginAttemptRepository>().Object,
             new Mock<ILogger<Auth.Application.Features.AccountDeletion.Common.AccountDeletionRecoverer>>().Object);
 
         // The restore writes the deletion columns only: the status and the lock come back as they were.

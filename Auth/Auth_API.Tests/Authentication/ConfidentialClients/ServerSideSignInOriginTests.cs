@@ -134,14 +134,16 @@ public sealed class ServerSideSignInOriginTests : IDisposable
         _idpSessionRepository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => _idpSessions.Values.SingleOrDefault(s => s.Id == id));
 
-        _sessionRepository.Setup(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
-            .Callback((UserSession session, CancellationToken _) => _sessions.Add(session))
-            .ReturnsAsync((UserSession session, CancellationToken _) => session);
+        _sessionRepository.WritesSignIns((session, token) =>
+        {
+            _sessions.Add(session);
+            _tokens.Seed(token);
+        });
         _sessionRepository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => _sessions.SingleOrDefault(s => s.Id == id));
         _sessionRepository.Setup(r => r.TouchOnRefreshAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(true);
 
         _attemptRepository.Setup(r => r.CreateAsync(It.IsAny<LoginAttempt>(), It.IsAny<CancellationToken>()))
             .Callback((LoginAttempt attempt, CancellationToken _) => _attempts.Add(attempt))
@@ -173,7 +175,7 @@ public sealed class ServerSideSignInOriginTests : IDisposable
     // --- the real components ---
 
     private LoginResponseBuilder Builder() => new(
-        _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), _jwt.Object, _hashes, _tokens, _lockout.Object,
+        _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), _jwt.Object, _hashes, _lockout.Object,
         _attemptRepository.Object, _sessionRepository.Object, _idpSessionRepository.Object, _devices, _geo.Object,
         new Mock<ICredentialRevocationService>().Object, _publisher.Object,
         TestHelpers.CreateOptions(_jwtSettings), TestHelpers.CreateOptions(_idpSettings),
@@ -434,10 +436,8 @@ public sealed class ServerSideSignInOriginTests : IDisposable
         _sessions.Should().HaveCount(sessions, "a renewal opens no session");
         _attempts.Should().HaveCount(attempts, "a renewal is not a sign-in in the history");
         _alerts.Should().BeEmpty();
-        _sessionRepository.Verify(r => r.TouchOnRefreshAsync(
-            ApplicationSession().Id, _user.Id, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
-        _sessionRepository.Verify(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()), Times.Never);
-        // The read and the touch, nothing else: any other write could move the session's address.
+        // The read, nothing else: the rotation moves the row's activity and expiry in its own transaction
+        // (OI-114), and any other write could move the session's address.
         _sessionRepository.Verify(r => r.GetByIdAsync(ApplicationSession().Id, It.IsAny<CancellationToken>()), Times.AtMostOnce);
         _sessionRepository.VerifyNoOtherCalls();
         ApplicationSession().IpAddress.Should().Be(BrowserAddress);

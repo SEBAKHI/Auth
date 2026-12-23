@@ -294,7 +294,7 @@ public class VerifyPasskeyAssertionCommandHandlerTests
         fixture.Passkeys.Verify(p => p.GetLiveByIdAsync(fixture.Owner.Id, fixture.Passkey.Id, PasskeyTestDoubles.RpId, CancellationToken.None),
             Times.Once, "read again, without the request's token, once the session is written");
         fixture.Revocation.Verify(r => r.TerminateSessionAsync(
-                sessionId, fixture.Owner.Id, Auth.Domain.Constants.TokenRevocationReasons.PasskeyRevokedMeanwhile, CancellationToken.None),
+                sessionId, fixture.Owner.Id, fixture.Owner.Id, Auth.Domain.Constants.TokenRevocationReasons.PasskeyRevokedMeanwhile, CancellationToken.None),
             Times.Once);
         fixture.Revocation.Verify(r => r.RevokeIdpSessionAsync("idp-cookie-value", CancellationToken.None), Times.Once);
         fixture.Events.Verify(e => e.DispatchEventsAsync(It.IsAny<Auth.Domain.Primitives.AggregateRoot>(), It.IsAny<CancellationToken>()),

@@ -222,14 +222,16 @@ public class TwoFactorEmailSqlTests
     [Fact]
     public async Task ANewSignIn_InvalidatesSignInChallengesOnly()
     {
-        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, rowFor: command => AccountLookDoubles.Row(command));
 
-        await new TwoFactorChallengeRepository(db).InvalidateAllForUserAsync(Guid.NewGuid(), CancellationToken.None);
+        await new TwoFactorChallengeRepository(db).OpenSignInStepAsync(
+            TwoFactorChallenge.Create(Account, "token-hash", null), SignInPremise.Of(passwordProven: false, null), CancellationToken.None);
 
-        Sql(db.Statements.Should().ContainSingle().Subject).Should().Be(
+        var ending = db.Statements[1];
+        Sql(ending).Should().Be(
             "UPDATE t SET UsedAt = GETUTCDATE() FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) "
             + "WHERE t.UserId = @UserId AND t.UsedAt IS NULL AND t.Purpose = @Purpose");
-        db.Statements[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.SignIn);
+        ending.Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.SignIn);
     }
 
     [Theory]
@@ -283,7 +285,7 @@ public class TwoFactorEmailSqlTests
         await new TwoFactorChallengeRepository(db).CleanupExpiredAsync(DateTime.UtcNow, 500, CancellationToken.None);
 
         Sql(db.Commands.Should().ContainSingle().Subject).Should().Be(
-            "DELETE TOP (@BatchSize) FROM dbo.TwoFactorChallenges WHERE ExpiresAt < @OlderThan",
+            "SET DEADLOCK_PRIORITY LOW; DELETE TOP (@BatchSize) FROM dbo.TwoFactorChallenges WHERE ExpiresAt < @OlderThan",
             "each purpose's row expires by the same column, so one sweep keeps none of them past its retention");
     }
 
@@ -632,19 +634,22 @@ public class TwoFactorEmailSqlTests
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var userId = Guid.NewGuid();
-        var repository = new TwoFactorChallengeRepository(db);
 
-        await repository.InvalidateEveryPurposeForUserAsync(userId, CancellationToken.None);
-        await repository.RestoreEmailCodeSendBudgetAsync(userId, CancellationToken.None);
+        await PasswordActSqlTests.Users(db).ResetPasswordAsync(userId, Guid.NewGuid(), "new-hash", ending: null, CancellationToken.None);
+        await new TwoFactorChallengeRepository(db).RestoreEmailCodeSendBudgetAsync(userId, CancellationToken.None);
 
-        Sql(db.Statements[0]).Should().Be(
+        var challenges = db.Statements
+            .Where(command => command.CommandText.Contains("[TwoFactorChallenges]", StringComparison.Ordinal))
+            .ToList();
+        challenges.Should().HaveCount(2);
+        Sql(challenges[0]).Should().Be(
             "UPDATE t SET UsedAt = SYSUTCDATETIME() FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) WHERE t.UserId = @UserId AND t.UsedAt IS NULL",
             "every purpose ends — no Purpose condition (OI-220 (3))");
-        Sql(db.Statements[1]).Should().Be(
+        Sql(challenges[1]).Should().Be(
             "UPDATE t SET EmailCodeSentAt = NULL FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) "
             + "WHERE t.UserId = @UserId AND t.UsedAt IS NOT NULL AND t.EmailCodeSentAt IS NOT NULL",
             "the caps sum codes by EmailCodeSentAt; a live challenge keeps its time and its own three sends (OI-220 (5))");
-        db.Statements.Should().OnlyContain(command => (Guid)command.Parameters["UserId"]! == userId);
+        challenges.Should().OnlyContain(command => (Guid)command.Parameters["UserId"]! == userId);
     }
 
     [Fact]

@@ -99,11 +99,14 @@ static int BootstrapAdministrator(string address, string? givenPassword)
     Console.WriteLine("If another account already holds the address, the statement fails on UQ_Users_NormalizedEmail");
     Console.WriteLine("(deleted accounts included) and changes nothing: choose another address.");
     Console.WriteLine();
-    Console.WriteLine("Run this against the target database, then delete it from your shell history:");
+    Console.WriteLine("If the account was already in use, every session of it ends too: sign in again after it.");
+    Console.WriteLine();
+    Console.WriteLine("Run this against the target database in one batch, then delete it from your shell history:");
     Console.WriteLine();
     Console.WriteLine(SeededAdministratorBootstrap.Build(email.Value, hash));
     Console.WriteLine();
-    Console.WriteLine("It must report one row. Until it runs, the account exists and holds super-admin but cannot");
+    Console.WriteLine("It must finish without an error: it stops with one, and changes nothing, unless it changes");
+    Console.WriteLine("exactly one account. Until it runs, the account exists and holds super-admin but cannot");
     Console.WriteLine("authenticate: a null PasswordHash is rejected by the server, not by the browser.");
     return 0;
 }

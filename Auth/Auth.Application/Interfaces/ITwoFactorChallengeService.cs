@@ -2,6 +2,7 @@ using Auth.Application.DTOs;
 using Auth.Application.Features.Authentication.SendSignInEmailCode;
 using Auth.Domain.Entities;
 using Auth.Domain.ValueObjects;
+using ErrorOr;
 
 namespace Auth.Application.Interfaces;
 
@@ -16,7 +17,11 @@ public interface ITwoFactorChallengeService
     /// the user are invalidated. Also opens the sign-in ceremony's login-attempt
     /// row, so every gate that demands a second factor leaves the same trace.
     /// </summary>
-    /// <param name="user">The user who passed primary authentication.</param>
+    /// <param name="user">
+    /// The user who passed primary authentication, as the caller read the account together with that proof:
+    /// after a password, the challenge is opened only while the account still has its
+    /// <see cref="User.PasswordChangedAt"/> (OI-114).
+    /// </param>
     /// <param name="ipAddress">The client's IP address.</param>
     /// <param name="userAgent">
     /// The client's user agent, recorded on the ceremony row so the user's own
@@ -34,9 +39,10 @@ public interface ITwoFactorChallengeService
     /// may be completed with (S24), and the emailed code when one was sent: a
     /// challenge that offers the emailed code emails it here, once (D-243). A refused
     /// or failed send never fails the sign-in; the challenge then carries no code,
-    /// and the client asks for one.
+    /// and the client asks for one. Or <see cref="SignInPremise.Judge"/>'s refusal, with no
+    /// challenge opened, no code sent, and the attempt recorded as a failed one.
     /// </returns>
-    Task<IssuedTwoFactorChallenge> CreateChallengeAsync(
+    Task<ErrorOr<IssuedTwoFactorChallenge>> CreateChallengeAsync(
         User user,
         string? ipAddress,
         string? userAgent,

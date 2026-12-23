@@ -64,11 +64,6 @@ public interface IIdpSessionRepository
         DateTime nowUtc, DateTime lastUsedAtOrBefore, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Revokes all active sessions for a user (security action).
-    /// </summary>
-    Task RevokeAllForUserAsync(Guid userId, CancellationToken cancellationToken);
-
-    /// <summary>
     /// Revokes the user's active SSO sessions, optionally sparing the one whose
     /// cookie token is stored under one of <paramref name="except"/>.
     /// </summary>

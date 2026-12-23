@@ -266,7 +266,10 @@ public sealed class TokenExchangeCommandHandlerTests : IDisposable
 
         JsonSerializer.SerializeToElement(issued).EnumerateObject().Select(member => member.Name)
             .Should().BeEquivalentTo("access_token", "issued_token_type", "token_type", "expires_in", "scope");
-        _sessions.Verify(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()), Times.Never);
+        _sessions.Verify(
+            r => r.CreateWithFirstTokenAsync(
+                It.IsAny<UserSession>(), It.IsAny<RefreshToken>(), It.IsAny<SignInPremise>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

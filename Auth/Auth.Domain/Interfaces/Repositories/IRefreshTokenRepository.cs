@@ -1,4 +1,5 @@
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 using Auth.Domain.ReadModels.Authentication;
 using Auth.Domain.ValueObjects;
 
@@ -28,21 +29,21 @@ public interface IRefreshTokenRepository
     Task<RefreshToken?> GetByStoredTokenHashAsync(StoredCredentialHash storedHash, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Creates a new refresh token.
-    /// </summary>
-    Task<RefreshToken> CreateAsync(RefreshToken token, CancellationToken cancellationToken);
-
-    /// <summary>
     /// Updates a refresh token (for revocation or rotation).
     /// </summary>
     Task UpdateAsync(RefreshToken token, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Rotates a refresh token atomically: in ONE transaction, persists the
+    /// Rotates a refresh token atomically: in ONE transaction, records the activity on
+    /// the token's session — but only if the session is still live — persists the
     /// revocation already recorded on <paramref name="revokedOld"/> — but only if
     /// the stored row is still live — and creates <paramref name="replacement"/>.
     /// </summary>
     /// <remarks>
+    /// The session's row is the judge (OI-114). It is written first, so an ending that
+    /// commits before it leaves no row to change and nothing is rotated, and an ending
+    /// that comes after it waits, then revokes the replacement it finds.
+    /// <para>
     /// This is the refresh primitive's single write. Two requests that read the
     /// same live token race here, and exactly one of them wins: the revoking
     /// UPDATE is conditioned on <c>[RevokedAt] IS NULL</c>, so the second finds no
@@ -50,11 +51,23 @@ public interface IRefreshTokenRepository
     /// survives. If creating the replacement fails, the revocation is rolled back
     /// with it and the old token stays live, so a retry is an ordinary rotation
     /// rather than reuse.
+    /// </para>
     /// </remarks>
     /// <param name="revokedOld">The presented token, after <c>Revoke</c> recorded the rotation on it.</param>
-    /// <param name="replacement">The token that takes its place.</param>
-    /// <returns><c>true</c> when this call won the rotation; <c>false</c> when the row was already revoked.</returns>
-    Task<bool> TryRotateAsync(RefreshToken revokedOld, RefreshToken replacement, CancellationToken cancellationToken);
+    /// <param name="replacement">The token that takes its place, in the same session. The session's
+    /// expiry slides to this token's.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task<RefreshRotationOutcome> TryRotateAsync(RefreshToken revokedOld, RefreshToken replacement, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores one more token of a session, only while that session is live: the answer to a
+    /// refresh that lost its rotation to another request of the same holder. The session is
+    /// written first and in the same transaction, as in <see cref="TryRotateAsync"/>.
+    /// </summary>
+    /// <param name="sibling">The token to store.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>false</c> when the session has ended or has no row; nothing was written.</returns>
+    Task<bool> TryCreateSiblingAsync(RefreshToken sibling, CancellationToken cancellationToken);
 
     /// <summary>
     /// Revokes all tokens for a user and ends their active sessions.
@@ -70,6 +83,23 @@ public interface IRefreshTokenRepository
     /// that their applications can be told (OI-155 PR B2, D-B2-4 (a)).
     /// </returns>
     Task<UserTokenRevocation> RevokeAllForUserAsync(Guid userId, Guid? revokedBy, string reason, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <see cref="RevokeAllForUserAsync"/>, and the single sign-on of the person's browsers in the same
+    /// transaction (OI-114): "sign out everywhere", and every act that takes the whole account back.
+    /// </summary>
+    /// <param name="userId">The person.</param>
+    /// <param name="exceptIdpSession">The fingerprints of the one browser session that stays, or null to end every one.</param>
+    /// <param name="revokedBy">Actor recorded on the revoked tokens.</param>
+    /// <param name="reason">Reason recorded on the ended sessions and the revoked tokens.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>As <see cref="RevokeAllForUserAsync"/>.</returns>
+    Task<UserTokenRevocation> RevokeAllWithBrowsersAsync(
+        Guid userId,
+        CredentialHashCandidates? exceptIdpSession,
+        Guid? revokedBy,
+        string reason,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Revokes all tokens for a user on a specific device.
@@ -107,9 +137,9 @@ public interface IRefreshTokenRepository
     /// nor expired: the family is alive, whatever its session row says.
     /// </summary>
     /// <remarks>
-    /// The session row is no evidence either way: its expiry is fixed at sign-in
-    /// while the refresh chain slides, so the expiry sweep ends rows of sessions
-    /// that are still in use.
+    /// Asked of the tokens alone: an ending commits the session's row first and revokes its
+    /// tokens after, so a live token under an ended row is one that ending has not reached yet.
+    /// It cannot be renewed (<see cref="TryRotateAsync"/>).
     /// </remarks>
     Task<bool> HasLiveTokenInSessionAsync(Guid sessionId, CancellationToken cancellationToken);
 

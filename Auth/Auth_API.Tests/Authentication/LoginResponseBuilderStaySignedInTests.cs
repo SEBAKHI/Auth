@@ -1,3 +1,4 @@
+using Auth.Application.Common;
 using Auth.Application.Configuration;
 using Auth.Application.DTOs;
 using Auth.Application.Features.Authentication.Common;
@@ -24,12 +25,12 @@ public class LoginResponseBuilderStaySignedInTests
 
     private readonly User _user = TestHelpers.CreateUser(twoFactorEnabled: false);
     private readonly Mock<IIdpSessionRepository> _idpSessions = new();
-    private readonly Mock<IRefreshTokenRepository> _refreshTokens = new();
     private readonly Mock<IJwtTokenService> _jwt = new();
     private readonly Mock<ILogger<LoginResponseBuilder>> _logger = new();
     private readonly Mock<IUserSessionRepository> _sessions = new();
     private readonly List<IdpSession> _minted = [];
     private readonly List<RefreshTokenEntity> _tokens = [];
+    private readonly List<UserSession> _signIns = [];
     private int _generated;
 
     public LoginResponseBuilderStaySignedInTests()
@@ -39,9 +40,11 @@ public class LoginResponseBuilderStaySignedInTests
         _idpSessions.Setup(r => r.CreateAsync(It.IsAny<IdpSession>(), It.IsAny<CancellationToken>()))
             .Callback((IdpSession row, CancellationToken _) => _minted.Add(row))
             .ReturnsAsync((IdpSession row, CancellationToken _) => row);
-        _refreshTokens.Setup(r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .Callback((RefreshTokenEntity token, CancellationToken _) => _tokens.Add(token))
-            .ReturnsAsync((RefreshTokenEntity token, CancellationToken _) => token);
+        _sessions.WritesSignIns((session, token) =>
+        {
+            _signIns.Add(session);
+            _tokens.Add(token);
+        });
         _jwt.Setup(s => s.GenerateAccessToken(
                 It.IsAny<User>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
                 It.IsAny<AccessTokenAuthentication>(), It.IsAny<Guid?>(),
@@ -66,7 +69,6 @@ public class LoginResponseBuilderStaySignedInTests
             TestHelpers.CreatePlatformMfaPolicy(),
             _jwt.Object,
             keys,
-            _refreshTokens.Object,
             new Mock<IAccountLockout>().Object,
             new Mock<ILoginAttemptRepository>().Object,
             _sessions.Object,
@@ -137,6 +139,26 @@ public class LoginResponseBuilderStaySignedInTests
         _tokens.Should().ContainSingle().Which.IdpSessionId.Should().Be(_minted.Single().Id);
     }
 
+    /// <summary>
+    /// OI-114, T17: the single sign-on of a forgotten browser is found by the signature its row gives, which must then be
+    /// the one its session is filed under.
+    /// </summary>
+    [Theory]
+    [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", "device-1")]
+    [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", null)]
+    [InlineData("a client of its own", "device-1")]
+    [InlineData(null, null)]
+    public async Task T17_TheSingleSignOnsRow_GivesTheSignatureOfItsSession(string? userAgent, string? deviceId)
+    {
+        await Builder().BuildAsync(
+            _user, "203.0.113.10", userAgent, deviceId, AuthenticationMethods.Password, passwordProven: true, CancellationToken.None);
+
+        var minted = _minted.Should().ContainSingle().Subject;
+        var agent = UserAgentParser.Parse(minted.DeviceInfo);
+        UserKnownDevice.ComputeHash(minted.DeviceId, agent.Browser, agent.Os)
+            .Should().Be(_signIns.Should().ContainSingle().Which.DeviceHash);
+    }
+
     [Fact]
     public async Task ASignInWithoutABrowserOrigin_MintsTheSession_ButLeavesTheTokenUnlinked()
     {
@@ -161,9 +183,7 @@ public class LoginResponseBuilderStaySignedInTests
         _idpSessions.Setup(r => r.CreateAsync(It.IsAny<IdpSession>(), It.IsAny<CancellationToken>()))
             .Callback((IdpSession row, CancellationToken _) => { order.Add("idp session"); _minted.Add(row); })
             .ReturnsAsync((IdpSession row, CancellationToken _) => row);
-        _refreshTokens.Setup(r => r.CreateAsync(It.IsAny<RefreshTokenEntity>(), It.IsAny<CancellationToken>()))
-            .Callback((RefreshTokenEntity token, CancellationToken _) => { order.Add("refresh token"); _tokens.Add(token); })
-            .ReturnsAsync((RefreshTokenEntity token, CancellationToken _) => token);
+        _sessions.WritesSignIns((_, token) => { order.Add("refresh token"); _tokens.Add(token); });
 
         var response = (await Builder().BuildAsync(
             _user, null, null, null, AuthenticationMethods.Password, passwordProven: true, CancellationToken.None)).Value;

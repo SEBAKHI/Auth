@@ -119,23 +119,19 @@ public sealed class ServerSignOutTests : IDisposable
                 hashes.Values.Select(_idpSessions.GetValueOrDefault).FirstOrDefault(session => session is not null));
         _idpSessionRepository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => _idpSessions.Values.SingleOrDefault(s => s.Id == id));
-        // The bulk revocations as the SQL applies them, so a test that a session stays can fail.
-        _idpSessionRepository.Setup(r => r.RevokeAllForUserExceptAsync(It.IsAny<Guid>(), It.IsAny<CredentialHashCandidates?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid userId, string? exceptHash, CancellationToken _) =>
-            {
-                var revoked = _idpSessions.Values
-                    .Where(s => s.UserId == userId && !s.IsRevoked && s.TokenHash != exceptHash).ToList();
-                revoked.ForEach(s => s.Revoke());
-                return revoked.Count;
-            });
-        _idpSessionRepository.Setup(r => r.RevokeAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Callback((Guid userId, CancellationToken _) =>
-                _idpSessions.Values.Where(s => s.UserId == userId && !s.IsRevoked).ToList().ForEach(s => s.Revoke()))
-            .Returns(Task.CompletedTask);
+        // The bulk revocation as the SQL applies it, so a test that a session stays can fail.
+        _sessionRepository.Setup(r => r.TerminateWithBrowsersAsync(It.IsAny<Guid>(), It.IsAny<SessionEnding>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid userId, SessionEnding ending, CancellationToken _) =>
+                _idpSessions.Values
+                    .Where(s => s.UserId == userId && !s.IsRevoked && ending.ExceptIdpSession?.Values.Contains(s.TokenHash) != true)
+                    .ToList().ForEach(s => s.Revoke()))
+            .ReturnsAsync([]);
 
-        _sessionRepository.Setup(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
-            .Callback((UserSession session, CancellationToken _) => _sessions.Add(session))
-            .ReturnsAsync((UserSession session, CancellationToken _) => session);
+        _sessionRepository.WritesSignIns((session, token) =>
+        {
+            _sessions.Add(session);
+            _tokens.Seed(token);
+        });
 
         _publisher.Setup(p => p.Publish(It.IsAny<UserSignedOutByApplicationEvent>(), It.IsAny<CancellationToken>()))
             .Callback((UserSignedOutByApplicationEvent signOut, CancellationToken _) => _signOuts.Add(signOut))
@@ -190,7 +186,7 @@ public sealed class ServerSignOutTests : IDisposable
         new Mock<IPublisher>().Object, TimeProvider.System, NullLogger<CredentialRevocationService>.Instance);
 
     private LoginResponseBuilder Builder() => new(
-        _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), _jwt.Object, _hashes, _tokens, new Mock<IAccountLockout>().Object,
+        _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), _jwt.Object, _hashes, new Mock<IAccountLockout>().Object,
         new Mock<ILoginAttemptRepository>().Object, _sessionRepository.Object, _idpSessionRepository.Object,
         new Mock<IUserKnownDeviceRepository>().Object, new Mock<IGeoIpLookup>().Object,
         new Mock<ICredentialRevocationService>().Object, new Mock<IPublisher>().Object,
@@ -278,7 +274,7 @@ public sealed class ServerSignOutTests : IDisposable
     {
         IdpSessionOf(idpToken).IsRevoked.Should().BeFalse("the browser stays signed in");
         _tokens.ByHash("hash:" + refreshToken).IsRevoked.Should().BeFalse("the application session stays");
-        _sessionRepository.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _sessionRepository.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _signOuts.Should().BeEmpty();
     }
 
@@ -310,7 +306,7 @@ public sealed class ServerSignOutTests : IDisposable
         var stored = _tokens.ByHash("hash:" + refreshToken);
         stored.IsRevoked.Should().BeTrue();
         stored.ReasonRevoked.Should().Be(TokenRevocationReasons.SignedOutByApplication);
-        _sessionRepository.Verify(r => r.TerminateAsync(applicationToken.SessionId!.Value,
+        _sessionRepository.Verify(r => r.TerminateAsync(applicationToken.SessionId!.Value, _user.Id,
             TokenRevocationReasons.SignedOutByApplication, It.IsAny<CancellationToken>()), Times.Once);
         _blacklist.Verify(b => b.BlacklistSession(applicationToken.SessionId!.Value.ToString(), It.IsAny<DateTime>()), Times.Once);
         (await Refresh(refreshToken)).FirstError.Code.Should().Be(AuthErrors.RefreshTokenRevoked.Code);
@@ -434,7 +430,7 @@ public sealed class ServerSignOutTests : IDisposable
         again.Value.SsoSessionEnded.Should().BeFalse(
             "this call ended nothing: the end-session page finds no session in the browser and sends it straight back");
         _idpSessionRepository.Verify(r => r.UpdateAsync(It.IsAny<IdpSession>(), It.IsAny<CancellationToken>()), Times.Never);
-        _sessionRepository.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _sessionRepository.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _signOuts.Should().ContainSingle("only the call that ended something is audited");
     }
 
@@ -507,7 +503,7 @@ public sealed class ServerSignOutTests : IDisposable
         result.IsError.Should().BeFalse("never an error the person sees: the application falls back to the end-session page");
         result.Value.SsoSessionEnded.Should().BeFalse();
         _tokens.ByHash("hash:unlinked").IsRevoked.Should().BeTrue();
-        _sessionRepository.Verify(r => r.TerminateAsync(sessionId, TokenRevocationReasons.SignedOutByApplication, It.IsAny<CancellationToken>()), Times.Once);
+        _sessionRepository.Verify(r => r.TerminateAsync(sessionId, _user.Id, TokenRevocationReasons.SignedOutByApplication, It.IsAny<CancellationToken>()), Times.Once);
         IdpSessionOf(idpToken).IsRevoked.Should().BeFalse("which IdP session the token came from is unknown, so none is ended");
         _signOuts.Should().ContainSingle().Which.SingleSignOnEnded.Should().BeFalse();
     }
@@ -694,7 +690,7 @@ public sealed class ServerSignOutTests : IDisposable
         var stored = _tokens.ByHash("hash:legacy");
         stored.IsRevoked.Should().BeTrue();
         stored.ReasonRevoked.Should().Be(TokenRevocationReasons.SignedOutByApplication);
-        _sessionRepository.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), TokenRevocationReasons.SignedOutByApplication, It.IsAny<CancellationToken>()), Times.Never);
+        _sessionRepository.Verify(r => r.TerminateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), TokenRevocationReasons.SignedOutByApplication, It.IsAny<CancellationToken>()), Times.Never);
         _signOuts.Should().ContainSingle().Which.SessionId.Should().BeNull();
     }
 
@@ -729,7 +725,7 @@ public sealed class ServerSignOutTests : IDisposable
             caller.Token);
 
         revocation.Verify(r => r.RevokeIdpSessionByIdAsync(IdpSessionOf(idpToken).Id, CancellationToken.None), Times.Once);
-        revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), _user.Id, TokenRevocationReasons.SignedOutByApplication, SessionEndOrigin.ThisApplication, CancellationToken.None), Times.Once);
+        revocation.Verify(r => r.TerminateSessionAsync(It.IsAny<Guid>(), _user.Id, _user.Id, TokenRevocationReasons.SignedOutByApplication, SessionEndOrigin.ThisApplication, CancellationToken.None), Times.Once);
         _publisher.Verify(p => p.Publish(It.IsAny<UserSignedOutByApplicationEvent>(), CancellationToken.None), Times.Once);
     }
 
@@ -756,7 +752,7 @@ public sealed class ServerSignOutTests : IDisposable
         result.Value.SsoSessionEnded.Should().BeTrue("the answer is OI-183's, unchanged");
         _tokens.ByHash("hash:other-app").IsRevoked.Should().BeTrue();
         _tokens.ByHash("hash:other-app").ReasonRevoked.Should().Be(TokenRevocationReasons.SingleLogout);
-        _sessionRepository.Verify(r => r.TerminateAsync(other, TokenRevocationReasons.SingleLogout, It.IsAny<CancellationToken>()), Times.Once);
+        _sessionRepository.Verify(r => r.TerminateAsync(other, _user.Id, TokenRevocationReasons.SingleLogout, It.IsAny<CancellationToken>()), Times.Once);
         _blacklist.Verify(b => b.BlacklistSession(other.ToString(), It.IsAny<DateTime>()), Times.Once);
         _tokens.ByHash("hash:" + refreshToken).ReasonRevoked.Should().Be(TokenRevocationReasons.SignedOutByApplication,
             "the application that signed out keeps this endpoint's reason, and is not counted by the cascade");

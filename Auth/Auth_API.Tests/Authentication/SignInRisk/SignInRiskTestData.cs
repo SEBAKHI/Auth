@@ -4,6 +4,7 @@ using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
 using Auth.Domain.Events;
 using Auth.Domain.ReadModels.Authentication;
+using Auth_API.Tests.Helpers;
 
 namespace Auth_API.Tests.Authentication.SignInRisk;
 
@@ -190,9 +191,9 @@ internal static class SignInRiskBuilder
 
         return new Auth.Application.Features.Authentication.Common.LoginResponseBuilder(
             claims.Object, Auth_API.Tests.Helpers.TestHelpers.CreatePlatformMfaPolicy(), jwt.Object, keys,
-            new Mock<Auth.Domain.Interfaces.Repositories.IRefreshTokenRepository>().Object, lockout.Object,
+            lockout.Object,
             attempts ?? new Mock<Auth.Domain.Interfaces.Repositories.ILoginAttemptRepository>().Object,
-            new Mock<Auth.Domain.Interfaces.Repositories.IUserSessionRepository>().Object,
+            new Mock<Auth.Domain.Interfaces.Repositories.IUserSessionRepository>().WritesSignIns().Object,
             new Mock<Auth.Domain.Interfaces.Repositories.IIdpSessionRepository>().Object, devices,
             new Mock<IGeoIpLookup>().Object, new Mock<ICredentialRevocationService>().Object, publisher,
             Auth_API.Tests.Helpers.TestHelpers.CreateOptions(new Auth.Application.Configuration.JwtSettings { Issuer = "test", AccessTokenLifetimeMinutes = 15, RefreshTokenLifetimeDays = 7 }),

@@ -1,3 +1,4 @@
+using System.Data;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Events;
@@ -13,6 +14,10 @@ namespace Auth.Infrastructure.Persistence;
 /// </summary>
 public class RefreshTokenRepository : IRefreshTokenRepository
 {
+    // The widths of RefreshTokens.ReasonRevoked and UserSessions.EndReason.
+    private const int ReasonRevokedMaxLength = 200;
+    private const int EndReasonMaxLength = 100;
+
     private readonly IDbConnectionFactory _connectionFactory;
 
     public RefreshTokenRepository(IDbConnectionFactory connectionFactory)
@@ -63,14 +68,15 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         return dto?.ToEntity();
     }
 
-    /// <inheritdoc />
-    public async Task<RefreshToken> CreateAsync(RefreshToken token, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
+    /// <summary>
+    /// The one insert of a refresh token, inside the caller's transaction: every token is written with
+    /// its session's row (OI-114).
+    /// </summary>
+    internal static Task InsertAsync(
+        IDbConnection connection, IDbTransaction transaction, RefreshToken token, CancellationToken cancellationToken) =>
         // Positional: @IdpSessionId then @RequiresClientAuthentication are the procedure's
         // last parameters, so they go last, in that order.
-        await connection.ExecuteAsync(
+        connection.ExecuteAsync(new CommandDefinition(
             "EXEC [dbo].[sp_CreateRefreshToken] @UserId, @TokenHash, @JwtId, @ApplicationId, @DeviceInfo, @IpAddress, @ExpiresAt, @SessionId, @Scope, @IdpSessionId, @RequiresClientAuthentication",
             new
             {
@@ -85,10 +91,9 @@ public class RefreshTokenRepository : IRefreshTokenRepository
                 token.Scope,
                 token.IdpSessionId,
                 RequiresClientAuthentication = BoundFlag(token)
-            });
-
-        return token;
-    }
+            },
+            transaction,
+            cancellationToken: cancellationToken));
 
     /// <inheritdoc />
     public async Task UpdateAsync(RefreshToken token, CancellationToken cancellationToken)
@@ -113,7 +118,7 @@ public class RefreshTokenRepository : IRefreshTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task<bool> TryRotateAsync(
+    public async Task<RefreshRotationOutcome> TryRotateAsync(
         RefreshToken revokedOld,
         RefreshToken replacement,
         CancellationToken cancellationToken)
@@ -121,6 +126,14 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         // The factory hands back an OPEN connection; opening it again throws.
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
+
+        // The session first (OI-114): its row is held from here to the commit, so an ending
+        // either came before and this matches nothing, or waits and finds the replacement.
+        if (!await HoldSessionAsync(connection, transaction, replacement, cancellationToken))
+        {
+            transaction.Rollback();
+            return RefreshRotationOutcome.SessionEnded;
+        }
 
         // Revoke only while still live: the [RevokedAt] IS NULL condition is what
         // resolves two concurrent rotations of one token to a single winner.
@@ -148,52 +161,99 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         {
             // Another request rotated this token first. Nothing of ours may survive.
             transaction.Rollback();
-            return false;
+            return RefreshRotationOutcome.AlreadyRevoked;
         }
 
         // Inside the same transaction: if the insert fails, the disposal of the
         // uncommitted transaction rolls the revocation back and the old token lives.
-        await connection.ExecuteAsync(
-            new CommandDefinition(
-                "EXEC [dbo].[sp_CreateRefreshToken] @UserId, @TokenHash, @JwtId, @ApplicationId, @DeviceInfo, @IpAddress, @ExpiresAt, @SessionId, @Scope, @IdpSessionId, @RequiresClientAuthentication",
-                new
-                {
-                    replacement.UserId,
-                    replacement.TokenHash,
-                    replacement.JwtId,
-                    replacement.ApplicationId,
-                    replacement.DeviceInfo,
-                    replacement.IpAddress,
-                    replacement.ExpiresAt,
-                    replacement.SessionId,
-                    replacement.Scope,
-                    replacement.IdpSessionId,
-                    RequiresClientAuthentication = BoundFlag(replacement)
-                },
-                transaction,
-                cancellationToken: cancellationToken));
+        await InsertAsync(connection, transaction, replacement, cancellationToken);
+
+        transaction.Commit();
+        return RefreshRotationOutcome.Rotated;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryCreateSiblingAsync(RefreshToken sibling, CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+
+        if (!await HoldSessionAsync(connection, transaction, sibling, cancellationToken))
+        {
+            transaction.Rollback();
+            return false;
+        }
+
+        await InsertAsync(connection, transaction, sibling, cancellationToken);
 
         transaction.Commit();
         return true;
     }
 
+    /// <summary>
+    /// Records the activity on the session <paramref name="token"/> is written for, and holds its row.
+    /// False, with nothing written, when the session has ended, has no row, or is not named.
+    /// </summary>
+    private static async Task<bool> HoldSessionAsync(
+        IDbConnection connection, IDbTransaction transaction, RefreshToken token, CancellationToken cancellationToken) =>
+        token.SessionId is { } sessionId
+        && await UserSessionRepository.HoldForRefreshAsync(
+            connection, transaction, sessionId, token.UserId, token.CreatedAt, token.ExpiresAt, cancellationToken);
+
     /// <inheritdoc />
-    public async Task<UserTokenRevocation> RevokeAllForUserAsync(
+    public Task<UserTokenRevocation> RevokeAllForUserAsync(
+        Guid userId,
+        Guid? revokedBy,
+        string reason,
+        CancellationToken cancellationToken) =>
+        // Under the owner's lock (OI-114): the procedure ends every session of the person, then
+        // revokes their tokens. The lock is taken here because its name is written in one place.
+        NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            userId,
+            (connection, transaction) => RevokeAllAsync(
+                connection, transaction, userId, revokedBy, reason, cancellationToken),
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<UserTokenRevocation> RevokeAllWithBrowsersAsync(
+        Guid userId,
+        CredentialHashCandidates? exceptIdpSession,
+        Guid? revokedBy,
+        string reason,
+        CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            userId,
+            async (connection, transaction) =>
+            {
+                var revoked = await RevokeAllAsync(
+                    connection, transaction, userId, revokedBy, reason, cancellationToken);
+                await IdpSessionRepository.EndAsync(
+                    connection, transaction, userId, exceptIdpSession, cancellationToken);
+                return revoked;
+            },
+            cancellationToken);
+
+    private static async Task<UserTokenRevocation> RevokeAllAsync(
+        IDbConnection connection,
+        IDbTransaction transaction,
         Guid userId,
         Guid? revokedBy,
         string reason,
         CancellationToken cancellationToken)
     {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        using var results = await connection.QueryMultipleAsync(
+        using var results = await connection.QueryMultipleAsync(new CommandDefinition(
             "EXEC [dbo].[sp_RevokeAllUserTokens] @UserId, @RevokedBy, @ReasonRevoked",
             new
             {
                 UserId = userId,
                 RevokedBy = revokedBy,
-                ReasonRevoked = reason
-            });
+                // The procedure writes it on the sessions too, whose column is the narrower one.
+                ReasonRevoked = ColumnText.Truncate(reason, EndReasonMaxLength)
+            },
+            transaction,
+            cancellationToken: cancellationToken));
 
         var liveTokenCount = await results.ReadSingleAsync<int>();
 
@@ -226,13 +286,14 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
         await connection.ExecuteAsync(@"
-            UPDATE [dbo].[RefreshTokens] SET
+            UPDATE t SET
                 [RevokedAt] = GETUTCDATE(),
                 [RevokedBy] = @RevokedBy,
                 [ReasonRevoked] = @ReasonRevoked
-            WHERE [UserId] = @UserId
-              AND [DeviceInfo] = @DeviceInfo
-              AND [RevokedAt] IS NULL",
+            FROM [dbo].[RefreshTokens] t WITH (FORCESEEK ([IX_RefreshTokens_UserId] ([UserId])))
+            WHERE t.[UserId] = @UserId
+              AND t.[DeviceInfo] = @DeviceInfo
+              AND t.[RevokedAt] IS NULL",
             new
             {
                 UserId = userId,
@@ -241,6 +302,31 @@ public class RefreshTokenRepository : IRefreshTokenRepository
                 ReasonRevoked = reason
             });
     }
+
+    // Every statement that revokes a person's tokens takes the token's row first and its index entries after
+    // it (OI-114): a rotation and the procedure of RevokeAllForUserAsync do. One that found the row through the
+    // session's index would hold that entry and wait for the row, while the other holds the row and waits for
+    // the entry. So the session's tokens are only listed first, and then taken by their id. The list is read
+    // without locks, since the database looks at the row behind every entry even here, and a plain read holds
+    // the entry while it waits for that row. It says where to look and decides nothing: the second statement
+    // reads each row again. None is born in between, for a token is written only while its session's row is live
+    // and the row has ended; and one the list missed would still be refused, for the same reason.
+    private const string RevokeBySessionSql = @"
+            DECLARE @Left TABLE ([Id] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY);
+
+            INSERT INTO @Left ([Id])
+            SELECT [Id]
+            FROM [dbo].[RefreshTokens] WITH (READUNCOMMITTED)
+            WHERE [SessionId] = @SessionId
+              AND [RevokedAt] IS NULL;
+
+            UPDATE t SET
+                [RevokedAt] = GETUTCDATE(),
+                [RevokedBy] = @RevokedBy,
+                [ReasonRevoked] = @ReasonRevoked
+            FROM @Left l
+            JOIN [dbo].[RefreshTokens] t WITH (FORCESEEK ([PK_RefreshTokens] ([Id]))) ON t.[Id] = l.[Id]
+            WHERE t.[RevokedAt] IS NULL;";
 
     /// <inheritdoc />
     public async Task RevokeBySessionIdAsync(
@@ -251,18 +337,13 @@ public class RefreshTokenRepository : IRefreshTokenRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        await connection.ExecuteAsync(@"
-            UPDATE [dbo].[RefreshTokens] SET
-                [RevokedAt] = GETUTCDATE(),
-                [RevokedBy] = @RevokedBy,
-                [ReasonRevoked] = @ReasonRevoked
-            WHERE [SessionId] = @SessionId
-              AND [RevokedAt] IS NULL",
+        await connection.ExecuteAsync(
+            RevokeBySessionSql,
             new
             {
                 SessionId = sessionId,
                 RevokedBy = revokedBy,
-                ReasonRevoked = reason
+                ReasonRevoked = ColumnText.Truncate(reason, ReasonRevokedMaxLength)
             });
     }
 
@@ -277,17 +358,28 @@ public class RefreshTokenRepository : IRefreshTokenRepository
 
         // Scoped by ApplicationId, so platform tokens (null) and tokens for
         // other applications survive: switching one application off must not
-        // sign anyone out of the rest. OUTPUT names the session of every token
+        // sign anyone out of the rest. Listed, then taken by their id, for the
+        // reason of RevokeBySessionSql: a revocation removes the entry of the
+        // application's index too. OUTPUT names the session of every token
         // this statement revoked, so the caller can blacklist sessions whose
         // row the expiry sweep already ended, or that never had one.
         var sessions = await connection.QueryAsync<Guid?>(@"
-            UPDATE [dbo].[RefreshTokens] SET
+            DECLARE @Left TABLE ([Id] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY);
+
+            INSERT INTO @Left ([Id])
+            SELECT [Id]
+            FROM [dbo].[RefreshTokens] WITH (READUNCOMMITTED)
+            WHERE [ApplicationId] = @ApplicationId
+              AND [RevokedAt] IS NULL;
+
+            UPDATE t SET
                 [RevokedAt] = GETUTCDATE(),
                 [RevokedBy] = @RevokedBy,
                 [ReasonRevoked] = @ReasonRevoked
             OUTPUT inserted.[SessionId]
-            WHERE [ApplicationId] = @ApplicationId
-              AND [RevokedAt] IS NULL",
+            FROM @Left l
+            JOIN [dbo].[RefreshTokens] t WITH (FORCESEEK ([PK_RefreshTokens] ([Id]))) ON t.[Id] = l.[Id]
+            WHERE t.[RevokedAt] IS NULL;",
             new
             {
                 ApplicationId = applicationId,
@@ -308,15 +400,17 @@ public class RefreshTokenRepository : IRefreshTokenRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
+        // By the person, not by the application: see RevokeBySessionSql.
         var sessions = await connection.QueryAsync<Guid?>(@"
-            UPDATE [dbo].[RefreshTokens] SET
+            UPDATE t SET
                 [RevokedAt] = GETUTCDATE(),
                 [RevokedBy] = @RevokedBy,
                 [ReasonRevoked] = @ReasonRevoked
             OUTPUT inserted.[SessionId]
-            WHERE [UserId] = @UserId
-              AND [ApplicationId] = @ApplicationId
-              AND [RevokedAt] IS NULL",
+            FROM [dbo].[RefreshTokens] t WITH (FORCESEEK ([IX_RefreshTokens_UserId] ([UserId])))
+            WHERE t.[UserId] = @UserId
+              AND t.[ApplicationId] = @ApplicationId
+              AND t.[RevokedAt] IS NULL",
             new
             {
                 UserId = userId,
@@ -351,13 +445,15 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
         // The user filter is the guard: a session another person's sign-in
-        // replaces keeps its chains where they are, and they end with it.
+        // replaces keeps its chains where they are, and they end with it. By the
+        // person's index, which no revocation changes: see RevokeBySessionSql.
         return await connection.ExecuteAsync(@"
-            UPDATE [dbo].[RefreshTokens] SET
+            UPDATE t SET
                 [IdpSessionId] = @ToIdpSessionId
-            WHERE [IdpSessionId] = @FromIdpSessionId
-              AND [UserId] = @UserId
-              AND [RevokedAt] IS NULL",
+            FROM [dbo].[RefreshTokens] t WITH (FORCESEEK ([IX_RefreshTokens_UserId] ([UserId])))
+            WHERE t.[UserId] = @UserId
+              AND t.[IdpSessionId] = @FromIdpSessionId
+              AND t.[RevokedAt] IS NULL",
             new { UserId = userId, FromIdpSessionId = fromIdpSessionId, ToIdpSessionId = toIdpSessionId });
     }
 
@@ -370,12 +466,13 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         // As RelinkIdpSessionAsync, narrowed to applications' chains: a platform app's own
         // sign-in ends with its IdP session (OI-154), so it never moves from one that is over.
         return await connection.ExecuteAsync(@"
-            UPDATE [dbo].[RefreshTokens] SET
+            UPDATE t SET
                 [IdpSessionId] = @ToIdpSessionId
-            WHERE [IdpSessionId] = @FromIdpSessionId
-              AND [UserId] = @UserId
-              AND [ApplicationId] IS NOT NULL
-              AND [RevokedAt] IS NULL",
+            FROM [dbo].[RefreshTokens] t WITH (FORCESEEK ([IX_RefreshTokens_UserId] ([UserId])))
+            WHERE t.[UserId] = @UserId
+              AND t.[IdpSessionId] = @FromIdpSessionId
+              AND t.[ApplicationId] IS NOT NULL
+              AND t.[RevokedAt] IS NULL",
             new { UserId = userId, FromIdpSessionId = fromIdpSessionId, ToIdpSessionId = toIdpSessionId });
     }
 
@@ -436,7 +533,10 @@ public class RefreshTokenRepository : IRefreshTokenRepository
             WHERE [RevokedAt] IS NOT NULL AND [RevokedAt] < @OlderThan",
             new { OlderThan = olderThanUtc, BatchSize = batchSize });
 
+        // Never revoked, so an act of their person still takes them: the sweep yields
+        // to it (OI-114), and runs again at its next round.
         deleted += await connection.ExecuteAsync(@"
+            SET DEADLOCK_PRIORITY LOW;
             DELETE TOP (@BatchSize) FROM [dbo].[RefreshTokens]
             WHERE [RevokedAt] IS NULL AND [ExpiresAt] < @OlderThan",
             new { OlderThan = olderThanUtc, BatchSize = batchSize });

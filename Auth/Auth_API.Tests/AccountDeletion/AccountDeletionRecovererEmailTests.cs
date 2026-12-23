@@ -32,6 +32,7 @@ public class AccountDeletionRecovererEmailTests
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<ITwoFactorStateStore> _store = new();
     private readonly Mock<ITwoFactorChallengeRepository> _challenges = new();
+    private readonly Mock<ILoginAttemptRepository> _attempts = new();
     private readonly Mock<IEmailCodeSender> _sender = new();
     private readonly Mock<ITotpService> _totp = new();
     private readonly Mock<ILoginResponseBuilder> _builder = new();
@@ -42,7 +43,7 @@ public class AccountDeletionRecovererEmailTests
         _requests.Setup(r => r.UpdateAsync(It.IsAny<AccountDeletionRequest>(), It.IsAny<AccountDeletionStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _users.Setup(u => u.GetByIdAsync(_user.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(TestHelpers.CreateUser(id: _user.Id));
+            .ReturnsAsync(TestHelpers.CreateUser(id: _user.Id, passwordChangedAt: _user.PasswordChangedAt));
         _builder
             .Setup(b => b.BuildAsync(
                 It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(),
@@ -76,6 +77,7 @@ public class AccountDeletionRecovererEmailTests
         rule ?? TestHelpers.PasskeyOnlyAdministratorRuleOff(),
         Mock.Of<IPublisher>(),
         new SignInAllowanceSpy(),
+        _attempts.Object,
         NullLogger<AccountDeletionRecoverer>.Instance);
 
     private static AccountDeletionRequest Request(AccountDeletionSource source = AccountDeletionSource.PublicWeb) =>
@@ -361,7 +363,7 @@ public class AccountDeletionRecovererEmailTests
             _store.Object, challenges.Object, sender.Object, new FakeCredentialHasher(),
             Mock.Of<IJwtTokenService>(), TestHelpers.CreateSecondFactorLockout(), _builder.Object,
             TestHelpers.PasskeyOnlyAdministratorRuleOn(new QualifyingSecondFactors(Totp: false, Passkey: true), holdsPlatformAuthority: true),
-            Mock.Of<IPublisher>(), new SignInAllowanceSpy(), NullLogger<AccountDeletionRecoverer>.Instance);
+            Mock.Of<IPublisher>(), new SignInAllowanceSpy(), _attempts.Object, NullLogger<AccountDeletionRecoverer>.Instance);
 
         var sent = await recoverer.SendEmailCodeAsync(_user, Request(), "203.0.113.7", CancellationToken.None);
 

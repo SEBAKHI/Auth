@@ -53,9 +53,7 @@ public sealed class LoginResponseBuilderMethodTests : IDisposable
     {
         _sessions.Setup(r => r.GetActiveSessionPressureAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ActiveSessionPressure(0, null));
-        _sessions.Setup(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
-            .Callback<UserSession, CancellationToken>((row, _) => _sessionRows.Add(row))
-            .ReturnsAsync((UserSession row, CancellationToken _) => row);
+        _sessions.WritesSignIns((row, _) => _sessionRows.Add(row));
         _idpSessions.Setup(r => r.CreateAsync(It.IsAny<IdpSession>(), It.IsAny<CancellationToken>()))
             .Callback<IdpSession, CancellationToken>((row, _) => _idpRows.Add(row))
             .ReturnsAsync((IdpSession row, CancellationToken _) => row);
@@ -89,7 +87,6 @@ public sealed class LoginResponseBuilderMethodTests : IDisposable
             policy,
             _service,
             keys,
-            new Mock<IRefreshTokenRepository>().Object,
             new Mock<IAccountLockout>().Object,
             new Mock<ILoginAttemptRepository>().Object,
             _sessions.Object,

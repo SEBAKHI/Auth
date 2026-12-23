@@ -2,7 +2,7 @@
 -- Before you run this: announce the move, and ask people to add another way to sign in.
 -- After it: set Passkeys:RpId to the new domain, then recycle the API's application pool.
 -- The count it prints is the number of passkeys retired; their audit rows say rp-id-move.
-SET XACT_ABORT ON; BEGIN TRANSACTION;
+SET QUOTED_IDENTIFIER ON; SET XACT_ABORT ON; BEGIN TRANSACTION;
 IF OBJECT_ID(N'[dbo].[UserPasskeys]', N'U') IS NULL THROW 50002, N'No passkey table: nothing to retire', 1;
 IF OBJECT_ID(N'[dbo].[UserPasskeys]', N'U') IS NOT NULL
 BEGIN

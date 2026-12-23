@@ -1,3 +1,4 @@
+using System.Data;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
@@ -57,20 +58,21 @@ public class PasswordResetTokenRepository : IPasswordResetTokenRepository
             });
     }
 
-    /// <inheritdoc />
-    public async Task<bool> MarkAsUsedAsync(Guid tokenId, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        var spent = await connection.ExecuteAsync(@"
+    internal const string SpendSql = @"
             UPDATE [dbo].[PasswordResetTokens] SET
                 [UsedAt] = GETUTCDATE()
             WHERE [Id] = @TokenId
-              AND [UsedAt] IS NULL",
-            new { TokenId = tokenId });
+              AND [UsedAt] IS NULL";
 
-        return spent == 1;
-    }
+    /// <summary>
+    /// Spends a token, only while it is still unused, inside the transaction that writes the password it was
+    /// sent for (<see cref="UserRepository.ResetPasswordAsync"/>).
+    /// </summary>
+    /// <returns>True when this call spent the token; false when it was already spent.</returns>
+    internal static async Task<bool> SpendAsync(
+        IDbConnection connection, IDbTransaction transaction, Guid tokenId, CancellationToken cancellationToken) =>
+        await connection.ExecuteAsync(new CommandDefinition(
+            SpendSql, new { TokenId = tokenId }, transaction, cancellationToken: cancellationToken)) == 1;
 
     /// <inheritdoc />
     public async Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken)

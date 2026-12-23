@@ -324,7 +324,7 @@ public class IdpSessionIdleTimelineTests
         token.IsRevoked.Should().BeTrue();
         token.ReasonRevoked.Should().Be(TokenRevocationReasons.IdpSessionEnded);
         _sessionRows.Verify(
-            r => r.TerminateAsync(token.SessionId!.Value, TokenRevocationReasons.IdpSessionEnded, It.IsAny<CancellationToken>()),
+            r => r.TerminateAsync(token.SessionId!.Value, token.UserId, TokenRevocationReasons.IdpSessionEnded, It.IsAny<CancellationToken>()),
             Times.Once, "its session row ends");
         _blacklist.Verify(
             b => b.BlacklistSession(token.SessionId!.Value.ToString(), It.IsAny<DateTime>()), Times.Once,
@@ -754,6 +754,36 @@ public class IdpSessionIdleTimelineTests
         (await UseTheBrowsersSession()).Should().NotBeNull("80 minutes unused is within the new limit, and it was not idle before");
     }
 
+    /// <summary>
+    /// OI-114, T8: the statement that ends the idle sessions yields to people, so it can fail. Nothing is saved then, and
+    /// the administrator saves again.
+    /// </summary>
+    /// <remarks>Deliberate breaks, each verified red: the write before the statement; its failure swallowed.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RaisingTheLimit_WhenTheIdleSessionsCannotEnd_SavesNothing(bool byReset)
+    {
+        _settings.IdpBrowserSessionIdleMinutes = IdentityProviderSettings.DefaultIdpBrowserSessionIdleMinutes / 2;
+        var sessions = new Mock<IIdpSessionRepository>();
+        sessions
+            .Setup(r => r.EndIdleBrowserSessionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+        var rows = new Mock<ISystemSettingsRepository>();
+
+        Func<Task> change = byReset
+            ? () => ResetHandler(sessions.Object, rows).Handle(
+                new ResetSystemSettingsCommand("IdentityProvider", Guid.NewGuid()), CancellationToken.None)
+            : () => UpdateHandler(sessions.Object, rows).Handle(
+                new UpdateSystemSettingsCommand(
+                    "IdentityProvider", SystemSettingsTestSupport.Json("""{"IdpBrowserSessionIdleMinutes":120}"""), null, Guid.NewGuid()),
+                CancellationToken.None);
+
+        await change.Should().ThrowAsync<TimeoutException>();
+        rows.Verify(r => r.GetAsync("IdentityProvider", It.IsAny<CancellationToken>()), Times.Once);
+        rows.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task LoweringTheLimit_RunsNoStatement()
     {
@@ -797,9 +827,10 @@ public class IdpSessionIdleTimelineTests
         var sessions = new Mock<IUserSessionRepository>();
         sessions.Setup(r => r.GetActiveSessionPressureAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ActiveSessionPressure(0, null));
+        sessions.WritesSignIns((_, token) => _tokens.Seed(token));
 
         return new LoginResponseBuilder(
-            _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), _jwt.Object, _keys, _tokens,
+            _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), _jwt.Object, _keys,
             new Mock<IAccountLockout>().Object, new Mock<ILoginAttemptRepository>().Object, sessions.Object, _table,
             new Mock<IUserKnownDeviceRepository>().Object, new Mock<IGeoIpLookup>().Object, Revocation(),
             new Mock<IPublisher>().Object,
@@ -892,11 +923,12 @@ public class IdpSessionIdleTimelineTests
         _table[id].IsPersistent.Should().BeFalse();
     }
 
-    private UpdateSystemSettingsCommandHandler UpdateHandler(IIdpSessionRepository sessions)
+    private UpdateSystemSettingsCommandHandler UpdateHandler(
+        IIdpSessionRepository sessions, Mock<ISystemSettingsRepository>? settingsRows = null)
     {
         var configuration = SystemSettingsTestSupport.BuildConfiguration(
             ("IdentityProvider:AccountsBaseUrl", "https://accounts.example.com"));
-        var rows = new Mock<ISystemSettingsRepository>();
+        var rows = settingsRows ?? new Mock<ISystemSettingsRepository>();
         rows.Setup(r => r.UpsertAsync(It.IsAny<SystemSettingsOverride>(), It.IsAny<byte[]?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SystemSettingsUpsertResult(true, [1, 2, 3, 4, 5, 6, 7, 8], 1));
         return new UpdateSystemSettingsCommandHandler(
@@ -909,11 +941,12 @@ public class IdpSessionIdleTimelineTests
             NullLogger<UpdateSystemSettingsCommandHandler>.Instance);
     }
 
-    private ResetSystemSettingsCommandHandler ResetHandler(IIdpSessionRepository sessions)
+    private ResetSystemSettingsCommandHandler ResetHandler(
+        IIdpSessionRepository sessions, Mock<ISystemSettingsRepository>? settingsRows = null)
     {
         var file = SystemSettingsTestSupport.BuildConfiguration(
             ("IdentityProvider:AccountsBaseUrl", "https://accounts.example.com"));
-        var rows = new Mock<ISystemSettingsRepository>();
+        var rows = settingsRows ?? new Mock<ISystemSettingsRepository>();
         rows.Setup(r => r.GetAsync("IdentityProvider", It.IsAny<CancellationToken>()))
             .ReturnsAsync(SystemSettingsTestSupport.ExistingRow("IdentityProvider", """{"StaySignedInMode":"AlwaysBrowserSession"}"""));
         return new ResetSystemSettingsCommandHandler(

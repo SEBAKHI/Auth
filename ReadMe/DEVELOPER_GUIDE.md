@@ -1132,7 +1132,7 @@ At this point four things are running: the API, the console, the accounts applic
 dotnet run --project Auth/Auth_Setup -- --email <an address you own>
 ```
 
-Type the password when it asks, then run the statement it prints against your database. It sets your address (marked confirmed, on your word), the password, and `MustChangePassword = 0`, keyed on the seeded Id; it fails loudly, changing nothing, if that row is missing or deleted. Locally `Email:Enabled` is usually off, so any address you own works; on a server, use a mailbox you read — the code that turns on this account's two-step verification goes there. The old form with two plain arguments (`"<password>" "<email>"`) is refused on purpose.
+Type the password when it asks, then run the statement it prints against your database. It sets your address (marked confirmed, on your word), the password, and `MustChangePassword = 0`, keyed on the seeded Id; it fails loudly, changing nothing, if that row is missing or deleted. Run again on an account in use, it also signs that account out everywhere. Locally `Email:Enabled` is usually off, so any address you own works; on a server, use a mailbox you read — the code that turns on this account's two-step verification goes there. The old form with two plain arguments (`"<password>" "<email>"`) is refused on purpose.
 
 **Then sign in:**
 
@@ -2106,7 +2106,7 @@ These three carry no `/api/v1/` segment. They are the fixed addresses another sy
 | DELETE | `/api/v1/Auth/sessions/{sessionId}` | End one of one's own sessions | Authenticated |
 | DELETE | `/api/v1/Auth/sessions` | End all of one's own sessions except the current one | Authenticated |
 | GET | `/api/v1/Auth/devices` | List the browsers this account has signed in from | Authenticated |
-| DELETE | `/api/v1/Auth/devices/{deviceId}` | Forget a browser and end every session it still holds | Authenticated |
+| DELETE | `/api/v1/Auth/devices/{deviceId}` | Forget a browser: end every session it still holds, and its single sign-on | Authenticated |
 | GET | `/api/v1/Auth/login-history` | One's own recent sign-in attempts, successful and failed | Authenticated |
 | GET | `/api/v1/Auth/me` | Echo the caller's own token claims. Reads no database row | Authenticated |
 | GET, POST | `/api/v1/Auth/userinfo` | The OpenID Connect UserInfo endpoint, for applications: the user's profile, read at the call and limited to the token's scopes | An application's access token only |
@@ -2942,7 +2942,7 @@ Removes the signed-in account's own password (D-215-3). Afterwards the account s
 
 **Allowed only when all of these hold:** a sign-in, or a proof in place, within `TwoFactor:ReauthenticationMaxAgeMinutes` that **proved the password**, and the authenticator app too when it is on (an emailed code never suffices); `Email:Enabled` on and the address confirmed; the emailed code is not the account's second factor (it would follow a sign-in by emailed code: switch it off or bind the app first); and an account that holds any platform permission has its **authenticator app bound** (D-110-1): without a password and without the app, the mailbox alone would open it. Platform administrators may remove theirs once the app is bound.
 
-**Effects, in one transaction:** the hash is removed only over the hash that was read, and joins the password history; a `PasswordRemovedEvent` is audited and emails the account (`password-removed`); every other credential of the account is revoked — **always**, whatever `Session:TerminateSessionsOnPasswordChange` says — and the current session is kept.
+**Effects:** in one transaction, the account's other sessions end and the hash is removed only over the hash that was read, and joins the password history: either all of it is saved or nothing is. After it a `PasswordRemovedEvent` is audited and emails the account (`password-removed`); and the tokens of the ended sessions and every other credential of the account are revoked — **always**, whatever `Session:TerminateSessionsOnPasswordChange` says — and the current session is kept.
 
 **Response:** `204`. **Errors:** `403 Auth.ReauthenticationRequired` (prove the password in place, or sign in again with it), `403 User.EmailNotConfirmed`, `409 User.PasswordNotSet`, `409 User.PasswordRemovalRequiresEmail`, `409 User.PasswordRemovalBlockedByEmailCodeFactor`, `409 User.PasswordRemovalRequiresAuthenticatorApp` (platform authority without the app; the profile card says to set the app up first).
 
@@ -3364,7 +3364,9 @@ List the browsers this account has signed in from. A *device* here is one browse
 
 #### DELETE `/api/v1/auth/devices/{deviceId}`
 
-Forget a browser: remove its recognition record and end every session it still holds.
+Forget a browser: end every session it still holds and its single sign-on, then remove its recognition record. From then on that browser asks for a sign-in before it enters any application. The person's other browsers keep their single sign-on, the one that asks among them.
+
+The two endings are one transaction. When it fails, the answer is an error, nothing has changed and the browser is still in the list. A browser has an entry in the list for each address of the platform it signs in at, because it keeps its identifier per address, and one single sign-on for all of them: forgetting one of these entries from another browser ends it, unless every session of that entry had ended before the browser last signed in: the single sign-on then belongs to the other entry, which is still in the list.
 
 **Auth:** Authenticated
 
@@ -3375,6 +3377,8 @@ Forget a browser: remove its recognition record and end every session it still h
   "terminatedCount": 2
 }
 ```
+
+`terminatedCount` counts the sessions alone. It can be `0`, when they had all ended before; the single sign-on ends then too.
 
 **You cannot forget the browser you are calling from.** That request is refused. Signing out is what ends the current session; forgetting is for the other machines.
 
@@ -3501,7 +3505,7 @@ token=<the token>&token_type_hint=access_token
 | Token | Effect |
 |---|---|
 | An access token: the console's, the accounts app's, or an application's | Its `jti` is blacklisted until the token's own `exp` plus `Jwt:ClockSkew`, and plus the largest skew the settings accept (300 seconds) on top, so the entry outlasts the last moment validation would still accept it. From the next request it gets 401 `Http.TokenRevoked`, at `/auth/userinfo` too. Its session and the session's other tokens are left alone: a leaked access token must not be enough to sign anyone out. A token already revoked is answered without a second write |
-| A refresh token issued by a sign-in (it belongs to a session) | The whole session ends: every refresh token issued under it (this one included) is revoked first, then the session row ends and its `sid` is blacklisted for at least 24 h 5 min (the longest access-token lifetime plus the largest clock skew), so a token issued before the lifetime was lowered is covered too. The session's access tokens then get 401 `Http.SessionRevoked` (RFC 7009 §2.1). The same user's other sessions stay signed in. Once the first write starts, the request's cancellation no longer stops it, so a client that signs out and hangs up does not leave it half done. An expired refresh token that was never revoked does the same (harmless: the session is dead anyway) |
+| A refresh token issued by a sign-in (it belongs to a session) | The whole session ends: its row ends first, and nothing renews it from there on; then its `sid` is blacklisted and every refresh token issued under it (this one included) is revoked. The `sid` stays blacklisted for at least 24 h 5 min (the longest access-token lifetime plus the largest clock skew), so a token issued before the lifetime was lowered is covered too. The session's access tokens then get 401 `Http.SessionRevoked` (RFC 7009 §2.1). The same user's other sessions stay signed in. Once the first write starts, the request's cancellation no longer stops it, so a client that signs out and hangs up does not leave it half done. An expired refresh token that was never revoked does the same (harmless: the session is dead anyway) |
 | A refresh token without a session (legacy) | That one row |
 | Anything else: unknown, already revoked, forged, an expired access token, malformed, or signed for another audience | Nothing is stored |
 
@@ -3542,7 +3546,7 @@ Ask whether a token is still active (RFC 7662), as an application's own server, 
 }
 ```
 
-`active` is `true` only for an access token whose single audience is the calling application's code and that no revocation reaches (the token, its session, the person's sign-out of everything), or for the application's own refresh token that is neither revoked nor expired. Every other token, a platform token included, is `{ "active": false }`, with every other field omitted. The fields are what the token itself carries; nothing is read from the user's record.
+`active` is `true` only for an access token whose single audience is the calling application's code and that no revocation reaches (the token, its session, the person's sign-out of everything), or for the application's own refresh token that is neither revoked nor expired and whose session has not ended. Every other token, a platform token included, is `{ "active": false }`, with every other field omitted. The fields are what the token itself carries; nothing is read from the user's record.
 
 **This is the one response in the whole API that uses snake_case.** RFC 7662 fixes the field names, so `token_type` and `client_id` are spelled that way here while every other endpoint would call them `tokenType` and `clientId`. Do not assume camelCase when parsing this one.
 *In code:* `Auth/Auth.Application/DTOs/IntrospectTokenResponse.cs`.
@@ -8969,8 +8973,8 @@ The two-stage user delete built on this — soft first, then optionally permanen
 
 | Procedure | Called from |
 |---|---|
-| `sp_CreateRefreshToken` | `Auth/Auth.Infrastructure/Persistence/RefreshTokenRepository.cs:51` |
-| `sp_RevokeAllUserTokens` | `Auth/Auth.Infrastructure/Persistence/RefreshTokenRepository.cs:99` |
+| `sp_CreateRefreshToken` | `Auth/Auth.Infrastructure/Persistence/RefreshTokenRepository.cs:80` |
+| `sp_RevokeAllUserTokens` | `Auth/Auth.Infrastructure/Persistence/RefreshTokenRepository.cs:218` |
 | `sp_GetUserById` | `Auth/Auth.Infrastructure/Persistence/UserRepository.cs:62` |
 | `sp_GetUserByEmail` | `Auth/Auth.Infrastructure/Persistence/UserRepository.cs:159` |
 
@@ -9024,8 +9028,10 @@ This section is a plain inventory of what protects an account here, with the val
 
 - **Access tokens are signed with RS256** — RSA with SHA-256, an asymmetric signature. Any service can verify a token with the public key; only this service can mint one, because only it holds the private key. A generated key is 2048 bits.
 - **Access tokens live 15 minutes** (`Jwt:AccessTokenLifetimeMinutes`), which bounds how long a stolen one is useful.
-- **Refresh tokens are 32 random bytes (64 hex characters) and live 7 days** (`Jwt:RefreshTokenLifetimeDays`). **That setting, and nothing under `Session:`, is what actually governs how long a session lasts** — a session row is created with exactly this expiry, and each refresh slides it to the expiry of the refresh token that refresh hands out. The slide is one guarded, best-effort write: it never moves the expiry backwards and never touches a row that a sign-out already ended, and a failure leaves the refresh successful and the row as it was until the next refresh. So the daily expiry sweep ends the sessions nobody refreshed, and not the ones in use.
-  *In code:* `Auth/Auth.Infrastructure/Persistence/UserSessionRepository.cs` (`TouchOnRefreshAsync`).
+- **Refresh tokens are 32 random bytes (64 hex characters) and live 7 days** (`Jwt:RefreshTokenLifetimeDays`). **That setting, and nothing under `Session:`, is what actually governs how long a session lasts** — a session row is created with exactly this expiry, and each refresh slides it to the expiry of the refresh token that refresh hands out. The slide is the first write of the transaction that stores the new refresh token, and its condition: it never moves the expiry backwards, and it finds nothing when the session has ended. Then no token is handed out, the answer is `Auth.RefreshTokenRevoked`, and the token presented is revoked. A fault in it fails the refresh and changes nothing, so the same token still works at the next try. So the daily expiry sweep ends the sessions nobody refreshed, and not the ones in use.
+  *In code:* `Auth/Auth.Infrastructure/Persistence/RefreshTokenRepository.cs` (`TryRotateAsync`) and `Auth/Auth.Infrastructure/Persistence/UserSessionRepository.cs` (`TouchOnRefreshSql`).
+- **An account's credentials change one act at a time.** A sign-in, the end of its sessions and a change of its password each take the account's own named lock first, and a sign-in looks at the account again under it. So a password that was replaced while a sign-in was on its way signs nobody in (`User.InvalidCredentials`), and of two changes of the password that both proved the old one, one is saved and the other is asked for the current password again. A second step opened before the change is over: that person starts the sign-in again. The single sign-on sessions of the account's other browsers end in the transaction that ends its sessions, so an application a browser was entering at that moment does not keep it. That transaction is the act: what follows it (the tokens, the audit row, the email) stands step by step, and a step that fails is one Error line with the account's id, never an error to the person whose act was saved. A new statement that ends sessions, or a new act that writes to an account's sign-in tables, takes the lock and follows the tables' order; `OwnerLockTests` and `OwnerRowOrderTests` list them all and fail until it is added.
+  *In code:* `Auth/Auth.Infrastructure/Persistence/NamedLock.cs`, `Auth/Auth.Domain/ValueObjects/SignInPremise.cs` and `Auth/Auth.Application/Common/AfterCommit.cs`.
 - **Refresh tokens rotate on every use, and a reused one is treated as theft.** Presenting a token that was already exchanged revokes every token the account holds and raises an event that notifies the user by email. The one exception is a just-rotated token presented again within its replay grace window, answered once: from the first-party cookie (`Jwt:RefreshReplayGraceSeconds`), or by the application it belongs to, named with `client_id` (`Jwt:ApplicationRefreshReplayGraceSeconds`).
 - **Nothing token-shaped is stored in readable form.** Refresh tokens, the identity-provider session cookie, OAuth authorization codes and parked authorize-request handles, password-reset and invitation tokens, two-factor challenge tokens, emailed one-time codes, pending-registration handles and webhook keys are all stored as keyed HMAC-SHA256 hashes — a deterministic hash, so the value presented can still be looked up in one query; the provider sign-in nonce and step-up tickets are checked with the same keyed hash. Application programming interface (API) keys and two-factor recovery codes are stored as Argon2id hashes instead, which is slower to check but has no key to lose. (An emailed code stored by the password hasher before codes moved to HMAC is still verified that way until it expires.)
   Each kind of credential in the HMAC group is fingerprinted under its own purpose, on an HMAC keyring loaded once at startup (the `key material validation` step). A keyring that has never rotated issues exactly the values the single key always did.

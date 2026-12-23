@@ -28,7 +28,7 @@ public sealed class GrantedScopeTokenTests : IDisposable
     private const string Grant = "openid profile email phone";
 
     private readonly Mock<IJwtTokenService> _jwtMock = new();
-    private readonly Mock<IRefreshTokenRepository> _refreshTokensMock = new();
+    private readonly List<RefreshToken> _firstTokens = [];
     private readonly User _user = TestHelpers.CreateUser(email: "user@example.com");
 
     // A real token service with settings that hold no key material, so the
@@ -65,13 +65,13 @@ public sealed class GrantedScopeTokenTests : IDisposable
         var sessions = new Mock<IUserSessionRepository>();
         sessions.Setup(r => r.GetActiveSessionPressureAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ActiveSessionPressure(0, null));
+        sessions.WritesSignIns((_, token) => _firstTokens.Add(token));
 
         return new LoginResponseBuilder(
             claims.Object,
             TestHelpers.CreatePlatformMfaPolicy(),
             _jwtMock.Object,
             keys,
-            _refreshTokensMock.Object,
             new Mock<IAccountLockout>().Object,
             new Mock<ILoginAttemptRepository>().Object,
             sessions.Object,
@@ -105,9 +105,7 @@ public sealed class GrantedScopeTokenTests : IDisposable
             Times.Once);
 
     private void VerifyStoredRefreshTokenScope(string? scope) =>
-        _refreshTokensMock.Verify(
-            r => r.CreateAsync(It.Is<RefreshToken>(t => t.Scope == scope), It.IsAny<CancellationToken>()),
-            Times.Once);
+        _firstTokens.Should().ContainSingle().Which.Scope.Should().Be(scope);
 
     [Fact]
     public async Task BuildAsync_ApplicationGrant_GoesToTheAccessTokenTheRefreshTokenAndTheResponse()
@@ -263,8 +261,6 @@ public sealed class GrantedScopeTokenTests : IDisposable
             establishIdpSession: false, audience: "SHOP", applicationId: Guid.NewGuid(), scope: "openid",
             requiresClientAuthentication: bound);
 
-        _refreshTokensMock.Verify(
-            r => r.CreateAsync(It.Is<RefreshToken>(t => t.RequiresClientAuthentication == bound), It.IsAny<CancellationToken>()),
-            Times.Once);
+        _firstTokens.Should().ContainSingle().Which.RequiresClientAuthentication.Should().Be(bound);
     }
 }

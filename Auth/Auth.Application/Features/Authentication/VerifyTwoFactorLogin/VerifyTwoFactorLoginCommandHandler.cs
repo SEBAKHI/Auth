@@ -240,7 +240,8 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
 
         if (loginResponse.IsError)
         {
-            // At the concurrent session limit. The challenge has already been
+            // At the concurrent session limit, or the account changed since it was
+            // read (OI-114). The challenge has already been
             // consumed above and stays consumed — the code was correct, and
             // replaying it must not become a way around the limit.
             return loginResponse.Errors;

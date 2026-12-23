@@ -32,11 +32,6 @@ public class ForgetKnownDeviceCommandHandlerTests
             _sessionsMock.Object,
             _revocationMock.Object,
             new Mock<ILogger<ForgetKnownDeviceCommandHandler>>().Object);
-
-        _sessionsMock
-            .Setup(r => r.GetActiveByDeviceHashAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
     }
 
     private void GivenDeviceExists() =>
@@ -45,6 +40,11 @@ public class ForgetKnownDeviceCommandHandlerTests
             .ReturnsAsync(new UserKnownDevice(
                 _deviceId, _userId, DeviceHash, "Chrome on Windows",
                 DateTime.UtcNow.AddDays(-30), DateTime.UtcNow, null));
+
+    private void GivenTheCurrentSession(Guid sessionId, Guid userId, string deviceHash) =>
+        _sessionsMock
+            .Setup(r => r.GetByIdAsync(sessionId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestHelpers.CreateUserSession(id: sessionId, userId: userId, deviceHash: deviceHash));
 
     private Task<ErrorOr.ErrorOr<int>> Forget(Guid? currentSessionId = null) =>
         _handler.Handle(
@@ -88,9 +88,7 @@ public class ForgetKnownDeviceCommandHandlerTests
         // A control labelled "forget" must not sign the user out.
         var currentSessionId = Guid.NewGuid();
         GivenDeviceExists();
-        _sessionsMock
-            .Setup(r => r.GetActiveByDeviceHashAsync(_userId, DeviceHash, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([TestHelpers.CreateUserSession(id: currentSessionId, userId: _userId)]);
+        GivenTheCurrentSession(currentSessionId, _userId, DeviceHash);
 
         var result = await Forget(currentSessionId);
 
@@ -101,32 +99,49 @@ public class ForgetKnownDeviceCommandHandlerTests
             Times.Never);
         _revocationMock.Verify(
             r => r.TerminateSessionsByDeviceAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        _sessionsMock.Verify(r => r.GetByIdAsync(currentSessionId, It.IsAny<CancellationToken>()), Times.Once);
+        _sessionsMock.VerifyNoOtherCalls();
     }
 
     [Fact]
     public async Task AnotherBrowser_EndsItsSessionsAndDeletesTheRecord()
     {
+        var currentSessionId = Guid.NewGuid();
         GivenDeviceExists();
-        _sessionsMock
-            .Setup(r => r.GetActiveByDeviceHashAsync(_userId, DeviceHash, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([TestHelpers.CreateUserSession(userId: _userId)]);
+        GivenTheCurrentSession(currentSessionId, _userId, "another browser");
         _revocationMock
             .Setup(r => r.TerminateSessionsByDeviceAsync(
-                _userId, DeviceHash, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                _userId, DeviceHash, currentSessionId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(2);
 
-        var result = await Forget(Guid.NewGuid());
+        var result = await Forget(currentSessionId);
 
         result.IsError.Should().BeFalse();
         result.Value.Should().Be(2);
         _revocationMock.Verify(
             r => r.TerminateSessionsByDeviceAsync(
-                _userId, DeviceHash, "device_forgotten", It.IsAny<CancellationToken>()),
+                _userId, DeviceHash, currentSessionId, "device_forgotten", It.IsAny<CancellationToken>()),
             Times.Once);
         _devicesMock.Verify(
             r => r.DeleteAsync(_userId, _deviceId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task T17_ABrowserThatCouldNotBeForgotten_IsStillListed()
+    {
+        GivenDeviceExists();
+        _revocationMock
+            .Setup(r => r.TerminateSessionsByDeviceAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var forget = () => Forget();
+
+        await forget.Should().ThrowAsync<TimeoutException>();
+        _devicesMock.Verify(
+            r => r.DeleteAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -139,7 +154,7 @@ public class ForgetKnownDeviceCommandHandlerTests
         var sequence = new List<string>();
         _revocationMock
             .Setup(r => r.TerminateSessionsByDeviceAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback(() => sequence.Add("terminate"))
             .ReturnsAsync(1);
         _devicesMock
@@ -160,7 +175,7 @@ public class ForgetKnownDeviceCommandHandlerTests
         GivenDeviceExists();
         _revocationMock
             .Setup(r => r.TerminateSessionsByDeviceAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
 
         var result = await Forget(currentSessionId: null);

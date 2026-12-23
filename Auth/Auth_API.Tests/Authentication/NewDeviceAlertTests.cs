@@ -84,7 +84,6 @@ public class NewDeviceAlertTests
             TestHelpers.CreatePlatformMfaPolicy(),
             jwt.Object,
             keys,
-            new Mock<IRefreshTokenRepository>().Object,
             _lockoutMock.Object,
             _attemptsMock.Object,
             _sessionsMock.Object,
@@ -427,18 +426,20 @@ public class NewDeviceAlertTests
     }
 
     [Fact]
-    public async Task ASessionRowFailure_DoesNotSkipTheDevice()
+    public async Task ASessionRowFailure_FailsTheSignIn_AndAnnouncesNoDevice()
     {
-        // The ledger used to share the session row's guard: a session-row failure
-        // then skipped the device, and the device ran inside a guard that was not its own.
+        // The row decides whether the session's refreshes are answered (OI-114): with no row there is no
+        // sign-in, so there is no browser to record and none to announce.
         GivenDeviceIsUnknown();
         _sessionsMock
-            .Setup(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.CreateWithFirstTokenAsync(
+                It.IsAny<UserSession>(), It.IsAny<RefreshToken>(), It.IsAny<SignInPremise>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("session insert failed"));
 
-        await Sign();
+        await FluentActions.Awaiting(() => Sign()).Should().ThrowAsync<InvalidOperationException>();
 
-        VerifyAlerted(Times.Once());
+        _devicesMock.Verify(r => r.UpsertAsync(It.IsAny<UserKnownDevice>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyAlerted(Times.Never());
     }
 
     [Fact]
@@ -738,10 +739,7 @@ public class NewDeviceAlertTests
             .ReturnsAsync(true);
 
         UserSession? sessionRow = null;
-        _sessionsMock
-            .Setup(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
-            .Callback<UserSession, CancellationToken>((s, _) => sessionRow = s)
-            .ReturnsAsync((UserSession s, CancellationToken _) => s);
+        _sessionsMock.WritesSignIns((s, _) => sessionRow = s);
 
         await Sign(deviceId: "device-abc");
 
@@ -779,18 +777,14 @@ public class NewDeviceAlertTests
     public async Task AUserAgentLongerThanItsColumnStillProducesASession()
     {
         // The combined "{ua} | DeviceId: {id}" string used to overflow
-        // UserAgent's 500 characters; the insert threw, the guard swallowed it,
-        // and the user was signed in with nothing to manage. The two halves are
+        // UserAgent's 500 characters and the insert threw. The two halves are
         // separate columns now, and over-long input is truncated rather than
         // rejected. Truncation itself is the repository's job — this asserts the
         // builder hands the row over at all.
         GivenDeviceIsUnknown();
 
         UserSession? sessionRow = null;
-        _sessionsMock
-            .Setup(r => r.CreateAsync(It.IsAny<UserSession>(), It.IsAny<CancellationToken>()))
-            .Callback<UserSession, CancellationToken>((s, _) => sessionRow = s)
-            .ReturnsAsync((UserSession s, CancellationToken _) => s);
+        _sessionsMock.WritesSignIns((s, _) => sessionRow = s);
 
         await Sign(ChromeOnWindows + new string('x', 600), deviceId: new string('d', 100));
 
