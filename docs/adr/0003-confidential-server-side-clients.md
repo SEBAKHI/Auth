@@ -24,7 +24,7 @@ RFC 6749 §6 and the OAuth 2.0 Security Best Current Practice (RFC 9700, refresh
 
 ### 2. One purpose per key
 
-`ApplicationMachineKeys.Purpose`: 1 machine (`client_credentials`), 2 sign-in (`authorization_code` and `refresh_token`). Existing keys read 1. The cap of three active keys is per application **per purpose**, counted inside the insert under the same locks as before. A sign-in key sits on an internet-facing web server; refusing it at `client_credentials` keeps a leak of that server from becoming a machine credential, and refusing a machine key at the user grants keeps a batch job's key from redeeming a person's sign-in. ES256 only, as in ADR 0002.
+`ApplicationMachineKeys.Purpose`: 1 machine (`client_credentials`), 2 sign-in (`authorization_code` and `refresh_token`). Existing keys read 1. The cap of three active keys is per application **per purpose**, counted inside the insert, under one database lock per application. A sign-in key sits on an internet-facing web server; refusing it at `client_credentials` keeps a leak of that server from becoming a machine credential, and refusing a machine key at the user grants keeps a batch job's key from redeeming a person's sign-in. ES256 only, as in ADR 0002.
 
 The column has a named default and no CHECK constraint, as every column of that table: a CHECK's stored text is what schema compares report as drift. The API refuses any other value (`MachineKey.PurposeInvalid`).
 
