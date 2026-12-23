@@ -122,11 +122,11 @@ public class TwoFactorStateStoreSqlTests
         var disabled = new RecordingDbConnectionFactory(affectedRows: 1);
         (await new TwoFactorStateStore(disabled).TryDisableAsync(userId, SecondFactorProof.Totp(Step), keepWhilePasskeysLive: false, CancellationToken.None))
             .Should().Be(LoginCommitOutcome.Committed);
-        disabled.Commands.Should().HaveCount(2);
+        disabled.Statements.Should().HaveCount(2);
         disabled.Commands.Should().OnlyContain(command => command.InTransaction);
-        Writes(disabled.Commands[0], "TwoFactorAuth").Should().BeTrue();
-        Writes(disabled.Commands[1], "Users").Should().BeTrue();
-        disabled.Commands[1].Parameters["IsTwoFactorEnabled"].Should().Be(false);
+        Writes(disabled.Statements[0], "TwoFactorAuth").Should().BeTrue();
+        Writes(disabled.Statements[1], "Users").Should().BeTrue();
+        disabled.Statements[1].Parameters["IsTwoFactorEnabled"].Should().Be(false);
         disabled.LastTransaction!.Committed.Should().BeTrue();
 
         // The account row matched nothing: the factor change rolls back with it,
@@ -162,13 +162,13 @@ public class TwoFactorStateStoreSqlTests
             .TryDisableAsync(userId, SecondFactorProof.Totp(Step), keepWhilePasskeysLive: false, CancellationToken.None);
 
         outcome.Should().Be(LoginCommitOutcome.StepReused, "the factor is on, so only the step held it back");
-        db.Commands.Should().HaveCount(2, "the refused removal, then the read that names the refusal");
+        db.Statements.Should().HaveCount(2, "the refused removal, then the read that names the refusal");
         db.Commands.Should().NotContain(command => Writes(command, "Users"),
             "a removal that matched nothing changes no flag");
         db.LastTransaction!.Committed.Should().BeFalse();
         db.LastTransaction.RolledBack.Should().BeTrue();
-        db.Commands[1].InTransaction.Should().BeFalse("the refusal is named once nothing is held");
-        Sql(db.Commands[1]).Should().Be(ExpectedReadIsEnabled);
+        db.Statements[1].InTransaction.Should().BeFalse("the refusal is named once nothing is held");
+        Sql(db.Statements[1]).Should().Be(ExpectedReadIsEnabled);
     }
 
     // ── A3d: switching the factor on ────────────────────────────────────────
@@ -313,13 +313,13 @@ public class TwoFactorStateStoreSqlTests
 
         await new TwoFactorStateStore(db).TryDisableAsync(userId, SecondFactorProof.Totp(Step), keepWhilePasskeysLive: false, CancellationToken.None);
 
-        var remove = db.Commands[0];
+        var remove = db.Statements[0];
         Sql(remove).Should().Be(ExpectedRemoveWithTotp);
         remove.Parameters["UserId"].Should().Be(userId);
         remove.Parameters["Step"].Should().Be(Step);
         remove.Parameters.Keys.Should().BeEquivalentTo(["UserId", "Step"]);
-        Sql(db.Commands[1]).Should().Be(ExpectedAccountFlag);
-        db.Commands[1].Parameters["UserId"].Should().Be(userId);
+        Sql(db.Statements[1]).Should().Be(ExpectedAccountFlag);
+        db.Statements[1].Parameters["UserId"].Should().Be(userId);
     }
 
     [Fact]
@@ -332,7 +332,7 @@ public class TwoFactorStateStoreSqlTests
             .TryDisableAsync(userId, SecondFactorProof.RecoveryCode(OldCodes, NewCodes, qualified: true), keepWhilePasskeysLive: false, CancellationToken.None);
 
         outcome.Should().Be(LoginCommitOutcome.Committed);
-        var remove = db.Commands[0];
+        var remove = db.Statements[0];
         Sql(remove).Should().Be(ExpectedRemoveWithRecoveryCode);
         remove.Parameters["OldCodes"].Should().Be(OldCodes, "the comparison uses the text exactly as loaded");
         remove.Parameters.Keys.Should().NotContain("Step", "a recovery code has no time step");
@@ -340,14 +340,13 @@ public class TwoFactorStateStoreSqlTests
 
     /// <summary>
     /// REVIEW-FIXES 150 F19 (D-150-5 (a)): with email off, the switch-off reads the live passkeys
-    /// of the RP ID in force inside its own transaction, after the factor row's delete and under a
-    /// range lock held to the commit. A passkey registration reads that row under a lock the delete
-    /// holds, so of the two at the same moment one sees the other; a live passkey keeps the factor,
-    /// and nothing is written.
+    /// of the RP ID in force inside its own transaction, under the account's lock. A passkey
+    /// registration takes that lock too, so of the two at the same moment the second sees what the
+    /// first left; a live passkey keeps the factor, and nothing is written.
     /// </summary>
     /// <remarks>Deliberate break, verified red: the check inside the transaction dropped.</remarks>
     [Fact]
-    public async Task Disable_WithEmailOff_ReadsThePasskeysUnderARangeLock_AfterTheDelete_AndOneKeepsTheFactor()
+    public async Task Disable_WithEmailOff_ReadsThePasskeysInItsTransaction_AndOneKeepsTheFactor()
     {
         var userId = Guid.NewGuid();
         var db = new RecordingDbConnectionFactory(
@@ -362,9 +361,9 @@ public class TwoFactorStateStoreSqlTests
         var outcome = await store.TryDisableAsync(userId, SecondFactorProof.Totp(Step), keepWhilePasskeysLive: true, CancellationToken.None);
 
         outcome.Should().Be(LoginCommitOutcome.PasskeysStillLive);
-        Sql(db.Commands[0]).Should().Be(ExpectedRemoveWithTotp, "the factor row's delete comes first: its lock is the one a registration waits for");
-        var check = db.Commands[1];
-        Sql(check).Should().Contain("FROM dbo.UserPasskeys WITH (HOLDLOCK)")
+        Sql(db.Statements[0]).Should().Be(ExpectedRemoveWithTotp);
+        var check = db.Statements[1];
+        Sql(check).Should().Contain("FROM dbo.UserPasskeys WITH (FORCESEEK)")
             .And.Contain("UserId = @UserId AND RpId = @RpId AND RevokedAt IS NULL AND IsUserVerified = 1");
         check.Parameters["UserId"].Should().Be(userId);
         check.Parameters["RpId"].Should().Be(PasskeyTestDoubles.RpId);
@@ -1011,18 +1010,18 @@ public class TwoFactorStateStoreSqlTests
 
         (await new TwoFactorStateStore(db).TryResetAsync(userId, actor, CancellationToken.None)).Should().NotBeNull();
 
-        db.Commands.Should().HaveCount(3);
+        db.Statements.Should().HaveCount(3);
         db.Commands.Should().OnlyContain(command => command.InTransaction,
             "the factor row, the account flag and the open challenges change together or not at all");
         // S24, OI-220 (3): every open challenge of the account ends with its factor,
-        // whatever its purpose — no Purpose condition. First: every commit that spends a
+        // whatever its purpose — no Purpose condition. Before the factor row: every commit that spends a
         // challenge locks it before the factor row, so the reverse order could deadlock.
-        Sql(db.Commands[0]).Should().Be(
+        Sql(db.Statements[0]).Should().Be(
             "UPDATE t SET UsedAt = SYSUTCDATETIME() FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) WHERE t.UserId = @UserId AND t.UsedAt IS NULL");
-        db.Commands[0].Parameters["UserId"].Should().Be(userId);
-        Sql(db.Commands[1]).Should().Be(ExpectedRemoveFactor, "no condition on the row's state: a reset removes it whatever it holds");
-        Sql(db.Commands[2]).Should().Be(ExpectedClearFlagByAdministrator);
-        db.Commands[2].Parameters["ResetBy"].Should().Be(actor);
+        db.Statements[0].Parameters["UserId"].Should().Be(userId);
+        Sql(db.Statements[1]).Should().Be(ExpectedRemoveFactor, "no condition on the row's state: a reset removes it whatever it holds");
+        Sql(db.Statements[2]).Should().Be(ExpectedClearFlagByAdministrator);
+        db.Statements[2].Parameters["ResetBy"].Should().Be(actor);
         db.Transactions.Should().ContainSingle();
         db.LastTransaction!.Committed.Should().BeTrue();
     }

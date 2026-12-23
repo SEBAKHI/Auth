@@ -1098,23 +1098,6 @@ public class UserRepository : IUserRepository
             cancellationToken: cancellationToken));
     }
 
-    /// <summary>
-    /// The one lock every <see cref="IAccountAuthorityChange"/> takes, owned by its
-    /// transaction: whichever of two such changes asks second waits until the first
-    /// has committed or rolled back, then reads what it left. A lock not granted
-    /// within the timeout (or a deadlock) is a fault, never a decision: it throws,
-    /// and nothing has been written.
-    /// </summary>
-    internal const string AccountAuthorityLockSql = @"
-            DECLARE @Result INT;
-            EXEC @Result = sp_getapplock
-                @Resource = N'Auth.FullAdministrators',
-                @LockMode = N'Exclusive',
-                @LockOwner = N'Transaction',
-                @LockTimeout = 15000;
-            IF @Result < 0
-                THROW 51000, N'The account-authority lock was not granted.', 1;";
-
     /// <inheritdoc />
     public async Task<IAccountAuthorityChange> BeginAuthorityChangeAsync(CancellationToken cancellationToken)
     {
@@ -1126,8 +1109,7 @@ public class UserRepository : IUserRepository
 
             // The lock first, then the read: a grant read before the lock could
             // already be stale when the change is decided on it.
-            await connection.ExecuteAsync(new CommandDefinition(
-                AccountAuthorityLockSql, transaction: transaction, cancellationToken: cancellationToken));
+            await NamedLock.TakeAsync(connection, transaction, NamedLock.FullAdministrators, cancellationToken);
             var grants = await PermissionRepository.ReadFullAdministratorGrantsAsync(
                 connection, transaction, cancellationToken);
 

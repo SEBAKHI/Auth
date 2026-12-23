@@ -90,9 +90,9 @@ public interface ITwoFactorChallengeRepository
     /// superseded, and the challenge expires the lifetime after this send.
     /// </summary>
     /// <remarks>
-    /// The account's sums are read under <c>UPDLOCK, HOLDLOCK</c> in the same
-    /// statement, so of a burst of requests for one account exactly as many as the
-    /// caps allow are let through, however many arrive at once.
+    /// The sends of one account are decided one after the other, so of a burst of
+    /// requests for it exactly as many as the caps allow are let through, however
+    /// many arrive at once.
     /// </remarks>
     /// <returns>
     /// The challenge's send count including this one and its new expiry, or null when
@@ -155,6 +155,7 @@ public interface ITwoFactorChallengeRepository
 /// One request to email a code for a challenge, with every limit it must pass.
 /// </summary>
 /// <param name="ChallengeId">The challenge the code is emailed for.</param>
+/// <param name="UserId">The account the challenge must belong to: the limits are its own.</param>
 /// <param name="Purpose">The purpose the challenge must have.</param>
 /// <param name="CodeHash">The keyed hash of the new code: never the code.</param>
 /// <param name="LifetimeMinutes">How long the code is accepted after this send.</param>
@@ -168,6 +169,7 @@ public interface ITwoFactorChallengeRepository
 /// <param name="DailyMax">The codes the account may be sent within 24 hours.</param>
 public sealed record EmailCodeSendReservation(
     Guid ChallengeId,
+    Guid UserId,
     TwoFactorChallengePurpose Purpose,
     string CodeHash,
     int LifetimeMinutes,

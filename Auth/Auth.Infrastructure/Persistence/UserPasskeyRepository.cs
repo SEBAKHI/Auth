@@ -31,32 +31,32 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
                 inserted.[IsBackedUp], inserted.[Name], inserted.[CreatedAt], inserted.[LastUsedAt],
                 inserted.[LastCounterRegressionAt], inserted.[RevokedAt], inserted.[RevokedReason], inserted.[RevokedBy]";
 
-    // The live-passkey limit, the session and the insert in one statement. The count is read
-    // under a range lock held to the end of the statement, so of two registrations that would
-    // each be the eleventh, one is refused. FORCESEEK keeps that lock on the account's own rows:
-    // a small table is otherwise read, and locked, whole, and people who register at the same
-    // moment stop each other. The session that authorised the registration is
-    // read under a lock its end must wait for (REVIEW 150 F1): a password change, a reset or a
-    // lock ends the sessions before it revokes the recent passkeys, so an insert either commits
-    // first, and that revocation catches it, or finds the session ended and stores nothing.
-    // With email off another factor must remain (REVIEW-FIXES 150 F19): the app's row, or another
-    // live passkey, read under a lock the app's switch-off waits for. The switch-off deletes that
-    // row first and then reads the passkeys under a range lock, so of the two at the same moment
-    // one sees the other: never a passkey as an account's only factor while email is off.
+    // The live-passkey limit, the session and the insert in one statement, run under the account's
+    // lock (NamedLock), so of two registrations that would each be the eleventh, one is refused.
+    // FORCESEEK reads the account's passkeys by its index: a small table is otherwise read whole,
+    // and a registration waits for the rows of other people. The session that authorised the
+    // registration is read under a lock its end must wait for (REVIEW 150 F1), because what ends
+    // a session does not take the account's lock: a password change, a reset or a lock ends the
+    // sessions before it revokes the recent passkeys, so an insert either commits first, and that
+    // revocation catches it, or finds the session ended and stores nothing.
+    // With email off another factor must remain (REVIEW-FIXES 150 F19): the app or another live
+    // passkey. What takes the app away takes the account's lock too, so of the two at the same
+    // moment the second reads what the first left: never a passkey as an account's only factor
+    // while email is off.
     internal const string InsertWithinLimitSql = @"
             INSERT INTO [dbo].[UserPasskeys]
                 ([Id], [UserId], [CredentialId], [PublicKey], [SignCount], [RpId],
                  [IsUserVerified], [IsBackupEligible], [IsBackedUp], [Name], [CreatedAt])
             SELECT @Id, @UserId, @CredentialId, @PublicKey, @SignCount, @RpId,
                    @IsUserVerified, @IsBackupEligible, @IsBackedUp, @Name, @CreatedAt
-            WHERE (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
+            WHERE (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (FORCESEEK)
                    WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) < @MaxLive
               AND EXISTS (SELECT 1 FROM [dbo].[UserSessions] WITH (UPDLOCK, HOLDLOCK)
                           WHERE [Id] = @SessionId AND [UserId] = @UserId AND [EndedAt] IS NULL)
               AND (@RequireAnotherFactor = 0
-                   OR EXISTS (SELECT 1 FROM [dbo].[TwoFactorAuth] WITH (UPDLOCK, HOLDLOCK)
+                   OR EXISTS (SELECT 1 FROM [dbo].[TwoFactorAuth]
                               WHERE [UserId] = @UserId AND [IsEnabled] = 1)
-                   OR EXISTS (SELECT 1 FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
+                   OR EXISTS (SELECT 1 FROM [dbo].[UserPasskeys] WITH (FORCESEEK)
                               WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL
                                 AND [IsUserVerified] = 1))";
 
@@ -96,10 +96,10 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
               AND [RevokedAt] IS NULL";
 
     // The same revocation with the floor of an administrator the policy binds (REVIEW 150 F4):
-    // the live count is read under a range lock held to the end of the statement, so of two
-    // removals that would each take one of the last two passkeys, one changes nothing.
+    // it runs under the account's lock, so of two removals that would each take one of the last
+    // two passkeys, one changes nothing.
     internal const string RevokeOneUnlessLastSql = RevokeOneSql + @"
-              AND (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
+              AND (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (FORCESEEK)
                    WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) > 1";
 
     // The reads a person or a policy makes: the caller's own live rows of the RP ID in force.
@@ -126,15 +126,18 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
               AND [RpId] = @RpId
               AND [RevokedAt] IS NULL";
 
+    // Under the account's lock and by its index: this one must not lose to a registration or a
+    // removal at the same moment, of this account or of another one.
     internal const string RevokeRegisteredAfterSql = @"
-            UPDATE [dbo].[UserPasskeys] SET
+            UPDATE p SET
                 [RevokedAt] = SYSUTCDATETIME(),
                 [RevokedReason] = @Reason,
                 [RevokedBy] = @RevokedBy
             OUTPUT " + InsertedColumns + @"
-            WHERE [UserId] = @UserId
-              AND [RevokedAt] IS NULL
-              AND [CreatedAt] > @RegisteredAfter";
+            FROM [dbo].[UserPasskeys] p WITH (FORCESEEK)
+            WHERE p.[UserId] = @UserId
+              AND p.[RevokedAt] IS NULL
+              AND p.[CreatedAt] > @RegisteredAfter";
 
     // A sign-in finds its passkey by the credential id the response names (S20 PR B, PK8): bytes
     // compared as bytes (VARBINARY) through UX_UserPasskeys_CredentialId, live, of the RP ID in
@@ -422,7 +425,12 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
         using var transaction = connection.BeginTransaction();
         try
         {
-            // The emailed code first, when the bind needed one (X02): spent only by a bind
+            // The account's lock before anything else: held for the limit, and never asked for
+            // while this transaction already holds a row somebody else waits for.
+            await NamedLock.TakeAsync(
+                connection, transaction, NamedLock.OfOwner(passkey.UserId), cancellationToken);
+
+            // The emailed code next, when the bind needed one (X02): spent only by a bind
             // that commits, and refused when another request spent or superseded it.
             if (bindCodeId is { } codeId
                 && await connection.ExecuteAsync(new CommandDefinition(
@@ -515,11 +523,15 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
             return null;
         }
 
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-        var row = await connection.QuerySingleOrDefaultAsync<UserPasskeyDto>(new CommandDefinition(
-            RevokeOneSql,
-            new { Id = passkeyId, UserId = userId, RpId = rpId, Reason = reason, RevokedBy = revokedBy },
-            cancellationToken: cancellationToken));
+        var row = await NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            userId,
+            (connection, transaction) => connection.QuerySingleOrDefaultAsync<UserPasskeyDto>(new CommandDefinition(
+                RevokeOneSql,
+                new { Id = passkeyId, UserId = userId, RpId = rpId, Reason = reason, RevokedBy = revokedBy },
+                transaction,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
 
         return row?.ToEntity();
     }
@@ -538,11 +550,15 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
             return null;
         }
 
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-        var row = await connection.QuerySingleOrDefaultAsync<UserPasskeyDto>(new CommandDefinition(
-            RevokeOneUnlessLastSql,
-            new { Id = passkeyId, UserId = userId, RpId = rpId, Reason = reason, RevokedBy = revokedBy },
-            cancellationToken: cancellationToken));
+        var row = await NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            userId,
+            (connection, transaction) => connection.QuerySingleOrDefaultAsync<UserPasskeyDto>(new CommandDefinition(
+                RevokeOneUnlessLastSql,
+                new { Id = passkeyId, UserId = userId, RpId = rpId, Reason = reason, RevokedBy = revokedBy },
+                transaction,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
 
         return row?.ToEntity();
     }
@@ -560,11 +576,15 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
             return [];
         }
 
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-        var rows = await connection.QueryAsync<UserPasskeyDto>(new CommandDefinition(
-            RevokeRegisteredAfterSql,
-            new { UserId = userId, RegisteredAfter = registeredAfterUtc, Reason = reason, RevokedBy = revokedBy },
-            cancellationToken: cancellationToken));
+        var rows = await NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            userId,
+            (connection, transaction) => connection.QueryAsync<UserPasskeyDto>(new CommandDefinition(
+                RevokeRegisteredAfterSql,
+                new { UserId = userId, RegisteredAfter = registeredAfterUtc, Reason = reason, RevokedBy = revokedBy },
+                transaction,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
 
         return rows.Select(row => row.ToEntity()).ToList();
     }

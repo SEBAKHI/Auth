@@ -334,17 +334,18 @@ public class UserListViewTests
     [InlineData(2627)]
     public async Task ANameTheIndexRefuses_IsReportedNotThrown(int number)
     {
-        var repository = new UserListViewRepository(new RecordingDbConnectionFactory(1, throwOn: _ => SqlExceptions.WithNumber(number)));
+        var repository = new UserListViewRepository(new RecordingDbConnectionFactory(
+            1, throwOn: command => command.CommandText == NamedLock.Sql ? null : SqlExceptions.WithNumber(number)));
 
         (await repository.TryCreateAsync(Stored(_me), 50, CancellationToken.None)).Should().Be(UserListViewCreateOutcome.NameTaken);
         (await repository.TryUpdateAsync(Stored(_me), CancellationToken.None)).Should().BeFalse();
     }
 
     /// <summary>
-    /// The limit is counted inside the insert, over the owner's rows, under a lock held to the end of the statement:
+    /// The limit is counted inside the insert, over the owner's rows, under the owner's lock (OwnerLockTests):
     /// counted before it, saves at the same moment each find room and pass the limit together (OI-341).
     /// </summary>
-    /// <remarks>Deliberate breaks, verified red: a plain insert, with the count asked before it; FORCESEEK or PAGLOCK taken out.</remarks>
+    /// <remarks>Deliberate breaks, verified red: a plain insert, with the count asked before it; FORCESEEK taken out.</remarks>
     [Theory]
     [InlineData(1, UserListViewCreateOutcome.Created)]
     [InlineData(0, UserListViewCreateOutcome.LimitReached)]
@@ -354,9 +355,9 @@ public class UserListViewTests
 
         (await new UserListViewRepository(database).TryCreateAsync(Stored(_me), 50, CancellationToken.None)).Should().Be(outcome);
 
-        var command = database.Commands.Should().ContainSingle("nothing is asked before the write").Subject;
+        var command = database.Statements.Should().ContainSingle("nothing is asked before the write").Subject;
         Collapse(command.CommandText).Should().MatchRegex(
-            @"^INSERT INTO \[dbo\]\.\[UserListViews\] .*SELECT @Id, .*WHERE \( SELECT COUNT\(\*\) FROM \[dbo\]\.\[UserListViews\] WITH \(UPDLOCK, HOLDLOCK, FORCESEEK, PAGLOCK\) WHERE \[OwnerId\] = @OwnerId \) < @MaxPerOwner$");
+            @"^INSERT INTO \[dbo\]\.\[UserListViews\] .*SELECT @Id, .*WHERE \( SELECT COUNT\(\*\) FROM \[dbo\]\.\[UserListViews\] WITH \(FORCESEEK\) WHERE \[OwnerId\] = @OwnerId \) < @MaxPerOwner$");
         command.Parameters["OwnerId"].Should().Be(_me);
         command.Parameters["MaxPerOwner"].Should().Be(50);
     }

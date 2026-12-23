@@ -61,15 +61,15 @@ public class MachineCredentialSqlTests
     // --- T5: at most three active keys, counted inside the insert ---
 
     [Fact]
-    public void InsertUnderCap_CountsTheActiveKeysUnderARangeLock_InTheSameStatement()
+    public void InsertUnderCap_CountsTheActiveKeys_InTheSameStatement()
     {
         var sql = ApplicationMachineKeyRepository.InsertUnderCap;
 
         Regex.Matches(sql, @"\bINSERT\b", Options).Should().ContainSingle();
         sql.Should().MatchRegex(new Regex(
             @"INSERT\s+INTO\s+\[dbo\]\.\[ApplicationMachineKeys\].*SELECT\s+@Id,.*WHERE\s*\(\s*" +
-            @"SELECT\s+COUNT\(\*\)\s+FROM\s+\[dbo\]\.\[ApplicationMachineKeys\]\s+WITH\s*\(\s*UPDLOCK\s*,\s*HOLDLOCK\s*,\s*FORCESEEK\s*\)\s+" +
-            // OI-171: the cap counts the keys of the new key's purpose, under the same locks.
+            @"SELECT\s+COUNT\(\*\)\s+FROM\s+\[dbo\]\.\[ApplicationMachineKeys\]\s+WITH\s*\(\s*FORCESEEK\s*\)\s+" +
+            // OI-171: the cap counts the keys of the new key's purpose.
             @"WHERE\s+\[ApplicationId\]\s*=\s*@ApplicationId\s+AND\s+\[RevokedAt\]\s+IS\s+NULL\s+AND\s+\[Purpose\]\s*=\s*@Purpose\s*\)\s*<\s*@MaxActiveKeys", Options));
     }
 

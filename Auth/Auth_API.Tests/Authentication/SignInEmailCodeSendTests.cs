@@ -71,7 +71,7 @@ public class SignInEmailCodeSendTests
         sent.IsError.Should().BeFalse();
         sent.Value.Should().Be(new EmailCodeSent(expires, "o***r@example.com", SendsRemaining: 2));
         _reserved.Should().Be(new EmailCodeSendReservation(
-            challenge.Id, TwoFactorChallengePurpose.SignIn, MacOf(challenge.Id, Code), LifetimeMinutes: 7,
+            challenge.Id, _user.Id, TwoFactorChallengePurpose.SignIn, MacOf(challenge.Id, Code), LifetimeMinutes: 7,
             RequireBoundFactor: true, HardLimit: 100, WindowSeconds: 60, WindowMax: 3, DailyMax: 10));
         _sent!.TypeCode.Should().Be(NotificationTypeCodes.TwoFactorEmailCode);
         _sent.Variables["OtpCode"].Should().Be(Code);

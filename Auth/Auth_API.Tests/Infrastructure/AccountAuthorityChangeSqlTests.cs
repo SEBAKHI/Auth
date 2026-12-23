@@ -58,7 +58,8 @@ public class AccountAuthorityChangeSqlTests
         _db.Transactions.Should().ContainSingle("one transaction holds the lock from the count to the change")
             .Which.Committed.Should().BeTrue();
 
-        _db.Commands[0].CommandText.Should().Be(UserRepository.AccountAuthorityLockSql);
+        _db.Commands[0].CommandText.Should().Be(NamedLock.Sql);
+        _db.Commands[0].Parameters.Should().ContainSingle().Which.Value.Should().Be("Auth.FullAdministrators");
         _db.Commands[1].CommandText.Should().Be(PermissionRepository.FullAdministratorGrantsSql);
         _db.Commands[2].Parameters.Should().Contain(
             write switch { "Delete" => "Id", "RevokeFromRole" => "RoleId", _ => "UserId" }, userId);
@@ -112,10 +113,10 @@ public class AccountAuthorityChangeSqlTests
     [Fact]
     public void TheLock_IsOneExclusiveApplicationLock_HeldByTheTransaction_AndAFailureToGetItThrows()
     {
-        var sql = UserRepository.AccountAuthorityLockSql;
+        var sql = NamedLock.Sql;
 
         sql.Should().Contain("EXEC @Result = sp_getapplock")
-            .And.Contain("@Resource = N'Auth.FullAdministrators'")
+            .And.Contain("@Resource = @Resource")
             .And.Contain("@LockMode = N'Exclusive'")
             .And.Contain("@LockOwner = N'Transaction'", "released by the commit or rollback, never left behind")
             .And.Contain("@LockTimeout = 15000");

@@ -85,6 +85,7 @@ public sealed class EmailCodeSender : IEmailCodeSender
         var receipt = await _challengeRepository.TryReserveEmailCodeSendAsync(
             new EmailCodeSendReservation(
                 challenge.Id,
+                user.Id,
                 challenge.Purpose,
                 _otpHasher.Hash(EmailCodeProofStrategy.HashScope(challenge.Id), code),
                 lifetimeMinutes,

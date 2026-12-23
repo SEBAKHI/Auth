@@ -45,6 +45,10 @@ internal sealed class RecordingDbConnectionFactory(
     /// <summary>Every command issued, in order — for methods that issue several.</summary>
     public IReadOnlyList<RecordedCommand> Commands => _commands;
 
+    /// <summary>The same without the named locks, for a test about the statements a lock protects.</summary>
+    public IReadOnlyList<RecordedCommand> Statements =>
+        [.. _commands.Where(command => command.CommandText != NamedLock.Sql)];
+
     /// <summary>The most recent transaction a connection handed out, if any.</summary>
     public RecordingDbTransaction? LastTransaction { get; private set; }
 

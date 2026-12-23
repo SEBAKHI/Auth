@@ -16,9 +16,9 @@ namespace Auth_API.Tests.Passkeys;
 /// <summary>
 /// S20 (PK6, PK12, PK17): the passkey and challenge statements, as Dapper sends them. Each
 /// guarantee lives in one SQL condition, so each is pinned on the statement's text: a challenge
-/// is spent once, by its own account, before the response is checked; the limit is read under
-/// a lock held by the insert; a user handle is set once; a passkey is revoked or renamed only
-/// by its owner; and the 72-hour cut keeps the older ones.
+/// is spent once, by its own account, before the response is checked; the limit is read by the
+/// insert itself, under the account's lock; a user handle is set once; a passkey is revoked or
+/// renamed only by its owner; and the 72-hour cut keeps the older ones.
 /// </summary>
 /// <remarks>
 /// <para>WebAuthnChallengeStoreSqlTextTests' rows (the card's name) are the challenge tests here.</para>
@@ -27,7 +27,7 @@ namespace Auth_API.Tests.Passkeys;
 /// <c>[Purpose] = @Purpose</c> dropped; <c>WITH (UPDLOCK, HOLDLOCK)</c> dropped; <c>AND
 /// [UserId] = @UserId</c> dropped from the revocation; <c>[WebAuthnUserHandle] IS NULL</c>
 /// dropped; the 72-hour cut written <c>&gt;=</c>. REVIEW 150: the session's EXISTS dropped
-/// from the insert (F1); the floor, or its lock hints, dropped (F4); the index dropped (F5);
+/// from the insert (F1); the floor dropped (F4); the index dropped (F5);
 /// <c>[UserId] = @UserId</c> dropped from the list, and its order written <c>DESC</c> (F6, F8).
 /// S20 PR B's dev run: the challenge's expiry and creation time sent with Dapper's default type.
 /// </para>
@@ -135,7 +135,7 @@ public class PasskeyStoreSqlTextTests
     // ── The passkey store ──
 
     [Fact]
-    public async Task TryCreate_ReadsTheLimitUnderARangeLock_InTheInsertItself()
+    public async Task TryCreate_ReadsTheLimit_InTheInsertItself()
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var passkey = PasskeyTestDoubles.Live(UserId, DateTime.UtcNow);
@@ -143,10 +143,10 @@ public class PasskeyStoreSqlTextTests
         (await Passkeys(db).TryCreateAsync(passkey, UserPasskey.MaxLivePerAccount, bindCodeId: null, SessionId, requireAnotherFactor: false, CancellationToken.None))
             .Should().Be(PasskeyInsertOutcome.Inserted);
 
-        var insert = db.Commands.Single();
+        var insert = db.Statements.Single();
         insert.InTransaction.Should().BeTrue();
         Squash(insert.CommandText).Should().Contain(
-            "WHERE (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) < @MaxLive",
+            "WHERE (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (FORCESEEK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) < @MaxLive",
             "of two registrations that would each be the eleventh, one is refused");
         insert.Parameters["MaxLive"].Should().Be(10);
         db.LastTransaction!.Committed.Should().BeTrue();
@@ -166,7 +166,7 @@ public class PasskeyStoreSqlTextTests
 
         await Passkeys(db).TryCreateAsync(PasskeyTestDoubles.Live(UserId, DateTime.UtcNow), 10, null, SessionId, requireAnotherFactor: false, CancellationToken.None);
 
-        var insert = db.Commands.Single();
+        var insert = db.Statements.Single();
         Squash(insert.CommandText).Should().Contain(
             "AND EXISTS (SELECT 1 FROM [dbo].[UserSessions] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = @SessionId AND [UserId] = @UserId AND [EndedAt] IS NULL)",
             "a registration whose session a recovery ended stores nothing");
@@ -176,26 +176,25 @@ public class PasskeyStoreSqlTextTests
 
     /// <summary>
     /// REVIEW-FIXES 150 F19 (D-150-5 (a)): with email off, the row is written only while the
-    /// account still holds another factor — the authenticator app or another live passkey — read
-    /// under a lock the app's switch-off waits for. The switch-off deletes the app's row first and
-    /// then reads the passkeys under a range lock, so the two at the same moment never leave a
-    /// passkey as an account's only factor.
+    /// account still holds another factor: the authenticator app, or another live passkey. The app's
+    /// switch-off takes the account's lock as the registration does, so the two at the same moment
+    /// never leave a passkey as an account's only factor.
     /// </summary>
     /// <remarks>Deliberate break, verified red: the condition dropped from the insert.</remarks>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task TryCreate_WithEmailOff_WritesOnlyWhileAnotherFactorRemains_UnderALockTheSwitchOffWaitsFor(bool emailOff)
+    public async Task TryCreate_WithEmailOff_WritesOnlyWhileAnotherFactorRemains(bool emailOff)
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
 
         await Passkeys(db).TryCreateAsync(PasskeyTestDoubles.Live(UserId, DateTime.UtcNow), 10, null, SessionId, requireAnotherFactor: emailOff, CancellationToken.None);
 
-        var insert = db.Commands.Single();
+        var insert = db.Statements.Single();
         Squash(insert.CommandText).Should().EndWith(
             "AND (@RequireAnotherFactor = 0 "
-            + "OR EXISTS (SELECT 1 FROM [dbo].[TwoFactorAuth] WITH (UPDLOCK, HOLDLOCK) WHERE [UserId] = @UserId AND [IsEnabled] = 1) "
-            + "OR EXISTS (SELECT 1 FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL AND [IsUserVerified] = 1))",
+            + "OR EXISTS (SELECT 1 FROM [dbo].[TwoFactorAuth] WHERE [UserId] = @UserId AND [IsEnabled] = 1) "
+            + "OR EXISTS (SELECT 1 FROM [dbo].[UserPasskeys] WITH (FORCESEEK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL AND [IsUserVerified] = 1))",
             "with email off, the app's row or another passkey must still be there when the row is written");
         insert.Parameters["RequireAnotherFactor"].Should().Be(emailOff);
     }
@@ -214,9 +213,9 @@ public class PasskeyStoreSqlTextTests
         (await Passkeys(db).TryCreateAsync(PasskeyTestDoubles.Live(UserId, DateTime.UtcNow), 10, null, SessionId, requireAnotherFactor: true, CancellationToken.None))
             .Should().Be(PasskeyInsertOutcome.AnotherFactorRequired);
 
-        db.Commands.Should().HaveCount(3).And.OnlyContain(command => command.InTransaction);
-        db.Commands[2].CommandText.Should().Be(UserPasskeyRepository.AnotherFactorSql, "which condition lost, read before the rollback");
-        db.Commands[2].Parameters["RpId"].Should().Be(PasskeyTestDoubles.RpId);
+        db.Statements.Should().HaveCount(3).And.OnlyContain(command => command.InTransaction);
+        db.Statements[2].CommandText.Should().Be(UserPasskeyRepository.AnotherFactorSql, "which condition lost, read before the rollback");
+        db.Statements[2].Parameters["RpId"].Should().Be(PasskeyTestDoubles.RpId);
         db.LastTransaction!.RolledBack.Should().BeTrue();
     }
 
@@ -243,8 +242,8 @@ public class PasskeyStoreSqlTextTests
         (await Passkeys(db).TryCreateAsync(PasskeyTestDoubles.Live(UserId, DateTime.UtcNow), 10, codeId, SessionId, requireAnotherFactor: false, CancellationToken.None))
             .Should().Be(PasskeyInsertOutcome.SessionEnded);
 
-        db.Commands.Should().HaveCount(3).And.OnlyContain(command => command.InTransaction);
-        db.Commands[2].CommandText.Should().Be(UserPasskeyRepository.SessionLiveSql, "which condition lost, read before the rollback");
+        db.Statements.Should().HaveCount(3).And.OnlyContain(command => command.InTransaction);
+        db.Statements[2].CommandText.Should().Be(UserPasskeyRepository.SessionLiveSql, "which condition lost, read before the rollback");
         Squash(UserPasskeyRepository.SessionLiveSql).Should().Contain(
             "WHERE [Id] = @SessionId AND [UserId] = @UserId AND [EndedAt] IS NULL");
         db.LastTransaction!.RolledBack.Should().BeTrue("the emailed code stays unspent");
@@ -258,10 +257,10 @@ public class PasskeyStoreSqlTextTests
 
         await Passkeys(db).TryCreateAsync(PasskeyTestDoubles.Live(UserId, DateTime.UtcNow), 10, codeId, SessionId, requireAnotherFactor: false, CancellationToken.None);
 
-        db.Commands.Should().HaveCount(2).And.OnlyContain(command => command.InTransaction);
-        db.Commands[0].CommandText.Should().Be(SingleUseCodeStatements.TwoFactorBindCodes.Consume);
-        db.Commands[0].Parameters["Id"].Should().Be(codeId);
-        db.Commands[1].CommandText.Should().Be(UserPasskeyRepository.InsertWithinLimitSql);
+        db.Statements.Should().HaveCount(2).And.OnlyContain(command => command.InTransaction);
+        db.Statements[0].CommandText.Should().Be(SingleUseCodeStatements.TwoFactorBindCodes.Consume);
+        db.Statements[0].Parameters["Id"].Should().Be(codeId);
+        db.Statements[1].CommandText.Should().Be(UserPasskeyRepository.InsertWithinLimitSql);
     }
 
     [Fact]
@@ -271,7 +270,7 @@ public class PasskeyStoreSqlTextTests
 
         (await Passkeys(db).TryCreateAsync(PasskeyTestDoubles.Live(UserId, DateTime.UtcNow), 10, Guid.NewGuid(), SessionId, requireAnotherFactor: false, CancellationToken.None))
             .Should().Be(PasskeyInsertOutcome.BindCodeLost);
-        db.Commands.Should().ContainSingle("the insert never runs");
+        db.Statements.Should().ContainSingle("the insert never runs");
         db.LastTransaction!.RolledBack.Should().BeTrue();
     }
 
@@ -332,11 +331,11 @@ public class PasskeyStoreSqlTextTests
 
     /// <summary>
     /// REVIEW 150 F4: a bound administrator's removal keeps the floor in the statement itself,
-    /// read under a range lock held to its end, so two removals at once cannot take the last two.
+    /// run under the account's lock (OwnerLockTests), so two removals at once cannot take the last two.
     /// </summary>
-    /// <remarks>Deliberate breaks, each verified red: the floor dropped; its lock hints dropped.</remarks>
+    /// <remarks>Deliberate breaks, each verified red: the floor dropped; its hint dropped.</remarks>
     [Fact]
-    public async Task RevokeOneUnlessLast_KeepsTheLastLivePasskey_UnderARangeLock()
+    public async Task RevokeOneUnlessLast_KeepsTheLastLivePasskey()
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 0, rowFor: _ => null);
         var passkeyId = Guid.NewGuid();
@@ -344,11 +343,11 @@ public class PasskeyStoreSqlTextTests
         (await Passkeys(db).TryRevokeUnlessLastAsync(UserId, passkeyId, PasskeyTestDoubles.RpId, PasskeyRemovalReasons.User, UserId, CancellationToken.None))
             .Should().BeNull();
 
-        var command = db.Commands.Single();
+        var command = db.Statements.Single();
         command.CommandText.Should().Be(UserPasskeyRepository.RevokeOneUnlessLastSql);
         Squash(command.CommandText).Should().EndWith(
             "WHERE [Id] = @Id AND [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL "
-            + "AND (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) > 1",
+            + "AND (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (FORCESEEK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) > 1",
             "of two removals that would each take one of the last two, one changes nothing");
         command.Parameters["Id"].Should().Be(passkeyId);
         command.Parameters["UserId"].Should().Be(UserId);
@@ -385,7 +384,7 @@ public class PasskeyStoreSqlTextTests
         (await Passkeys(db).TryRevokeAsync(UserId, passkeyId, PasskeyTestDoubles.RpId, PasskeyRemovalReasons.User, UserId, CancellationToken.None))
             .Should().BeNull();
 
-        var command = db.Commands.Single();
+        var command = db.Statements.Single();
         Squash(command.CommandText).Should().EndWith(
             "WHERE [Id] = @Id AND [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL",
             "another account's passkey id finds nothing");
@@ -413,9 +412,9 @@ public class PasskeyStoreSqlTextTests
 
         await Passkeys(db).RevokeRegisteredAfterAsync(UserId, cutoff, PasskeyRemovalReasons.PasswordReset, UserId, CancellationToken.None);
 
-        var command = db.Commands.Single();
+        var command = db.Statements.Single();
         Squash(command.CommandText).Should().EndWith(
-            "WHERE [UserId] = @UserId AND [RevokedAt] IS NULL AND [CreatedAt] > @RegisteredAfter",
+            "FROM [dbo].[UserPasskeys] p WITH (FORCESEEK) WHERE p.[UserId] = @UserId AND p.[RevokedAt] IS NULL AND p.[CreatedAt] > @RegisteredAfter",
             "one of 73 hours stays; one of 71 hours goes");
         command.Parameters["RegisteredAfter"].Should().Be(cutoff);
         command.Parameters["Reason"].Should().Be(PasskeyRemovalReasons.PasswordReset);
@@ -525,9 +524,10 @@ public class PasskeyStoreSqlTextTests
 
         (await store.TryResetAsync(UserId, resetBy, CancellationToken.None)).Should().NotBeNull();
 
-        var revoke = db.Commands.Single(command => command.CommandText.Contains("UPDATE [dbo].[UserPasskeys]", StringComparison.Ordinal));
+        var revoke = db.Commands.Single(command => command.CommandText.Contains("[UserPasskeys]", StringComparison.Ordinal));
         revoke.InTransaction.Should().BeTrue();
-        Squash(revoke.CommandText).Should().EndWith("WHERE [UserId] = @UserId AND [RevokedAt] IS NULL");
+        Squash(revoke.CommandText).Should().EndWith(
+            "FROM [dbo].[UserPasskeys] p WITH (FORCESEEK) WHERE p.[UserId] = @UserId AND p.[RevokedAt] IS NULL");
         revoke.Parameters["Reason"].Should().Be(PasskeyRemovalReasons.PeerReset);
         revoke.Parameters["ResetBy"].Should().Be(resetBy);
         db.LastTransaction!.Committed.Should().BeTrue();

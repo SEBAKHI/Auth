@@ -17,10 +17,11 @@ public class ApplicationMachineKeyRepository : IApplicationMachineKeyRepository
 
     /// <summary>
     /// The cap and the insert in one statement. The count reads the application's active keys of
-    /// the new key's purpose (OI-171: the cap is per purpose) under an update lock held to the end of the statement (HOLDLOCK makes it a range lock), so
-    /// a second creation for the same application waits, then counts the first one's row. Without
-    /// it, two concurrent creations at two active keys both count two and both insert. FORCESEEK keeps the
-    /// lock on that application's keys: a small table is otherwise read, and locked, whole.
+    /// the new key's purpose (OI-171: the cap is per purpose). It runs under the application's lock
+    /// (<see cref="NamedLock"/>), so a second creation for the same application waits, then counts the
+    /// first one's row. Without it, two concurrent creations at two active keys both count two and both
+    /// insert. FORCESEEK reads that application's keys by its index: a small table is otherwise read
+    /// whole, and a creation waits for the rows of other applications.
     /// </summary>
     internal const string InsertUnderCap = @"
         INSERT INTO [dbo].[ApplicationMachineKeys] (
@@ -28,7 +29,7 @@ public class ApplicationMachineKeyRepository : IApplicationMachineKeyRepository
         )
         SELECT @Id, @ApplicationId, @Kid, @Name, @Algorithm, @PublicKeyJwk, @CreatedAt, @CreatedBy, @Purpose
         WHERE (
-            SELECT COUNT(*) FROM [dbo].[ApplicationMachineKeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
+            SELECT COUNT(*) FROM [dbo].[ApplicationMachineKeys] WITH (FORCESEEK)
             WHERE [ApplicationId] = @ApplicationId AND [RevokedAt] IS NULL AND [Purpose] = @Purpose
         ) < @MaxActiveKeys";
 
@@ -75,26 +76,29 @@ public class ApplicationMachineKeyRepository : IApplicationMachineKeyRepository
     public async Task<MachineKeyCreateOutcome> TryCreateAsync(
         ApplicationMachineKey key, int maxActiveKeys, CancellationToken cancellationToken)
     {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
         try
         {
-            var inserted = await connection.ExecuteAsync(new CommandDefinition(
-                InsertUnderCap,
-                new
-                {
-                    key.Id,
-                    key.ApplicationId,
-                    key.Kid,
-                    key.Name,
-                    key.Algorithm,
-                    key.PublicKeyJwk,
-                    key.CreatedAt,
-                    key.CreatedBy,
-                    Purpose = (byte)key.Purpose,
-                    MaxActiveKeys = maxActiveKeys,
-                },
-                cancellationToken: cancellationToken));
+            var inserted = await NamedLock.RunForOwnerAsync(
+                _connectionFactory,
+                key.ApplicationId,
+                (connection, transaction) => connection.ExecuteAsync(new CommandDefinition(
+                    InsertUnderCap,
+                    new
+                    {
+                        key.Id,
+                        key.ApplicationId,
+                        key.Kid,
+                        key.Name,
+                        key.Algorithm,
+                        key.PublicKeyJwk,
+                        key.CreatedAt,
+                        key.CreatedBy,
+                        Purpose = (byte)key.Purpose,
+                        MaxActiveKeys = maxActiveKeys,
+                    },
+                    transaction,
+                    cancellationToken: cancellationToken)),
+                cancellationToken);
 
             return inserted == 1 ? MachineKeyCreateOutcome.Created : MachineKeyCreateOutcome.LimitReached;
         }
@@ -108,16 +112,19 @@ public class ApplicationMachineKeyRepository : IApplicationMachineKeyRepository
     /// <inheritdoc />
     public async Task<bool> TryRevokeAsync(ApplicationMachineKey key, CancellationToken cancellationToken)
     {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        var updated = await connection.ExecuteAsync(new CommandDefinition(@"
+        var updated = await NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            key.ApplicationId,
+            (connection, transaction) => connection.ExecuteAsync(new CommandDefinition(@"
             UPDATE [dbo].[ApplicationMachineKeys] SET
                 [RevokedAt] = @RevokedAt,
                 [RevokedBy] = @RevokedBy,
                 [RevokeReason] = @RevokeReason
             WHERE [Id] = @Id AND [ApplicationId] = @ApplicationId AND [RevokedAt] IS NULL",
-            new { key.Id, key.ApplicationId, key.RevokedAt, key.RevokedBy, key.RevokeReason },
-            cancellationToken: cancellationToken));
+                new { key.Id, key.ApplicationId, key.RevokedAt, key.RevokedBy, key.RevokeReason },
+                transaction,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
 
         return updated == 1;
     }
