@@ -40,7 +40,10 @@ public interface ILoginResponseBuilder
     /// code or a token exchange passes false, and lifts nothing (owner decision G8;
     /// <c>BuildAsyncCallersRepairGuardTests</c> names who passes true).
     /// </param>
-    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="cancellationToken">
+    /// The caller's token, looked at for the last time right before the first row is written. From that row
+    /// on the sign-in is recorded whole, whether or not its caller still waits (OI-341).
+    /// </param>
     /// <param name="establishIdpSession">
     /// Whether to also mint an IdP SSO session (carried on
     /// <see cref="LoginResponse.IdpSessionToken"/> for the controller to move

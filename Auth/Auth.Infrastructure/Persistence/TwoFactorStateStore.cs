@@ -200,14 +200,13 @@ public class TwoFactorStateStore : ITwoFactorStateStore
               AND [RecoveryCodes] = @OldCodes";
 
     // The passkeys a switch-off with email off keeps the app for (REVIEW-FIXES 150 F19, D-150-5
-    // (a)), read inside its transaction after the factor row's delete, under a range lock held to
-    // the commit: a registration that committed first is seen here; one that comes after reads
-    // the app's row under a lock this delete holds, waits for the commit, and finds the app gone.
-    // HOLDLOCK alone: the registration holds an update lock on the same range, and two would
-    // deadlock.
-    internal const string LivePasskeyUnderRangeLockSql = @"
+    // (a)), read inside its transaction, under the account's lock (NamedLock) that a registration
+    // takes too: one that committed first is seen here, and one that comes after finds the app
+    // gone. FORCESEEK reads the account's passkeys by its index: a small table is otherwise read
+    // whole, and the switch-off waits for the rows of other people.
+    internal const string LivePasskeySql = @"
             SELECT CAST(CASE WHEN EXISTS (
-                SELECT 1 FROM [dbo].[UserPasskeys] WITH (HOLDLOCK)
+                SELECT 1 FROM [dbo].[UserPasskeys] WITH (FORCESEEK)
                 WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL AND [IsUserVerified] = 1)
             THEN 1 ELSE 0 END AS BIT)";
 
@@ -280,15 +279,17 @@ public class TwoFactorStateStore : ITwoFactorStateStore
         PasskeyFactorOf);
 
     // The passkeys of an account, revoked inside an administrator's reset (M8(4)): every
-    // live one, of any RP ID, as the rows were revoked, for one event each.
+    // live one, of any RP ID, as the rows were revoked, for one event each. By the account's
+    // index, so it waits for the rows of no other account.
     internal const string RevokeEveryPasskeyByAdministratorSql = @"
-            UPDATE [dbo].[UserPasskeys] SET
+            UPDATE p SET
                 [RevokedAt] = SYSUTCDATETIME(),
                 [RevokedReason] = @Reason,
                 [RevokedBy] = @ResetBy
             OUTPUT " + UserPasskeyRepository.InsertedColumns + @"
-            WHERE [UserId] = @UserId
-              AND [RevokedAt] IS NULL";
+            FROM [dbo].[UserPasskeys] p WITH (FORCESEEK)
+            WHERE p.[UserId] = @UserId
+              AND p.[RevokedAt] IS NULL";
 
     // Regenerating the recovery codes (contract A3g): the new set is written only
     // while the stored set is still the one this request saw — after its own
@@ -1150,9 +1151,13 @@ public class TwoFactorStateStore : ITwoFactorStateStore
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
 
+        // The account's lock before anything else: the reset changes all of its challenges
+        // and passkeys, and asked for later it could deadlock.
+        await NamedLock.TakeAsync(connection, transaction, NamedLock.OfOwner(userId), cancellationToken);
+
         // Every challenge the removed factor could still answer ends with it: an
         // enrollment or a switch-off begun before the reset is not finished after it.
-        // First, because every commit that spends a challenge locks the challenge
+        // Before the factor row, because every commit that spends a challenge locks the challenge
         // before the factor row; the reverse order here could deadlock with one.
         await connection.ExecuteAsync(new CommandDefinition(
             TwoFactorChallengeRepository.InvalidateEveryPurposeSql,
@@ -1929,6 +1934,7 @@ public class TwoFactorStateStore : ITwoFactorStateStore
     {
         using var transaction = connection.BeginTransaction();
 
+        await NamedLock.TakeAsync(connection, transaction, NamedLock.OfOwner(userId), cancellationToken);
         var removed = await remove(connection, transaction, userId, proof, cancellationToken);
 
         if (removed != LoginCommitOutcome.Committed)
@@ -1939,7 +1945,7 @@ public class TwoFactorStateStore : ITwoFactorStateStore
 
         if (keptForPasskeysOf is not null
             && await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
-                LivePasskeyUnderRangeLockSql,
+                LivePasskeySql,
                 new { UserId = userId, RpId = keptForPasskeysOf },
                 transaction,
                 cancellationToken: cancellationToken)))

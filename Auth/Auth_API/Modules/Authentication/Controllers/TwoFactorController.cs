@@ -19,6 +19,7 @@ using Auth.Application.Features.Authentication.VerifyTwoFactorLogin;
 using Auth.Application.Interfaces;
 using Auth_API.Common;
 using Auth_API.Common.FirstParty;
+using Auth_API.Common.Filters;
 using Auth_API.Modules.Authentication.Contracts;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -183,6 +184,7 @@ public class TwoFactorController : ApiController
     /// <param name="request">The challenge token and verification code.</param>
     /// <returns>The full login response with tokens and user info.</returns>
     [HttpPost("verify")]
+    [StopsWithItsCaller("Its product is the answer, and a caller who leaves gives up the place in the Argon2id queue")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]
     [RequireFirstPartyOrigin]

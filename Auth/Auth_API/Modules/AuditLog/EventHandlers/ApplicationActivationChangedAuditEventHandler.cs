@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Events;
 using Auth.Domain.Constants;
@@ -31,7 +32,7 @@ public class ApplicationActivationChangedAuditEventHandler : INotificationHandle
             performedBy: notification.ChangedBy,
             entityType: "Application",
             entityId: notification.ApplicationId,
-            additionalData: $"{{\"applicationCode\":\"{notification.ApplicationCode}\"}}");
+            additionalData: JsonSerializer.Serialize(new { applicationCode = notification.ApplicationCode }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug(

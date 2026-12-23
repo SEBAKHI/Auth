@@ -13,6 +13,20 @@ public sealed class UserListViewRepository : IUserListViewRepository
     private const string SelectColumns =
         "[Id], [OwnerId], [Name], [Query], [Layout], [IsShared], [CreatedAt], [ModifiedAt]";
 
+    /// <summary>
+    /// The limit and the insert in one statement, run under the owner's lock (<see cref="NamedLock"/>): a second
+    /// save of the same owner waits, then counts the first one's row. FORCESEEK reads the owner's views by the
+    /// owner's index: a small table is otherwise read whole, and a save waits for the rows of other owners.
+    /// </summary>
+    internal const string InsertUnderLimit = @"
+            INSERT INTO [dbo].[UserListViews]
+                ([Id], [OwnerId], [Name], [Query], [Layout], [IsShared], [CreatedAt], [ModifiedAt])
+            SELECT @Id, @OwnerId, @Name, @Query, @Layout, @IsShared, @CreatedAt, @ModifiedAt
+            WHERE (
+                SELECT COUNT(*) FROM [dbo].[UserListViews] WITH (FORCESEEK)
+                WHERE [OwnerId] = @OwnerId
+            ) < @MaxPerOwner";
+
     private readonly IDbConnectionFactory _connectionFactory;
 
     public UserListViewRepository(IDbConnectionFactory connectionFactory)
@@ -50,33 +64,36 @@ public sealed class UserListViewRepository : IUserListViewRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> CountOwnedByAsync(Guid ownerId, CancellationToken cancellationToken)
+    public async Task<UserListViewCreateOutcome> TryCreateAsync(
+        UserListView view, int maxPerOwner, CancellationToken cancellationToken) =>
+        await UnlessNameTakenAsync(() => NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            view.OwnerId!.Value,
+            (connection, transaction) => connection.ExecuteAsync(new CommandDefinition(
+                InsertUnderLimit,
+                Values(view, maxPerOwner),
+                transaction,
+                cancellationToken: cancellationToken)),
+            cancellationToken)) switch
+        {
+            null => UserListViewCreateOutcome.NameTaken,
+            0 => UserListViewCreateOutcome.LimitReached,
+            _ => UserListViewCreateOutcome.Created
+        };
+
+    /// <inheritdoc />
+    public async Task<bool> TryUpdateAsync(UserListView view, CancellationToken cancellationToken)
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        return await connection.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT COUNT(1) FROM [dbo].[UserListViews] WHERE [OwnerId] = @OwnerId",
-            new { OwnerId = ownerId },
-            cancellationToken: cancellationToken));
-    }
-
-    /// <inheritdoc />
-    public Task<bool> TryCreateAsync(UserListView view, CancellationToken cancellationToken) =>
-        TryWriteAsync(@"
-            INSERT INTO [dbo].[UserListViews]
-                ([Id], [OwnerId], [Name], [Query], [Layout], [IsShared], [CreatedAt], [ModifiedAt])
-            VALUES
-                (@Id, @OwnerId, @Name, @Query, @Layout, @IsShared, @CreatedAt, @ModifiedAt)",
-            view, cancellationToken);
-
-    /// <inheritdoc />
-    public Task<bool> TryUpdateAsync(UserListView view, CancellationToken cancellationToken) =>
-        TryWriteAsync(@"
+        return await UnlessNameTakenAsync(() => connection.ExecuteAsync(new CommandDefinition(@"
             UPDATE [dbo].[UserListViews]
             SET [Name] = @Name, [Query] = @Query, [Layout] = @Layout, [IsShared] = @IsShared,
                 [ModifiedAt] = @ModifiedAt
             WHERE [Id] = @Id AND [OwnerId] = @OwnerId",
-            view, cancellationToken);
+            Values(view),
+            cancellationToken: cancellationToken))) is not null;
+    }
 
     /// <inheritdoc />
     public async Task<bool> DeleteAsync(
@@ -93,35 +110,33 @@ public sealed class UserListViewRepository : IUserListViewRepository
         return affected == 1;
     }
 
-    private async Task<bool> TryWriteAsync(string statement, UserListView view, CancellationToken cancellationToken)
+    /// <summary>The rows written; null when the owner already has a view with this name.</summary>
+    private static async Task<int?> UnlessNameTakenAsync(Func<Task<int>> write)
     {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
         try
         {
-            await connection.ExecuteAsync(new CommandDefinition(
-                statement,
-                new
-                {
-                    view.Id,
-                    view.OwnerId,
-                    view.Name,
-                    view.Query,
-                    view.Layout,
-                    view.IsShared,
-                    view.CreatedAt,
-                    view.ModifiedAt
-                },
-                cancellationToken: cancellationToken));
-            return true;
+            return await write();
         }
         catch (SqlException ex) when (ex.Number is 2601 or 2627)
         {
             // UX_UserListViews_OwnerName. The index decides, not a read before the write: two
             // saves of one name can race.
-            return false;
+            return null;
         }
     }
+
+    private static object Values(UserListView view, int? maxPerOwner = null) => new
+    {
+        view.Id,
+        view.OwnerId,
+        view.Name,
+        view.Query,
+        view.Layout,
+        view.IsShared,
+        view.CreatedAt,
+        view.ModifiedAt,
+        MaxPerOwner = maxPerOwner
+    };
 
     private sealed record Row
     {

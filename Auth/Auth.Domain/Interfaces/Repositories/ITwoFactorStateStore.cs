@@ -324,9 +324,9 @@ public interface ITwoFactorStateStore
     /// </summary>
     /// <remarks>
     /// With <paramref name="keepWhilePasskeysLive"/> (email off), the transaction reads the
-    /// account's live passkeys of the RP ID in force after the delete, under a range lock: one
-    /// keeps the factor (REVIEW-FIXES 150 F19). A passkey registration reads the app's row
-    /// under a lock this delete takes, so of the two at the same moment one sees the other.
+    /// account's live passkeys of the RP ID in force: one keeps the factor (REVIEW-FIXES 150 F19).
+    /// It holds the account's lock, which a passkey registration takes too, so of the two at the
+    /// same moment the second sees what the first left.
     /// </remarks>
     /// <param name="userId">The user switching the factor off.</param>
     /// <param name="proof">What the presented code proved.</param>

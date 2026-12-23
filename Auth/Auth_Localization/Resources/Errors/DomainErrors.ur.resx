@@ -119,6 +119,9 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>اس اکاؤنٹ کا پاس ورڈ موجود ہے، یا اس کا مالک پہلے سائن اِن کر چکا ہے: خوش آمدید کا پیغام اس کے لیے نہیں۔</value>
   </data>
+  <data name="User.WelcomeSentRecently" xml:space="preserve">
+    <value>اس اکاؤنٹ کو ایک گھنٹے سے کم وقت پہلے خوش آمدید کا پیغام بھیجا گیا تھا۔ اُس پیغام کے ایک گھنٹے بعد آپ اسے دوبارہ بھیج سکتے ہیں۔</value>
+  </data>
   <data name="UserListView.LayoutInvalid" xml:space="preserve">
     <value>اس ویو کے کالم محفوظ نہیں ہو سکے۔</value>
   </data>

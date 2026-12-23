@@ -246,7 +246,8 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
             return loginResponse.Errors;
         }
 
-        await _eventDispatcher.DispatchEventsAsync(user, cancellationToken);
+        // The sign-in is saved: its event is handled whether or not the caller still waits (OI-341).
+        await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
 
         _logger.LogInformation(
             "Two-factor login completed for user {UserId} from {IpAddress}",

@@ -37,12 +37,12 @@ public class SqlExceptionProblemTranslatorTests
     }
 
     /// <summary>
-    /// OI-225 (8): the account-authority lock not granted is thrown before any write, so it
-    /// is a 503 with Retry-After, not a 500. Deliberate break: drop 51000 from the outage set.
+    /// OI-225 (8): a named lock not granted, the administrators' or an owner's, is thrown before
+    /// any write, so it is a 503 with Retry-After, not a 500. Deliberate break: drop 51000 from the outage set.
     /// </summary>
     [Theory]
     [InlineData(51000)]
-    public void Translate_WithTheAuthorityLockNotGranted_ReturnsOutage(int number)
+    public void Translate_WithANamedLockNotGranted_ReturnsOutage(int number)
     {
         Assert.Equal(ExceptionProblem.Outage, _translator.Translate(SqlExceptions.WithNumber(number)));
     }

@@ -20,12 +20,13 @@ namespace Auth_API.Tests.Infrastructure;
 public class TwoFactorEmailSqlTests
 {
     private const string CodesSeen = "mac-1;mac-2";
+    private static readonly Guid Account = Guid.NewGuid();
 
     private static string Sql(RecordedCommand command) =>
         Regex.Replace(command.CommandText.Replace("[", string.Empty).Replace("]", string.Empty), @"\s+", " ").Trim();
 
     private static EmailCodeSendReservation Send(TwoFactorChallengePurpose purpose = TwoFactorChallengePurpose.SignIn, int? hard = 100) =>
-        new(Guid.NewGuid(), purpose, "mac-3", LifetimeMinutes: 10, RequireBoundFactor: true, hard,
+        new(Guid.NewGuid(), Account, purpose, "mac-3", LifetimeMinutes: 10, RequireBoundFactor: true, hard,
             WindowSeconds: 60, WindowMax: 3, DailyMax: TwoFactorAuth.MaxEmailCodesPerDay);
 
     // ── The send: one statement, every limit a condition of it ──
@@ -38,25 +39,26 @@ public class TwoFactorEmailSqlTests
         var receipt = await new TwoFactorChallengeRepository(db).TryReserveEmailCodeSendAsync(Send(), CancellationToken.None);
 
         receipt.Should().BeNull("no row came back: a limit refused the send");
-        db.Commands.Should().ContainSingle("the limits are conditions of the statement that writes, never a read before it");
-        var sql = Sql(db.Commands[0]);
+        db.Statements.Should().ContainSingle("the limits are conditions of the statement that writes, never a read before it");
+        var sql = Sql(db.Statements[0]);
 
         // The challenge: live, of the purpose, under its three sends, with an attempt left.
-        sql.Should().Contain("WHERE c.Id = @ChallengeId AND c.Purpose = @Purpose AND c.UsedAt IS NULL AND c.ExpiresAt > @Now "
+        sql.Should().Contain("WHERE c.Id = @ChallengeId AND c.UserId = @UserId AND c.Purpose = @Purpose AND c.UsedAt IS NULL AND c.ExpiresAt > @Now "
                              + "AND c.EmailCodeSendCount < @PerChallengeMax AND c.AttemptCount < @MaxAttempts AND (@RequireBoundFactor");
         // The factor: bound and not locked, for a while or for good.
         sql.Should().Contain("AND (@RequireBoundFactor = 0 OR EXISTS ( SELECT 1 FROM dbo.TwoFactorAuth f WHERE f.UserId = c.UserId "
                              + "AND f.EmailCodeEnabledAt IS NOT NULL AND ISNULL(f.EmailLockedUntil, @Now) <= @Now "
                              + "AND (@Hard IS NULL OR f.EmailFailedAttempts < @Hard)))");
-        // The account: both caps, read under range locks held to the end of the statement.
-        sql.Should().Contain("AND (SELECT ISNULL(SUM(w.EmailCodeSendCount), 0) FROM dbo.TwoFactorChallenges w WITH (UPDLOCK, HOLDLOCK) "
+        // The account: both caps, read under the account's lock (OwnerLockTests).
+        sql.Should().Contain("AND (SELECT ISNULL(SUM(w.EmailCodeSendCount), 0) FROM dbo.TwoFactorChallenges w WITH (FORCESEEK) "
                              + "WHERE w.UserId = c.UserId AND w.EmailCodeSentAt > DATEADD(SECOND, -@WindowSeconds, @Now)) < @WindowMax");
         // The daily cap closes the statement: compared at its end, so nothing loosens it after.
-        sql.Should().EndWith("AND (SELECT ISNULL(SUM(d.EmailCodeSendCount), 0) FROM dbo.TwoFactorChallenges d WITH (UPDLOCK, HOLDLOCK) "
+        sql.Should().EndWith("AND (SELECT ISNULL(SUM(d.EmailCodeSendCount), 0) FROM dbo.TwoFactorChallenges d WITH (FORCESEEK) "
                              + "WHERE d.UserId = c.UserId AND d.EmailCodeSentAt > DATEADD(HOUR, -24, @Now)) < @DailyMax");
         sql.Should().Contain("DATEADD(SECOND, -@WindowSeconds, @Now)) < @WindowMax AND (SELECT ISNULL(SUM(d.");
 
-        var parameters = db.Commands[0].Parameters;
+        var parameters = db.Statements[0].Parameters;
+        parameters["UserId"].Should().Be(Account, "the account whose lock is held is the one whose codes are summed");
         parameters["PerChallengeMax"].Should().Be(TwoFactorChallenge.MaxEmailCodeSends);
         parameters["MaxAttempts"].Should().Be(TwoFactorChallenge.MaxAttempts);
         parameters["DailyMax"].Should().Be(10);
@@ -70,7 +72,7 @@ public class TwoFactorEmailSqlTests
         var db = new RecordingDbConnectionFactory(affectedRows: 0);
 
         await new TwoFactorChallengeRepository(db).TryReserveEmailCodeSendAsync(Send(), CancellationToken.None);
-        var sql = Sql(db.Commands[0]);
+        var sql = Sql(db.Statements[0]);
 
         sql.Should().StartWith("DECLARE @Now DATETIME2 = SYSUTCDATETIME(); UPDATE c SET EmailCodeSendCount = c.EmailCodeSendCount + 1, "
                                + "EmailCodeSentAt = @Now, ExpiresAt = DATEADD(MINUTE, @LifetimeMinutes, @Now), "
@@ -224,9 +226,10 @@ public class TwoFactorEmailSqlTests
 
         await new TwoFactorChallengeRepository(db).InvalidateAllForUserAsync(Guid.NewGuid(), CancellationToken.None);
 
-        Sql(db.Commands.Should().ContainSingle().Subject).Should().Be(
-            "UPDATE dbo.TwoFactorChallenges SET UsedAt = GETUTCDATE() WHERE UserId = @UserId AND UsedAt IS NULL AND Purpose = @Purpose");
-        db.Commands[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.SignIn);
+        Sql(db.Statements.Should().ContainSingle().Subject).Should().Be(
+            "UPDATE t SET UsedAt = GETUTCDATE() FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) "
+            + "WHERE t.UserId = @UserId AND t.UsedAt IS NULL AND t.Purpose = @Purpose");
+        db.Statements[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.SignIn);
     }
 
     [Theory]
@@ -265,7 +268,8 @@ public class TwoFactorEmailSqlTests
         // An exhausted challenge is not live: the recovery opens a new one instead of
         // spending the account's send budget on a code nobody can enter (review 99, F5).
         Sql(db.Commands.Should().ContainSingle().Subject).Should().EndWith(
-            "FROM dbo.TwoFactorChallenges WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL "
+            "FROM dbo.TwoFactorChallenges WITH (FORCESEEK (IX_TwoFactorChallenges_UserId (UserId))) "
+            + "WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL "
             + "AND ExpiresAt > SYSUTCDATETIME() AND AttemptCount < @MaxAttempts ORDER BY CreatedAt DESC");
         db.Commands[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.DeletionRecovery);
         db.Commands[0].Parameters["MaxAttempts"].Should().Be(TwoFactorChallenge.MaxAttempts);
@@ -533,28 +537,95 @@ public class TwoFactorEmailSqlTests
     }
 
     [Fact]
-    public async Task AnAccountsChallenge_IsOpenedOnlyWhileNoneOfItsPurposeIsLive_InOneStatementUnderARangeLock()
+    public async Task AnAccountsChallenge_IsOpenedOnlyWhileNoneOfItsPurposeIsLive_InOneStatement()
     {
         // Review of #107 (F10): two opens at the same instant read "none" and both
         // created, so the code mailed for one could never be confirmed. The existence
-        // check and the insert are one statement; UPDLOCK, HOLDLOCK makes the second
-        // wait for the first and find its row. Proven on SQL Server with a barrier.
+        // check and the insert are one statement, run under the account's lock, so the
+        // second waits for the first and finds its row (OwnerLockTests).
         var db = new RecordingDbConnectionFactory(affectedRows: 0);
         var candidate = TwoFactorChallenge.Create(
             Guid.NewGuid(), "token-hash", "203.0.113.7", purpose: TwoFactorChallengePurpose.EmailDisable);
 
         await new TwoFactorChallengeRepository(db).GetOrOpenLiveAsync(candidate, CancellationToken.None);
 
-        Sql(db.Commands[0]).Should().Be(
+        Sql(db.Statements[0]).Should().Be(
             "INSERT INTO dbo.TwoFactorChallenges ( Id, UserId, TokenHash, IpAddress, ExpiresAt, UsedAt, AttemptCount, CreatedAt, PrimaryMethod, Purpose ) "
             + "SELECT @Id, @UserId, @TokenHash, @IpAddress, @ExpiresAt, @UsedAt, @AttemptCount, @CreatedAt, @PrimaryMethod, @Purpose "
-            + "WHERE NOT EXISTS ( SELECT 1 FROM dbo.TwoFactorChallenges WITH (UPDLOCK, HOLDLOCK) "
+            + "WHERE NOT EXISTS ( SELECT 1 FROM dbo.TwoFactorChallenges WITH (FORCESEEK (IX_TwoFactorChallenges_UserId (UserId))) "
             + "WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL AND ExpiresAt > SYSUTCDATETIME() AND AttemptCount < @MaxAttempts)");
-        db.Commands[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.EmailDisable);
-        db.Commands[0].Parameters["MaxAttempts"].Should().Be(TwoFactorChallenge.MaxAttempts);
-        Sql(db.Commands[1]).Should().Contain("WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL",
+        db.Statements[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.EmailDisable);
+        db.Statements[0].Parameters["MaxAttempts"].Should().Be(TwoFactorChallenge.MaxAttempts);
+        Sql(db.Statements[1]).Should().Contain("WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL",
             "the one live challenge is then read back, the one every request at that instant shares");
     }
+
+    /// <summary>
+    /// Opening the live challenge and reading it back name their index, and the database refuses the whole statement when
+    /// no index has that name: renamed in the table's file alone, it would fail only when a person asks for a code.
+    /// </summary>
+    /// <remarks>Deliberate breaks, each verified red: the name taken out of one statement; another index named in one.</remarks>
+    [Theory]
+    [InlineData(TwoFactorChallengeRepository.OpenLiveIfNoneSql)]
+    [InlineData(TwoFactorChallengeRepository.LiveForUserSql)]
+    public void TheIndexALiveChallengeIsFoundBy_IsDeclaredByTheTable_WithTheAccountFirst(string statement)
+    {
+        var index = Regex.Match(
+            statement, @"FORCESEEK \(\[(?<name>\w+)\] \(\[UserId\]\)\)").Groups["name"].Value;
+        var table = File.ReadAllText(Path.Combine(
+            ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Tables", "Security", "TwoFactorChallenges.sql"));
+
+        table.Should().MatchRegex(
+            $@"CREATE NONCLUSTERED INDEX \[{index}\]\s+ON \[dbo\]\.\[TwoFactorChallenges\] \(\[UserId\]");
+    }
+
+    /// <summary>
+    /// The insert's own row count says whose challenge is live. A challenge just written may be ended by a reset at
+    /// the same instant: read back, it was missing, and the same row was inserted a second time.
+    /// </summary>
+    /// <remarks>Deliberate breaks, each verified red: the early return taken out; the candidate answered whatever the insert wrote; the last insert taken out.</remarks>
+    [Fact]
+    public async Task AnAccountsChallenge_ThatTheInsertWrote_IsTheAnswer_WithNothingReadBack()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var candidate = Candidate();
+
+        var challenge = await new TwoFactorChallengeRepository(db).GetOrOpenLiveAsync(candidate, CancellationToken.None);
+
+        challenge.Should().BeSameAs(candidate);
+        db.Statements.Should().ContainSingle("the row is written once, and nothing is asked about it");
+    }
+
+    [Fact]
+    public async Task AnAccountsChallenge_ThatWasLiveAlready_IsTheAnswer()
+    {
+        var live = Guid.NewGuid();
+        var db = new RecordingDbConnectionFactory(
+            affectedRows: 0,
+            rowFor: _ => new { Id = live, UserId = Account, TokenHash = "hash", Purpose = (byte)TwoFactorChallengePurpose.EmailDisable });
+
+        var challenge = await new TwoFactorChallengeRepository(db).GetOrOpenLiveAsync(Candidate(), CancellationToken.None);
+
+        challenge.Id.Should().Be(live);
+        db.Statements.Should().HaveCount(2, "the insert that wrote nothing, then the read");
+    }
+
+    [Fact]
+    public async Task AnAccountsChallenge_WhenTheLiveOneDiedInBetween_IsTheCandidate_OpenedOnce()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 0);
+        var candidate = Candidate();
+
+        var challenge = await new TwoFactorChallengeRepository(db).GetOrOpenLiveAsync(candidate, CancellationToken.None);
+
+        challenge.Should().BeSameAs(candidate);
+        db.Statements.Should().HaveCount(3, "the insert that wrote nothing, the read that found none, then the insert");
+        Sql(db.Statements[2]).Should().StartWith("INSERT INTO dbo.TwoFactorChallenges").And.Contain("VALUES");
+        db.Statements[2].Parameters["Id"].Should().Be(candidate.Id);
+    }
+
+    private static TwoFactorChallenge Candidate() =>
+        TwoFactorChallenge.Create(Account, "token-hash", "203.0.113.7", purpose: TwoFactorChallengePurpose.EmailDisable);
 
     [Fact]
     public async Task ThePasswordReset_EndsEveryPurpose_AndRestoresTheSendBudgetOnEndedChallengesOnly()
@@ -566,13 +637,14 @@ public class TwoFactorEmailSqlTests
         await repository.InvalidateEveryPurposeForUserAsync(userId, CancellationToken.None);
         await repository.RestoreEmailCodeSendBudgetAsync(userId, CancellationToken.None);
 
-        Sql(db.Commands[0]).Should().Be(
-            "UPDATE dbo.TwoFactorChallenges SET UsedAt = SYSUTCDATETIME() WHERE UserId = @UserId AND UsedAt IS NULL",
+        Sql(db.Statements[0]).Should().Be(
+            "UPDATE t SET UsedAt = SYSUTCDATETIME() FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) WHERE t.UserId = @UserId AND t.UsedAt IS NULL",
             "every purpose ends — no Purpose condition (OI-220 (3))");
-        Sql(db.Commands[1]).Should().Be(
-            "UPDATE dbo.TwoFactorChallenges SET EmailCodeSentAt = NULL WHERE UserId = @UserId AND UsedAt IS NOT NULL AND EmailCodeSentAt IS NOT NULL",
+        Sql(db.Statements[1]).Should().Be(
+            "UPDATE t SET EmailCodeSentAt = NULL FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) "
+            + "WHERE t.UserId = @UserId AND t.UsedAt IS NOT NULL AND t.EmailCodeSentAt IS NOT NULL",
             "the caps sum codes by EmailCodeSentAt; a live challenge keeps its time and its own three sends (OI-220 (5))");
-        db.Commands.Should().OnlyContain(command => (Guid)command.Parameters["UserId"]! == userId);
+        db.Statements.Should().OnlyContain(command => (Guid)command.Parameters["UserId"]! == userId);
     }
 
     [Fact]

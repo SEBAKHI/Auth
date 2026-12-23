@@ -119,6 +119,9 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>لهذا الحساب كلمة مرور، أو دخله صاحبه من قبل: فرسالة الترحيب ليست له.</value>
   </data>
+  <data name="User.WelcomeSentRecently" xml:space="preserve">
+    <value>أُرسلت رسالة ترحيب إلى هذا الحساب قبل أقل من ساعة. يمكنك إرسالها مجددًا بعد مرور ساعة على تلك الرسالة.</value>
+  </data>
   <data name="UserListView.LayoutInvalid" xml:space="preserve">
     <value>تعذّر حفظ أعمدة هذا العرض.</value>
   </data>

@@ -524,6 +524,9 @@ public class ApplicationRepository : IApplicationRepository
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
 
+        // The application's lock before anything else: its machine keys are revoked below.
+        await NamedLock.TakeAsync(connection, transaction, NamedLock.OfOwner(id), cancellationToken);
+
         // Soft delete: the row stays (child FKs keep their history) but the
         // application is deactivated and its credentials die with it, atomically.
         await connection.ExecuteAsync(@"

@@ -6,6 +6,7 @@ using Auth.Application.Features.Users.SendWelcomeMessage;
 using Auth.Shared.Http.ErrorContract;
 using Auth_API.Authorization;
 using Auth_API.Common;
+using Auth_API.Common.Filters;
 using Auth_API.Modules.UserManagement.Contracts;
 using Auth.Application.Features.AccountDeletion.RequestAccountDeletion;
 using Auth.Application.Features.AccountDeletion.SendDeletionReauthCode;
@@ -245,7 +246,10 @@ public class UsersController : ApiController
     /// <c>POST api/v1/users/{id}/roles</c>; the response lists who was added and who was refused.
     /// </summary>
     [HttpPost("bulk")]
+    [StopsWithItsCaller("It stops between two people, and each person it reached is complete")]
     [RequirePermission(PermissionCodes.Users.Create)]
+    [EnableRateLimiting("login")]
+    [RateLimitByNetwork]
     [ProducesResponseType(typeof(BulkCreationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -281,6 +285,7 @@ public class UsersController : ApiController
     /// platform is refused for the whole request.
     /// </summary>
     [HttpPost("bulk/welcome")]
+    [StopsWithItsCaller("It stops between two people, and each person it reached is complete")]
     [RequirePermission(PermissionCodes.Users.Create)]
     [EnableRateLimiting("login")]
     [RateLimitByNetwork]

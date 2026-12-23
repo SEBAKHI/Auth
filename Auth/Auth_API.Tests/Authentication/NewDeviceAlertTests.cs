@@ -406,26 +406,24 @@ public class NewDeviceAlertTests
     }
 
     /// <summary>
-    /// The client leaving while its device is recorded is not a fault: no Warning, and the
-    /// sign-in, already recorded, still completes. Deliberate break: drop the cancellation
-    /// catch in <c>TrackDeviceAsync</c>; the Warning appears, red.
+    /// The client leaving while its device is recorded stops nothing (OI-341): the sign-in is already
+    /// saved, so its device is recorded and its owner told as for anybody who waits.
     /// </summary>
     [Fact]
-    public async Task TheClientLeavingDuringTheDeviceStep_IsNotLoggedAsAFailure()
+    public async Task TheClientLeavingDuringTheDeviceStep_StillRecordsTheDevice()
     {
+        GivenDeviceIsUnknown();
         using var request = new CancellationTokenSource();
         _devicesMock
             .Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback(() => request.Cancel())
-            .ThrowsAsync(new OperationCanceledException(request.Token));
+            .ReturnsAsync((UserKnownDevice?)null);
 
         var response = await Sign(cancellationToken: request.Token);
 
         response.IsError.Should().BeFalse();
-        _log.Entries.Should().NotContain(e =>
-            e.Level == LogLevel.Warning && e.Message.Contains("Failed to record the device", StringComparison.Ordinal));
-        _log.Entries.Should().Contain(e =>
-            e.Level == LogLevel.Debug && e.Message.Contains("The client left", StringComparison.Ordinal));
+        _devicesMock.Verify(r => r.UpsertAsync(It.IsAny<UserKnownDevice>(), CancellationToken.None), Times.Once);
+        VerifyAlerted(Times.Once());
     }
 
     [Fact]

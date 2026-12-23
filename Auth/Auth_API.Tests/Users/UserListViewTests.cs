@@ -148,9 +148,8 @@ public class UserListViewTests
     public async Task Create_StoresTheCallersView()
     {
         UserListView? stored = null;
-        _views.Setup(r => r.CountOwnedByAsync(_me, It.IsAny<CancellationToken>())).ReturnsAsync(UserListView.MaxPerOwner - 1);
-        _views.Setup(r => r.TryCreateAsync(It.IsAny<UserListView>(), It.IsAny<CancellationToken>()))
-            .Callback<UserListView, CancellationToken>((view, _) => stored = view).ReturnsAsync(true);
+        _views.Setup(r => r.TryCreateAsync(It.IsAny<UserListView>(), UserListView.MaxPerOwner, It.IsAny<CancellationToken>()))
+            .Callback<UserListView, int, CancellationToken>((view, _, _) => stored = view).ReturnsAsync(UserListViewCreateOutcome.Created);
 
         var result = await CreateAsync();
 
@@ -159,23 +158,16 @@ public class UserListViewTests
         result.Value.Should().Be(new UserListViewDto(stored.Id, "Staff", Filters, Columns, true, true, null));
     }
 
-    [Fact]
-    public async Task Create_PastTheLimit_IsRefused_AndNothingIsStored()
+    /// <summary>A full list and a name in use are two refusals: one asks to delete a view, the other to choose a name.</summary>
+    [Theory]
+    [InlineData(UserListViewCreateOutcome.LimitReached, "UserListView.TooMany")]
+    [InlineData(UserListViewCreateOutcome.NameTaken, "UserListView.NameTaken")]
+    public async Task Create_ThatTheWriteRefuses_SaysWhy(UserListViewCreateOutcome outcome, string code)
     {
-        _views.Setup(r => r.CountOwnedByAsync(_me, It.IsAny<CancellationToken>())).ReturnsAsync(UserListView.MaxPerOwner);
+        _views.Setup(r => r.TryCreateAsync(It.IsAny<UserListView>(), UserListView.MaxPerOwner, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(outcome);
 
-        var result = await CreateAsync();
-
-        result.FirstError.Code.Should().Be(UserListViewErrors.TooMany.Code);
-        _views.Verify(r => r.TryCreateAsync(It.IsAny<UserListView>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Create_UnderANameTheCallerUses_IsRefused()
-    {
-        _views.Setup(r => r.TryCreateAsync(It.IsAny<UserListView>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
-
-        (await CreateAsync()).FirstError.Should().Be(UserListViewErrors.NameTaken);
+        (await CreateAsync()).FirstError.Code.Should().Be(code);
     }
 
     private Task<ErrorOr<UserListViewDto>> UpdateAsync(UserListView view) =>
@@ -342,10 +334,32 @@ public class UserListViewTests
     [InlineData(2627)]
     public async Task ANameTheIndexRefuses_IsReportedNotThrown(int number)
     {
-        var repository = new UserListViewRepository(new RecordingDbConnectionFactory(1, throwOn: _ => SqlExceptions.WithNumber(number)));
+        var repository = new UserListViewRepository(new RecordingDbConnectionFactory(
+            1, throwOn: command => command.CommandText == NamedLock.Sql ? null : SqlExceptions.WithNumber(number)));
 
-        (await repository.TryCreateAsync(Stored(_me), CancellationToken.None)).Should().BeFalse();
+        (await repository.TryCreateAsync(Stored(_me), 50, CancellationToken.None)).Should().Be(UserListViewCreateOutcome.NameTaken);
         (await repository.TryUpdateAsync(Stored(_me), CancellationToken.None)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The limit is counted inside the insert, over the owner's rows, under the owner's lock (OwnerLockTests):
+    /// counted before it, saves at the same moment each find room and pass the limit together (OI-341).
+    /// </summary>
+    /// <remarks>Deliberate breaks, verified red: a plain insert, with the count asked before it; FORCESEEK taken out.</remarks>
+    [Theory]
+    [InlineData(1, UserListViewCreateOutcome.Created)]
+    [InlineData(0, UserListViewCreateOutcome.LimitReached)]
+    public async Task ACreate_CountsTheOwnersViews_InTheStatementThatWrites(int written, UserListViewCreateOutcome outcome)
+    {
+        var database = new RecordingDbConnectionFactory(written);
+
+        (await new UserListViewRepository(database).TryCreateAsync(Stored(_me), 50, CancellationToken.None)).Should().Be(outcome);
+
+        var command = database.Statements.Should().ContainSingle("nothing is asked before the write").Subject;
+        Collapse(command.CommandText).Should().MatchRegex(
+            @"^INSERT INTO \[dbo\]\.\[UserListViews\] .*SELECT @Id, .*WHERE \( SELECT COUNT\(\*\) FROM \[dbo\]\.\[UserListViews\] WITH \(FORCESEEK\) WHERE \[OwnerId\] = @OwnerId \) < @MaxPerOwner$");
+        command.Parameters["OwnerId"].Should().Be(_me);
+        command.Parameters["MaxPerOwner"].Should().Be(50);
     }
 
     [Fact]
@@ -353,7 +367,7 @@ public class UserListViewTests
     {
         var repository = new UserListViewRepository(new RecordingDbConnectionFactory(1, throwOn: _ => SqlExceptions.WithNumber(547)));
 
-        await repository.Invoking(r => r.TryCreateAsync(Stored(_me), CancellationToken.None))
+        await repository.Invoking(r => r.TryCreateAsync(Stored(_me), 50, CancellationToken.None))
             .Should().ThrowAsync<Microsoft.Data.SqlClient.SqlException>();
     }
 

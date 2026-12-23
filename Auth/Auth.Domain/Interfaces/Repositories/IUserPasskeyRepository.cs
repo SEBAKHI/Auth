@@ -169,8 +169,8 @@ public interface IUserPasskeyRepository
     /// <summary>
     /// Revokes the account's live passkey of <paramref name="rpId"/> as
     /// <see cref="TryRevokeAsync"/> does, only while the account holds another live one of
-    /// it: the count is read under a lock held to the end of the statement, so of two
-    /// removals that would each take one of the last two, one is refused (REVIEW 150 F4).
+    /// it: the removals of one account are decided one after the other, so of two that
+    /// would each take one of the last two, one is refused (REVIEW 150 F4).
     /// </summary>
     /// <returns>
     /// The passkey as it was revoked, or null when nothing matched: not the caller's live

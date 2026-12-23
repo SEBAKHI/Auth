@@ -19,8 +19,8 @@ public interface ICandidatePasswordRequest
     string? CandidatePassword { get; }
 
     /// <summary>
-    /// Every password the request sets: <see cref="CandidatePassword"/> alone, but for the manual entry, which sets
-    /// one per person.
+    /// Every password the request sets: <see cref="CandidatePassword"/> alone, but for the manual entry's hashing
+    /// request, which carries one per person.
     /// </summary>
     IEnumerable<string> CandidatePasswords => CandidatePassword is { } password ? [password] : [];
 }

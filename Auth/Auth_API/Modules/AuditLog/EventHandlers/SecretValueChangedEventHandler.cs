@@ -36,20 +36,31 @@ public class SecretValueChangedEventHandler
         SecretValueChangedEvent notification,
         CancellationToken cancellationToken)
     {
-        var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
-            actionType: AuditActionTypes.Administration,
-            action: AuditActions.SecretsValueChanged,
-            performedBy: notification.ChangedBy,
-            entityType: "Secret",
-            newValues: JsonSerializer.Serialize(new
-            {
-                secretKey = notification.SecretKey
-            }));
+        try
+        {
+            var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
+                actionType: AuditActionTypes.Administration,
+                action: AuditActions.SecretsValueChanged,
+                performedBy: notification.ChangedBy,
+                entityType: "Secret",
+                newValues: JsonSerializer.Serialize(new
+                {
+                    secretKey = notification.SecretKey
+                }));
 
-        await _auditLogRepository.CreateAsync(log, cancellationToken);
+            await _auditLogRepository.CreateAsync(log, cancellationToken);
 
-        _logger.LogDebug(
-            "Audit log created for SecretValueChangedEvent ({SecretKey}) by {ChangedBy}",
-            notification.SecretKey, notification.ChangedBy);
+            _logger.LogDebug(
+                "Audit log created for SecretValueChangedEvent ({SecretKey}) by {ChangedBy}",
+                notification.SecretKey, notification.ChangedBy);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // The value is written and stands, so with no row this line is the record of it: which key, and who.
+            _logger.LogError(
+                ex,
+                "{SecretKey} was written by user {ChangedBy}, but its audit row could not be written. The write stands; this log line is the record of that change.",
+                notification.SecretKey, notification.ChangedBy);
+        }
     }
 }

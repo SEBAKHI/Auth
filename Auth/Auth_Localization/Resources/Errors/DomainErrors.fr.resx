@@ -119,6 +119,9 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>Ce compte a un mot de passe, ou son titulaire s’est déjà connecté : le message de bienvenue ne le concerne pas.</value>
   </data>
+  <data name="User.WelcomeSentRecently" xml:space="preserve">
+    <value>Un message de bienvenue a été envoyé à ce compte il y a moins d’une heure. Vous pourrez le renvoyer une heure après celui-ci.</value>
+  </data>
   <data name="UserListView.LayoutInvalid" xml:space="preserve">
     <value>Les colonnes de cette vue n'ont pas pu être enregistrées.</value>
   </data>

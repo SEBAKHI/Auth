@@ -119,6 +119,9 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>此账户已有密码，或其本人已登录过：欢迎消息不适用于它。</value>
   </data>
+  <data name="User.WelcomeSentRecently" xml:space="preserve">
+    <value>不到一小时前已向此账户发送过欢迎消息。距上次发送满一小时后可再次发送。</value>
+  </data>
   <data name="UserListView.LayoutInvalid" xml:space="preserve">
     <value>无法保存此视图的列。</value>
   </data>

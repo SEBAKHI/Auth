@@ -41,7 +41,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Common/ExternalNonceGuard.cs:111 Verify ExternalNonce",
         App + "Authentication/Common/IdpSessionReader.cs:58 Candidates IdpSession",
         App + "Authentication/Common/LoginResponseBuilder.cs:230 Hash RefreshToken",
-        App + "Authentication/Common/LoginResponseBuilder.cs:475 Hash IdpSession",
+        App + "Authentication/Common/LoginResponseBuilder.cs:482 Hash IdpSession",
         App + "Authentication/Common/TwoFactorChallengeService.cs:79 Hash TwoFactorChallenge",
         App + "Authentication/EnableTwoFactor/EnableTwoFactorCommandHandler.cs:283 Candidates IdpSession",
         App + "Authentication/ExternalLogin/IssueExternalNonceCommandHandler.cs:34 Hash ExternalNonce",

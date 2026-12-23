@@ -13,7 +13,8 @@ namespace Auth.Application.Features.Secrets.Common;
 /// </para>
 /// <para>
 /// A failure to record it is logged at Error, naming what changed and who changed it, and never turns the write into
-/// an error. By then the secrets file holds the new value: an error would tell the administrator the opposite of what
+/// an error. The audit handler writes that line itself; the one here is for a failure before any handler ran, such as
+/// a handler that could not be built. By then the secrets file holds the new value: an error would tell the administrator the opposite of what
 /// happened, and a value shown only once (a generated gateway token or edge secret) would be lost with the answer.
 /// The log line, which reaches the durable log file even when no database row can be written, is then the record.
 /// </para>

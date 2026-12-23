@@ -229,6 +229,13 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         var refreshToken = _jwtTokenService.GenerateRefreshToken();
         var refreshTokenHash = _credentialHasher.Hash(CredentialPurpose.RefreshToken, refreshToken);
 
+        // The caller is asked for once, right before the first row written here (OI-341):
+        // one who has left by now leaves no session and no token behind. From that row on
+        // the sign-in is saved and recorded whole, whoever waits for its answer, so the
+        // token is replaced instead of passed on, and a step added below finishes too.
+        cancellationToken.ThrowIfCancellationRequested();
+        cancellationToken = CancellationToken.None;
+
         // Mint the IdP SSO session (the cookie's server-side counterpart) so a
         // later authorize request can recognize the browser. Without "Stay signed
         // in" (as StaySignedInMode resolves it) it is a browser session: shorter,
@@ -548,8 +555,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     /// switching them back on was then taken for the account's first and passed in silence.
     /// </para>
     /// <para>
-    /// Never throws. A failure is a Warning line and <see cref="DeviceSighting.Unknown"/>, and
-    /// the client's own cancellation a Debug line and the same answer:
+    /// Never throws. A failure is a Warning line and <see cref="DeviceSighting.Unknown"/>:
     /// every successful sign-in passes through here (password, provider, second factor,
     /// emailed code, passkey, email verification, registration, account recovery, code
     /// exchange) and none may fail because a notice could not be arranged.
@@ -575,13 +581,6 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         {
             return await RecordSightingAsync(
                 user, deviceHash, legacySignature, deviceName, platformSignIn, prior, nowUtc, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // The client left; nothing failed. The sign-in itself is already recorded.
-            _logger.LogDebug(
-                "The client left before the device of its sign-in was recorded, user {UserId}", user.Id);
-            return DeviceSighting.Unknown;
         }
         catch (Exception ex)
         {

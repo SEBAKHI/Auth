@@ -383,6 +383,11 @@ public static class UserErrors
         code: "User.WelcomeNotAwaited",
         description: "This account has a password, or its owner has signed in already: the welcome message is not for it.");
 
+    /// <summary>One welcome message an hour per account: the one sent when the account was added counts.</summary>
+    public static readonly Error WelcomeSentRecently = Error.Conflict(
+        code: "User.WelcomeSentRecently",
+        description: "A welcome message went to this account less than an hour ago. It can be sent again an hour after that one.");
+
     public static Error RoleAlreadyAssigned(string roleName) => Error.Conflict(
         code: "User.RoleAlreadyAssigned",
         description: $"User already has role '{roleName}'.",

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Events;
 using Auth.Domain.Constants;
@@ -30,7 +31,12 @@ public class UserCreatedAuditEventHandler : INotificationHandler<UserCreatedEven
             performedBy: notification.CreatedBy,
             entityType: "User",
             entityId: notification.UserId,
-            additionalData: $"{{\"email\":\"{notification.Email}\",\"firstName\":\"{notification.FirstName}\",\"lastName\":\"{notification.LastName}\"}}");
+            additionalData: JsonSerializer.Serialize(new
+            {
+                email = notification.Email,
+                firstName = notification.FirstName,
+                lastName = notification.LastName
+            }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug("Audit log created for UserCreatedEvent: {UserId}", notification.UserId);

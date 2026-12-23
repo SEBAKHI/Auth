@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Constants;
@@ -31,7 +32,7 @@ public class AccountDeletionCancelledAuditEventHandler : INotificationHandler<Ac
             performedBy: notification.UserId,
             entityType: "User",
             entityId: notification.UserId,
-            additionalData: $"{{\"cancelledAtUtc\":\"{notification.CancelledAtUtc:O}\"}}");
+            additionalData: JsonSerializer.Serialize(new { cancelledAtUtc = notification.CancelledAtUtc.ToString("O") }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug("Audit log created for AccountDeletionCancelledEvent: {UserId}", notification.UserId);

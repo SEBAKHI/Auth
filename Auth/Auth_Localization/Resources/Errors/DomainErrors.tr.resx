@@ -119,6 +119,9 @@
   <data name="User.WelcomeNotAwaited" xml:space="preserve">
     <value>Bu hesabın parolası var ya da sahibi zaten giriş yaptı: hoş geldiniz mesajı ona göre değil.</value>
   </data>
+  <data name="User.WelcomeSentRecently" xml:space="preserve">
+    <value>Bu hesaba bir saatten kısa süre önce bir hoş geldiniz mesajı gönderildi. O mesajdan bir saat sonra yeniden gönderebilirsiniz.</value>
+  </data>
   <data name="UserListView.LayoutInvalid" xml:space="preserve">
     <value>Bu görünümün sütunları kaydedilemedi.</value>
   </data>

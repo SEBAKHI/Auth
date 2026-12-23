@@ -119,14 +119,14 @@ public class BulkAccountCreation
     /// Adds each person, gives the role, and, for the welcome message, asks for it to be sent.
     /// </summary>
     /// <param name="people">The people, in the request's order.</param>
-    /// <param name="add">Sends the one-account command; given no way to be cancelled.</param>
+    /// <param name="add">Adds one person, given their place in the request too, and no way to be cancelled.</param>
     /// <param name="actorId">The administrator.</param>
     /// <param name="actorSessionId">Their session, for the role's own proof.</param>
     /// <param name="welcome">Whether each account added is sent the welcome message.</param>
     /// <param name="cancellationToken">The request's, honoured between two people.</param>
     public async Task<BulkCreationResult> RunAsync(
         IReadOnlyList<NewAccount> people,
-        Func<NewAccount, Task<ErrorOr<Guid>>> add,
+        Func<NewAccount, int, Task<ErrorOr<Guid>>> add,
         Guid actorId,
         Guid? actorSessionId,
         bool welcome,
@@ -140,7 +140,7 @@ public class BulkAccountCreation
             cancellationToken.ThrowIfCancellationRequested();
             var person = people[index];
 
-            var added = await add(person);
+            var added = await add(person, index);
             if (added.IsError)
             {
                 refused.Add(new RefusedAccount(index, added.FirstError));

@@ -1315,6 +1315,9 @@ builder.Services.AddMediatR(cfg =>
 {
     cfg.RegisterServicesFromAssemblyContaining<Program>();
     cfg.RegisterServicesFromAssemblyContaining<IPasswordHasher>();
+    // An event handler that throws neither fails the act that is already saved nor silences the handlers
+    // after it: one Error line, for every publish (OI-341).
+    cfg.NotificationPublisherType = typeof(Auth.Infrastructure.IsolatingNotificationPublisher);
     cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(Auth.Application.Behaviors.LoggingBehavior<,>));
     cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(Auth.Application.Behaviors.ValidationBehavior<,>));
     // An administrator's request that cannot be taken back, or that opens the platform further, needs a
@@ -1346,6 +1349,8 @@ builder.Services.AddControllers(options =>
         // A sign-in attempt the sign-in allowance refused inside its handler is answered with the
         // rate limiter's own refusal, before any other filter writes (OI-326 B1).
         options.Filters.Add<SignInAllowanceResultFilter>(SignInAllowanceResultFilter.FilterOrder);
+        // An act that has started is finished and recorded, even when its caller leaves (OI-341).
+        StartedActFilter.Register(options);
     })
     .AddJsonOptions(options => ApiJsonOptions.Apply(options.JsonSerializerOptions))
     // Every error is one problem+json shape (ADR 0001): handler results, model-state 400s,

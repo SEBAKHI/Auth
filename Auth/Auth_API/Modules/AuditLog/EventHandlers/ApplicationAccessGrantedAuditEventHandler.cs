@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Events;
 using Auth.Domain.Constants;
@@ -23,8 +24,6 @@ public class ApplicationAccessGrantedAuditEventHandler : INotificationHandler<Ap
 
     public async Task Handle(ApplicationAccessGrantedEvent notification, CancellationToken cancellationToken)
     {
-        var expiresAt = notification.ExpiresAt?.ToString("O") ?? "null";
-
         var log = Auth.Domain.Entities.AuditLog.CreateSuccess(
             actionType: AuditActionTypes.Application,
             action: AuditActions.ApplicationAccessGranted,
@@ -32,10 +31,13 @@ public class ApplicationAccessGrantedAuditEventHandler : INotificationHandler<Ap
             performedBy: notification.GrantedBy,
             entityType: "ApplicationUserAccess",
             entityId: notification.ApplicationId,
-            additionalData:
-                $"{{\"applicationCode\":\"{notification.ApplicationCode}\"," +
-                $"\"userId\":\"{notification.UserId}\"," +
-                $"\"expiresAt\":\"{expiresAt}\"}}");
+            additionalData: JsonSerializer.Serialize(new
+            {
+                applicationCode = notification.ApplicationCode,
+                userId = notification.UserId,
+                // The word, not a JSON null: what every row before this one holds for access without an end.
+                expiresAt = notification.ExpiresAt?.ToString("O") ?? "null"
+            }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug(

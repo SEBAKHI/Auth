@@ -1180,8 +1180,9 @@ public class LoginCommandHandlerTests
             b => b.BuildAsync(user, command.IpAddress, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), token, It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()),
             Times.Once);
         _eventDispatcherMock.Verify(
-            d => d.DispatchEventsAsync(user, token),
-            Times.Once);
+            d => d.DispatchEventsAsync(user, CancellationToken.None),
+            Times.Once,
+            "the sign-in is saved by then, so its event no longer depends on the caller (OI-341)");
     }
 
     [Fact]

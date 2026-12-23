@@ -17,5 +17,10 @@ namespace Auth.Application.Common.Argon2id;
 /// One permit per request, not per Argon2id run: a request's runs happen one after another, so it never
 /// uses more than one core at a time, and the permit is taken before anything of the request is spent.
 /// </para>
+/// <para>
+/// A marked request is built in a controller, with one exception: the manual entry of several people sends
+/// <see cref="Features.Users.CreateUsers.HashNewAccountPasswordsCommand"/> from its handler, which holds no
+/// permit and has saved nothing yet, and passes its refusal on (OI-341).
+/// </para>
 /// </remarks>
 public interface IArgon2idWork;

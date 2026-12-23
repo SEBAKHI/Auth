@@ -38,17 +38,12 @@ public sealed class CreateUserListViewCommandHandler
             return view.Errors;
         }
 
-        if (await _views.CountOwnedByAsync(request.OwnerId, cancellationToken) >= UserListView.MaxPerOwner)
+        return await _views.TryCreateAsync(view.Value, UserListView.MaxPerOwner, cancellationToken) switch
         {
-            return UserListViewErrors.TooMany;
-        }
-
-        if (!await _views.TryCreateAsync(view.Value, cancellationToken))
-        {
-            return UserListViewErrors.NameTaken;
-        }
-
-        // The page shows an owner's name on other people's views only.
-        return UserListViewDto.For(request.OwnerId, view.Value, ownerName: null);
+            // The page shows an owner's name on other people's views only.
+            UserListViewCreateOutcome.Created => UserListViewDto.For(request.OwnerId, view.Value, ownerName: null),
+            UserListViewCreateOutcome.LimitReached => UserListViewErrors.TooMany,
+            _ => UserListViewErrors.NameTaken
+        };
     }
 }

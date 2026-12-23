@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Events;
 using Auth.Domain.Constants;
@@ -31,9 +32,7 @@ public class ApplicationAccessRevokedAuditEventHandler : INotificationHandler<Ap
             performedBy: notification.RevokedBy,
             entityType: "ApplicationUserAccess",
             entityId: notification.ApplicationId,
-            additionalData:
-                $"{{\"applicationCode\":\"{notification.ApplicationCode}\"," +
-                $"\"userId\":\"{notification.UserId}\"}}");
+            additionalData: JsonSerializer.Serialize(new { applicationCode = notification.ApplicationCode, userId = notification.UserId }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug(

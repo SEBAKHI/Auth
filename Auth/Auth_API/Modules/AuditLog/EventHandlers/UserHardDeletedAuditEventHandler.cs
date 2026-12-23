@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Events;
 using Auth.Domain.Constants;
@@ -38,7 +39,7 @@ public class UserHardDeletedAuditEventHandler : INotificationHandler<UserHardDel
             performedBy: notification.DeletedBy,
             entityType: "User",
             entityId: notification.UserId,
-            additionalData: $"{{\"email\":\"{notification.Email}\"}}");
+            additionalData: JsonSerializer.Serialize(new { email = notification.Email }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug("Audit log created for UserHardDeletedEvent: {UserId}", notification.UserId);

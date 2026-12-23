@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.Constants;
@@ -32,7 +33,7 @@ public class SystemSettingsUpdatedEventHandler : INotificationHandler<SystemSett
             entityType: "SystemSettings",
             oldValues: notification.OldOverridesJson,
             newValues: notification.NewOverridesJson,
-            additionalData: $"{{\"sectionKey\":\"{notification.SectionKey}\"}}");
+            additionalData: JsonSerializer.Serialize(new { sectionKey = notification.SectionKey }));
 
         await _auditLogRepository.CreateAsync(log, cancellationToken);
         _logger.LogDebug(
