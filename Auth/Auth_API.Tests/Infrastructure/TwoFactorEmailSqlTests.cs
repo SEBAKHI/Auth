@@ -268,7 +268,8 @@ public class TwoFactorEmailSqlTests
         // An exhausted challenge is not live: the recovery opens a new one instead of
         // spending the account's send budget on a code nobody can enter (review 99, F5).
         Sql(db.Commands.Should().ContainSingle().Subject).Should().EndWith(
-            "FROM dbo.TwoFactorChallenges WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL "
+            "FROM dbo.TwoFactorChallenges WITH (FORCESEEK (IX_TwoFactorChallenges_UserId (UserId))) "
+            + "WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL "
             + "AND ExpiresAt > SYSUTCDATETIME() AND AttemptCount < @MaxAttempts ORDER BY CreatedAt DESC");
         db.Commands[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.DeletionRecovery);
         db.Commands[0].Parameters["MaxAttempts"].Should().Be(TwoFactorChallenge.MaxAttempts);
@@ -560,15 +561,17 @@ public class TwoFactorEmailSqlTests
     }
 
     /// <summary>
-    /// The opening names its index, and the database refuses the whole statement when no index has that name: renamed in
-    /// the table's file alone, it would fail only when a person asks for a code.
+    /// Opening the live challenge and reading it back name their index, and the database refuses the whole statement when
+    /// no index has that name: renamed in the table's file alone, it would fail only when a person asks for a code.
     /// </summary>
-    /// <remarks>Deliberate break, verified red: another index named in the statement.</remarks>
-    [Fact]
-    public void TheIndexTheOpeningNames_IsDeclaredByTheTable_WithTheAccountFirst()
+    /// <remarks>Deliberate breaks, each verified red: the name taken out of one statement; another index named in one.</remarks>
+    [Theory]
+    [InlineData(TwoFactorChallengeRepository.OpenLiveIfNoneSql)]
+    [InlineData(TwoFactorChallengeRepository.LiveForUserSql)]
+    public void TheIndexALiveChallengeIsFoundBy_IsDeclaredByTheTable_WithTheAccountFirst(string statement)
     {
         var index = Regex.Match(
-            TwoFactorChallengeRepository.OpenLiveIfNoneSql, @"FORCESEEK \(\[(?<name>\w+)\] \(\[UserId\]\)\)").Groups["name"].Value;
+            statement, @"FORCESEEK \(\[(?<name>\w+)\] \(\[UserId\]\)\)").Groups["name"].Value;
         var table = File.ReadAllText(Path.Combine(
             ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Tables", "Security", "TwoFactorChallenges.sql"));
 

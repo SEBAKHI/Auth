@@ -122,6 +122,18 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
         return dto?.ToEntity();
     }
 
+    // The account's live challenge of one purpose. Opening it (OpenLiveIfNoneSql) and reading it
+    // back use the same index, each naming it, for the reason given there.
+    internal const string LiveForUserSql = @"
+            SELECT TOP (1)" + Columns + @"
+            FROM [dbo].[TwoFactorChallenges] WITH (FORCESEEK ([IX_TwoFactorChallenges_UserId] ([UserId])))
+            WHERE [UserId] = @UserId
+              AND [Purpose] = @Purpose
+              AND [UsedAt] IS NULL
+              AND [ExpiresAt] > SYSUTCDATETIME()
+              AND [AttemptCount] < @MaxAttempts
+            ORDER BY [CreatedAt] DESC";
+
     /// <inheritdoc />
     public async Task<TwoFactorChallenge?> GetLiveForUserAsync(
         Guid userId,
@@ -130,15 +142,8 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        var dto = await connection.QueryFirstOrDefaultAsync<TwoFactorChallengeDto>(new CommandDefinition(@"
-            SELECT TOP (1)" + Columns + @"
-            FROM [dbo].[TwoFactorChallenges]
-            WHERE [UserId] = @UserId
-              AND [Purpose] = @Purpose
-              AND [UsedAt] IS NULL
-              AND [ExpiresAt] > SYSUTCDATETIME()
-              AND [AttemptCount] < @MaxAttempts
-            ORDER BY [CreatedAt] DESC",
+        var dto = await connection.QueryFirstOrDefaultAsync<TwoFactorChallengeDto>(new CommandDefinition(
+            LiveForUserSql,
             new { UserId = userId, Purpose = purpose, TwoFactorChallenge.MaxAttempts },
             cancellationToken: cancellationToken));
 
