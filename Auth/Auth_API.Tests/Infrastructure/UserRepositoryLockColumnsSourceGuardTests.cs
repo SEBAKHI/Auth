@@ -254,8 +254,9 @@ public class UserRepositoryLockColumnsSourceGuardTests
                 ["UserRepository.cs: UpdatePasswordSql"] = ["PasswordHash", "LastPasswordChangeUtc", "MustChangePassword"],
                 ["UserRepository.cs: RemovePasswordSql"] = ["PasswordHash", "LastPasswordChangeUtc", "MustChangePassword", "PasswordExpiresUtc"],
                 ["UserRepository.cs: ConfirmEmailAsync"] = ["IsEmailConfirmed"],
-                // The script the operator runs once, before anybody can sign in with the seeded account.
-                ["SeededAdministratorBootstrap.cs: Build"] = ["Email", "NormalizedEmail", "IsEmailConfirmed", "PasswordHash", "MustChangePassword"],
+                // The script the operator runs for the seeded account. Run again, it replaces a password, so the time moves too.
+                ["SeededAdministratorBootstrap.cs: Build"] =
+                    ["Email", "NormalizedEmail", "IsEmailConfirmed", "PasswordHash", "LastPasswordChangeUtc", "MustChangePassword"],
             });
 
         ApiSourceScan.ProductionSources()

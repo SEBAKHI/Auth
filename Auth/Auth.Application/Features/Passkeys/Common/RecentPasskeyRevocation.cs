@@ -22,8 +22,8 @@ namespace Auth.Application.Features.Passkeys.Common;
 /// </para>
 /// <para>
 /// The caller runs it right after the change it follows has committed and the account's
-/// sessions were ended (REVIEW 150 F1, F2), in a <c>finally</c> so that it runs even when
-/// ending them throws (REVIEW-FIXES 150 F14). From that write on no step takes the
+/// sessions were ended (REVIEW 150 F1, F2), whatever the step before it did (REVIEW-FIXES
+/// 150 F14, OI-114). From that write on no step takes the
 /// request's token, so a client that disconnects cannot skip it, and a registration in flight
 /// either committed before it, and is revoked here, or finds its session ended and stores
 /// nothing. It never fails the request: the password is already changed, or the lock already

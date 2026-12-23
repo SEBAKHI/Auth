@@ -28,6 +28,7 @@ public sealed class IntrospectOwnTokensTests : IDisposable
     private readonly UserInfoTokens _tokens = new();
     private readonly Mock<ITokenBlacklistService> _blacklist = new();
     private readonly Mock<IRefreshTokenRepository> _refreshTokens = new();
+    private readonly Mock<IUserSessionRepository> _sessions = new();
     private readonly Mock<IApplicationRepository> _applications = new();
     private readonly IntrospectTokenQueryHandler _handler;
 
@@ -46,6 +47,7 @@ public sealed class IntrospectOwnTokensTests : IDisposable
             _applications.Object,
             new AccessTokenRevocationCheck(_blacklist.Object),
             _refreshTokens.Object,
+            _sessions.Object,
             new FakeCredentialHasher(),
             NullLogger<IntrospectTokenQueryHandler>.Instance);
     }
@@ -123,20 +125,16 @@ public sealed class IntrospectOwnTokensTests : IDisposable
     [Fact]
     public async Task Handle_OwnRefreshToken_IsActive_AndAnotherClientsIsNot()
     {
-        var own = TestHelpers.CreateRefreshToken(userId: _user.Id, applicationId: _caller.Id);
-        var other = TestHelpers.CreateRefreshToken(applicationId: _other.Id);
-        var platform = TestHelpers.CreateRefreshToken(applicationId: null);
-        var revoked = TestHelpers.CreateRefreshToken(applicationId: _caller.Id, revokedAt: DateTime.UtcNow.AddMinutes(-1));
-        var expired = TestHelpers.CreateRefreshToken(applicationId: _caller.Id, expiresAt: DateTime.UtcNow.AddMinutes(-1));
-        var byToken = new Dictionary<string, RefreshTokenEntity>
+        var live = LiveSession();
+        var own = TestHelpers.CreateRefreshToken(userId: _user.Id, applicationId: _caller.Id, sessionId: live);
+        var other = TestHelpers.CreateRefreshToken(applicationId: _other.Id, sessionId: live);
+        var platform = TestHelpers.CreateRefreshToken(applicationId: null, sessionId: live);
+        var revoked = TestHelpers.CreateRefreshToken(applicationId: _caller.Id, revokedAt: DateTime.UtcNow.AddMinutes(-1), sessionId: live);
+        var expired = TestHelpers.CreateRefreshToken(applicationId: _caller.Id, expiresAt: DateTime.UtcNow.AddMinutes(-1), sessionId: live);
+        Stored(new()
         {
             ["own"] = own, ["other"] = other, ["platform"] = platform, ["revoked"] = revoked, ["expired"] = expired,
-        };
-        _refreshTokens
-            .Setup(r => r.GetByTokenHashAsync(It.IsAny<Auth.Domain.ValueObjects.CredentialHashCandidates>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Auth.Domain.ValueObjects.CredentialHashCandidates candidates, CancellationToken _) =>
-                byToken.FirstOrDefault(pair => candidates.ValuesFor(CredentialPurpose.RefreshToken)
-                    .Contains(new FakeCredentialHasher().Hash(CredentialPurpose.RefreshToken, pair.Key))).Value);
+        });
 
         var active = (await Introspect("own", TokenTypeHint.RefreshToken)).Value;
         active.Active.Should().BeTrue();
@@ -148,6 +146,48 @@ public sealed class IntrospectOwnTokensTests : IDisposable
             (await Introspect(token, TokenTypeHint.RefreshToken)).Value.Active.Should().BeFalse(token);
         }
     }
+
+    /// <summary>
+    /// OI-114 T15: a refresh token whose session has ended renews nothing, so it is not active either, although the
+    /// token itself is still neither revoked nor expired. The same for one whose session has no row, and one that names
+    /// none: the refresh grant refuses all three.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the session not asked.</remarks>
+    [Theory]
+    [InlineData("ended")]
+    [InlineData("without a row")]
+    [InlineData("not named")]
+    public async Task Handle_OwnRefreshToken_WhoseSessionCannotRenew_IsInactive(string session)
+    {
+        Guid? sessionId = session switch
+        {
+            "ended" => LiveSession(isActive: false),
+            "without a row" => Guid.NewGuid(),
+            _ => null,
+        };
+        var token = TestHelpers.CreateRefreshToken(userId: _user.Id, applicationId: _caller.Id, sessionId: sessionId);
+        token.IsRevoked.Should().BeFalse();
+        Stored(new() { ["own"] = token });
+
+        var response = (await Introspect("own", TokenTypeHint.RefreshToken)).Value;
+
+        response.Active.Should().BeFalse();
+        response.Sub.Should().BeNull("an inactive answer says nothing more");
+    }
+
+    private Guid LiveSession(bool isActive = true)
+    {
+        var session = TestHelpers.CreateUserSession(userId: _user.Id, isActive: isActive);
+        _sessions.Setup(r => r.GetByIdAsync(session.Id, It.IsAny<CancellationToken>())).ReturnsAsync(session);
+        return session.Id;
+    }
+
+    private void Stored(Dictionary<string, RefreshTokenEntity> byToken) =>
+        _refreshTokens
+            .Setup(r => r.GetByTokenHashAsync(It.IsAny<Auth.Domain.ValueObjects.CredentialHashCandidates>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Auth.Domain.ValueObjects.CredentialHashCandidates candidates, CancellationToken _) =>
+                byToken.FirstOrDefault(pair => candidates.ValuesFor(CredentialPurpose.RefreshToken)
+                    .Contains(new FakeCredentialHasher().Hash(CredentialPurpose.RefreshToken, pair.Key))).Value);
 
     [Fact]
     public async Task Handle_EmptyToken_IsInactive()

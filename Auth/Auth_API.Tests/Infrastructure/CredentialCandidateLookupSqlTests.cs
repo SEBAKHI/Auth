@@ -83,7 +83,7 @@ public class CredentialCandidateLookupSqlTests
         await new IdpSessionRepository(db).RevokeAllForUserExceptAsync(Guid.NewGuid(), candidates, CancellationToken.None);
 
         var sql = Regex.Replace(db.LastCommand!.CommandText, @"\s+", " ");
-        sql.Should().Contain("(@HasExcept = 0 OR [TokenHash] NOT IN (@ExceptHashes1,@ExceptHashes2))");
+        sql.Should().Contain("(@HasExcept = 0 OR t.[TokenHash] NOT IN (@ExceptHashes1,@ExceptHashes2))");
         db.LastCommand.Parameters["HasExcept"].Should().Be(1);
         db.LastCommand.Parameters["ExceptHashes1"].Should().Be(subkey);
         db.LastCommand.Parameters["ExceptHashes2"].Should().Be(legacy);
@@ -96,10 +96,10 @@ public class CredentialCandidateLookupSqlTests
         // sub-select, which SQL Server accepts; @HasExcept = 0 short-circuits the NOT IN.
         var db = new RecordingDbConnectionFactory(affectedRows: 3);
 
-        await new IdpSessionRepository(db).RevokeAllForUserAsync(Guid.NewGuid(), CancellationToken.None);
+        await new IdpSessionRepository(db).RevokeAllForUserExceptAsync(Guid.NewGuid(), except: null, CancellationToken.None);
 
         var sql = Regex.Replace(db.LastCommand!.CommandText, @"\s+", " ");
-        sql.Should().Contain("(@HasExcept = 0 OR [TokenHash] NOT IN (SELECT @ExceptHashes WHERE 1 = 0))");
+        sql.Should().Contain("(@HasExcept = 0 OR t.[TokenHash] NOT IN (SELECT @ExceptHashes WHERE 1 = 0))");
         db.LastCommand.Parameters["HasExcept"].Should().Be(0);
     }
 

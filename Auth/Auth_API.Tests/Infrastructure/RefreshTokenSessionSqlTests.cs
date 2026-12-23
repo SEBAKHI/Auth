@@ -29,7 +29,7 @@ public class RefreshTokenSessionSqlTests
     {
         var body = MethodBody($"public async Task<IReadOnlyList<Guid>> {method}(");
 
-        Regex.IsMatch(body, @"UPDATE\s+\[dbo\]\.\[RefreshTokens\]\s+SET|UPDATE\s+t\s+SET[^;]*?FROM\s+\[dbo\]\.\[RefreshTokens\]\s+t\s").Should().BeTrue();
+        Regex.IsMatch(body, @"UPDATE\s+t\s+SET[^;]*?(?:FROM|JOIN)\s+\[dbo\]\.\[RefreshTokens\]\s+t\s").Should().BeTrue();
         body.Should().Contain("OUTPUT inserted.[SessionId]",
             "a live token names a session whose row may already be ended, or never written");
         body.Should().Contain("QueryAsync<Guid?>(", "the OUTPUT rows are read, not discarded");

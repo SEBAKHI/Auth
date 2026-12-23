@@ -1,6 +1,7 @@
 using Auth.Application.Interfaces;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ValueObjects;
 using Auth.Infrastructure.Authentication;
 using Auth_API.Tests.Helpers;
 using Microsoft.Extensions.Logging;
@@ -41,8 +42,8 @@ public class CredentialRevocationServiceTests
 
         // The user-wide sweep ends nothing unless a test says what it ended.
         _refreshTokenRepositoryMock
-            .Setup(r => r.RevokeAllForUserAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.RevokeAllWithBrowsersAsync(
+                It.IsAny<Guid>(), It.IsAny<CredentialHashCandidates?>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserTokenRevocation.None);
 
         // The application revocations report the sessions of the tokens they revoked;
@@ -86,6 +87,9 @@ public class CredentialRevocationServiceTests
         _sessionRepositoryMock
             .Setup(r => r.TerminateOtherSessionsAsync(userId, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, Guid spared, string _, CancellationToken _) => sessions.Where(s => s.Id != spared).ToList());
+        _sessionRepositoryMock
+            .Setup(r => r.TerminateWithBrowsersAsync(userId, It.IsAny<SessionEnding>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, SessionEnding ending, CancellationToken _) => sessions.Where(s => s.Id != ending.ExceptSessionId).ToList());
     }
 
     [Fact]
@@ -224,7 +228,7 @@ public class CredentialRevocationServiceTests
     }
 
     [Fact]
-    public async Task RevokeAllCredentialsAsync_AlsoWipesSessionlessRefreshTokensAndIdpSessions()
+    public async Task RevokeAllCredentialsAsync_EndsTheRowsWithTheBrowsers_AndWipesSessionlessRefreshTokens()
     {
         var userId = Guid.NewGuid();
         var revokedBy = Guid.NewGuid();
@@ -239,11 +243,11 @@ public class CredentialRevocationServiceTests
 
         count.Should().Be(2);
         _sessionRepositoryMock.Verify(
-            r => r.TerminateAllForUserAsync(userId, "Account deleted", It.IsAny<CancellationToken>()), Times.Once);
+            r => r.TerminateWithBrowsersAsync(userId, new SessionEnding(null, "Account deleted"), It.IsAny<CancellationToken>()), Times.Once,
+            "one transaction, so a browser that comes in at that moment finds its single sign-on over");
         _refreshTokenRepositoryMock.Verify(
-            r => r.RevokeAllForUserAsync(userId, revokedBy, "Account deleted", It.IsAny<CancellationToken>()), Times.Once);
-        _idpSessionRepositoryMock.Verify(
-            r => r.RevokeAllForUserExceptAsync(userId, null, It.IsAny<CancellationToken>()), Times.Once);
+            r => r.RevokeAllWithBrowsersAsync(userId, null, revokedBy, "Account deleted", CancellationToken.None), Times.Once);
+        _idpSessionRepositoryMock.Invocations.Should().BeEmpty("nothing of the browsers is left for a step after it");
     }
 
     [Fact]
@@ -258,8 +262,8 @@ public class CredentialRevocationServiceTests
             userId, exceptSessionId: null, exceptIdpSessionToken: null,
             revokedBy: userId, "Password reset", CancellationToken.None);
 
-        _idpSessionRepositoryMock.Verify(
-            r => r.RevokeAllForUserExceptAsync(userId, null, It.IsAny<CancellationToken>()), Times.Once);
+        _sessionRepositoryMock.Verify(
+            r => r.TerminateWithBrowsersAsync(userId, new SessionEnding(null, "Password reset"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -274,8 +278,11 @@ public class CredentialRevocationServiceTests
             revokedBy: userId, "Password changed", CancellationToken.None);
 
         // Spared by HASH, never by the plain value — that is what storage holds.
-        _idpSessionRepositoryMock.Verify(
-            r => r.RevokeAllForUserExceptAsync(userId, FakeCredentialHasher.CandidatesOf("hash:cookie-token"), It.IsAny<CancellationToken>()),
+        _sessionRepositoryMock.Verify(
+            r => r.TerminateWithBrowsersAsync(
+                userId,
+                new SessionEnding(currentSession.Id, "Password changed", FakeCredentialHasher.CandidatesOf("hash:cookie-token")),
+                It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -293,8 +300,8 @@ public class CredentialRevocationServiceTests
             revokedBy: userId, "Password changed", CancellationToken.None);
 
         _refreshTokenRepositoryMock.Verify(
-            r => r.RevokeAllForUserAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            r => r.RevokeAllWithBrowsersAsync(
+                It.IsAny<Guid>(), It.IsAny<CredentialHashCandidates?>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -334,9 +341,8 @@ public class CredentialRevocationServiceTests
             .Setup(r => r.RevokeBySessionIdAsync(sessionId, It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database"));
 
-        var end = () => _service.TerminateSessionAsync(sessionId, Guid.NewGuid(), null, "logout", CancellationToken.None);
+        await _service.TerminateSessionAsync(sessionId, Guid.NewGuid(), null, "logout", CancellationToken.None);
 
-        await end.Should().ThrowAsync<InvalidOperationException>();
         _blacklistServiceMock.Verify(b => b.BlacklistSession(sessionId.ToString(), It.IsAny<DateTime>()), Times.Once);
     }
 
@@ -493,7 +499,8 @@ public class CredentialRevocationServiceTests
     public async Task TerminateApplicationSessionsAsync_WhenRevokingTheTokensFails_TheEndedSessionsAreAlreadyBlacklisted()
     {
         // Their rows have ended after the first statement, so a retry would never
-        // name them again: they are blacklisted before the second one runs.
+        // name them again: they are blacklisted before the second one runs, and the
+        // second one's failure does not take the act back (OI-114 T13).
         var applicationId = Guid.NewGuid();
         Guid a = Guid.NewGuid(), b = Guid.NewGuid();
         _sessionRepositoryMock
@@ -503,10 +510,10 @@ public class CredentialRevocationServiceTests
             .Setup(r => r.RevokeAllForApplicationAsync(applicationId, It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database down"));
 
-        var act = () => _service.TerminateApplicationSessionsAsync(
+        var ended = await _service.TerminateApplicationSessionsAsync(
             applicationId, userId: null, Guid.NewGuid(), "Application deactivated", CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        ended.Should().Be(2);
         _blacklistServiceMock.Verify(bl => bl.BlacklistSession(a.ToString(), It.IsAny<DateTime>()), Times.Once());
         _blacklistServiceMock.Verify(bl => bl.BlacklistSession(b.ToString(), It.IsAny<DateTime>()), Times.Once());
     }

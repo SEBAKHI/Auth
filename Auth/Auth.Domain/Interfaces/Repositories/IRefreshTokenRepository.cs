@@ -85,6 +85,23 @@ public interface IRefreshTokenRepository
     Task<UserTokenRevocation> RevokeAllForUserAsync(Guid userId, Guid? revokedBy, string reason, CancellationToken cancellationToken);
 
     /// <summary>
+    /// <see cref="RevokeAllForUserAsync"/>, and the single sign-on of the person's browsers in the same
+    /// transaction (OI-114): "sign out everywhere", and every act that takes the whole account back.
+    /// </summary>
+    /// <param name="userId">The person.</param>
+    /// <param name="exceptIdpSession">The fingerprints of the one browser session that stays, or null to end every one.</param>
+    /// <param name="revokedBy">Actor recorded on the revoked tokens.</param>
+    /// <param name="reason">Reason recorded on the ended sessions and the revoked tokens.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>As <see cref="RevokeAllForUserAsync"/>.</returns>
+    Task<UserTokenRevocation> RevokeAllWithBrowsersAsync(
+        Guid userId,
+        CredentialHashCandidates? exceptIdpSession,
+        Guid? revokedBy,
+        string reason,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Revokes all tokens for a user on a specific device.
     /// </summary>
     Task RevokeByDeviceAsync(Guid userId, string deviceInfo, Guid? revokedBy, string reason, CancellationToken cancellationToken);

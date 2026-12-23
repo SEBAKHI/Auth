@@ -25,6 +25,8 @@ public class CredentialHasherSourceGuardTests
     /// </summary>
     private static readonly string[] PinnedSites =
     [
+        // OI-114: the browser an act leaves signed in, for every act that ends a person's others.
+        "Auth.Application/Common/IdpSessionCandidates.cs:22 Candidates IdpSession",
         // S24: the challenge a recovery's emailed code is checked against needs a unique
         // fingerprint in TokenHash; its token is never handed to anyone.
         App + "AccountDeletion/Common/AccountDeletionRecoverer.cs:339 Hash TwoFactorChallenge",
@@ -49,12 +51,12 @@ public class CredentialHasherSourceGuardTests
         // the anonymous request and the two signed-in ones share; same purpose.
         App + "Authentication/Common/PasswordResetLinkIssuer.cs:82 Hash PasswordReset",
         // OI-293: moved down by the revocation check's extraction and the act reader; same call.
-        App + "Authentication/IntrospectToken/IntrospectTokenQueryHandler.cs:204 Candidates RefreshToken",
-        App + "Authentication/Logout/LogoutCommandHandler.cs:75 Candidates RefreshToken",
+        App + "Authentication/IntrospectToken/IntrospectTokenQueryHandler.cs:209 Candidates RefreshToken",
+        App + "Authentication/Logout/LogoutCommandHandler.cs:88 Candidates RefreshToken",
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:386 Hash RefreshToken",
-        App + "Authentication/ResetPassword/ResetPasswordCommandHandler.cs:83 Candidates PasswordReset",
+        App + "Authentication/ResetPassword/ResetPasswordCommandHandler.cs:85 Candidates PasswordReset",
         App + "Authentication/RevokeToken/RevokeTokenCommandHandler.cs:180 Candidates RefreshToken",
         // S24: the anonymous send of an emailed second-factor code, which finds its sign-in
         // challenge by the token exactly as verify does.
@@ -82,10 +84,9 @@ public class CredentialHasherSourceGuardTests
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:77 Candidates WebhookKey",
         // S11 PR B: the issuing form a matched webhook key is compared with, to re-fingerprint it.
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:97 Hash WebhookKey",
-        Infra + "Authentication/CredentialRevocationService.cs:468 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:501 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:571 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:635 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:490 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:560 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:624 Candidates IdpSession",
         // The OTP hasher routes by scope prefix: Otp, TwoFactorBind and, from S24, TwoFactorEmailCode.
         Infra + "Authentication/HmacOtpHasher.cs:67 Hash PurposeOf(scope)",
         Infra + "Authentication/HmacOtpHasher.cs:82 Verify PurposeOf(scope)",
@@ -150,12 +151,12 @@ public class CredentialHasherSourceGuardTests
     // A call on the hasher, across line breaks; the purpose is read when it is a literal
     // member or the OTP scope routing, and reported as "??" otherwise (which fails).
     private static readonly Regex HasherCall = new(
-        @"_credentialHasher\s*\.\s*(?<method>Hash|Candidates|Verify)\s*\(\s*(?:CredentialPurpose\.(?<purpose>\w+)|(?<purpose>PurposeOf\(scope\)))?",
+        @"_?credentialHasher\s*\.\s*(?<method>Hash|Candidates|Verify)\s*\(\s*(?:CredentialPurpose\.(?<purpose>\w+)|(?<purpose>PurposeOf\(scope\)))?",
         RegexOptions.Compiled);
 
     // Any other receiver handed a purpose: a hasher held under another name escapes the list.
     private static readonly Regex OtherReceiver = new(
-        @"(?<!_credentialHasher\s*)\.\s*(?:Hash|Candidates|Verify)\s*\(\s*CredentialPurpose\.",
+        @"(?<!_?credentialHasher\s*)\.\s*(?:Hash|Candidates|Verify)\s*\(\s*CredentialPurpose\.",
         RegexOptions.Compiled);
 
     // A filter, not an assignment: after WHERE, AND, OR or ON, on a column named like a fingerprint.
@@ -209,7 +210,7 @@ public class CredentialHasherSourceGuardTests
             .Select(file => file.Relative)
             .ToList();
 
-        offenders.Should().BeEmpty("the hasher is held as _credentialHasher everywhere, so every call is in the list above");
+        offenders.Should().BeEmpty("the hasher is held as _credentialHasher, or passed as credentialHasher, everywhere, so every call is in the list above");
     }
 
     [Fact]

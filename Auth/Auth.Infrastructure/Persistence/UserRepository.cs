@@ -1273,7 +1273,7 @@ public class UserRepository : IUserRepository
 
                 await TwoFactorChallengeRepository.EndOpenSignInStepsAsync(
                     connection, transaction, user.Id, cancellationToken);
-                var ended = await UserSessionRepository.EndAsync(
+                var ended = await UserSessionRepository.EndWithBrowsersAsync(
                     connection, transaction, user.Id, ending, cancellationToken);
                 await ReplacePasswordAsync(connection, transaction, user.Id, passwordHash, cancellationToken);
 
@@ -1303,6 +1303,9 @@ public class UserRepository : IUserRepository
                     cancellationToken: cancellationToken));
                 var ended = await UserSessionRepository.EndAsync(
                     connection, transaction, userId, ending, cancellationToken);
+                // Whatever the application sessions do: a reset takes the account back.
+                await IdpSessionRepository.EndAsync(
+                    connection, transaction, userId, ending?.ExceptIdpSession, cancellationToken);
                 await ReplacePasswordAsync(connection, transaction, userId, passwordHash, cancellationToken);
 
                 return ErrorOrFactory.From(ended);
@@ -1386,7 +1389,7 @@ public class UserRepository : IUserRepository
             {
                 await TwoFactorChallengeRepository.EndOpenSignInStepsAsync(
                     connection, transaction, userId, cancellationToken);
-                var ended = await UserSessionRepository.EndAsync(
+                var ended = await UserSessionRepository.EndWithBrowsersAsync(
                     connection, transaction, userId, ending, cancellationToken);
 
                 // The removed hash joins the history, as a change's old hash does, so the history checks

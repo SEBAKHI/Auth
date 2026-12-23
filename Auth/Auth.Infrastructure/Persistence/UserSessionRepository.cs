@@ -424,6 +424,15 @@ public class UserSessionRepository : IUserSessionRepository
             new { SessionId = sessionId, UserId = userId, Reason = EndReason(reason) },
             cancellationToken)).Count > 0;
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<UserSession>> TerminateWithBrowsersAsync(
+        Guid userId, SessionEnding ending, CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            userId,
+            (connection, transaction) => EndWithBrowsersAsync(connection, transaction, userId, ending, cancellationToken),
+            cancellationToken);
+
     /// <summary>
     /// One ending of a person's sessions: the person's lock, then <paramref name="sql"/>, then the commit.
     /// The lock comes first because an ending takes each row and its index entries, and two endings of one
@@ -463,6 +472,30 @@ public class UserSessionRepository : IUserSessionRepository
             new { UserId = userId, ending.ExceptSessionId, Reason = EndReason(ending.Reason) },
             transaction,
             cancellationToken: cancellationToken))).ToList().AsReadOnly();
+    }
+
+    /// <summary>
+    /// <see cref="EndAsync(IDbConnection, IDbTransaction, Guid, SessionEnding?, CancellationToken)"/>, and after
+    /// the rows the single sign-on of the person's browsers: ended later, a browser could still open a session
+    /// in between.
+    /// </summary>
+    /// <param name="ending">What ends and what stays; null ends neither a session nor a browser.</param>
+    /// <returns>The sessions this call ended.</returns>
+    internal static async Task<IReadOnlyList<UserSession>> EndWithBrowsersAsync(
+        IDbConnection connection,
+        IDbTransaction transaction,
+        Guid userId,
+        SessionEnding? ending,
+        CancellationToken cancellationToken)
+    {
+        var ended = await EndAsync(connection, transaction, userId, ending, cancellationToken);
+        if (ending is not null)
+        {
+            await IdpSessionRepository.EndAsync(
+                connection, transaction, userId, ending.ExceptIdpSession, cancellationToken);
+        }
+
+        return ended;
     }
 
     // An administrator's own words can be longer than the column, and must not cost the ending.

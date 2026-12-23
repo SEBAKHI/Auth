@@ -164,6 +164,14 @@ public interface IUserSessionRepository
     Task<IReadOnlyList<UserSession>> TerminateOtherSessionsAsync(Guid userId, Guid exceptSessionId, string reason, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Ends the person's sessions and the single sign-on of their browsers in one transaction, under the owner's
+    /// lock, except what <paramref name="ending"/> leaves (OI-114): no browser is still signed in once its
+    /// sessions have ended, and none has lost its single sign-on when they have not.
+    /// </summary>
+    /// <returns>The sessions THIS call ended.</returns>
+    Task<IReadOnlyList<UserSession>> TerminateWithBrowsersAsync(Guid userId, SessionEnding ending, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Terminates a specific session of <paramref name="userId"/>; a session of anyone else is left alone.
     /// </summary>
     /// <returns>Whether THIS call ended it: false when it had already ended, or is not that person's.</returns>

@@ -48,7 +48,7 @@ public class LockExitResetTests
     }
 
     private ChangePasswordCommandHandler Change() => new(
-        _users.Object, _history.Object, new Mock<ICredentialRevocationService>().Object, _hasher.Object,
+        _users.Object, _history.Object, new Mock<ICredentialRevocationService>().Object, _hasher.Object, new FakeCredentialHasher(),
         new PasswordValidator(TestHelpers.CreateOptions(_settings)), TestHelpers.CreatePassingBreachEvaluator(),
         new Mock<IDomainEventDispatcher>().Object, TestHelpers.CreateAccountLockout(_users.Object, _settings),
         TestHelpers.CreateOptions(_settings), TestHelpers.CreateOptions(TestHelpers.CreateSessionSettings()),

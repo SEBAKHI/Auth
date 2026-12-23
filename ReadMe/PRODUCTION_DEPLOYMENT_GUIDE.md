@@ -444,19 +444,25 @@ then execute the statement it prints against the database you just published:
 dotnet run --project Auth/Auth_Setup -- --email <a mailbox you read>
 ```
 
-What the statement does, in one `UPDATE` keyed on the seeded **Id** (never on the address):
+What it prints is one transaction, keyed on the seeded **Id** (never on the address). Run all of it, from
+`SET XACT_ABORT ON` to `COMMIT`, in one batch. It:
 
 - sets `[Email]` to your address and `[NormalizedEmail]` to the same address in capitals (the form
   the sign-in lookup compares);
 - marks the address **confirmed, on your word** — so it must be a mailbox you read. The code that
   turns on two-step verification for this account, and its security notices (a new sign-in, a
   change to its second factor), will be sent there;
-- sets the password hash, and `[MustChangePassword] = 0`.
+- sets the password hash, the time of the change, and `[MustChangePassword] = 0`;
+- ends what the account had open: its sign-in steps, sessions, refresh tokens and single sign-on. On a new
+  database there is nothing to end. On an account already in use, sign in again afterwards; an access token
+  issued before it is refused within five minutes.
 
-It is followed by a check: if the statement changed anything but exactly one row, it stops with
-*"The seeded administrator is missing or deleted; nothing was changed."* Two failures to know:
+It checks itself: if it would change anything but exactly one account, it stops with
+*"The seeded administrator is missing or deleted; nothing was changed."* Three failures to know:
 
-- **That message.** The seeded row is gone or soft-deleted. Nothing changed. Do not restore a deleted
+- **"Another change of this account is still running; nothing was changed."** Somebody was changing or
+  signing in to the account at that moment. Run it again.
+- **"The seeded administrator is missing or deleted; nothing was changed."** The seeded row is gone or soft-deleted. Nothing changed. Do not restore a deleted
   administrator to run this; ask whoever deleted it.
 - **Error 2627 on `UQ_Users_NormalizedEmail`.** Another account already holds that address (deleted
   accounts included: the unique key covers every row). Nothing changed. Choose another address.
@@ -472,7 +478,7 @@ placeholder address itself. Give no password argument and it prompts instead, wh
 password out of your shell history (what you type is shown on screen; nobody should watch). It opens
 no database connection and changes nothing on its own — you run the statement it prints.
 *In code:* `Auth/Auth_Setup/Program.cs` (parsing, prompting, printing),
-`Auth/Auth_Setup/SeededAdministratorBootstrap.cs` (the statement).
+`Auth/Auth_Setup/SeededAdministratorBootstrap.cs` (the script).
 
 > **Why this is a step and not a convenience.** `MustChangePassword` is carried in the sign-in
 > response and acted on by the browser; no server path reads it. A seeded password is therefore a
@@ -1566,7 +1572,7 @@ Reading the results:
   `confirmNewPassword` must match `newPassword` exactly.
 * **`User.InvalidCredentials`** — the address or the password is not the one you gave `Auth_Setup`, or
   its statement was never run. Run [Phase 2 step 5](#phase-2--database) again with the same `--email`
-  and the password you want; the statement only ever changes the seeded administrator's row.
+  and the password you want; the script only ever touches the seeded administrator's account.
 * **HTTP 403 on every call** — the gateway token does not match. Re-read the "one secret, two names"
   box in [Phase 5](#phase-5--optional-api-gateway).
 
@@ -1955,7 +1961,7 @@ name. Both are created the same way.
 | Gateway 500.30 while the API is healthy | The **Gateway's own** `web.config` is missing `AUTH_DP_CERT_PASSWORD`, so it cannot open the `.pfx` | Add the same value to the Gateway's `web.config` — it is a separate file from the API's |
 | Every proxied request returns 403, both applications report healthy | The Gateway's `Gateway:Token` and the API's `Gateway:ExpectedToken` have drifted apart | Point both at one shared secrets file ([Phase 5](#phase-5--optional-api-gateway)) |
 | Tokens suddenly invalid, everyone signed out after a deploy | A re-publish wiped or overwrote `secrets.dpapi` and the keys regenerated. Outside Development a used database now stops this with `Refusing to generate …` ([§D.1](#d1-startup-refusals-about-key-material)); in Development it still happens, with a Warning | Keep the secrets folder outside the deploy target and set `AutoGenerateKeys: false` ([§E](#e-first-publish-vs-every-publish-after-dont-wipe-your-keys)) |
-| Login returns `User.InvalidCredentials` for the seeded admin | The address or the password is not the one given to `Auth_Setup`, or the statement was never run | Run `Auth_Setup -- --email <your address>` again and run the statement it prints; it must report one row ([Phase 2 Step 5](#step-5--give-the-seeded-admin-your-address-and-a-password-it-has-neither-until-you-do)). If it throws "missing or deleted", the seeded row is gone: do not recreate it by hand |
+| Login returns `User.InvalidCredentials` for the seeded admin | The address or the password is not the one given to `Auth_Setup`, or the statement was never run | Run `Auth_Setup -- --email <your address>` again and run all of the script it prints; it must finish without an error ([Phase 2 Step 5](#step-5--give-the-seeded-admin-your-address-and-a-password-it-has-neither-until-you-do)). If it throws "missing or deleted", the seeded row is gone: do not recreate it by hand |
 | Generated keys not saved | The secrets folder is not writable by the application pool identity | Fix the folder permission and restart |
 | A permission you granted still returns 403 | The person's access token predates the grant — permissions travel inside the token | Wait for their next token refresh (at most `Jwt:AccessTokenLifetimeMinutes`), or have them sign in again |
 | No email arrives, and nothing is logged | `Email:Enabled` is false — the send path reports success and discards the message | [Phase 6](#phase-6--email-and-notifications) |
@@ -5559,8 +5565,9 @@ requests a minute from one network, like the welcome message.
 
 A session that has ended does not renew. A password that has been changed, reset or removed signs nobody in, a
 sign-in that was already on its way included, and nothing saved from an earlier read brings it back (developer
-guide, «Token Security»). The single sign-on sessions of the account's other browsers end right after the change, as
-before. For each existing deployment, in this order:
+guide, «Token Security»). The single sign-on sessions of the account's other browsers end with its sessions, in the
+same transaction, so none of them enters an application without a new sign-in. For each existing deployment, in this
+order:
 
 1. **Count, before deploying.** This only reads. Each row is a kind of end, with the refresh tokens that are still
    live behind it; the row without a reason also counts the tokens whose session has no row at all. Their holders
@@ -5586,7 +5593,17 @@ for a while: these tokens no longer renew, and each is gone once it expires or i
 
 **What people notice:** somebody who is on the second step of a sign-in when the password is changed on another
 device starts that sign-in again. When the database cannot save a session, the sign-in fails instead of going on
-without one.
+without one. An application that introspects its own refresh token gets `active: false` once the token's session has
+ended.
+
+**If the log shows an Error line that starts with `The act of user`:** the act that the person or the administrator
+made is saved, and its sessions have ended. The step that the line names was not done, and the exception says why. For
+`revoke the recent passkeys`, look at that account's passkeys and remove any the person does not recognise. After any
+other step the ended sessions still cannot renew: an access token issued to one of them before works at most until it
+expires (`Jwt:AccessTokenLifetimeMinutes`).
+
+**The first administrator's script** (`Auth_Setup --email`) now signs that account out everywhere when it is run on an
+account already in use.
 
 **Rollback:** redeploy the previous Auth API. The procedure can stay: the previous API works with it as it is.
 

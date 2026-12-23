@@ -134,8 +134,9 @@ public interface ICredentialRevocationService
     /// <para>
     /// The rows go first (OI-114): once they have ended nothing can mint a new
     /// access token for these sessions, and their ids are blacklisted. Safe to call
-    /// again: a repeat finds no open row and adds nothing, and a call that failed
-    /// before the refresh tokens were revoked is completed by the next one.
+    /// again: a repeat finds no open row and adds nothing. A failure to revoke the
+    /// refresh tokens is logged and does not fail the act, which the rows are; the
+    /// next call revokes what it left.
     /// </para>
     /// <para>
     /// The ended rows alone are not enough: a session whose row had already ended may
@@ -185,6 +186,11 @@ public interface ICredentialRevocationService
     /// nothing is spared — the blanket revocation that reaches them would also
     /// kill the spared session's token.
     /// </para>
+    /// <para>
+    /// The rows and the browsers' single sign-on end in one transaction, and that is
+    /// the act: if it fails nothing has changed and the caller hears it, and nothing
+    /// after it can fail it (a step that fails is one line at Error).
+    /// </para>
     /// </remarks>
     /// <param name="userId">The user whose credentials to revoke.</param>
     /// <param name="exceptSessionId">Session to spare (the caller's current one), or null for all.</param>
@@ -207,12 +213,13 @@ public interface ICredentialRevocationService
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// <see cref="RevokeCredentialsAsync"/> for an act that already ended the session rows in the transaction
-    /// that replaced or removed the password (OI-114): what is left of the wipe, after that commit.
+    /// <see cref="RevokeCredentialsAsync"/> for an act that already ended the session rows and the browsers'
+    /// single sign-on in the transaction that replaced or removed the password (OI-114): what is left of the
+    /// wipe, after that commit.
     /// </summary>
     /// <remarks>
-    /// No refresh of those sessions is answered from that commit on. What a failure here leaves are their access
-    /// tokens until they expire, and the account's SSO sessions, which this call ends and that transaction does not.
+    /// No refresh of those sessions is answered from that commit on, and no browser that ended is still signed in.
+    /// What a failure here leaves are access tokens until they expire. It takes no token a client can cancel.
     /// </remarks>
     /// <param name="userId">The user whose credentials to revoke.</param>
     /// <param name="ended">The sessions the act ended, as its statement returned them.</param>
@@ -220,7 +227,6 @@ public interface ICredentialRevocationService
     /// <param name="exceptIdpSessionToken">As in <see cref="RevokeCredentialsAsync"/>.</param>
     /// <param name="revokedBy">Actor recorded on the revocations.</param>
     /// <param name="reason">Human-readable reason recorded on the revocations.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of sessions in <paramref name="ended"/>.</returns>
     Task<int> RevokeCredentialsAfterEndingAsync(
         Guid userId,
@@ -228,8 +234,7 @@ public interface ICredentialRevocationService
         Guid? exceptSessionId,
         string? exceptIdpSessionToken,
         Guid? revokedBy,
-        string reason,
-        CancellationToken cancellationToken);
+        string reason);
 
     /// <summary>
     /// Revokes the user's IdP SSO sessions alone, sparing the caller's own

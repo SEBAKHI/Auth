@@ -2507,16 +2507,16 @@ receives them.
 
 `active: true` only for an access token issued to your application (its single audience is your code)
 that no revocation reaches — the token itself, its session, the person's sign-out of everything — or for a
-refresh token of your application that is neither revoked nor expired. Every other token, a platform token
-included, is `{"active": false}`. The answer for an access token carries what the token itself carries
+refresh token of your application that is neither revoked nor expired and whose session has not ended. Every
+other token, a platform token included, is `{"active": false}`. The answer for an access token carries what the token itself carries
 (`sub`, `scope`, `roles`, `permissions`, `exp`, …), nothing read from the user's record; for a token the
 [token-exchange grant](#the-token-exchange-grant) issued, that includes `act`, `{"sub": "<the acting
 application's code>"}` (SDK 2.3: `TokenIntrospectionResult.Act`, null for the person's own token;
 `Act.Sub` names the actor). Use it when
 you must know before the token expires that the person signed out. For a refresh token, `active` means
-only "not revoked, not expired": the refresh grant checks more (the person's access to your application,
-and an ended sign-in session where sessions end together), so it can still refuse a token introspection
-called active.
+only "not revoked, not expired, its session not ended": the refresh grant checks more (the person's access
+to your application, and the browser's single sign-on session where sessions end together), so it can still
+refuse a token introspection called active.
 
 **Introspection spends the same budget as your key checks.** The auth server counts your API-key checks,
 webhook-key checks and introspections together, per application and address (60 a minute by default). Do

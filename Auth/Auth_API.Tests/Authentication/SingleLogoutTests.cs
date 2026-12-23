@@ -108,7 +108,7 @@ public class SingleLogoutTests
 
     private LogoutCommandHandler LogoutHandler() => new(
         _tokens, _blacklist.Object, _keys, new Mock<IJwtTokenService>().Object,
-        Revocation(), _idpSessions, _publisher.Object, TestHelpers.CreateOptions(new JwtSettings()),
+        Revocation(), _publisher.Object, TestHelpers.CreateOptions(new JwtSettings()),
         NullLogger<LogoutCommandHandler>.Instance);
 
     private Task SignOutOfTheConsole(Guid consoleSession, string cookie = BrowserX) =>
@@ -1111,6 +1111,7 @@ public class SingleLogoutTests
         }
         public Task<RefreshRotationOutcome> TryRotateAsync(RefreshToken revokedOld, RefreshToken replacement, CancellationToken cancellationToken) => inner.TryRotateAsync(revokedOld, replacement, cancellationToken);
         public Task<UserTokenRevocation> RevokeAllForUserAsync(Guid userId, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeAllForUserAsync(userId, revokedBy, reason, cancellationToken);
+        public Task<UserTokenRevocation> RevokeAllWithBrowsersAsync(Guid userId, CredentialHashCandidates? exceptIdpSession, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeAllWithBrowsersAsync(userId, exceptIdpSession, revokedBy, reason, cancellationToken);
         public Task RevokeByDeviceAsync(Guid userId, string deviceInfo, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeByDeviceAsync(userId, deviceInfo, revokedBy, reason, cancellationToken);
         public Task<IReadOnlyList<Guid>> RevokeAllForApplicationAsync(Guid applicationId, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeAllForApplicationAsync(applicationId, revokedBy, reason, cancellationToken);
         public Task<IReadOnlyList<Guid>> RevokeForUserAndApplicationAsync(Guid userId, Guid applicationId, Guid? revokedBy, string reason, CancellationToken cancellationToken) => inner.RevokeForUserAndApplicationAsync(userId, applicationId, revokedBy, reason, cancellationToken);

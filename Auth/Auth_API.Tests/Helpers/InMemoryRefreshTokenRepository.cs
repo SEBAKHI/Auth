@@ -153,6 +153,11 @@ internal sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
         return Task.FromResult(new UserTokenRevocation(live.Count, sessions));
     }
 
+    // The same, and the person's browsers, which this table does not hold.
+    public Task<UserTokenRevocation> RevokeAllWithBrowsersAsync(
+        Guid userId, CredentialHashCandidates? exceptIdpSession, Guid? revokedBy, string reason, CancellationToken cancellationToken) =>
+        RevokeAllForUserAsync(userId, revokedBy, reason, cancellationToken);
+
     public Task RevokeByDeviceAsync(Guid userId, string deviceInfo, Guid? revokedBy, string reason, CancellationToken cancellationToken) =>
         throw new NotSupportedException("Not part of the OI-154 timelines.");
 

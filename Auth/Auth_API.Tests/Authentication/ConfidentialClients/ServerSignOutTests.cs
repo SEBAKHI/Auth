@@ -119,19 +119,13 @@ public sealed class ServerSignOutTests : IDisposable
                 hashes.Values.Select(_idpSessions.GetValueOrDefault).FirstOrDefault(session => session is not null));
         _idpSessionRepository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => _idpSessions.Values.SingleOrDefault(s => s.Id == id));
-        // The bulk revocations as the SQL applies them, so a test that a session stays can fail.
-        _idpSessionRepository.Setup(r => r.RevokeAllForUserExceptAsync(It.IsAny<Guid>(), It.IsAny<CredentialHashCandidates?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid userId, string? exceptHash, CancellationToken _) =>
-            {
-                var revoked = _idpSessions.Values
-                    .Where(s => s.UserId == userId && !s.IsRevoked && s.TokenHash != exceptHash).ToList();
-                revoked.ForEach(s => s.Revoke());
-                return revoked.Count;
-            });
-        _idpSessionRepository.Setup(r => r.RevokeAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Callback((Guid userId, CancellationToken _) =>
-                _idpSessions.Values.Where(s => s.UserId == userId && !s.IsRevoked).ToList().ForEach(s => s.Revoke()))
-            .Returns(Task.CompletedTask);
+        // The bulk revocation as the SQL applies it, so a test that a session stays can fail.
+        _sessionRepository.Setup(r => r.TerminateWithBrowsersAsync(It.IsAny<Guid>(), It.IsAny<SessionEnding>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid userId, SessionEnding ending, CancellationToken _) =>
+                _idpSessions.Values
+                    .Where(s => s.UserId == userId && !s.IsRevoked && ending.ExceptIdpSession?.Values.Contains(s.TokenHash) != true)
+                    .ToList().ForEach(s => s.Revoke()))
+            .ReturnsAsync([]);
 
         _sessionRepository.WritesSignIns((session, token) =>
         {

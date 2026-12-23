@@ -141,9 +141,6 @@ internal sealed class InMemoryIdpSessionRepository : IIdpSessionRepository
     /// <summary>How many times the set-based idle ending ran.</summary>
     public int BulkIdleEndings { get; private set; }
 
-    public Task RevokeAllForUserAsync(Guid userId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("Not part of the OI-154 timelines.");
-
     public Task<int> RevokeAllForUserExceptAsync(Guid userId, CredentialHashCandidates? except, CancellationToken cancellationToken) =>
         throw new NotSupportedException("Not part of the OI-154 timelines.");
 

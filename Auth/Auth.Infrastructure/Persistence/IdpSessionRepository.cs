@@ -1,3 +1,4 @@
+using System.Data;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Interfaces.Repositories;
@@ -15,6 +16,11 @@ public class IdpSessionRepository : IIdpSessionRepository
     private const int IpAddressMaxLength = 45;
     private const int DeviceInfoMaxLength = 500;
     private const int DeviceIdMaxLength = 64;
+
+    // One person's live browser sessions, read by the index of the person and always by name (OI-114). It holds
+    // live rows alone, so a revocation removes the entry it was found by: every revocation finds its row through
+    // that entry, and two of them never hold one each while waiting for the other's.
+    private const string ByOwner = "WITH (FORCESEEK ([IX_IdpSessions_UserId] ([UserId])))";
 
     private readonly IDbConnectionFactory _connectionFactory;
 
@@ -117,16 +123,29 @@ public class IdpSessionRepository : IIdpSessionRepository
     }
 
     /// <inheritdoc />
-    public async Task UpdateAsync(IdpSession session, CancellationToken cancellationToken)
+    public Task UpdateAsync(IdpSession session, CancellationToken cancellationToken)
     {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+        ArgumentNullException.ThrowIfNull(session);
 
-        await connection.ExecuteAsync(@"
-            UPDATE [dbo].[IdpSessions] SET
-                [RevokedAt] = @RevokedAt
-            WHERE [Id] = @Id",
-            new { session.Id, session.RevokedAt });
+        // Under the owner's lock, as every revocation of one of a person's rows (NamedLock).
+        return NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            session.UserId,
+            (connection, transaction) => connection.ExecuteAsync(new CommandDefinition(
+                EndOneSql,
+                new { session.Id, session.UserId, session.RevokedAt },
+                transaction,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
+
+    private const string EndOneSql = $@"
+            UPDATE t SET
+                [RevokedAt] = @RevokedAt
+            FROM [dbo].[IdpSessions] t {ByOwner}
+            WHERE t.[UserId] = @UserId
+              AND t.[Id] = @Id
+              AND t.[RevokedAt] IS NULL";
 
     /// <inheritdoc />
     public async Task<bool> RecordActivityAsync(
@@ -165,52 +184,70 @@ public class IdpSessionRepository : IIdpSessionRepository
     {
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
-        // The complement of the activity write's idle condition above, for every
-        // browser session at once. NULL IsPersistent is a browser session.
-        return await connection.ExecuteAsync(@"
-            UPDATE [dbo].[IdpSessions] SET
+        return await connection.ExecuteAsync(
+            EndIdleSql, new { Now = nowUtc, IdleCutoff = lastUsedAtOrBefore });
+    }
+
+    // The complement of the activity write's idle condition above, for every
+    // browser session at once. NULL IsPersistent is a browser session. No owner's
+    // lock: these are the sessions of many people. By the same index as every other
+    // revocation, so it takes each person's rows in the order their own act does.
+    private const string EndIdleSql = @"
+            UPDATE t SET
                 [RevokedAt] = @Now
-            WHERE [RevokedAt] IS NULL
-              AND ISNULL([IsPersistent], 0) = 0
-              AND [ExpiresAt] > @Now
-              AND COALESCE([LastActivityAt], [CreatedAt]) <= @IdleCutoff",
-            new { Now = nowUtc, IdleCutoff = lastUsedAtOrBefore });
-    }
+            FROM [dbo].[IdpSessions] t WITH (INDEX ([IX_IdpSessions_UserId]))
+            WHERE t.[RevokedAt] IS NULL
+              AND ISNULL(t.[IsPersistent], 0) = 0
+              AND t.[ExpiresAt] > @Now
+              AND COALESCE(t.[LastActivityAt], t.[CreatedAt]) <= @IdleCutoff";
 
     /// <inheritdoc />
-    public Task RevokeAllForUserAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        return RevokeAllForUserExceptAsync(userId, except: null, cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public async Task<int> RevokeAllForUserExceptAsync(
+    public Task<int> RevokeAllForUserExceptAsync(
         Guid userId,
         CredentialHashCandidates? except,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+        CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync(
+            _connectionFactory,
+            userId,
+            (connection, transaction) => EndAsync(connection, transaction, userId, except, cancellationToken),
+            cancellationToken);
 
-        // The fingerprint comparison is a plain equality test on values this server
-        // computed itself (HMAC-SHA256 of the cookie token), so there is nothing
-        // attacker-controlled to time: a caller who guesses wrong simply loses
-        // the session they were trying to keep. Every candidate is spared, so the
-        // caller's session survives whichever key stored it. With no session to
-        // spare the list is empty, which Dapper writes as an empty sub-select: the
-        // NOT IN is then never evaluated, because @HasExcept = 0 decides first.
-        return await connection.ExecuteAsync(@"
-            UPDATE [dbo].[IdpSessions] SET
-                [RevokedAt] = GETUTCDATE()
-            WHERE [UserId] = @UserId
-              AND [RevokedAt] IS NULL
-              AND (@HasExcept = 0 OR [TokenHash] NOT IN @ExceptHashes)",
+    /// <summary>
+    /// The same ending inside a transaction that already holds the owner's lock and ends the person's sessions
+    /// too (OI-114). Its place there is after <c>UserSessions</c> and <c>RefreshTokens</c>, before <c>Users</c>.
+    /// </summary>
+    /// <returns>The number of browser sessions this call ended.</returns>
+    internal static Task<int> EndAsync(
+        IDbConnection connection,
+        IDbTransaction transaction,
+        Guid userId,
+        CredentialHashCandidates? except,
+        CancellationToken cancellationToken) =>
+        connection.ExecuteAsync(new CommandDefinition(
+            EndSql,
             new
             {
                 UserId = userId,
                 HasExcept = except is null ? 0 : 1,
                 ExceptHashes = except?.ValuesFor(CredentialPurpose.IdpSession) ?? Array.Empty<string>()
-            });
-    }
+            },
+            transaction,
+            cancellationToken: cancellationToken));
+
+    // The fingerprint comparison is a plain equality test on values this server
+    // computed itself (HMAC-SHA256 of the cookie token), so there is nothing
+    // attacker-controlled to time: a caller who guesses wrong simply loses
+    // the session they were trying to keep. Every candidate is spared, so the
+    // caller's session survives whichever key stored it. With no session to
+    // spare the list is empty, which Dapper writes as an empty sub-select: the
+    // NOT IN is then never evaluated, because @HasExcept = 0 decides first.
+    private const string EndSql = $@"
+            UPDATE t SET
+                [RevokedAt] = GETUTCDATE()
+            FROM [dbo].[IdpSessions] t {ByOwner}
+            WHERE t.[UserId] = @UserId
+              AND t.[RevokedAt] IS NULL
+              AND (@HasExcept = 0 OR t.[TokenHash] NOT IN @ExceptHashes)";
 
     /// <inheritdoc />
     public async Task<int> CleanupExpiredAsync(
@@ -223,7 +260,10 @@ public class IdpSessionRepository : IIdpSessionRepository
             WHERE [RevokedAt] IS NOT NULL AND [RevokedAt] < @OlderThan",
             new { OlderThan = olderThanUtc, BatchSize = batchSize });
 
+        // These are still among the person's live entries, which an act of theirs takes
+        // too: the sweep yields to it (OI-114), and runs again at its next round.
         deleted += await connection.ExecuteAsync(@"
+            SET DEADLOCK_PRIORITY LOW;
             DELETE TOP (@BatchSize) FROM [dbo].[IdpSessions]
             WHERE [RevokedAt] IS NULL AND [ExpiresAt] < @OlderThan",
             new { OlderThan = olderThanUtc, BatchSize = batchSize });

@@ -27,6 +27,7 @@ public class ChangePasswordCommandHandlerTests
     private readonly Mock<IPasswordHistoryRepository> _passwordHistoryRepositoryMock;
     private readonly Mock<ICredentialRevocationService> _credentialRevocationMock;
     private readonly Mock<IPasswordHasher> _passwordHasherMock;
+    private readonly FakeCredentialHasher _credentialHasher = new();
     private readonly Mock<IDomainEventDispatcher> _eventDispatcherMock;
     private readonly Mock<ILogger<ChangePasswordCommandHandler>> _loggerMock;
     private readonly PasswordSettings _passwordSettings;
@@ -56,6 +57,7 @@ public class ChangePasswordCommandHandlerTests
             _passwordHistoryRepositoryMock.Object,
             _credentialRevocationMock.Object,
             _passwordHasherMock.Object,
+            _credentialHasher,
             _passwordValidator,
             TestHelpers.CreatePassingBreachEvaluator(),
             _eventDispatcherMock.Object,
@@ -340,13 +342,15 @@ public class ChangePasswordCommandHandlerTests
         // Act
         await _handler.Handle(command, CancellationToken.None);
 
-        // Assert — the other sessions end with the password, and the revocation service
-        // takes what they hold: their refresh tokens, their access tokens and the SSO sessions.
+        // Assert — the other sessions and the other browsers end with the password, this one is
+        // spared by its fingerprints (never by the plain cookie), and the revocation service takes
+        // what the ended sessions hold: their refresh tokens and their access tokens.
         _userRepositoryMock.Verify(r => r.ChangePasswordAsync(
-            user, "NewHashedPassword", new SessionEnding(currentSessionId, "Password changed"), CancellationToken.None), Times.Once);
+            user, "NewHashedPassword",
+            new SessionEnding(currentSessionId, "Password changed", _credentialHasher.CandidatesFor("sso-cookie")),
+            CancellationToken.None), Times.Once);
         _credentialRevocationMock.Verify(s => s.RevokeCredentialsAfterEndingAsync(
-            userId, _endedByTheChange, currentSessionId, "sso-cookie", userId, "Password changed",
-            It.IsAny<CancellationToken>()), Times.Once);
+            userId, _endedByTheChange, currentSessionId, "sso-cookie", userId, "Password changed"), Times.Once);
     }
 
     [Fact]
@@ -366,8 +370,7 @@ public class ChangePasswordCommandHandlerTests
         _userRepositoryMock.Verify(r => r.ChangePasswordAsync(
             user, "NewHashedPassword", new SessionEnding(null, "Password changed"), CancellationToken.None), Times.Once);
         _credentialRevocationMock.Verify(s => s.RevokeCredentialsAfterEndingAsync(
-            userId, _endedByTheChange, null, null, userId, "Password changed",
-            It.IsAny<CancellationToken>()), Times.Once);
+            userId, _endedByTheChange, null, null, userId, "Password changed"), Times.Once);
     }
 
     [Fact]
@@ -406,11 +409,6 @@ public class ChangePasswordCommandHandlerTests
         _eventDispatcherMock.Verify(d => d.DispatchEventsAsync(
             user, It.IsAny<CancellationToken>()), Times.Once);
     }
-
-    private Moq.Language.Flow.ISetup<ICredentialRevocationService, Task<int>> AfterTheSessionsEnded(Guid userId) =>
-        _credentialRevocationMock.Setup(s => s.RevokeCredentialsAfterEndingAsync(
-            userId, It.IsAny<IReadOnlyList<UserSession>>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>()));
 
     private void SetupSuccessfulPasswordChange(Guid userId, User user)
     {
@@ -519,12 +517,6 @@ public class ChangePasswordCommandHandlerTests
             .Callback(request.Cancel)
             .ReturnsAsync(PasswordWriteDoubles.Ended(_endedByTheChange));
         // Every later step that takes a token stops on a cancelled one, as a database call does.
-        AfterTheSessionsEnded(userId)
-            .Returns((Guid _, IReadOnlyList<UserSession> _, Guid? _, string? _, Guid? _, string _, CancellationToken token) =>
-            {
-                token.ThrowIfCancellationRequested();
-                return Task.FromResult(1);
-            });
         _credentialRevocationMock
             .Setup(s => s.RevokeCredentialsAsync(userId, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns((Guid _, Guid? _, string? _, Guid? _, string _, CancellationToken token) =>
@@ -554,7 +546,7 @@ public class ChangePasswordCommandHandlerTests
 
         result.IsError.Should().BeFalse("the password is written: the rest runs whatever the client does");
         _credentialRevocationMock.Verify(s => s.RevokeCredentialsAfterEndingAsync(
-            userId, _endedByTheChange, null, null, userId, "Password changed", CancellationToken.None), Times.Once,
+            userId, _endedByTheChange, null, null, userId, "Password changed"), Times.Once,
             "what the ended sessions hold goes whatever the client does");
         _credentialRevocationMock.Verify(s => s.RevokeCredentialsAsync(
             userId, It.IsAny<Guid?>(), It.IsAny<string?>(), userId, "Password changed", CancellationToken.None), Times.Once,
@@ -569,36 +561,81 @@ public class ChangePasswordCommandHandlerTests
     }
 
     /// <summary>
-    /// REVIEW-FIXES 150 F14: the recent passkeys go even when ending the other sessions throws,
-    /// and that exception then surfaces as before.
+    /// OI-114 T13: the password and the end of the other sessions are saved, so no step after them turns the answer into
+    /// a failure. The steps after the one that failed still run, the change is recorded and told once, and an operator
+    /// reads one line at Error with the person's id.
     /// </summary>
-    /// <remarks>Deliberate break, verified red: the revocation moved out of the <c>finally</c>.</remarks>
-    [Fact]
-    public async Task Handle_WhenEndingTheSessionsThrows_TheRecentPasskeysStillGo_AndTheErrorSurfaces()
+    /// <remarks>
+    /// Deliberate breaks, each verified red: a step after the write let through uncaught; the event left out when a step
+    /// before it failed.
+    /// </remarks>
+    [Theory]
+    [InlineData("tokens")]
+    [InlineData("passkeys")]
+    [InlineData("their sessions")]
+    [InlineData("list")]
+    [InlineData("lock")]
+    [InlineData("history")]
+    [InlineData("event")]
+    public async Task Handle_AStepThatFailsAfterTheWrite_DoesNotFailTheChange(string failing)
     {
         var userId = Guid.NewGuid();
         var user = TestHelpers.CreateUser(id: userId);
         SetupSuccessfulPasswordChange(userId, user);
-        AfterTheSessionsEnded(userId)
-            .ThrowsAsync(new InvalidOperationException("the token store is unreachable"));
-        var recent = PasskeyTestDoubles.Live(userId, PasskeyNow.UtcDateTime.AddHours(-71), "Recent");
-        PasskeyTestDoubles.AsTable(_passkeysMock, revocationFails: false, recent);
+        var ran = new List<string>();
+        void Step(string name)
+        {
+            ran.Add(name);
+            if (name == failing)
+            {
+                throw new OperationCanceledException("a command that ran out of time");
+            }
+        }
 
-        var act = () => _handler.Handle(
+        _credentialRevocationMock
+            .Setup(s => s.RevokeCredentialsAfterEndingAsync(userId, It.IsAny<IReadOnlyList<UserSession>>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string>()))
+            .Callback(() => Step("tokens")).ReturnsAsync(1);
+        _passkeysMock
+            .Setup(r => r.RevokeRegisteredAfterAsync(userId, It.IsAny<DateTime>(), It.IsAny<string>(), userId, It.IsAny<CancellationToken>()))
+            .Callback(() => Step("passkeys")).ReturnsAsync([PasskeyTestDoubles.Live(userId, PasskeyNow.UtcDateTime.AddHours(-71), "Recent")]);
+        _credentialRevocationMock
+            .Setup(s => s.RevokeCredentialsAsync(userId, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => Step("their sessions")).ReturnsAsync(1);
+        _passkeysMock
+            .Setup(r => r.GetLiveAsync(userId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => Step("list")).ReturnsAsync([]);
+        _userRepositoryMock
+            .Setup(r => r.ClearAutomaticLockAsync(userId, It.IsAny<CancellationToken>()))
+            .Callback(() => Step("lock"));
+        _passwordHistoryRepositoryMock
+            .Setup(r => r.CleanupOldHistoryAsync(userId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback(() => Step("history")).Returns(Task.CompletedTask);
+        _eventDispatcherMock
+            .Setup(d => d.DispatchEventsAsync(user, It.IsAny<CancellationToken>()))
+            .Callback(() => Step("event")).Returns(Task.CompletedTask);
+        var log = new CapturingLogger<ChangePasswordCommandHandler>();
+
+        var result = await Handler(own: log).Handle(
             new ChangePasswordCommand(userId, "OldPass1!", "NewPass1!", TerminateSessions: true), CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("the token store is unreachable");
-        _passkeysMock.Verify(r => r.RevokeRegisteredAfterAsync(
-            userId, It.IsAny<DateTime>(), Auth.Domain.Constants.PasskeyRemovalReasons.PasswordChange, userId, CancellationToken.None), Times.Once,
-            "the passkeys of the last 72 hours go whatever ending the sessions did");
+        result.IsError.Should().BeFalse("the password is already changed");
+        string[] steps = ["tokens", "passkeys", "their sessions", "list", "lock", "history", "event"];
+        ran.Should().Equal(steps.Where(step => failing != "passkeys" || step != "their sessions"),
+            "each step runs once, whichever failed; with no passkey revoked there is no sign-in of it to end");
+        user.DomainEvents.OfType<Auth.Domain.Events.PasswordChangedEvent>().Should().ContainSingle();
+        log.Entries.Where(entry => entry.Level == LogLevel.Error).Should().ContainSingle()
+            .Which.Values.Should().Contain(userId.ToString());
     }
 
-    private ChangePasswordCommandHandler Handler(Microsoft.Extensions.Logging.ILogger<Auth.Application.Features.Passkeys.Common.RecentPasskeyRevocation> log) =>
+    private ChangePasswordCommandHandler Handler(
+        Microsoft.Extensions.Logging.ILogger<Auth.Application.Features.Passkeys.Common.RecentPasskeyRevocation>? log = null,
+        Microsoft.Extensions.Logging.ILogger<ChangePasswordCommandHandler>? own = null) =>
         new(
             _userRepositoryMock.Object,
             _passwordHistoryRepositoryMock.Object,
             _credentialRevocationMock.Object,
             _passwordHasherMock.Object,
+            _credentialHasher,
             _passwordValidator,
             TestHelpers.CreatePassingBreachEvaluator(),
             _eventDispatcherMock.Object,
@@ -606,7 +643,7 @@ public class ChangePasswordCommandHandlerTests
             TestHelpers.CreateOptions(_passwordSettings),
             TestHelpers.CreateOptions(_sessionSettings),
             PasskeyTestDoubles.Revocation(_passkeysMock, _passkeyPublisherMock.Object, new FixedTimeProvider(PasskeyNow), log),
-            _loggerMock.Object);
+            own ?? _loggerMock.Object);
 
     /// <summary>
     /// REVIEW 151 F2: a change that revoked a recent passkey ends the other sessions once more after
@@ -624,7 +661,7 @@ public class ChangePasswordCommandHandlerTests
         SetupSuccessfulPasswordChange(userId, user);
         var calls = new List<string>();
         _credentialRevocationMock
-            .Setup(s => s.RevokeCredentialsAfterEndingAsync(userId, It.IsAny<IReadOnlyList<UserSession>>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.RevokeCredentialsAfterEndingAsync(userId, It.IsAny<IReadOnlyList<UserSession>>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string>()))
             .Callback(() => calls.Add("sessions"))
             .ReturnsAsync(1);
         _credentialRevocationMock

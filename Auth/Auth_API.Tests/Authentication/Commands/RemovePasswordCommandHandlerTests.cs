@@ -32,34 +32,17 @@ public class RemovePasswordCommandHandlerTests
 
         result.IsError.Should().BeFalse();
         scenario.Users.Verify(u => u.RemovePasswordAsync(
-                scenario.User.Id, "TestPasswordHash", new SessionEnding(scenario.SessionId, "Password removed"), It.IsAny<CancellationToken>()), Times.Once,
-            "only over the hash that was read, with the end of the other sessions in the same transaction");
+                scenario.User.Id, "TestPasswordHash",
+                new SessionEnding(scenario.SessionId, "Password removed", FakeCredentialHasher.CandidatesOf("hash:idp-cookie")),
+                It.IsAny<CancellationToken>()), Times.Once,
+            "only over the hash that was read, with the end of the other sessions and browsers in the same transaction");
         scenario.User.PasswordHash.Should().BeNull();
         scenario.Revocation.Verify(r => r.RevokeCredentialsAfterEndingAsync(
-            scenario.User.Id, scenario.Ended, scenario.SessionId, "idp-cookie", scenario.User.Id, "Password removed", It.IsAny<CancellationToken>()), Times.Once,
+            scenario.User.Id, scenario.Ended, scenario.SessionId, "idp-cookie", scenario.User.Id, "Password removed"), Times.Once,
             "always, through the revocation service, keeping the current session");
         scenario.History.Verify(h => h.CleanupOldHistoryAsync(scenario.User.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
         scenario.Dispatched.OfType<PasswordRemovedEvent>().Should().ContainSingle()
             .Which.Reason.Should().Be(PasswordRemovalReasons.Owner);
-    }
-
-    /// <summary>
-    /// The password is gone by then and cannot be removed twice, so nothing of lesser weight stands before the end of
-    /// what the other devices hold.
-    /// </summary>
-    /// <remarks>Deliberate break, verified red: the history cleaned before the revocation.</remarks>
-    [Fact]
-    public async Task Handle_WhenTheHistoryCannotBeCleaned_TheOtherDevicesAreSignedOutAllTheSame()
-    {
-        var scenario = new Scenario();
-        scenario.History
-            .Setup(h => h.CleanupOldHistoryAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TimeoutException());
-
-        await FluentActions.Awaiting(scenario.RunAsync).Should().ThrowAsync<TimeoutException>();
-
-        scenario.Revocation.Verify(r => r.RevokeCredentialsAfterEndingAsync(
-            scenario.User.Id, scenario.Ended, scenario.SessionId, "idp-cookie", scenario.User.Id, "Password removed", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -225,8 +208,50 @@ public class RemovePasswordCommandHandlerTests
         scenario.Dispatched.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// OI-114 T13: the password is gone and cannot be removed twice, so no step after it turns the answer into a failure.
+    /// The steps after the one that failed still run, and an operator reads one line at Error with the person's id.
+    /// </summary>
+    /// <remarks>Deliberate breaks, as for the change of a password (ChangePasswordCommandHandlerTests), each verified red.</remarks>
+    [Theory]
+    [InlineData("tokens")]
+    [InlineData("history")]
+    [InlineData("event")]
+    public async Task Handle_AStepThatFailsAfterTheWrite_DoesNotFailTheRemoval(string failing)
+    {
+        var scenario = new Scenario();
+        var ran = new List<string>();
+        void Step(string name)
+        {
+            ran.Add(name);
+            if (name == failing)
+            {
+                throw new OperationCanceledException("a command that ran out of time");
+            }
+        }
+
+        scenario.Revocation
+            .Setup(r => r.RevokeCredentialsAfterEndingAsync(scenario.User.Id, It.IsAny<IReadOnlyList<UserSession>>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string>()))
+            .Callback(() => Step("tokens")).ReturnsAsync(1);
+        scenario.History
+            .Setup(h => h.CleanupOldHistoryAsync(scenario.User.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback(() => Step("history")).Returns(Task.CompletedTask);
+        scenario.Events
+            .Setup(e => e.DispatchEventsAsync(scenario.User, It.IsAny<CancellationToken>()))
+            .Callback(() => Step("event")).Returns(Task.CompletedTask);
+
+        var result = await scenario.RunAsync();
+
+        result.IsError.Should().BeFalse("the password is already removed");
+        ran.Should().Equal("tokens", "history", "event");
+        scenario.User.DomainEvents.OfType<PasswordRemovedEvent>().Should().ContainSingle();
+        scenario.Log.Entries.Where(entry => entry.Level == LogLevel.Error).Should().ContainSingle()
+            .Which.Values.Should().Contain(scenario.User.Id.ToString());
+    }
+
     private sealed class Scenario
     {
+        public CapturingLogger<RemovePasswordCommandHandler> Log { get; } = new();
         public Mock<IUserRepository> Users { get; } = new();
         public Mock<ITwoFactorStateStore> Factors { get; } = new();
         public Mock<IReauthenticationGuard> Guard { get; } = new();
@@ -290,9 +315,9 @@ public class RemovePasswordCommandHandlerTests
         public Task<ErrorOr<Success>> RunAsync() =>
             new RemovePasswordCommandHandler(
                 Users.Object, Factors.Object, Guard.Object, Revocation.Object, History.Object, Events.Object,
-                new EmailCodeFullProofRule(Claims.Object),
+                new EmailCodeFullProofRule(Claims.Object), new FakeCredentialHasher(),
                 TestHelpers.CreateOptions(Email), TestHelpers.CreateOptions(new PasswordSettings()),
-                new Mock<ILogger<RemovePasswordCommandHandler>>().Object)
+                Log)
                 .Handle(new RemovePasswordCommand(User.Id, SessionId, "idp-cookie"), CancellationToken.None);
     }
 }

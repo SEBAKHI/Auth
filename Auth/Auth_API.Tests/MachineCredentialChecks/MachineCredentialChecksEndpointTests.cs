@@ -110,6 +110,7 @@ public sealed class MachineCredentialChecksEndpointTests : IAsyncLifetime
                     services.AddSingleton(_apiKeys.Object);
                     services.AddSingleton(_webhookKeys.Object);
                     services.AddSingleton(_refreshTokens.Object);
+                    services.AddSingleton(new Mock<IUserSessionRepository>().Object);
                     services.AddSingleton(_hasher.Object);
                     services.AddSingleton(_blacklist.Object);
                     // Introspection asks the one revocation check (OI-293), over the same store.

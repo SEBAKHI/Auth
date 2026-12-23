@@ -18,7 +18,8 @@ namespace Auth_API.Tests.Infrastructure;
 /// <remarks>
 /// Deliberate breaks, verified red: the lock taken out of one site; taken after the statement in one site; another
 /// owner's id in its name; a count under a range lock added to another repository; a revocation that is not on the list;
-/// an ending of a session that is not on its list (OI-114).
+/// an ending of a session, or of a browser's single sign-on, that is not on its list (OI-114); the browsers ended
+/// outside the transaction of the act that ends their person's sessions.
 /// </remarks>
 public sealed class OwnerLockTests
 {
@@ -87,15 +88,24 @@ public sealed class OwnerLockTests
         ["a password is changed"] = new(
             db => PasswordActSqlTests.Users(db).ChangePasswordAsync(
                 PasswordActSqlTests.Account(Owner), "new-hash", new SessionEnding(Guid.NewGuid(), "r"), CancellationToken.None),
-            [AccountLook.Sql, "FROM [dbo].[TwoFactorChallenges] t", "FROM [dbo].[UserSessions] t", "[PasswordHistory]", "UPDATE [dbo].[Users]"]),
+            [
+                AccountLook.Sql, "FROM [dbo].[TwoFactorChallenges] t", "FROM [dbo].[UserSessions] t", "FROM [dbo].[IdpSessions] t",
+                "[PasswordHistory]", "UPDATE [dbo].[Users]",
+            ]),
         ["a password is reset"] = new(
             db => PasswordActSqlTests.Users(db).ResetPasswordAsync(
                 Owner, Guid.NewGuid(), "new-hash", new SessionEnding(null, "r"), CancellationToken.None),
-            ["[PasswordResetTokens]", "FROM [dbo].[TwoFactorChallenges] t", "FROM [dbo].[UserSessions] t", "[PasswordHistory]", "UPDATE [dbo].[Users]"]),
+            [
+                "[PasswordResetTokens]", "FROM [dbo].[TwoFactorChallenges] t", "FROM [dbo].[UserSessions] t", "FROM [dbo].[IdpSessions] t",
+                "[PasswordHistory]", "UPDATE [dbo].[Users]",
+            ]),
         ["a password is removed"] = new(
             db => PasswordActSqlTests.Users(db).RemovePasswordAsync(
                 Owner, "read-hash", new SessionEnding(Guid.NewGuid(), "r"), CancellationToken.None),
-            ["FROM [dbo].[TwoFactorChallenges] t", "FROM [dbo].[UserSessions] t", "[PasswordHistory]", "UPDATE [dbo].[Users]"]),
+            [
+                "FROM [dbo].[TwoFactorChallenges] t", "FROM [dbo].[UserSessions] t", "FROM [dbo].[IdpSessions] t",
+                "[PasswordHistory]", "UPDATE [dbo].[Users]",
+            ]),
         ["every session ends"] = new(
             db => Sessions(db).TerminateAllForUserAsync(Owner, "r", CancellationToken.None),
             ["FROM [dbo].[UserSessions] t"]),
@@ -114,6 +124,18 @@ public sealed class OwnerLockTests
         ["every session ends, and every token with it"] = new(
             db => new RefreshTokenRepository(db).RevokeAllForUserAsync(Owner, Owner, "r", CancellationToken.None),
             ["[sp_RevokeAllUserTokens]"]),
+        ["every session ends, and every browser with it"] = new(
+            db => Sessions(db).TerminateWithBrowsersAsync(Owner, new SessionEnding(null, "r"), CancellationToken.None),
+            ["FROM [dbo].[UserSessions] t", "FROM [dbo].[IdpSessions] t"]),
+        ["every session, token and browser ends"] = new(
+            db => new RefreshTokenRepository(db).RevokeAllWithBrowsersAsync(Owner, null, Owner, "r", CancellationToken.None),
+            ["[sp_RevokeAllUserTokens]", "FROM [dbo].[IdpSessions] t"]),
+        ["a person's browsers end"] = new(
+            db => new IdpSessionRepository(db).RevokeAllForUserExceptAsync(Owner, except: null, CancellationToken.None),
+            ["FROM [dbo].[IdpSessions] t"]),
+        ["one browser ends"] = new(
+            db => new IdpSessionRepository(db).UpdateAsync(EndedBrowser(), CancellationToken.None),
+            ["FROM [dbo].[IdpSessions] t"]),
         ["a browser's signature moves, and its sessions with it"] = new(
             db => new UserKnownDeviceRepository(db).AdoptLegacySignatureAsync(Owner, "old", "new", DateTime.UtcNow, CancellationToken.None),
             ["[UserKnownDevices]", "[UserKnownDevices]", "DELETE FROM [dbo].[UserKnownDevices]", "FROM [dbo].[UserSessions] s"]),
@@ -256,6 +278,27 @@ public sealed class OwnerLockTests
             .Should().Equal(["sp_RevokeAllUserTokens.sql"], "and its one caller holds the lock (every session ends, and every token with it)");
     }
 
+    /// <summary>
+    /// OI-114: a browser's single sign-on opens sessions, and its revocation removes the entry of the owner's index it
+    /// was found by. The last of the list has no owner to name, and holds no lock: the sweep of the sessions left unused,
+    /// whoever their person is.
+    /// </summary>
+    [Fact]
+    public void EveryEndingOfABrowsersSession_IsOnTheList()
+    {
+        ApiSourceScan.ProductionSources()
+            .Where(source => source.File.Contains("Auth.Infrastructure", StringComparison.Ordinal))
+            .SelectMany(source => Update.Matches(source.Source)
+                .Where(update => OfARevocation.IsMatch(update.Value) && update.Value.Contains("[IdpSessions]", StringComparison.OrdinalIgnoreCase))
+                .Select(update => $"{Path.GetFileName(source.File)}: {Member.Matches(source.Source[..update.Index])[^1].Groups["name"].Value}"))
+            .Should().BeEquivalentTo(
+            [
+                "IdpSessionRepository.cs: EndOneSql",
+                "IdpSessionRepository.cs: EndSql",
+                "IdpSessionRepository.cs: EndIdleSql",
+            ], "an ending of one person's browsers runs under the owner's lock (NamedLock), and its act needs a row in Sites");
+    }
+
     /// <summary>Every act succeeds, unless <paramref name="failing"/> names the command that does not.</summary>
     internal static RecordingDbConnectionFactory Database(Func<RecordedCommand, bool>? failing = null) => new(
         affectedRows: 1,
@@ -263,6 +306,14 @@ public sealed class OwnerLockTests
             ? new { RevokedTokenCount = 1 }
             : AccountLookDoubles.Row(command),
         throwOn: command => failing?.Invoke(command) == true ? new TimeoutException() : null);
+
+    private static IdpSession EndedBrowser()
+    {
+        var session = IdpSession.Create(
+            Guid.NewGuid(), Owner, "hash", persistent: true, TimeSpan.FromDays(1), DateTime.UtcNow, null, null);
+        session.Revoke();
+        return session;
+    }
 
     private static UserPasskeyRepository Passkeys(IDbConnectionFactory db) => new(db, PasskeyTestDoubles.Schema(present: true));
 

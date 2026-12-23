@@ -8,7 +8,8 @@ namespace Auth_API.Tests.Setup;
 /// <summary>
 /// OI-50: Auth_Setup gives the seeded administrator the operator's real address,
 /// marked confirmed, together with the password — keyed on the seeded Id, never on
-/// the placeholder address the seed ships with (T1–T8 of the follow-up's notes).
+/// the placeholder address the seed ships with (T1–T8 of the follow-up's notes). Run again, it replaces a password,
+/// so it ends what that password opened (T16 of OI-114's).
 /// </summary>
 public class SeededAdministratorBootstrapTests
 {
@@ -30,19 +31,20 @@ public class SeededAdministratorBootstrapTests
         sql.Should().NotContain("WHERE [Email]", "the statement SETS the address; selecting by it would match nothing after the first run");
     }
 
-    // ── T2: exactly the five columns, normalized as the lookup normalizes ─
+    // ── T2: exactly the six columns, normalized as the lookup normalizes ──
 
     [Fact]
-    public void T2_TheStatement_AssignsExactlyTheFiveColumns()
+    public void T2_TheStatement_AssignsExactlyTheSixColumns()
     {
         const string typed = "  Operator.Name@Example.ORG ";
         var email = Email.Create(typed).Value;
 
         var sql = Build(typed);
 
-        var setList = sql[sql.IndexOf("SET ", StringComparison.Ordinal)..sql.IndexOf("WHERE", StringComparison.Ordinal)];
+        var ofTheAccount = sql[sql.IndexOf("UPDATE [dbo].[Users]", StringComparison.Ordinal)..];
+        var setList = ofTheAccount[..ofTheAccount.IndexOf("WHERE", StringComparison.Ordinal)];
         Regex.Matches(setList, @"\[(\w+)\] =").Select(m => m.Groups[1].Value)
-            .Should().Equal("Email", "NormalizedEmail", "IsEmailConfirmed", "PasswordHash", "MustChangePassword");
+            .Should().Equal("Email", "NormalizedEmail", "IsEmailConfirmed", "PasswordHash", "LastPasswordChangeUtc", "MustChangePassword");
 
         sql.Should().Contain($"[Email] = N'{email.Value}'")
             .And.Contain($"[NormalizedEmail] = N'{email.ToNormalized()}'")
@@ -65,7 +67,7 @@ public class SeededAdministratorBootstrapTests
             .And.Contain("[NormalizedEmail] = N'O''BRIEN@EXAMPLE.ORG'");
     }
 
-    // ── T4: the row-count guard follows the UPDATE ─────────────────────────
+    // ── T4: the row-count guard follows the UPDATE, inside the transaction ─
 
     [Fact]
     public void T4_TheRowCountGuard_FollowsTheUpdate()
@@ -75,10 +77,49 @@ public class SeededAdministratorBootstrapTests
         var update = sql.IndexOf("UPDATE [dbo].[Users]", StringComparison.Ordinal);
         var guard = sql.IndexOf("IF @@ROWCOUNT <> 1 THROW 50000,", StringComparison.Ordinal);
 
-        update.Should().Be(0);
+        update.Should().BePositive();
         guard.Should().BeGreaterThan(update);
-        sql[..guard].TrimEnd().Should().EndWith(";", "THROW needs the statement before it to end with a semicolon");
-        sql.Should().EndWith("1;");
+        sql[..guard].TrimEnd().Should().EndWith("  AND [IsDeleted] = 0;", "the guard counts the rows of the account, and THROW needs a semicolon before it");
+        sql.Should().StartWith("SET XACT_ABORT ON; BEGIN TRANSACTION;", "a guard that throws takes everything back")
+            .And.EndWith("COMMIT;");
+        Regex.Count(sql, @"\b(?:COMMIT|BEGIN TRANSACTION)\b").Should().Be(2);
+    }
+
+    // ── T16 of OI-114: a second run replaces a password, and ends what it opened ─
+
+    /// <remarks>
+    /// Deliberate breaks, each verified red: the endings of the sessions taken out; the time of the change taken out. The
+    /// script itself runs against a database in the change's own check, with a sign-in in flight.
+    /// </remarks>
+    [Fact]
+    public void T16_WhatTheReplacedPasswordOpened_Ends_BeforeItIsReplaced()
+    {
+        var sql = Build("operator@example.org");
+
+        var before = sql[..sql.IndexOf("UPDATE [dbo].[Users]", StringComparison.Ordinal)];
+        before.Should().Contain("EXEC @Lock = sp_getapplock @Resource = N'Auth.Owner:00000000-0000-0000-0000-000000000002', @LockMode = N'Exclusive', @LockOwner = N'Transaction'",
+                "the name the API takes for every act of this account")
+            .And.Contain("IF @Lock < 0 THROW 50000,")
+            .And.Contain("UPDATE [dbo].[TwoFactorChallenges] SET [UsedAt] = GETUTCDATE() WHERE [UserId] = @U AND [UsedAt] IS NULL;")
+            .And.Contain("UPDATE [dbo].[UserSessions] SET [EndedAt] = GETUTCDATE(), [EndReason] = N'Password set by Auth_Setup' WHERE [UserId] = @U AND [EndedAt] IS NULL;")
+            .And.Contain("UPDATE [dbo].[RefreshTokens] SET [RevokedAt] = GETUTCDATE(), [ReasonRevoked] = N'Password set by Auth_Setup' WHERE [UserId] = @U AND [RevokedAt] IS NULL;")
+            .And.Contain("UPDATE [dbo].[IdpSessions] SET [RevokedAt] = GETUTCDATE() WHERE [UserId] = @U AND [RevokedAt] IS NULL;");
+        before.IndexOf("sp_getapplock", StringComparison.Ordinal)
+            .Should().BeLessThan(before.IndexOf("UPDATE ", StringComparison.Ordinal), "the lock comes first");
+    }
+
+    /// <summary>A sign-in in flight looks at this time before it writes its session, and is refused when it moved.</summary>
+    [Fact]
+    public void T16_TheTimeOfTheChange_IsWrittenByTheDatabasesClock() =>
+        Build("operator@example.org").Should().Contain("[LastPasswordChangeUtc] = GETUTCDATE(),");
+
+    [Fact]
+    public void T16_TheAccessTokensOfTheEndedSessions_AreRefused_AndANewDeploymentWritesNoRow()
+    {
+        var sql = Build("operator@example.org");
+
+        sql.Should().MatchRegex(@"WHERE \[UserId\] = @U AND \[EndedAt\] IS NULL;\nSET @Ended = @@ROWCOUNT;")
+            .And.Contain("IF @Ended > 0 INSERT INTO [dbo].[RevokedTokens] ([RevocationType], [RevocationKey], [EffectiveAt], [ExpiresAt])\nVALUES (3, N'00000000-0000-0000-0000-000000000002', SYSUTCDATETIME(),");
     }
 
     // ── T5: refusals ──────────────────────────────────────────────────────

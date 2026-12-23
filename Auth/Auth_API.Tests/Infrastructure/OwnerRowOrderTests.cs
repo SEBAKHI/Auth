@@ -16,7 +16,7 @@ namespace Auth_API.Tests.Infrastructure;
 /// </summary>
 /// <remarks>
 /// Deliberate breaks, each verified red: the account's flag written before the session in either of the two binds of an
-/// authenticator app; the open second steps ended after the sessions.
+/// authenticator app; the open second steps ended after the sessions; the browsers ended after the account's row.
 /// </remarks>
 public sealed class OwnerRowOrderTests
 {
@@ -51,18 +51,24 @@ public sealed class OwnerRowOrderTests
         ["every session ends, and every token with it"] = new(
             db => new RefreshTokenRepository(db).RevokeAllForUserAsync(Owner, Owner, "r", CancellationToken.None),
             [Sessions, Tokens]),
+        ["every session ends, and every browser with it"] = new(
+            db => new UserSessionRepository(db).TerminateWithBrowsersAsync(Owner, new SessionEnding(null, "r"), CancellationToken.None),
+            [Sessions, Idp]),
+        ["every session, token and browser ends"] = new(
+            db => new RefreshTokenRepository(db).RevokeAllWithBrowsersAsync(Owner, null, Owner, "r", CancellationToken.None),
+            [Sessions, Tokens, Idp]),
         ["a password is changed"] = new(
             db => PasswordActSqlTests.Users(db).ChangePasswordAsync(
                 PasswordActSqlTests.Account(Owner), "new-hash", new SessionEnding(null, "r"), CancellationToken.None),
-            [Challenges, Sessions, Account]),
+            [Challenges, Sessions, Idp, Account]),
         ["a password is reset"] = new(
             db => PasswordActSqlTests.Users(db).ResetPasswordAsync(
                 Owner, Guid.NewGuid(), "new-hash", new SessionEnding(null, "r"), CancellationToken.None),
-            [Challenges, Sessions, Account]),
+            [Challenges, Sessions, Idp, Account]),
         ["a password is removed"] = new(
             db => PasswordActSqlTests.Users(db).RemovePasswordAsync(
                 Owner, "read-hash", new SessionEnding(null, "r"), CancellationToken.None),
-            [Challenges, Sessions, Account]),
+            [Challenges, Sessions, Idp, Account]),
         ["the authenticator app is switched on"] = new(
             db => Factors(db).TryEnableAsync(Owner, "v2:secret", "[]", 1, Guid.NewGuid(), Upgrade, CancellationToken.None),
             [Factor, Sessions, Idp, Account]),
@@ -116,6 +122,13 @@ public sealed class OwnerRowOrderTests
             .Should().Equal([Factor, Passkeys, Sessions, Tokens, Idp, Account]);
     }
 
+    [Fact]
+    public void TheFirstAdministratorsScript_TakesTheRowsInTheOneOrder()
+    {
+        Written(SeededAdministratorBootstrap.Build(Email.Create("someone@example.org").Value, "$argon2id$hash"))
+            .Should().Equal([Challenges, Sessions, Tokens, Idp, Account]);
+    }
+
     /// <summary>
     /// The final destruction holds the account's row from its first statement on purpose: only a deleted account is
     /// destroyed, and no session of one is live. Its sessions still go before their tokens, as a refresh takes them.
@@ -132,10 +145,11 @@ public sealed class OwnerRowOrderTests
     }
 
     /// <summary>
-    /// T8: the two sweeps that reach a live person's rows yield, so when one and a person's act each hold what the other
-    /// waits for, the database fails the sweep, which runs again.
+    /// T8: the sweeps that reach a live person's rows yield, so when one and a person's act each hold what the other
+    /// waits for, the database fails the sweep, which runs again. The rest of a sweep reaches rows no act takes any more:
+    /// those already revoked.
     /// </summary>
-    /// <remarks>Deliberate break, verified red: the priority taken out of either.</remarks>
+    /// <remarks>Deliberate break, verified red: the priority taken out of each.</remarks>
     [Fact]
     public async Task TheSweeps_YieldToPeople()
     {
@@ -143,9 +157,14 @@ public sealed class OwnerRowOrderTests
 
         await new UserSessionRepository(db).MarkExpiredSessionsEndedAsync(100, CancellationToken.None);
         await new TwoFactorChallengeRepository(db).CleanupExpiredAsync(DateTime.UtcNow, 100, CancellationToken.None);
+        await new RefreshTokenRepository(db).CleanupExpiredAsync(DateTime.UtcNow, 100, CancellationToken.None);
+        await new IdpSessionRepository(db).CleanupExpiredAsync(DateTime.UtcNow, 100, CancellationToken.None);
 
-        db.Commands.Should().HaveCount(2);
-        db.Commands.Should().OnlyContain(command => command.CommandText.TrimStart().StartsWith("SET DEADLOCK_PRIORITY LOW;", StringComparison.Ordinal));
+        bool Yields(RecordedCommand command) =>
+            command.CommandText.TrimStart().StartsWith("SET DEADLOCK_PRIORITY LOW;", StringComparison.Ordinal);
+        db.Commands.Should().HaveCount(6);
+        db.Commands.Where(command => !Yields(command)).Should().HaveCount(2)
+            .And.OnlyContain(command => command.CommandText.Contains("WHERE [RevokedAt] IS NOT NULL", StringComparison.Ordinal));
     }
 
     private static readonly Regex Write = new(
