@@ -171,10 +171,11 @@ public class PasswordOrAppTests
 
     /// <summary>
     /// The holders of a role, in one read: the platform token's own predicates, whoever has neither the
-    /// password nor the app. Of the deleted accounts, the ones their owner can still recover: nobody can
-    /// give any other a password or take its role, so counting it would leave no way out.
+    /// password nor the app. Of the deleted accounts, the ones whose owner may still recover them: nobody
+    /// can give any other a password or take its role, so counting it would leave no way out. A deletion
+    /// that is running counts: when it fails, the account waits for its owner again.
     /// </summary>
-    /// <remarks>Deliberate break, verified red: every deleted account counted.</remarks>
+    /// <remarks>Deliberate breaks, verified red: every deleted account counted; a running deletion left out.</remarks>
     [Fact]
     public async Task TheHoldersOfARole_AreOneRead_ByThePlatformTokensPredicates()
     {
@@ -186,12 +187,13 @@ public class PasswordOrAppTests
         var command = db.Commands.Should().ContainSingle().Subject;
         command.Parameters["RoleId"].Should().Be(roleId);
         command.Parameters["PendingGrace"].Should().Be((int)AccountDeletionStatus.PendingGrace);
+        command.Parameters["Processing"].Should().Be((int)AccountDeletionStatus.Processing);
         System.Text.RegularExpressions.Regex.Replace(command.CommandText.Replace("[", "").Replace("]", ""), @"\s+", " ").Trim().Should().Be(
             "SELECT CAST(CASE WHEN EXISTS ( SELECT 1 FROM dbo.UserRoles ur INNER JOIN dbo.Roles r ON r.Id = ur.RoleId "
             + "WHERE ur.RoleId = @RoleId AND ur.ApplicationId IS NULL AND r.ApplicationId IS NULL AND ur.IsActive = 1 AND r.IsActive = 1 "
             + "AND (ur.ExpiresAt IS NULL OR ur.ExpiresAt > GETUTCDATE()) "
             + "AND EXISTS ( SELECT 1 FROM dbo.Users u WHERE u.Id = ur.UserId AND u.PasswordHash IS NULL "
-            + "AND (u.IsDeleted = 0 OR EXISTS ( SELECT 1 FROM dbo.AccountDeletionRequests d WHERE d.UserId = u.Id AND d.Status = @PendingGrace))) "
+            + "AND (u.IsDeleted = 0 OR EXISTS ( SELECT 1 FROM dbo.AccountDeletionRequests d WHERE d.UserId = u.Id AND d.Status IN (@PendingGrace, @Processing)))) "
             + "AND NOT EXISTS ( SELECT 1 FROM dbo.TwoFactorAuth WHERE UserId = ur.UserId AND IsEnabled = 1)) THEN 1 ELSE 0 END AS BIT)");
     }
 

@@ -352,7 +352,6 @@ public class AccountTypeTests
         var stored = new Dictionary<string, string>
         {
             ["CreateUserCommandHandler.cs"] = "an account made just now holds nothing",
-            ["UpdateProfileCommandHandler.cs"] = "the person's own save: it reads no permission, and no page reads the list from it",
         };
         var answers = Directory.GetFiles(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth.Application", "Features"), "*.cs", SearchOption.AllDirectories)
             .Where(file => File.ReadAllText(file).Contains("new UserDto", StringComparison.Ordinal))

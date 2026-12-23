@@ -13,6 +13,22 @@ namespace Auth.Infrastructure.Persistence;
 /// </summary>
 internal static class UserListFilterSql
 {
+    /// <summary>
+    /// What a list's batch does first, before its count and its page: nothing, except for the list of
+    /// the people who use the applications, which leaves out everyone with authority over the
+    /// platform. They are gathered here once: asked inside the list, they are asked again for every
+    /// account a far page skips.
+    /// </summary>
+    /// <remarks>
+    /// The team's list asks for them in place. Its first page needs only a few of them, and gathering
+    /// them all first makes it wait when many hold authority.
+    /// </remarks>
+    public static string Gather(UserListFilter filter) => filter.AccountType != AccountType.User ? string.Empty : $@"
+            DECLARE @AuthorityHolders TABLE ([UserId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY);
+            INSERT INTO @AuthorityHolders ([UserId])
+            SELECT DISTINCT h.[UserId] FROM ({UserAccessSql.PlatformAuthorityHolders}) h;";
+
+    /// <summary>The WHERE clause. It reads what <see cref="Gather"/> gathered, so the batch starts with that.</summary>
     public static string Where(UserListFilter filter, DynamicParameters parameters)
     {
         // A deleted account shows as deleted, not as its stored status, so the two are separate:
@@ -66,15 +82,15 @@ internal static class UserListFilterSql
         if (filter.AccountType is { } accountType)
         {
             // User.ListedAs, as SQL: an administrator is in the team's list, whatever the row says.
-            // The team is gathered, not asked of each account: written as an OR of the two, the first
-            // page walks everybody by date to find a handful. The index on the type holds live
+            // The team is a set of accounts, not a question asked of each: written as an OR of the two,
+            // the first page walks everybody by date to find a handful. The index on the type holds live
             // accounts only, so a list without the deleted ones says so here as well.
             var live = filter.IncludeDeleted || filter.OnlyDeleted ? "" : " AND t.[IsDeleted] = 0";
             And(accountType == AccountType.Team
                 ? $@"u.[Id] IN (
                     SELECT t.[Id] FROM [dbo].[Users] t WHERE t.[AccountType] = @AccountType{live}
                     UNION ALL{UserAccessSql.PlatformAuthorityHolders})"
-                : $"u.[AccountType] = @AccountType AND u.[Id] NOT IN ({UserAccessSql.PlatformAuthorityHolders})");
+                : "u.[AccountType] = @AccountType AND NOT EXISTS (SELECT 1 FROM @AuthorityHolders h WHERE h.[UserId] = u.[Id])");
             parameters.Add("AccountType", (int)accountType);
         }
 

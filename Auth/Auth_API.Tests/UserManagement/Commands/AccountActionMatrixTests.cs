@@ -17,6 +17,7 @@ using Auth.Application.Features.Users.RevokeUserPermission;
 using Auth.Application.Features.Users.SetAccountType;
 using Auth.Application.Features.Users.SetProfileImage;
 using Auth.Application.Features.Users.UnlockAccount;
+using Auth.Application.Features.Users.UpdateProfile;
 using Auth.Application.Features.Users.UpdateUser;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
@@ -406,6 +407,12 @@ public class AccountActionMatrixTests
         var listed = holds || action == LeaveTeam ? AccountType.Team : AccountType.User;
         page.Value.Users.Single().AccountType.Should().Be(listed);
         account.Value.AccountType.Should().Be(listed);
+        if (await _users.Object.GetByIdAsync(_target, CancellationToken.None) is not null)
+        {
+            (await new UpdateProfileCommandHandler(_users.Object, _permissions.Object, Mock.Of<ILogger<UpdateProfileCommandHandler>>())
+                    .Handle(new UpdateProfileCommand(_target), CancellationToken.None))
+                .Value.AccountType.Should().Be(listed, "the answer to one's own save names the same list");
+        }
 
         // The own-deletion flag rides only on one's own account.
         account.Value.AllowedActions!.RequestDeletion.HasValue.Should().Be(_actor == _target);

@@ -829,7 +829,7 @@ public class UserRepository : IUserRepository
         var orderBy = SortSql.OrderBy(
             PagedSortColumns, sortBy, sortDirection, "[CreatedAt] DESC", "[Id]");
 
-        var sql = $@"
+        var sql = $@"{UserListFilterSql.Gather(filter)}
             SELECT COUNT(1) FROM [dbo].[Users] u
             {where};
 

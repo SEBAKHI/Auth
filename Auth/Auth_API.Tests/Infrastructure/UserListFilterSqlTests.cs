@@ -118,7 +118,8 @@ public class UserListFilterSqlTests
                  {
                      (AccountType.Team, "u.[Id] IN ( SELECT t.[Id] FROM [dbo].[Users] t"
                          + $" WHERE t.[AccountType] = @AccountType AND t.[IsDeleted] = 0 UNION ALL{holders})"),
-                     (AccountType.User, $"u.[AccountType] = @AccountType AND u.[Id] NOT IN ({holders})"),
+                     (AccountType.User, "u.[AccountType] = @AccountType"
+                         + " AND NOT EXISTS (SELECT 1 FROM @AuthorityHolders h WHERE h.[UserId] = u.[Id])"),
                  })
         {
             var (sql, parameters) = Where(new UserListFilter { AccountType = type });
@@ -127,7 +128,35 @@ public class UserListFilterSqlTests
             parameters.Get<int>("AccountType").Should().Be((int)type);
         }
 
-        static string OneLine(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+        OneLine(UserListFilterSql.Gather(new UserListFilter { AccountType = AccountType.User })).Trim().Should().Be(OneLine(
+            "DECLARE @AuthorityHolders TABLE ([UserId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY);"
+            + $" INSERT INTO @AuthorityHolders ([UserId]) SELECT DISTINCT h.[UserId] FROM ({holders}) h;"));
+    }
+
+    private static string OneLine(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+
+    /// <summary>
+    /// Whom the users' list leaves out is asked once, before the count and the page. Asked inside them, it
+    /// is asked again for every account a far page skips, and the export walks every page. The team's list
+    /// asks in place: gathering first makes its first page wait when many hold authority.
+    /// </summary>
+    /// <remarks>Deliberate breaks, verified red: the holders asked inside the list; gathered for the team as well; sent without them.</remarks>
+    [Theory]
+    [InlineData(null, 0, 0)]
+    [InlineData(AccountType.Team, 0, 2)]
+    [InlineData(AccountType.User, 1, 0)]
+    public async Task WhoHoldsAuthority_IsGatheredOnce_ForTheUsersAlone(AccountType? type, int gathered, int askedInPlace)
+    {
+        const string holders = "FROM [dbo].[UserRoles] ur"; // the first half of PlatformAuthorityHolders, as it is sent
+        Times(UserAccessSql.PlatformAuthorityHolders, holders).Should().Be(1);
+        var batch = (await ListCommandsAsync(new UserListFilter { AccountType = type }))[^1];
+
+        var list = batch.IndexOf("SELECT COUNT(1)", StringComparison.Ordinal);
+        Times(batch[..list], holders).Should().Be(gathered);
+        Times(batch[list..], holders).Should().Be(askedInPlace);
+        Times(batch[list..], "FROM @AuthorityHolders").Should().Be(gathered * 2, "the count and the page read the same ones");
+
+        static int Times(string text, string part) => text.Split(part).Length - 1;
     }
 
     /// <summary>
@@ -147,22 +176,26 @@ public class UserListFilterSqlTests
     [InlineData(null)]
     [InlineData(AccountType.Team)]
     [InlineData(AccountType.User)]
-    public async Task TheRolesWithAuthority_AreReadFirst_OnlyForATab(AccountType? type)
+    public async Task TheRolesWithAuthority_AreReadFirst_OnlyForATab(AccountType? type) =>
+        (await ListCommandsAsync(new UserListFilter { AccountType = type }))
+            .Select(text => text == UserAccessSql.RolesWithPlatformAuthority)
+            .Should().Equal(type is null ? [false] : [true, false]);
+
+    /// <summary>What the list sends, in order.</summary>
+    private static async Task<IReadOnlyList<string>> ListCommandsAsync(UserListFilter filter)
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 0);
 
         try
         {
-            await Repository(db).GetPagedAsync(
-                1, 20, new UserListFilter { AccountType = type }, null, SortDirection.Asc, CancellationToken.None);
+            await Repository(db).GetPagedAsync(1, 20, filter, null, SortDirection.Asc, CancellationToken.None);
         }
         catch (InvalidOperationException)
         {
             // The recording connection serves no rows, so reading the count throws; the texts are what is asked about.
         }
 
-        db.Commands.Select(command => command.CommandText == UserAccessSql.RolesWithPlatformAuthority)
-            .Should().Equal(type is null ? [false] : [true, false]);
+        return db.Commands.Select(command => command.CommandText).ToList();
     }
 
     /// <summary>

@@ -86,6 +86,7 @@ public class LivePlatformAuthorityGuardTests
         ["GetUserByIdQueryHandler.cs"] = "the target user's grants, for display; authorizes nothing",
         ["GetUsersQueryHandler.cs"] = "the listed users' grants, for display; authorizes nothing",
         ["UpdateUserCommandHandler.cs"] = "the updated user's grants, for the response; authorizes nothing",
+        ["UpdateProfileCommandHandler.cs"] = "the person's own grants, for the type their own save answers with, as the read of their profile does; authorizes nothing",
         ["GetUserRolesQueryHandler.cs"] = "the target user's roles, for display; authorizes nothing",
         ["GetUserPermissionsQueryHandler.cs"] = "the target user's direct permissions, for display; authorizes nothing",
         ["AssignRoleCommandHandler.cs"] = "whether the target already holds the role (a duplicate); authorizes nothing",

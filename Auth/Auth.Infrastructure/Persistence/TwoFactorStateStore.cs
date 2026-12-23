@@ -660,7 +660,12 @@ public class TwoFactorStateStore : ITwoFactorStateStore
 
         return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
             HasPlatformRoleHolderWithoutPasswordOrAppSql,
-            new { RoleId = roleId, PendingGrace = (int)AccountDeletionStatus.PendingGrace },
+            new
+            {
+                RoleId = roleId,
+                PendingGrace = (int)AccountDeletionStatus.PendingGrace,
+                Processing = (int)AccountDeletionStatus.Processing
+            },
             cancellationToken: cancellationToken));
     }
 
@@ -680,15 +685,16 @@ public class TwoFactorStateStore : ITwoFactorStateStore
                   AND " + lacking + @")
                 THEN 1 ELSE 0 END AS BIT)";
 
-    // Of the deleted accounts, only those their owner can still recover: this question is always
-    // asked, and nobody can give any other a password, or take its role.
+    // Of the deleted accounts, only those whose owner may still recover them: this question is always
+    // asked, and nobody can give any other a password, or take its role. A deletion that is running
+    // counts too (AccountDeletionRequest.IsActive): one that fails goes back to waiting.
     internal static readonly string HasPlatformRoleHolderWithoutPasswordOrAppSql = AnyPlatformRoleHolder(
         @"EXISTS (
                 SELECT 1 FROM [dbo].[Users] u
                 WHERE u.[Id] = ur.[UserId] AND u.[PasswordHash] IS NULL
                   AND (u.[IsDeleted] = 0 OR EXISTS (
                       SELECT 1 FROM [dbo].[AccountDeletionRequests] d
-                      WHERE d.[UserId] = u.[Id] AND d.[Status] = @PendingGrace)))
+                      WHERE d.[UserId] = u.[Id] AND d.[Status] IN (@PendingGrace, @Processing))))
                   AND NOT " + string.Format(CultureInfo.InvariantCulture, TotpFactorOf, "ur.[UserId]"));
 
     /// <summary>
