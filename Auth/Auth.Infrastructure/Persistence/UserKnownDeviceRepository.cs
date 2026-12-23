@@ -93,9 +93,14 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
 
         // The UserId predicate is the authorization check, not a convenience:
         // it must be impossible to delete another user's row by guessing an id.
+        //
+        // The entry of the person's index first, and exclusive from the start (OI-114): a
+        // sign-in of the same browser takes that entry and then the row, and a delete that
+        // took the row first would meet it halfway, where the database stops one of the two.
         var affected = await connection.ExecuteAsync(@"
-            DELETE FROM [dbo].[UserKnownDevices]
-            WHERE [Id] = @Id AND [UserId] = @UserId",
+            DELETE d
+            FROM [dbo].[UserKnownDevices] d WITH (XLOCK, INDEX ([UQ_UserKnownDevices_UserDevice]))
+            WHERE d.[UserId] = @UserId AND d.[Id] = @Id",
             new { Id = deviceId, UserId = userId });
 
         return affected > 0;

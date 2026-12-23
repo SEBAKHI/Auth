@@ -115,6 +115,33 @@ public class UserKnownDeviceRuleSqlTests
         db.LastTransaction.Committed.Should().BeFalse();
     }
 
+    /// <summary>
+    /// OI-114: forgetting a browser takes its entry in the person's index first, exclusive from the start, as a sign-in of
+    /// that browser does, so neither stops the other. And it reaches nobody else's row.
+    /// </summary>
+    /// <remarks>Deliberate breaks, each verified red: the name of the index taken out; the exclusive lock taken out.</remarks>
+    [Fact]
+    public async Task TheForgetting_TakesThePersonsEntryFirst_AndNobodyElsesRow()
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var deviceId = Guid.NewGuid();
+
+        (await new UserKnownDeviceRepository(db).DeleteAsync(UserId, deviceId, CancellationToken.None)).Should().BeTrue();
+
+        var delete = db.Commands.Should().ContainSingle().Subject;
+        delete.CommandText.Should()
+            .Contain("FROM [dbo].[UserKnownDevices] d WITH (XLOCK, INDEX ([UQ_UserKnownDevices_UserDevice]))")
+            .And.Contain("WHERE d.[UserId] = @UserId AND d.[Id] = @Id");
+        delete.Parameters["UserId"].Should().Be(UserId);
+        delete.Parameters["Id"].Should().Be(deviceId);
+
+        File.ReadAllText(Path.Combine(
+                ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Tables", "Authentication", "UserKnownDevices.sql"))
+            .Should().Contain(
+                "CONSTRAINT [UQ_UserKnownDevices_UserDevice] UNIQUE ([UserId], [DeviceHash])",
+                "the database refuses a whole statement that names an index it does not have");
+    }
+
     [Fact]
     public async Task TheStamp_RefusesARowStampedInsideTheFloor()
     {
