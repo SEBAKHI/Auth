@@ -176,7 +176,9 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
     // Opening the account's challenge of one purpose only while none of that purpose is
     // live (S24, review of #107): ONE statement, run under the account's lock (NamedLock). Of
     // two requests at the same instant the second waits for the first, finds its row, and
-    // inserts nothing. FORCESEEK reads the account's rows by its index, as the send does.
+    // inserts nothing. FORCESEEK reads the account's rows by its index, as the send does, and
+    // names it here: the condition on [ExpiresAt] fits the table's two indexes on that column too,
+    // which hold everybody's challenges: by either of them this would wait for other accounts.
     // "Live" is GetLiveForUserAsync's own reading, so the row this opens is the one it returns.
     internal const string OpenLiveIfNoneSql = @"
             INSERT INTO [dbo].[TwoFactorChallenges] (
@@ -186,7 +188,7 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
             SELECT @Id, @UserId, @TokenHash, @IpAddress, @ExpiresAt, @UsedAt, @AttemptCount, @CreatedAt, @PrimaryMethod,
                    @Purpose
             WHERE NOT EXISTS (
-                SELECT 1 FROM [dbo].[TwoFactorChallenges] WITH (FORCESEEK)
+                SELECT 1 FROM [dbo].[TwoFactorChallenges] WITH (FORCESEEK ([IX_TwoFactorChallenges_UserId] ([UserId])))
                 WHERE [UserId] = @UserId
                   AND [Purpose] = @Purpose
                   AND [UsedAt] IS NULL

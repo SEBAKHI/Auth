@@ -551,12 +551,29 @@ public class TwoFactorEmailSqlTests
         Sql(db.Statements[0]).Should().Be(
             "INSERT INTO dbo.TwoFactorChallenges ( Id, UserId, TokenHash, IpAddress, ExpiresAt, UsedAt, AttemptCount, CreatedAt, PrimaryMethod, Purpose ) "
             + "SELECT @Id, @UserId, @TokenHash, @IpAddress, @ExpiresAt, @UsedAt, @AttemptCount, @CreatedAt, @PrimaryMethod, @Purpose "
-            + "WHERE NOT EXISTS ( SELECT 1 FROM dbo.TwoFactorChallenges WITH (FORCESEEK) "
+            + "WHERE NOT EXISTS ( SELECT 1 FROM dbo.TwoFactorChallenges WITH (FORCESEEK (IX_TwoFactorChallenges_UserId (UserId))) "
             + "WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL AND ExpiresAt > SYSUTCDATETIME() AND AttemptCount < @MaxAttempts)");
         db.Statements[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.EmailDisable);
         db.Statements[0].Parameters["MaxAttempts"].Should().Be(TwoFactorChallenge.MaxAttempts);
         Sql(db.Statements[1]).Should().Contain("WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL",
             "the one live challenge is then read back, the one every request at that instant shares");
+    }
+
+    /// <summary>
+    /// The opening names its index, and the database refuses the whole statement when no index has that name: renamed in
+    /// the table's file alone, it would fail only when a person asks for a code.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: another index named in the statement.</remarks>
+    [Fact]
+    public void TheIndexTheOpeningNames_IsDeclaredByTheTable_WithTheAccountFirst()
+    {
+        var index = Regex.Match(
+            TwoFactorChallengeRepository.OpenLiveIfNoneSql, @"FORCESEEK \(\[(?<name>\w+)\] \(\[UserId\]\)\)").Groups["name"].Value;
+        var table = File.ReadAllText(Path.Combine(
+            ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Tables", "Security", "TwoFactorChallenges.sql"));
+
+        table.Should().MatchRegex(
+            $@"CREATE NONCLUSTERED INDEX \[{index}\]\s+ON \[dbo\]\.\[TwoFactorChallenges\] \(\[UserId\]");
     }
 
     /// <summary>
