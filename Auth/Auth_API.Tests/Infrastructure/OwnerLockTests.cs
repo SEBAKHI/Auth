@@ -310,7 +310,7 @@ public sealed class OwnerLockTests
             ? new { RevokedTokenCount = 1 }
             : command.CommandText.Contains("[SignedInHere]", StringComparison.Ordinal)
                 ? new { Id = Guid.NewGuid(), DeviceId = (string?)null, DeviceInfo = (string?)null, SignedInHere = true, IsCurrent = false }
-                : AccountLookDoubles.Row(command),
+                : IdpLinkDoubles.Row(command) ?? AccountLookDoubles.Row(command),
         throwOn: command => failing?.Invoke(command) == true ? new TimeoutException() : null);
 
     private static IdpSession EndedBrowser()

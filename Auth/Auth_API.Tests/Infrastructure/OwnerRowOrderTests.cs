@@ -12,11 +12,13 @@ namespace Auth_API.Tests.Infrastructure;
 /// OI-114, E9: every transaction that touches two of these tables takes their rows in one order, and the account's own
 /// row last. A refresh holds its session's row and then needs the account's, for the foreign key of the token it stores:
 /// a transaction that held the account's row and waited for that session would wait for the refresh, and the refresh
-/// for it.
+/// for it. A read waits as a write does: a transaction that has written one of these tables reads no earlier one it has
+/// not written, not even inside the same statement. A read that takes no lock (READUNCOMMITTED) waits for nobody.
 /// </summary>
 /// <remarks>
 /// Deliberate breaks, each verified red: the account's flag written before the session in either of the two binds of an
-/// authenticator app; the open second steps ended after the sessions; the browsers ended after the account's row.
+/// authenticator app; the open second steps ended after the sessions; the browsers ended after the account's row; the
+/// refresh tokens read inside the statement that upgrades the browser.
 /// </remarks>
 public sealed class OwnerRowOrderTests
 {
@@ -34,7 +36,8 @@ public sealed class OwnerRowOrderTests
 
     /// <param name="Act">The act, for <see cref="Owner"/>.</param>
     /// <param name="Rows">The tables of <see cref="Order"/> it writes, in order, each once in a row.</param>
-    private sealed record Site(Func<IDbConnectionFactory, Task> Act, string[] Rows);
+    /// <param name="LateReads">The exceptions: what it reads too late, as <see cref="ReadTooLate"/> says it.</param>
+    private sealed record Site(Func<IDbConnectionFactory, Task> Act, string[] Rows, params string[] LateReads);
 
     private static readonly Dictionary<string, Site> Sites = new()
     {
@@ -93,6 +96,11 @@ public sealed class OwnerRowOrderTests
         ["a sign-in's second step is passed"] = new(
             db => Factors(db).TryCommitLoginAsync(Guid.NewGuid(), Owner, Totp, CancellationToken.None),
             [Challenges, Factor]),
+        // The one exception, older than this rule: its INSERT asks, only while email is off, whether another factor stands.
+        ["a passkey is added"] = new(
+            db => new UserPasskeyRepository(db, PasskeyTestDoubles.Schema(present: true)).TryCreateAsync(
+                PasskeyTestDoubles.Live(Owner, DateTime.UtcNow), 10, null, Guid.NewGuid(), true, CancellationToken.None),
+            [Passkeys], "TwoFactorAuth after UserPasskeys"),
         ["the second factor is proven inside a session"] = new(
             db => Factors(db).TryCommitStepUpAsync(Owner, Totp, Upgrade, CancellationToken.None),
             [Factor, Sessions, Idp]),
@@ -113,23 +121,41 @@ public sealed class OwnerRowOrderTests
         await Sites[name].Act(db);
 
         db.Transactions.Should().ContainSingle().Which.Committed.Should().BeTrue();
-        var rows = Written(string.Join(";\n", db.Commands.Where(command => command.InTransaction).Select(command => command.CommandText)));
+        var sql = string.Join(";\n", db.Commands.Where(command => command.InTransaction).Select(command => command.CommandText));
+        var rows = Written(sql);
         rows.Should().Equal(Sites[name].Rows);
         rows.Should().BeEquivalentTo(Order.Where(rows.Contains), options => options.WithStrictOrdering(), "one order for every act");
+        ReadTooLate(sql).Should().Equal(Sites[name].LateReads, "a read waits for a row as a write does");
     }
+
+    /// <summary>The check of the reads, on statements made for it: what it must see, and what it must leave alone.</summary>
+    [Theory]
+    [InlineData("UPDATE [dbo].[IdpSessions] SET [A] = 1 WHERE [Id] IN (SELECT rt.[B] FROM [dbo].[RefreshTokens] rt)", "RefreshTokens after IdpSessions")]
+    [InlineData("UPDATE [dbo].[IdpSessions] SET [A] = 1; SELECT 1 FROM [dbo].[RefreshTokens] t WITH (FORCESEEK)", "RefreshTokens after IdpSessions")]
+    [InlineData("UPDATE u SET [A] = 1 FROM [dbo].[Users] u JOIN [dbo].[UserSessions] s ON s.[UserId] = u.[Id]", "UserSessions after Users")]
+    [InlineData("SELECT 1 FROM [dbo].[RefreshTokens] t; UPDATE [dbo].[IdpSessions] SET [A] = 1", null)]
+    [InlineData("UPDATE [dbo].[IdpSessions] SET [A] = 1; SELECT 1 FROM [dbo].[RefreshTokens] t WITH (READUNCOMMITTED, FORCESEEK)", null)]
+    [InlineData("UPDATE [dbo].[UserSessions] SET [A] = 1; UPDATE [dbo].[IdpSessions] SET [A] = 1; SELECT 1 FROM [dbo].[UserSessions]", null)]
+    [InlineData("UPDATE [dbo].[UserSessions] SET [A] = 1 WHERE EXISTS (SELECT 1 FROM [dbo].[Users])", null)]
+    public void ALateRead_IsSeen(string sql, string? expected) =>
+        ReadTooLate(sql).Should().Equal(expected is null ? [] : [expected]);
 
     [Fact]
     public void TheEmergencyScript_TakesTheRowsInTheOneOrder()
     {
-        Written(BreakGlassScript.Build("someone@example.org").Value)
-            .Should().Equal([Factor, Passkeys, Sessions, Tokens, Idp, Account]);
+        var script = BreakGlassScript.Build("someone@example.org").Value;
+
+        Written(script).Should().Equal([Factor, Passkeys, Sessions, Tokens, Idp, Account]);
+        ReadTooLate(script).Should().BeEmpty();
     }
 
     [Fact]
     public void TheFirstAdministratorsScript_TakesTheRowsInTheOneOrder()
     {
-        Written(SeededAdministratorBootstrap.Build(Email.Create("someone@example.org").Value, "$argon2id$hash"))
-            .Should().Equal([Challenges, Sessions, Tokens, Idp, Account]);
+        var script = SeededAdministratorBootstrap.Build(Email.Create("someone@example.org").Value, "$argon2id$hash");
+
+        Written(script).Should().Equal([Challenges, Sessions, Tokens, Idp, Account]);
+        ReadTooLate(script).Should().BeEmpty();
     }
 
     /// <summary>
@@ -176,12 +202,42 @@ public sealed class OwnerRowOrderTests
         @"\b(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM|MERGE(?:\s+INTO)?)\s+(?:\[dbo\]\.\[(?<table>\w+)\]|\[?(?<alias>\w+)\]?\s+SET\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // A table read, unless its hints say it takes no lock.
+    private static readonly Regex LockingRead = new(
+        @"\b(?:FROM|JOIN)\s+\[dbo\]\.\[(?<table>\w+)\](?!(?:\s+(?:AS\s+)?(?!WITH\b)\[?\w+\]?)?\s+WITH\s*\([^)]*\bREADUNCOMMITTED\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The tables of <see cref="Order"/> read with locks while a later one is written already, in an earlier statement or
+    /// in the same one, except those the statements have written themselves: "the table after the later one".
+    /// </summary>
+    private static List<string> ReadTooLate(string sql)
+    {
+        var written = new HashSet<string>();
+        var late = new List<string>();
+        foreach (var statement in Expanded(sql).Split(';'))
+        {
+            written.UnionWith(Written(statement));
+            var last = Order.LastOrDefault(written.Contains);
+            late.AddRange(LockingRead.Matches(statement)
+                .Select(read => read.Groups["table"].Value)
+                .Where(table => Order.Contains(table) && !written.Contains(table)
+                    && Array.IndexOf(Order, table) < Array.IndexOf(Order, last))
+                .Select(table => $"{table} after {last}"));
+        }
+
+        return late;
+    }
+
+    /// <summary>The statements without their comments, and with what the procedures they call do.</summary>
+    private static string Expanded(string sql) => Regex.Replace(sql, @"--[^\r\n]*", " ")
+        .Replace("EXEC [dbo].[sp_CreateRefreshToken]", "INSERT INTO [dbo].[RefreshTokens]", StringComparison.Ordinal)
+        .Replace("EXEC [dbo].[sp_RevokeAllUserTokens]", Procedure("sp_RevokeAllUserTokens"), StringComparison.Ordinal);
+
     /// <summary>The tables of <see cref="Order"/> the statements write, in order; a table written twice in a row once.</summary>
     private static List<string> Written(string sql)
     {
-        sql = Regex.Replace(sql, @"--[^\r\n]*", " ")
-            .Replace("EXEC [dbo].[sp_CreateRefreshToken]", "INSERT INTO [dbo].[RefreshTokens]", StringComparison.Ordinal)
-            .Replace("EXEC [dbo].[sp_RevokeAllUserTokens]", Procedure("sp_RevokeAllUserTokens"), StringComparison.Ordinal);
+        sql = Expanded(sql);
 
         var tables = new List<string>();
         foreach (System.Text.RegularExpressions.Match write in Write.Matches(sql))

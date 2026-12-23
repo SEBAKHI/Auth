@@ -222,11 +222,16 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // stamp nothing. The one other writer is StampAlertAsync, for a platform
         // sign-in that sent no identifier (OI-305, rule 2), and it decides by its
         // own condition.
+        //
+        // This UPDATE, the one below it and the one of the alert name the person's index
+        // (OI-114): on a small table the database would read every row by its key instead,
+        // and wait for one that a forgetting holds after taking its entry (DeleteAsync).
         var updated = await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserKnownDevices]
+            UPDATE d
             SET [LastSeenAt] = @LastSeenAt,
-                [DeviceName] = COALESCE(@DeviceName, [DeviceName])
-            WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash",
+                [DeviceName] = COALESCE(@DeviceName, d.[DeviceName])
+            FROM [dbo].[UserKnownDevices] d WITH (INDEX ([UQ_UserKnownDevices_UserDevice]))
+            WHERE d.[UserId] = @UserId AND d.[DeviceHash] = @DeviceHash",
             new
             {
                 device.UserId,
@@ -265,9 +270,10 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
             // A concurrent sign-in inserted first; fold this sighting into it
             // and report that this call did not discover the device.
             await connection.ExecuteAsync(@"
-                UPDATE [dbo].[UserKnownDevices]
+                UPDATE d
                 SET [LastSeenAt] = @LastSeenAt
-                WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash",
+                FROM [dbo].[UserKnownDevices] d WITH (INDEX ([UQ_UserKnownDevices_UserDevice]))
+                WHERE d.[UserId] = @UserId AND d.[DeviceHash] = @DeviceHash",
                 new { device.UserId, device.DeviceHash, device.LastSeenAt });
 
             return false;
@@ -298,10 +304,11 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // inside the floor, and changes nothing. With the floor set to zero minutes
         // no stamp is inside it, and both write: the floor is off.
         var stamped = await connection.ExecuteAsync(@"
-            UPDATE [dbo].[UserKnownDevices]
+            UPDATE d
             SET [LastAlertSentAt] = @AlertedAt
-            WHERE [UserId] = @UserId AND [DeviceHash] = @DeviceHash
-              AND ([LastAlertSentAt] IS NULL OR [LastAlertSentAt] <= @FloorStartsAt)",
+            FROM [dbo].[UserKnownDevices] d WITH (INDEX ([UQ_UserKnownDevices_UserDevice]))
+            WHERE d.[UserId] = @UserId AND d.[DeviceHash] = @DeviceHash
+              AND (d.[LastAlertSentAt] IS NULL OR d.[LastAlertSentAt] <= @FloorStartsAt)",
             parameters);
 
         return stamped > 0;

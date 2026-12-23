@@ -65,11 +65,15 @@ public class TwoFactorStateStoreSqlTests
 
     // OI-96: and only the SSO session the caller's own sign-in was minted with, as its
     // refresh tokens name it; the cookie alone could name another live session of the user.
+    // OI-114: the tokens are read in a statement of their own, before the row is written.
+    private const string ExpectedLinkedIdpSessions =
+        "SELECT DISTINCT rt.IdpSessionId FROM dbo.RefreshTokens rt WITH (FORCESEEK (IX_RefreshTokens_UserId (UserId))) "
+        + "WHERE rt.UserId = @UserId AND rt.SessionId = @SessionId AND rt.IdpSessionId IS NOT NULL";
+
     private const string ExpectedIdpSessionUpgrade =
         "UPDATE dbo.IdpSessions SET AuthMethods = ISNULL(AuthMethods, 0) | @Method "
         + "WHERE TokenHash IN (@IdpHashes1) AND UserId = @UserId AND RevokedAt IS NULL "
-        + "AND Id IN ( SELECT rt.IdpSessionId FROM dbo.RefreshTokens rt "
-        + "WHERE rt.SessionId = @SessionId AND rt.UserId = @UserId)";
+        + "AND Id IN (@Linked1)";
 
     private const string ExpectedHasEnabledFactor =
         "SELECT CAST(CASE WHEN EXISTS ( SELECT 1 FROM dbo.TwoFactorAuth WHERE UserId = @UserId AND IsEnabled = 1) THEN 1 ELSE 0 END AS BIT)";
@@ -557,13 +561,13 @@ public class TwoFactorStateStoreSqlTests
     public async Task SessionProof_APassword_StampsTheSession_AndItsSsoSession_InOneTransaction()
     {
         var userId = Guid.NewGuid();
-        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, rowFor: IdpLinkDoubles.Row);
 
         var outcome = await new TwoFactorStateStore(db).TryCommitSessionProofAsync(
             userId, new SessionProofCommit(Upgrade(AuthenticationMethods.Password), ProvedAt), CancellationToken.None);
 
         outcome.Should().Be(LoginCommitOutcome.Committed);
-        db.Commands.Should().HaveCount(2);
+        db.Commands.Should().HaveCount(3);
         db.Commands.Should().OnlyContain(command => command.InTransaction);
         Sql(db.Commands[0]).Should().Be(ExpectedSessionProofStamp, "only the caller's own live row, stamped with this proof alone");
         db.Commands[0].Parameters["SessionId"].Should().Be(StepUpSession);
@@ -573,7 +577,8 @@ public class TwoFactorStateStoreSqlTests
         // of a second. Deliberate break, verified red: the statement back on SYSUTCDATETIME().
         db.Commands[0].Parameters["Now"].Should().Be(ProvedAt);
         db.Commands[0].ParameterTypes["Now"].Should().Be(System.Data.DbType.DateTime2);
-        Sql(db.Commands[1]).Should().Be(ExpectedIdpSessionUpgrade);
+        Sql(db.Commands[1]).Should().Be(ExpectedLinkedIdpSessions);
+        Sql(db.Commands[2]).Should().Be(ExpectedIdpSessionUpgrade);
         db.LastTransaction!.Committed.Should().BeTrue();
     }
 
@@ -743,12 +748,12 @@ public class TwoFactorStateStoreSqlTests
     public async Task StepUp_Totp_SettlesTheStep_ThenUpgradesBothSessions_InOneTransaction()
     {
         var userId = Guid.NewGuid();
-        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, rowFor: IdpLinkDoubles.Row);
 
         var outcome = await StepUp(new TwoFactorStateStore(db), userId, SecondFactorProof.Totp(Step));
 
         outcome.Should().Be(LoginCommitOutcome.Committed);
-        db.Commands.Should().HaveCount(3);
+        db.Commands.Should().HaveCount(4);
         db.Commands.Should().OnlyContain(command => command.InTransaction,
             "the factor and the session change together or not at all");
         Writes(db.Commands[0], "TwoFactorAuth").Should().BeTrue("the factor row first, as every lifecycle transaction takes it");
@@ -757,8 +762,9 @@ public class TwoFactorStateStoreSqlTests
         db.Commands[1].Parameters["SessionId"].Should().Be(StepUpSession);
         db.Commands[1].Parameters["UserId"].Should().Be(userId);
         db.Commands[1].Parameters["Method"].Should().Be(AuthenticationMethods.Totp.Value);
-        Sql(db.Commands[2]).Should().Be(ExpectedIdpSessionUpgrade);
-        db.Commands[2].Parameters["IdpHashes1"].Should().Be("idp-hash");
+        Sql(db.Commands[2]).Should().Be(ExpectedLinkedIdpSessions, "the tokens before the SSO session, the order of every act");
+        Sql(db.Commands[3]).Should().Be(ExpectedIdpSessionUpgrade);
+        db.Commands[3].Parameters["IdpHashes1"].Should().Be("idp-hash");
         db.LastTransaction!.Committed.Should().BeTrue();
     }
 
@@ -770,15 +776,33 @@ public class TwoFactorStateStoreSqlTests
         // tokens were minted with, bound to the caller's session id: a planted cookie of
         // another session of the user matches nothing, and nothing is upgraded.
         var userId = Guid.NewGuid();
-        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, rowFor: IdpLinkDoubles.Row);
 
         await StepUp(new TwoFactorStateStore(db), userId, SecondFactorProof.Totp(Step));
 
+        var linked = db.Commands.Should().ContainSingle(command => Sql(command) == ExpectedLinkedIdpSessions).Subject;
+        linked.Parameters["SessionId"].Should().Be(StepUpSession, "the caller's own session, never one the cookie names");
+        linked.Parameters["UserId"].Should().Be(userId);
+        linked.InTransaction.Should().BeTrue();
+
         var upgrade = db.Commands.Should().ContainSingle(command => Writes(command, "IdpSessions")).Subject;
-        Sql(upgrade).Should().Contain(
-            "AND Id IN ( SELECT rt.IdpSessionId FROM dbo.RefreshTokens rt WHERE rt.SessionId = @SessionId AND rt.UserId = @UserId)");
-        upgrade.Parameters["SessionId"].Should().Be(StepUpSession, "the caller's own session, never one the cookie names");
+        Sql(upgrade).Should().EndWith("AND Id IN (@Linked1)");
+        upgrade.Parameters["Linked1"].Should().Be(IdpLinkDoubles.Linked, "what the tokens name, and nothing else");
         upgrade.Parameters["UserId"].Should().Be(userId);
+    }
+
+    [Fact]
+    public async Task StepUp_ASessionThatNamesNoSsoSession_UpgradesNone_AndStillCommits()
+    {
+        // The cookie alone proves nothing (OI-96): without a link nothing is written there.
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+
+        (await StepUp(new TwoFactorStateStore(db), Guid.NewGuid(), SecondFactorProof.Totp(Step)))
+            .Should().Be(LoginCommitOutcome.Committed);
+
+        db.Commands.Should().ContainSingle(command => Sql(command) == ExpectedLinkedIdpSessions);
+        db.Commands.Should().NotContain(command => Writes(command, "IdpSessions"));
+        db.LastTransaction!.Committed.Should().BeTrue();
     }
 
     [Fact]
@@ -816,10 +840,12 @@ public class TwoFactorStateStoreSqlTests
     {
         var db = new RecordingDbConnectionFactory(
             affectedRows: 1,
+            rowFor: IdpLinkDoubles.Row,
             affectedFor: command => Writes(command, "IdpSessions") ? 0 : 1);
 
         (await StepUp(new TwoFactorStateStore(db), Guid.NewGuid(), SecondFactorProof.Totp(Step)))
             .Should().Be(LoginCommitOutcome.Committed);
+        db.Commands.Should().ContainSingle(command => Writes(command, "IdpSessions"));
         db.LastTransaction!.Committed.Should().BeTrue("the cookie may not reach the API; that never refuses a step-up");
     }
 

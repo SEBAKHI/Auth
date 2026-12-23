@@ -48,7 +48,7 @@ public class EnableTwoFactorSessionUpgradeTests
         // S11 (fact 6): the cookie's session may be stored under the legacy form or a
         // subkey; the upgrade matches either, in the same transaction, with no Open().
         var userId = Guid.NewGuid();
-        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, rowFor: IdpLinkDoubles.Row);
 
         var outcome = await new TwoFactorStateStore(db, _logger.Object).TryEnableAsync(
             userId, "v2:ciphertext", "[]", Step, null,
@@ -68,13 +68,14 @@ public class EnableTwoFactorSessionUpgradeTests
     public async Task Enable_UpgradesTheSessionAndTheSsoSession_InsideItsTransaction()
     {
         var userId = Guid.NewGuid();
-        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, rowFor: IdpLinkDoubles.Row);
 
         (await Enable(db, userId, "idp-hash")).Should().Be(LoginCommitOutcome.Committed);
 
         db.Commands.Select(c => Writes(c, "TwoFactorAuth") ? "factor" : Writes(c, "Users") ? "flag"
-                : Writes(c, "UserSessions") ? "session" : Writes(c, "IdpSessions") ? "sso" : c.CommandText)
-            .Should().Equal(["factor", "session", "sso", "flag"], "the account's own row last (OI-114)");
+                : Writes(c, "UserSessions") ? "session" : Writes(c, "IdpSessions") ? "sso"
+                : c.CommandText == TwoFactorStateStore.LinkedIdpSessionsSql ? "link" : c.CommandText)
+            .Should().Equal(["factor", "session", "link", "sso", "flag"], "the account's own row last (OI-114)");
         db.Commands.Should().OnlyContain(c => c.InTransaction, "the upgrades belong to the enable transaction");
         db.Transactions.Should().ContainSingle().Which.Committed.Should().BeTrue();
 
@@ -132,10 +133,12 @@ public class EnableTwoFactorSessionUpgradeTests
         // factor switching on. It is logged.
         var db = new RecordingDbConnectionFactory(
             affectedRows: 1,
+            rowFor: IdpLinkDoubles.Row,
             affectedFor: command => Writes(command, "UserSessions") || Writes(command, "IdpSessions") ? 0 : 1);
 
         (await Enable(db, Guid.NewGuid(), "idp-hash")).Should().Be(LoginCommitOutcome.Committed);
 
+        db.Commands.Should().ContainSingle(c => Writes(c, "IdpSessions"), "the upgrade was sent, and matched nothing");
         db.Transactions.Should().ContainSingle().Which.Committed.Should().BeTrue();
         VerifyWarning("TwoFactor.SessionNotUpgraded", Times.Once());
         VerifyWarning("TwoFactor.IdpSessionNotUpgraded", Times.Once());

@@ -25,7 +25,8 @@ public class UserKnownDeviceUpsertSqlTests
 
         inserted.Should().BeFalse("the row already existed: this request did not discover the device");
         var update = db.Commands.Should().ContainSingle().Subject;
-        LockSql.Normalize(update.CommandText).Should().StartWith("UPDATE dbo.UserKnownDevices SET LastSeenAt = @LastSeenAt");
+        LockSql.Normalize(update.CommandText).Should().StartWith("UPDATE d SET LastSeenAt = @LastSeenAt")
+            .And.Contain("FROM dbo.UserKnownDevices d");
         update.CommandText.Should().NotContain("LastAlertSentAt");
     }
 
@@ -45,7 +46,7 @@ public class UserKnownDeviceUpsertSqlTests
 
         inserted.Should().BeFalse("the other request discovered the device");
         var fold = db.Commands[^1];
-        fold.CommandText.Should().Contain("UPDATE [dbo].[UserKnownDevices]");
+        LockSql.Normalize(fold.CommandText).Should().StartWith("UPDATE d SET LastSeenAt = @LastSeenAt FROM dbo.UserKnownDevices d");
         fold.CommandText.Should().NotContain("LastAlertSentAt");
     }
 

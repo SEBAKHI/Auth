@@ -384,9 +384,18 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             WHERE [TokenHash] IN @IdpHashes
               AND [UserId] = @UserId
               AND [RevokedAt] IS NULL
-              AND [Id] IN (
-                  SELECT rt.[IdpSessionId] FROM [dbo].[RefreshTokens] rt
-                  WHERE rt.[SessionId] = @SessionId AND rt.[UserId] = @UserId)";
+              AND [Id] IN @Linked";
+
+    // The SSO sessions those refresh tokens name. Read before the statement above, never
+    // inside it (OI-114): there the database holds the SSO session's row while it reads the
+    // tokens, and an ending of every session holds the tokens while it takes that row, so
+    // the database would stop one of the two.
+    internal const string LinkedIdpSessionsSql = @"
+            SELECT DISTINCT rt.[IdpSessionId]
+            FROM [dbo].[RefreshTokens] rt WITH (FORCESEEK ([IX_RefreshTokens_UserId] ([UserId])))
+            WHERE rt.[UserId] = @UserId
+              AND rt.[SessionId] = @SessionId
+              AND rt.[IdpSessionId] IS NOT NULL";
 
     // A person proved themself again inside this session (owner decision, 2026-11-09): raised
     // by what they proved, as a step-up raises it, and stamped with that proof alone, which is
@@ -1697,7 +1706,10 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             transaction,
             cancellationToken: cancellationToken));
 
-    /// <returns>The rows matched; 0 without a cookie, when nothing is sent.</returns>
+    /// <returns>
+    /// The rows matched; 0 without a cookie, when nothing is sent, and 0 when the caller's
+    /// session names no SSO session, when no row is written.
+    /// </returns>
     private static async Task<int> UpgradeIdpSessionAsync(
         IDbConnection connection,
         IDbTransaction transaction,
@@ -1710,13 +1722,24 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             return 0;
         }
 
+        var linked = (await connection.QueryAsync<Guid>(new CommandDefinition(
+            LinkedIdpSessionsSql,
+            new { UserId = userId, SessionId = sessionUpgrade.SessionId },
+            transaction,
+            cancellationToken: cancellationToken))).ToArray();
+
+        if (linked.Length == 0)
+        {
+            return 0;
+        }
+
         return await connection.ExecuteAsync(new CommandDefinition(
             UpgradeIdpSessionSql,
             new
             {
                 IdpHashes = sessionUpgrade.IdpHashes.ValuesFor(CredentialPurpose.IdpSession),
                 UserId = userId,
-                SessionId = sessionUpgrade.SessionId,
+                Linked = linked,
                 Method = sessionUpgrade.Method.Value
             },
             transaction,
