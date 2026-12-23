@@ -19,7 +19,8 @@ public class ApplicationMachineKeyRepository : IApplicationMachineKeyRepository
     /// The cap and the insert in one statement. The count reads the application's active keys of
     /// the new key's purpose (OI-171: the cap is per purpose) under an update lock held to the end of the statement (HOLDLOCK makes it a range lock), so
     /// a second creation for the same application waits, then counts the first one's row. Without
-    /// it, two concurrent creations at two active keys both count two and both insert.
+    /// it, two concurrent creations at two active keys both count two and both insert. FORCESEEK keeps the
+    /// lock on that application's keys: a small table is otherwise read, and locked, whole.
     /// </summary>
     internal const string InsertUnderCap = @"
         INSERT INTO [dbo].[ApplicationMachineKeys] (
@@ -27,7 +28,7 @@ public class ApplicationMachineKeyRepository : IApplicationMachineKeyRepository
         )
         SELECT @Id, @ApplicationId, @Kid, @Name, @Algorithm, @PublicKeyJwk, @CreatedAt, @CreatedBy, @Purpose
         WHERE (
-            SELECT COUNT(*) FROM [dbo].[ApplicationMachineKeys] WITH (UPDLOCK, HOLDLOCK)
+            SELECT COUNT(*) FROM [dbo].[ApplicationMachineKeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
             WHERE [ApplicationId] = @ApplicationId AND [RevokedAt] IS NULL AND [Purpose] = @Purpose
         ) < @MaxActiveKeys";
 

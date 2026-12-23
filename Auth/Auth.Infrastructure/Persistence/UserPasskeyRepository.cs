@@ -33,7 +33,9 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
 
     // The live-passkey limit, the session and the insert in one statement. The count is read
     // under a range lock held to the end of the statement, so of two registrations that would
-    // each be the eleventh, one is refused. The session that authorised the registration is
+    // each be the eleventh, one is refused. FORCESEEK keeps that lock on the account's own rows:
+    // a small table is otherwise read, and locked, whole, and people who register at the same
+    // moment stop each other. The session that authorised the registration is
     // read under a lock its end must wait for (REVIEW 150 F1): a password change, a reset or a
     // lock ends the sessions before it revokes the recent passkeys, so an insert either commits
     // first, and that revocation catches it, or finds the session ended and stores nothing.
@@ -47,14 +49,14 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
                  [IsUserVerified], [IsBackupEligible], [IsBackedUp], [Name], [CreatedAt])
             SELECT @Id, @UserId, @CredentialId, @PublicKey, @SignCount, @RpId,
                    @IsUserVerified, @IsBackupEligible, @IsBackedUp, @Name, @CreatedAt
-            WHERE (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK)
+            WHERE (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
                    WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) < @MaxLive
               AND EXISTS (SELECT 1 FROM [dbo].[UserSessions] WITH (UPDLOCK, HOLDLOCK)
                           WHERE [Id] = @SessionId AND [UserId] = @UserId AND [EndedAt] IS NULL)
               AND (@RequireAnotherFactor = 0
                    OR EXISTS (SELECT 1 FROM [dbo].[TwoFactorAuth] WITH (UPDLOCK, HOLDLOCK)
                               WHERE [UserId] = @UserId AND [IsEnabled] = 1)
-                   OR EXISTS (SELECT 1 FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK)
+                   OR EXISTS (SELECT 1 FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
                               WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL
                                 AND [IsUserVerified] = 1))";
 
@@ -97,7 +99,7 @@ public sealed class UserPasskeyRepository : IUserPasskeyRepository
     // the live count is read under a range lock held to the end of the statement, so of two
     // removals that would each take one of the last two passkeys, one changes nothing.
     internal const string RevokeOneUnlessLastSql = RevokeOneSql + @"
-              AND (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK)
+              AND (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
                    WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) > 1";
 
     // The reads a person or a policy makes: the caller's own live rows of the RP ID in force.

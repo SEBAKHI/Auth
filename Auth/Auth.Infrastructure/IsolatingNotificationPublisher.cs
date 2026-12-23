@@ -1,3 +1,4 @@
+using System.Reflection;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -14,9 +15,14 @@ namespace Auth.Infrastructure;
 /// its owner. One place for the rule, so a handler added without a <c>catch</c> of its own keeps it too.
 /// </para>
 /// <para>
-/// The line's own words name the event's type and the handler's type, never the event: some carry an
-/// address, a link or a code. The exception is logged with it as everywhere else, its text included. One failure is passed on: a cancellation, when the token given to the
-/// publish is cancelled, since whoever published has then asked for the rest to stop.
+/// The line's own words name the handler's type, the event's type and every id the event carries (its
+/// <see cref="Guid"/> properties, by name), so it says which account, role or key it is about. Nothing else
+/// of the event is written: some carry an address, a link or a code. The exception is logged with it as
+/// everywhere else, its text included.
+/// </para>
+/// <para>
+/// One failure is passed on: a cancellation, when the token given to the publish is cancelled, since
+/// whoever published has then asked for the rest to stop.
 /// </para>
 /// <para>
 /// Not covered: a handler the container cannot build fails before any handler is called, and that
@@ -48,10 +54,18 @@ public sealed class IsolatingNotificationPublisher : INotificationPublisher
             {
                 _logger.LogError(
                     ex,
-                    "{Handler} failed on {Event}. What happened before the event stands; what this handler does for it did not happen.",
+                    "{Handler} failed on {Event} ({EventIds}). What happened before the event stands; what this handler does for it did not happen.",
                     handler.HandlerInstance.GetType().Name,
-                    notification.GetType().Name);
+                    notification.GetType().Name,
+                    IdsOf(notification));
             }
         }
     }
+
+    /// <summary>The event's ids, chosen by their type alone: a text can never be among them.</summary>
+    private static string IdsOf(INotification notification) =>
+        string.Join(", ", notification.GetType()
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(property => property.PropertyType == typeof(Guid) || property.PropertyType == typeof(Guid?))
+            .Select(property => $"{property.Name}: {property.GetValue(notification) ?? "none"}"));
 }

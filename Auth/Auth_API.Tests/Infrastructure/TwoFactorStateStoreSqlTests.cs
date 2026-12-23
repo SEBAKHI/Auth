@@ -1018,7 +1018,7 @@ public class TwoFactorStateStoreSqlTests
         // whatever its purpose — no Purpose condition. First: every commit that spends a
         // challenge locks it before the factor row, so the reverse order could deadlock.
         Sql(db.Commands[0]).Should().Be(
-            "UPDATE dbo.TwoFactorChallenges SET UsedAt = SYSUTCDATETIME() WHERE UserId = @UserId AND UsedAt IS NULL");
+            "UPDATE t SET UsedAt = SYSUTCDATETIME() FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) WHERE t.UserId = @UserId AND t.UsedAt IS NULL");
         db.Commands[0].Parameters["UserId"].Should().Be(userId);
         Sql(db.Commands[1]).Should().Be(ExpectedRemoveFactor, "no condition on the row's state: a reset removes it whatever it holds");
         Sql(db.Commands[2]).Should().Be(ExpectedClearFlagByAdministrator);

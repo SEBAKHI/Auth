@@ -16,14 +16,18 @@ public sealed class UserListViewRepository : IUserListViewRepository
     /// <summary>
     /// The limit and the insert in one statement. The count reads the owner's views under an update lock
     /// held to the end of the statement (HOLDLOCK makes it a range lock), so a second save of the same
-    /// owner waits, then counts the first one's row.
+    /// owner waits, then counts the first one's row. FORCESEEK reads them by the owner's index: a small table is
+    /// otherwise read whole, and owners who save at the same moment wait for each other's rows. PAGLOCK takes
+    /// one lock where the owner's rows are, and not one for each row: a save whose name sorts before the others
+    /// would otherwise wait for a second one that waits for it. It fits here because the index alone answers
+    /// this count; where the table's own rows are read too, it makes different owners wait for each other.
     /// </summary>
     internal const string InsertUnderLimit = @"
             INSERT INTO [dbo].[UserListViews]
                 ([Id], [OwnerId], [Name], [Query], [Layout], [IsShared], [CreatedAt], [ModifiedAt])
             SELECT @Id, @OwnerId, @Name, @Query, @Layout, @IsShared, @CreatedAt, @ModifiedAt
             WHERE (
-                SELECT COUNT(*) FROM [dbo].[UserListViews] WITH (UPDLOCK, HOLDLOCK)
+                SELECT COUNT(*) FROM [dbo].[UserListViews] WITH (UPDLOCK, HOLDLOCK, FORCESEEK, PAGLOCK)
                 WHERE [OwnerId] = @OwnerId
             ) < @MaxPerOwner";
 

@@ -5542,7 +5542,11 @@ steps after the save fails (developer guide, «Domain Events and Side Effects»)
 
 **If the log shows an Error line that ends in `What happened before the event stands; what this handler does for it
 did not happen.`:** the change is saved. The handler that the line names did not write its audit row or send its
-email; the exception on the line says why.
+email. The ids after the event's name say which account, role or key it was about and who did it; the exception on
+the line says why.
+
+**Sign-ins:** a sign-in whose caller leaves is either not there or there whole. One that has a session has its row in
+the sign-in history and its audit row too, unless a line of the log says that one of them could not be written.
 
 **Tell your administrators:** the welcome message goes to one account once an hour, the one sent when the account
 was added included, and the console shows the reason when it is sooner. Manual entry takes a limited number of

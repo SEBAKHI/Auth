@@ -49,10 +49,10 @@ public class TwoFactorEmailSqlTests
                              + "AND f.EmailCodeEnabledAt IS NOT NULL AND ISNULL(f.EmailLockedUntil, @Now) <= @Now "
                              + "AND (@Hard IS NULL OR f.EmailFailedAttempts < @Hard)))");
         // The account: both caps, read under range locks held to the end of the statement.
-        sql.Should().Contain("AND (SELECT ISNULL(SUM(w.EmailCodeSendCount), 0) FROM dbo.TwoFactorChallenges w WITH (UPDLOCK, HOLDLOCK) "
+        sql.Should().Contain("AND (SELECT ISNULL(SUM(w.EmailCodeSendCount), 0) FROM dbo.TwoFactorChallenges w WITH (UPDLOCK, HOLDLOCK, FORCESEEK) "
                              + "WHERE w.UserId = c.UserId AND w.EmailCodeSentAt > DATEADD(SECOND, -@WindowSeconds, @Now)) < @WindowMax");
         // The daily cap closes the statement: compared at its end, so nothing loosens it after.
-        sql.Should().EndWith("AND (SELECT ISNULL(SUM(d.EmailCodeSendCount), 0) FROM dbo.TwoFactorChallenges d WITH (UPDLOCK, HOLDLOCK) "
+        sql.Should().EndWith("AND (SELECT ISNULL(SUM(d.EmailCodeSendCount), 0) FROM dbo.TwoFactorChallenges d WITH (UPDLOCK, HOLDLOCK, FORCESEEK) "
                              + "WHERE d.UserId = c.UserId AND d.EmailCodeSentAt > DATEADD(HOUR, -24, @Now)) < @DailyMax");
         sql.Should().Contain("DATEADD(SECOND, -@WindowSeconds, @Now)) < @WindowMax AND (SELECT ISNULL(SUM(d.");
 
@@ -225,7 +225,8 @@ public class TwoFactorEmailSqlTests
         await new TwoFactorChallengeRepository(db).InvalidateAllForUserAsync(Guid.NewGuid(), CancellationToken.None);
 
         Sql(db.Commands.Should().ContainSingle().Subject).Should().Be(
-            "UPDATE dbo.TwoFactorChallenges SET UsedAt = GETUTCDATE() WHERE UserId = @UserId AND UsedAt IS NULL AND Purpose = @Purpose");
+            "UPDATE t SET UsedAt = GETUTCDATE() FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) "
+            + "WHERE t.UserId = @UserId AND t.UsedAt IS NULL AND t.Purpose = @Purpose");
         db.Commands[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.SignIn);
     }
 
@@ -548,7 +549,7 @@ public class TwoFactorEmailSqlTests
         Sql(db.Commands[0]).Should().Be(
             "INSERT INTO dbo.TwoFactorChallenges ( Id, UserId, TokenHash, IpAddress, ExpiresAt, UsedAt, AttemptCount, CreatedAt, PrimaryMethod, Purpose ) "
             + "SELECT @Id, @UserId, @TokenHash, @IpAddress, @ExpiresAt, @UsedAt, @AttemptCount, @CreatedAt, @PrimaryMethod, @Purpose "
-            + "WHERE NOT EXISTS ( SELECT 1 FROM dbo.TwoFactorChallenges WITH (UPDLOCK, HOLDLOCK) "
+            + "WHERE NOT EXISTS ( SELECT 1 FROM dbo.TwoFactorChallenges WITH (UPDLOCK, HOLDLOCK, FORCESEEK) "
             + "WHERE UserId = @UserId AND Purpose = @Purpose AND UsedAt IS NULL AND ExpiresAt > SYSUTCDATETIME() AND AttemptCount < @MaxAttempts)");
         db.Commands[0].Parameters["Purpose"].Should().Be((byte)TwoFactorChallengePurpose.EmailDisable);
         db.Commands[0].Parameters["MaxAttempts"].Should().Be(TwoFactorChallenge.MaxAttempts);
@@ -567,10 +568,11 @@ public class TwoFactorEmailSqlTests
         await repository.RestoreEmailCodeSendBudgetAsync(userId, CancellationToken.None);
 
         Sql(db.Commands[0]).Should().Be(
-            "UPDATE dbo.TwoFactorChallenges SET UsedAt = SYSUTCDATETIME() WHERE UserId = @UserId AND UsedAt IS NULL",
+            "UPDATE t SET UsedAt = SYSUTCDATETIME() FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) WHERE t.UserId = @UserId AND t.UsedAt IS NULL",
             "every purpose ends — no Purpose condition (OI-220 (3))");
         Sql(db.Commands[1]).Should().Be(
-            "UPDATE dbo.TwoFactorChallenges SET EmailCodeSentAt = NULL WHERE UserId = @UserId AND UsedAt IS NOT NULL AND EmailCodeSentAt IS NOT NULL",
+            "UPDATE t SET EmailCodeSentAt = NULL FROM dbo.TwoFactorChallenges t WITH (FORCESEEK) "
+            + "WHERE t.UserId = @UserId AND t.UsedAt IS NOT NULL AND t.EmailCodeSentAt IS NOT NULL",
             "the caps sum codes by EmailCodeSentAt; a live challenge keeps its time and its own three sends (OI-220 (5))");
         db.Commands.Should().OnlyContain(command => (Guid)command.Parameters["UserId"]! == userId);
     }

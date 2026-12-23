@@ -146,7 +146,7 @@ public class PasskeyStoreSqlTextTests
         var insert = db.Commands.Single();
         insert.InTransaction.Should().BeTrue();
         Squash(insert.CommandText).Should().Contain(
-            "WHERE (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) < @MaxLive",
+            "WHERE (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) < @MaxLive",
             "of two registrations that would each be the eleventh, one is refused");
         insert.Parameters["MaxLive"].Should().Be(10);
         db.LastTransaction!.Committed.Should().BeTrue();
@@ -195,7 +195,7 @@ public class PasskeyStoreSqlTextTests
         Squash(insert.CommandText).Should().EndWith(
             "AND (@RequireAnotherFactor = 0 "
             + "OR EXISTS (SELECT 1 FROM [dbo].[TwoFactorAuth] WITH (UPDLOCK, HOLDLOCK) WHERE [UserId] = @UserId AND [IsEnabled] = 1) "
-            + "OR EXISTS (SELECT 1 FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL AND [IsUserVerified] = 1))",
+            + "OR EXISTS (SELECT 1 FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL AND [IsUserVerified] = 1))",
             "with email off, the app's row or another passkey must still be there when the row is written");
         insert.Parameters["RequireAnotherFactor"].Should().Be(emailOff);
     }
@@ -348,7 +348,7 @@ public class PasskeyStoreSqlTextTests
         command.CommandText.Should().Be(UserPasskeyRepository.RevokeOneUnlessLastSql);
         Squash(command.CommandText).Should().EndWith(
             "WHERE [Id] = @Id AND [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL "
-            + "AND (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) > 1",
+            + "AND (SELECT COUNT(*) FROM [dbo].[UserPasskeys] WITH (UPDLOCK, HOLDLOCK, FORCESEEK) WHERE [UserId] = @UserId AND [RpId] = @RpId AND [RevokedAt] IS NULL) > 1",
             "of two removals that would each take one of the last two, one changes nothing");
         command.Parameters["Id"].Should().Be(passkeyId);
         command.Parameters["UserId"].Should().Be(UserId);

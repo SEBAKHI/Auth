@@ -25,13 +25,16 @@ public class DomainEventCoverageTests
     /// </summary>
     private static readonly Dictionary<string, string> UnhandledOnPurpose = new(StringComparer.Ordinal);
 
+    /// <summary>Every event type of the domain, found by reflection, so a new one is in every test that asks.</summary>
+    internal static IReadOnlyList<Type> DomainEvents() =>
+        [.. typeof(IDomainEvent).Assembly
+            .GetTypes()
+            .Where(type => type.IsClass && !type.IsAbstract && typeof(IDomainEvent).IsAssignableFrom(type))];
+
     [Fact]
     public void EveryDomainEvent_HasAtLeastOneHandler()
     {
-        var events = typeof(IDomainEvent).Assembly
-            .GetTypes()
-            .Where(type => type.IsClass && !type.IsAbstract && typeof(IDomainEvent).IsAssignableFrom(type))
-            .ToList();
+        var events = DomainEvents();
 
         events.Should().NotBeEmpty("the domain publishes events");
 

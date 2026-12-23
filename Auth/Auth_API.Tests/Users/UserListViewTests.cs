@@ -344,7 +344,7 @@ public class UserListViewTests
     /// The limit is counted inside the insert, over the owner's rows, under a lock held to the end of the statement:
     /// counted before it, saves at the same moment each find room and pass the limit together (OI-341).
     /// </summary>
-    /// <remarks>Deliberate break, verified red: a plain insert, with the count asked before it.</remarks>
+    /// <remarks>Deliberate breaks, verified red: a plain insert, with the count asked before it; FORCESEEK or PAGLOCK taken out.</remarks>
     [Theory]
     [InlineData(1, UserListViewCreateOutcome.Created)]
     [InlineData(0, UserListViewCreateOutcome.LimitReached)]
@@ -356,7 +356,7 @@ public class UserListViewTests
 
         var command = database.Commands.Should().ContainSingle("nothing is asked before the write").Subject;
         Collapse(command.CommandText).Should().MatchRegex(
-            @"^INSERT INTO \[dbo\]\.\[UserListViews\] .*SELECT @Id, .*WHERE \( SELECT COUNT\(\*\) FROM \[dbo\]\.\[UserListViews\] WITH \(UPDLOCK, HOLDLOCK\) WHERE \[OwnerId\] = @OwnerId \) < @MaxPerOwner$");
+            @"^INSERT INTO \[dbo\]\.\[UserListViews\] .*SELECT @Id, .*WHERE \( SELECT COUNT\(\*\) FROM \[dbo\]\.\[UserListViews\] WITH \(UPDLOCK, HOLDLOCK, FORCESEEK, PAGLOCK\) WHERE \[OwnerId\] = @OwnerId \) < @MaxPerOwner$");
         command.Parameters["OwnerId"].Should().Be(_me);
         command.Parameters["MaxPerOwner"].Should().Be(50);
     }

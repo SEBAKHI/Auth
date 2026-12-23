@@ -11,6 +11,7 @@ using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Infrastructure;
 using Auth_API.Modules.AuditLog.EventHandlers;
+using Auth_API.Tests.EventHandlers;
 using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
 using ErrorOr;
@@ -24,10 +25,12 @@ namespace Auth_API.Tests.StartedActs;
 
 /// <summary>
 /// OI-341 T3: an event handler that fails, through MediatR's own container with the publisher Program.cs registers.
-/// The act that published succeeds, the handlers after it run, and one Error line names the handler and the event.
+/// The act that published succeeds, the handlers after it run, and one Error line names the handler, the event and
+/// the event's ids.
 /// </summary>
 /// <remarks>
-/// Deliberate breaks, verified red: MediatR's default publisher in its place; the whole event written in the line.
+/// Deliberate breaks, verified red: MediatR's default publisher in its place; the whole event written in the line; the
+/// ids taken out of it.
 /// </remarks>
 public sealed class IsolatingNotificationPublisherTests
 {
@@ -83,11 +86,71 @@ public sealed class IsolatingNotificationPublisherTests
         line.Level.Should().Be(LogLevel.Error);
         line.Exception.Should().BeSameAs(failure);
         line.Message.Should().Contain("Failing").And.Contain(nameof(UserCreatedEvent));
-        foreach (var value in new[] { created.UserId.ToString(), created.Email, created.FirstName, created.LastName, created.CreatedBy.ToString() })
+    }
+
+    private const string Text = "a text of the event";
+
+    public static TheoryData<Type> EveryEvent => [.. DomainEventCoverageTests.DomainEvents()];
+
+    /// <summary>
+    /// For most handlers this line is the only trace of what is missing, so it says which account, role or key the
+    /// event is about: every id of it, by name. And no more than its ids: a text may be an address, a link or a code.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EveryEvent))]
+    public async Task TheLine_NamesEveryIdOfTheEvent_AndNothingElseOfIt(Type type)
+    {
+        var happened = Filled(type)!;
+        var publisher = Publisher(services => services.AddSingleton(
+            typeof(INotificationHandler<>).MakeGenericType(type),
+            Activator.CreateInstance(typeof(Failing<>).MakeGenericType(type), new TimeoutException())!));
+
+        await publisher.Publish(happened, CancellationToken.None);
+
+        var ids = type.GetProperties()
+            .Where(property => property.GetValue(happened) is Guid)
+            .Select(property => $"{property.Name}: {property.GetValue(happened)}")
+            .ToList();
+        ids.Should().NotBeEmpty("an event with no id leaves a line that cannot say what it is about");
+        var line = _log.Entries.Should().ContainSingle().Subject;
+        line.Values.Should().HaveCount(3);
+        line.Values[1].Should().Be(type.Name);
+        line.Values[2].Split(", ").Should().BeEquivalentTo(ids);
+        line.Message.Should().Contain(line.Values[2]).And.NotContain(Text);
+    }
+
+    [Fact]
+    public async Task AnIdTheEventDoesNotHave_IsSaidToBeMissing()
+    {
+        var publisher = Publisher(services => services.AddSingleton<INotificationHandler<ApplicationDefaultMemberRoleChangedEvent>>(
+            new Failing<ApplicationDefaultMemberRoleChangedEvent>(new TimeoutException())));
+        var happened = (ApplicationDefaultMemberRoleChangedEvent)Filled(typeof(ApplicationDefaultMemberRoleChangedEvent))!;
+
+        await publisher.Publish(happened with { PreviousRoleId = null }, CancellationToken.None);
+
+        _log.Entries.Should().ContainSingle().Which.Message.Should()
+            .Contain("PreviousRoleId: none").And.Contain($"RoleId: {happened.RoleId}");
+    }
+
+    /// <summary>A value of the type with every part of it given: each text is <see cref="Text"/>, each id its own.</summary>
+    private static object? Filled(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type == typeof(string)) return Text;
+        if (type == typeof(Guid)) return Guid.NewGuid();
+        if (type.IsEnum) return Enum.GetValues(type).GetValue(0);
+        if (type.IsPrimitive) return Convert.ChangeType(1, type);
+        if (type.IsGenericType && typeof(System.Collections.IEnumerable).IsAssignableFrom(type))
         {
-            line.Message.Should().NotContain(value, "an event may carry an address, a link or a code");
-            line.Values.Should().NotContain(written => written.Contains(value));
+            var one = Array.CreateInstance(type.GetGenericArguments()[0], 1);
+            one.SetValue(Filled(type.GetGenericArguments()[0]), 0);
+            return one;
         }
+
+        var longest = type.GetConstructors().OrderByDescending(constructor => constructor.GetParameters().Length).FirstOrDefault();
+        return longest is null || type.Namespace == nameof(System)
+            ? System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type)
+            : longest.Invoke([.. longest.GetParameters().Select(parameter => Filled(parameter.ParameterType))]);
     }
 
     /// <summary>A handler's own deadline is its failure: the publish was not asked to stop.</summary>

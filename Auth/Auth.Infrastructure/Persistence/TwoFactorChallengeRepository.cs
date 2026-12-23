@@ -27,7 +27,8 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
     // factor: the account's emailed code bound and not locked — for a while or at the
     // consecutive-failure limit — unless this send binds it. The account: its codes of
     // every purpose, summed under UPDLOCK, HOLDLOCK, under the per-window and the
-    // daily cap; the locks hold the account's range until the statement ends, so of a
+    // daily cap; the locks hold the account's range until the statement ends (FORCESEEK
+    // keeps them on it: a small table is otherwise read, and locked, whole), so of a
     // burst of requests for one account exactly as many as the caps allow get through,
     // however many arrive at once. A sum counts each challenge's sends by its LAST
     // send, so a challenge whose earlier sends left the window still counts them all:
@@ -58,11 +59,11 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
                       AND ISNULL(f.[EmailLockedUntil], @Now) <= @Now
                       AND (@Hard IS NULL OR f.[EmailFailedAttempts] < @Hard)))
               AND (SELECT ISNULL(SUM(w.[EmailCodeSendCount]), 0)
-                   FROM [dbo].[TwoFactorChallenges] w WITH (UPDLOCK, HOLDLOCK)
+                   FROM [dbo].[TwoFactorChallenges] w WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
                    WHERE w.[UserId] = c.[UserId]
                      AND w.[EmailCodeSentAt] > DATEADD(SECOND, -@WindowSeconds, @Now)) < @WindowMax
               AND (SELECT ISNULL(SUM(d.[EmailCodeSendCount]), 0)
-                   FROM [dbo].[TwoFactorChallenges] d WITH (UPDLOCK, HOLDLOCK)
+                   FROM [dbo].[TwoFactorChallenges] d WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
                    WHERE d.[UserId] = c.[UserId]
                      AND d.[EmailCodeSentAt] > DATEADD(HOUR, -24, @Now)) < @DailyMax";
 
@@ -70,12 +71,15 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
     // a completed password reset and an administrator's two-factor reset end what the
     // challenges were opened against, so an enrollment or a switch-off begun before
     // them cannot be finished after. A new sign-in ends sign-ins alone. Shared with the
-    // administrator's reset, which runs it inside its own transaction.
+    // administrator's reset, which runs it inside its own transaction. FORCESEEK here and in
+    // the two other updates by account: they reach the account's rows by its index and wait
+    // for no other account's, as the sums above do.
     internal const string InvalidateEveryPurposeSql = @"
-            UPDATE [dbo].[TwoFactorChallenges] SET
+            UPDATE t SET
                 [UsedAt] = SYSUTCDATETIME()
-            WHERE [UserId] = @UserId
-              AND [UsedAt] IS NULL";
+            FROM [dbo].[TwoFactorChallenges] t WITH (FORCESEEK)
+            WHERE t.[UserId] = @UserId
+              AND t.[UsedAt] IS NULL";
 
     // The account's send budget back (S24, OI-220 (5)): the per-window and daily sums
     // count a challenge's codes by EmailCodeSentAt, so clearing it on the account's
@@ -83,11 +87,12 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
     // challenge keeps its time and its own three-send cap. Only a completed password
     // reset runs it.
     internal const string RestoreEmailCodeSendBudgetSql = @"
-            UPDATE [dbo].[TwoFactorChallenges] SET
+            UPDATE t SET
                 [EmailCodeSentAt] = NULL
-            WHERE [UserId] = @UserId
-              AND [UsedAt] IS NOT NULL
-              AND [EmailCodeSentAt] IS NOT NULL";
+            FROM [dbo].[TwoFactorChallenges] t WITH (FORCESEEK)
+            WHERE t.[UserId] = @UserId
+              AND t.[UsedAt] IS NOT NULL
+              AND t.[EmailCodeSentAt] IS NOT NULL";
 
     private readonly IDbConnectionFactory _connectionFactory;
 
@@ -168,8 +173,8 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
 
     // Opening the account's challenge of one purpose only while none of that purpose is
     // live (S24, review of #107): ONE statement, whose existence check holds UPDLOCK,
-    // HOLDLOCK on the account's rows of that purpose — the (UserId, CreatedAt) index
-    // keeps the range to one account — until it ends. Two requests at the same instant:
+    // HOLDLOCK on the account's rows of that purpose until it ends — the (UserId, CreatedAt)
+    // index, which FORCESEEK makes it use, keeps the range to one account. Two requests at the same instant:
     // the second waits for the first, finds its row, and inserts nothing. "Live" is
     // GetLiveForUserAsync's own reading, so the row this opens is the one it returns.
     internal const string OpenLiveIfNoneSql = @"
@@ -180,7 +185,7 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
             SELECT @Id, @UserId, @TokenHash, @IpAddress, @ExpiresAt, @UsedAt, @AttemptCount, @CreatedAt, @PrimaryMethod,
                    @Purpose
             WHERE NOT EXISTS (
-                SELECT 1 FROM [dbo].[TwoFactorChallenges] WITH (UPDLOCK, HOLDLOCK)
+                SELECT 1 FROM [dbo].[TwoFactorChallenges] WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
                 WHERE [UserId] = @UserId
                   AND [Purpose] = @Purpose
                   AND [UsedAt] IS NULL
@@ -278,11 +283,12 @@ public class TwoFactorChallengeRepository : ITwoFactorChallengeRepository
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
         await connection.ExecuteAsync(@"
-            UPDATE [dbo].[TwoFactorChallenges] SET
+            UPDATE t SET
                 [UsedAt] = GETUTCDATE()
-            WHERE [UserId] = @UserId
-              AND [UsedAt] IS NULL
-              AND [Purpose] = @Purpose",
+            FROM [dbo].[TwoFactorChallenges] t WITH (FORCESEEK)
+            WHERE t.[UserId] = @UserId
+              AND t.[UsedAt] IS NULL
+              AND t.[Purpose] = @Purpose",
             new { UserId = userId, Purpose = TwoFactorChallengePurpose.SignIn });
     }
 

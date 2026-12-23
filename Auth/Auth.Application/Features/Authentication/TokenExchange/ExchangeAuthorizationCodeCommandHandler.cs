@@ -371,13 +371,14 @@ public class ExchangeAuthorizationCodeCommandHandler
         // and the client could not even retry — the code is consumed, so the
         // retry reads as a replay. Losing the stamp costs one replay detection;
         // throwing costs the whole sign-in. Every sibling write on this path is
-        // guarded for the same reason.
+        // guarded for the same reason. And written whether or not the caller still
+        // waits (OI-341): the session it names is already saved.
         if (loginResponse.SessionId is Guid issuedSessionId)
         {
             try
             {
                 await _authorizationCodeRepository.RecordIssuedSessionAsync(
-                    code.Id, issuedSessionId, cancellationToken);
+                    code.Id, issuedSessionId, CancellationToken.None);
             }
             catch (Exception ex)
             {
