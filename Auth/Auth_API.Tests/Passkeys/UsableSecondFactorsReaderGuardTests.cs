@@ -29,6 +29,7 @@ public class UsableSecondFactorsReaderGuardTests
         ["DisableTwoFactorCommandHandler.cs"] =
             "N13, D-150-5 (a): with email off a live passkey keeps the app, whatever Passkeys:Enabled says",
         ["ResetUserTwoFactorCommandHandler.cs"] = "M8(4): an administrator's reset sees what the account holds",
+        ["PasswordOrAppGuard.cs"] = "reads the app alone: a passkey never counts there, whatever Passkeys:Enabled says",
         ["PasskeyRegistrationGate.cs"] = "the passkey routes themselves, which answer 404 while passkeys do not run",
         ["RemovePasskeyCommandHandler.cs"] = "the passkey routes themselves",
         ["GetUserByIdQueryHandler.cs"] =

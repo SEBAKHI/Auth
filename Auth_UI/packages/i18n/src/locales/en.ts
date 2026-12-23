@@ -3898,6 +3898,7 @@ export const en = {
     emailCodeOnButEmailOff: "This platform is not sending email right now, so no code can be sent. Until it does, sign in with a recovery code.",
     emailCodeNeedsPassword: "Available once your account has a password. Set one above first.",
     twoFactorRequiredByPolicy: "Your role on this platform requires an authenticator app: it cannot be switched off or replaced by a code by email.",
+    twoFactorNeedsPassword: "Your account has permissions on this platform and no password, so the app stays. Set a password first, then you can switch the app off.",
     emailCodeUnavailable: "Not available right now: this platform is not sending email.",
     emailCodeTurnOn: "Turn on code by email",
     emailCodeTurnOff: "Turn off code by email",

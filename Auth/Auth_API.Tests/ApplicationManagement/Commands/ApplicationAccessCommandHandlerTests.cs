@@ -53,7 +53,7 @@ public class ApplicationAccessCommandHandlerTests
         _userRepositoryMock.Object,
         _roleRepositoryMock.Object,
         _permissionRepositoryMock.Object,
-        new PermissionGrantGuard(_permissionRepositoryMock.Object),
+        Held.GrantGuard(_permissionRepositoryMock),
         _publisherMock.Object,
         new Mock<ILogger<GrantApplicationAccessCommandHandler>>().Object);
 

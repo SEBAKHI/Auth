@@ -933,4 +933,23 @@ describe("the Security tab for an app a policy keeps", () => {
     expect(screen.getByRole("button", { name: "profile.disableTwoFactor" })).toBeInTheDocument()
     expect(screen.queryByTestId("two-factor-required-by-policy")).not.toBeInTheDocument()
   })
+
+  // OI-341: TwoFactor.AppNeededWithoutPassword, said before the click. A password lifts it, and
+  // whoever administers nothing on the platform was never held by it.
+  it("asks an administrator without a password to set one first", () => {
+    renderTab({ ...app, hasPassword: false, permissions: ["users:read"] })
+
+    expect(screen.getByTestId("two-factor-needs-password")).toHaveTextContent("profile.twoFactorNeedsPassword")
+    expect(screen.queryByRole("button", { name: "profile.disableTwoFactor" })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { hasPassword: true, permissions: ["users:read"] },
+    { hasPassword: false, permissions: [] },
+  ])("offers the switch-off to everybody else: %j", (account) => {
+    renderTab({ ...app, ...account })
+
+    expect(screen.getByRole("button", { name: "profile.disableTwoFactor" })).toBeInTheDocument()
+    expect(screen.queryByTestId("two-factor-needs-password")).not.toBeInTheDocument()
+  })
 })

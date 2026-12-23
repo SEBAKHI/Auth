@@ -483,6 +483,9 @@
   <data name="ApiKey.AlreadyRevoked" xml:space="preserve">
     <value>La clé API a déjà été révoquée.</value>
   </data>
+  <data name="ApiKey.CannotRotateExpired" xml:space="preserve">
+    <value>La clé API a expiré ; elle ne peut donc pas être renouvelée. Créez une nouvelle clé.</value>
+  </data>
   <data name="MachineKey.NotFound" xml:space="preserve">
     <value>La clé machine est introuvable.</value>
   </data>
@@ -1903,5 +1906,23 @@
   </data>
   <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
     <value>Votre navigateur a envoyé cette requête d'une manière que ce service n'accepte pas, par exemple depuis une page d'un autre site. Ouvrez directement l'application que vous souhaitez utiliser et réessayez.</value>
+  </data>
+  <data name="Permission.CannotGrantBeyondOwnEnd" xml:space="preserve">
+    <value>Vos propres autorisations pour cela prennent fin le {0}. Si une date de fin peut être choisie ici, choisissez-en une qui ne dépasse pas celle-ci ; sinon, demandez-le à un administrateur dont les autorisations n'ont pas de date de fin.</value>
+  </data>
+  <data name="User.PlatformAuthorityNeedsPasswordOrApp" xml:space="preserve">
+    <value>Ce compte n'a ni mot de passe ni application d'authentification ; il ne peut donc pas recevoir d'autorisations sur la plateforme. Demandez à la personne de définir un mot de passe avec « Mot de passe oublié ? » sur la page de connexion, ou d'ajouter une application d'authentification, puis réessayez.</value>
+  </data>
+  <data name="User.PlatformAuthorityStaysInTeam" xml:space="preserve">
+    <value>Ce compte a des autorisations sur la plateforme ; il reste donc dans la liste de l'équipe. Retirez d'abord ses rôles et autorisations de plateforme, puis déplacez-le.</value>
+  </data>
+  <data name="Role.HolderNeedsPasswordOrApp" xml:space="preserve">
+    <value>Une personne ayant ce rôle n'a ni mot de passe ni application d'authentification ; le rôle ne peut donc pas recevoir d'autorisation sur la plateforme. Pour la trouver, ouvrez la page Utilisateurs et, dans les deux onglets, filtrez par ce rôle et par « Sans mot de passe », comptes supprimés compris. Elle définit un mot de passe ou ajoute l'application, ou vous lui retirez le rôle, puis réessayez. Un compte en attente de suppression ne compte plus une fois supprimé.</value>
+  </data>
+  <data name="TwoFactor.AppNeededWithoutPassword" xml:space="preserve">
+    <value>Votre compte a des autorisations sur la plateforme et n'a pas de mot de passe ; l'application d'authentification doit donc rester. Définissez d'abord un mot de passe, puis désactivez l'application.</value>
+  </data>
+  <data name="TwoFactor.ResetNeedsPassword" xml:space="preserve">
+    <value>Ce compte a des autorisations sur la plateforme et n'a pas de mot de passe ; son authentification à deux facteurs ne peut donc pas encore être réinitialisée. Demandez à la personne de définir un mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis réessayez.</value>
   </data>
 </root>

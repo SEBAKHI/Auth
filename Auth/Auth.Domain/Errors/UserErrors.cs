@@ -115,6 +115,14 @@ public static class UserErrors
         code: "User.PasswordRemovalRequiresAuthenticatorApp",
         description: "The password cannot be removed from an account with platform administration rights unless an authenticator app is set up. Set one up first.");
 
+    /// <summary>
+    /// Authority over the platform goes only to an account that has a password or an authenticator
+    /// app: with neither, the mailbox alone would open it. The way out is the person's own.
+    /// </summary>
+    public static Error PlatformAuthorityNeedsPasswordOrApp => Error.Conflict(
+        code: "User.PlatformAuthorityNeedsPasswordOrApp",
+        description: "This account has neither a password nor an authenticator app, so it cannot be given permissions on the platform. Ask the person to set a password with \"Forgot password\" on the sign-in page, or to add an authenticator app, then try again.");
+
     public static Error InvalidCredentials => Error.Validation(
         code: "User.InvalidCredentials",
         description: "The provided credentials are invalid.");
@@ -329,6 +337,14 @@ public static class UserErrors
     public static readonly Error ThemeNotSupported = Error.Validation(
         code: "User.ThemeNotSupported",
         description: "Theme must be one of: light, dark, system.");
+
+    /// <summary>
+    /// Whoever holds authority over the platform is listed with the team: the way out is to take the
+    /// role or the permission first.
+    /// </summary>
+    public static readonly Error PlatformAuthorityStaysInTeam = Error.Conflict(
+        code: "User.PlatformAuthorityStaysInTeam",
+        description: "This account has permissions on the platform, so it stays in the team's list. Remove its platform roles and permissions first, then move it.");
 
     public static readonly Error AccountTypeInvalid = Error.Validation(
         code: "User.AccountTypeInvalid",

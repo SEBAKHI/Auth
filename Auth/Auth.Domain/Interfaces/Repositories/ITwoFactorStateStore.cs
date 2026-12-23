@@ -87,6 +87,13 @@ public interface ITwoFactorStateStore
     Task<bool> HasPlatformRoleHolderWithoutFactorAsync(Guid roleId, bool countPasskeys, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Whether a role is held at platform scope, as
+    /// <see cref="HasPlatformRoleHolderWithoutFactorAsync"/> counts it, by an account that has
+    /// neither a password nor an authenticator app. A passkey does not count.
+    /// </summary>
+    Task<bool> HasPlatformRoleHolderWithoutPasswordOrAppAsync(Guid roleId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// How many accounts have the emailed code as their second factor (S24): the
     /// number email sending must not be switched off under without a warning.
     /// </summary>

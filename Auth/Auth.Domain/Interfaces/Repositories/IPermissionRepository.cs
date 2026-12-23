@@ -1,4 +1,5 @@
 using Auth.Domain.Entities;
+using Auth.Domain.ReadModels.Access;
 using Auth.Domain.ValueObjects;
 
 namespace Auth.Domain.Interfaces.Repositories;
@@ -47,6 +48,13 @@ public interface IPermissionRepository
     /// Gets child permissions of a parent permission.
     /// </summary>
     Task<IReadOnlyList<Permission>> GetChildPermissionsAsync(Guid parentId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The platform permissions a user holds now, each with when it ends: one entry for every
+    /// different end a code is held with. The read behind
+    /// <see cref="GetUserEffectivePermissionsAsync(Guid, CancellationToken)"/>.
+    /// </summary>
+    Task<IReadOnlyList<HeldPermission>> GetUserEffectiveGrantsAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets all effective permissions for a user (from roles, direct grants, and implications).

@@ -3949,6 +3949,7 @@ export const fr: TranslationResources = {
     emailCodeOnButEmailOff: "Cette plateforme n'envoie pas d'e-mails pour le moment, aucun code ne peut donc être envoyé. D'ici là, connectez-vous avec un code de récupération.",
     emailCodeNeedsPassword: "Disponible dès que votre compte a un mot de passe. Définissez-en un ci-dessus d'abord.",
     twoFactorRequiredByPolicy: "Votre rôle sur cette plateforme exige une application d'authentification : elle ne peut pas être désactivée ni remplacée par un code par e-mail.",
+    twoFactorNeedsPassword: "Votre compte a des autorisations sur cette plateforme et n'a pas de mot de passe ; l'application reste donc. Définissez d'abord un mot de passe, vous pourrez ensuite désactiver l'application.",
     emailCodeUnavailable: "Indisponible pour le moment : cette plateforme n'envoie pas d'e-mails.",
     emailCodeTurnOn: "Activer le code par e-mail",
     emailCodeTurnOff: "Désactiver le code par e-mail",

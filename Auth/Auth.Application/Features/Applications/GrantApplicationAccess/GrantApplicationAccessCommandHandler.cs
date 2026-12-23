@@ -82,12 +82,13 @@ public class GrantApplicationAccessCommandHandler : IRequestHandler<GrantApplica
             var rolePermissions = await _permissionRepository.GetRolePermissionsAsync(role.Id, cancellationToken);
             var canGrant = await _grantGuard.EnsureCanGrantAsync(
                 request.GrantedBy,
-                rolePermissions.Select(p => p.Code.Value),
+                PermissionGrantGuard.CodesOf(rolePermissions, insideApplication: true),
+                request.ExpiresAt,
                 cancellationToken);
             if (canGrant.IsError)
             {
                 _logger.LogWarning(
-                    "Blocked granting application {ApplicationId} access with role {RoleId} to user {UserId}: actor {GrantedBy} does not hold every permission the role carries",
+                    "Blocked granting application {ApplicationId} access with role {RoleId} to user {UserId}: actor {GrantedBy} does not hold every permission the role carries for that long",
                     request.ApplicationId, role.Id, request.UserId, request.GrantedBy);
                 return canGrant.Errors;
             }

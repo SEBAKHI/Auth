@@ -28,10 +28,12 @@ public class DisableTwoFactorPolicyTests
     private readonly Mock<ISecondFactorVerifier> _verifier = new(MockBehavior.Strict);
     private readonly Mock<ITwoFactorStateStore> _store = new(MockBehavior.Strict);
     private readonly TwoFactorSettings _settings = new();
+    private readonly Mock<IUserRepository> _users = new();
     private readonly List<string> _calls = [];
 
     public DisableTwoFactorPolicyTests()
     {
+        _users.Setup(r => r.GetByIdAsync(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(TestHelpers.CreateUser(id: UserId));
         _guard.Setup(g => g.EnsureRecentSignInAsync(UserId, SessionId, It.IsAny<CancellationToken>()))
             .Callback(() => _calls.Add("guard"))
             .ReturnsAsync(new RecentSession(SessionId, "Edge on Windows"));
@@ -52,10 +54,11 @@ public class DisableTwoFactorPolicyTests
             policy,
             _verifier.Object,
             _store.Object,
-            Mock.Of<IUserRepository>(),
+            _users.Object,
             Mock.Of<ICredentialRevocationService>(),
             Mock.Of<IDomainEventDispatcher>(),
             new FirstFactorEmailProofPolicy(TestHelpers.CreateOptions(new EmailSettings { Enabled = true })),
+            TestHelpers.CreatePasswordOrAppGuard(),
             Mock.Of<ILogger<DisableTwoFactorCommandHandler>>());
     }
 

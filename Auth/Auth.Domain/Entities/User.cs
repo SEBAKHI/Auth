@@ -615,6 +615,13 @@ public class User : AggregateRoot
     }
 
     /// <summary>
+    /// Which list shows the account: the team's whenever it holds authority over the platform,
+    /// whatever is stored, and the stored one otherwise. The users list filters by the same rule.
+    /// </summary>
+    public AccountType ListedAs(bool holdsPlatformAuthority) =>
+        holdsPlatformAuthority ? AccountType.Team : AccountType;
+
+    /// <summary>
     /// Moves the account between the team and the people who use the applications, and announces
     /// it. It changes what lists show and nothing the account may do.
     /// </summary>

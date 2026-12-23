@@ -46,6 +46,15 @@ public static class RoleErrors
         code: "Role.CannotRemoveLastAdmin",
         description: "Cannot remove the last admin role. At least one admin must remain.");
 
+    /// <summary>
+    /// A permission added to a platform role reaches everybody who holds the role, so each of them
+    /// needs a password or an authenticator app first
+    /// (<see cref="UserErrors.PlatformAuthorityNeedsPasswordOrApp"/>). The sentence says how to find them.
+    /// </summary>
+    public static readonly Error HolderNeedsPasswordOrApp = Error.Conflict(
+        code: "Role.HolderNeedsPasswordOrApp",
+        description: "Somebody who has this role has neither a password nor an authenticator app, so the role cannot be given a permission on the platform. To find them, open the Users page and filter by this role and by \"No password\" in both tabs, deleted accounts included. They set a password or add the app, or you take the role from them, then try again. An account waiting for deletion stops counting once it is deleted.");
+
     public static readonly Error CannotUpdateSystemRole = Error.Forbidden(
         code: "Role.CannotUpdateSystemRole",
         description: "System roles cannot be modified.");

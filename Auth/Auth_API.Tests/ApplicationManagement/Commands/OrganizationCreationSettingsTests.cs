@@ -51,7 +51,7 @@ public class OrganizationCreationSettingsTests
         Mock.Of<IAuthorizationCodeRepository>(),
         ApplicationTestImages.Composer(),
         new ApplicationRoleUsabilityCheck(_roles.Object, _permissions.Object),
-        new PermissionGrantGuard(_permissions.Object),
+        Held.GrantGuard(_permissions),
         ApplicationTestImages.Guard(new Mock<IUploadedImageRepository>()),
         Mock.Of<MediatR.IPublisher>(),
         new Auth.Infrastructure.MediatRDomainEventDispatcher(Mock.Of<MediatR.IPublisher>()),
@@ -112,7 +112,7 @@ public class OrganizationCreationSettingsTests
     [Fact]
     public async Task AnAdministratorMissingOneOfTheRolesPermissions_IsRefusedByTheGrantGuard()
     {
-        AdminHolds("shop:customers:manage");
+        AdminHolds("applications:update", "shop:customers:manage");
 
         var result = await Handler().Handle(Update(true, _roleId), CancellationToken.None);
 
@@ -123,7 +123,7 @@ public class OrganizationCreationSettingsTests
     [Fact]
     public async Task AnAdministratorHoldingAWildcardOverTheRole_Passes()
     {
-        AdminHolds("shop:*");
+        AdminHolds("applications:update", "shop:*");
 
         var result = await Handler().Handle(Update(true, _roleId), CancellationToken.None);
 

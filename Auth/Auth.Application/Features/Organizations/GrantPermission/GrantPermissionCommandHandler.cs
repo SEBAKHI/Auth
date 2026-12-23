@@ -101,12 +101,13 @@ public class GrantPermissionCommandHandler : IRequestHandler<GrantPermissionComm
             request.GrantedBy,
             request.ApplicationId,
             [permission.Code.Value],
+            request.ExpiresAt,
             request.PlatformAuthorityInToken,
             cancellationToken);
         if (canGrant.IsError)
         {
             _logger.LogWarning(
-                "Blocked grant of permission {PermissionCode} to user {UserId} in org {OrganizationId} for app {ApplicationId}: actor {GrantedBy} does not hold it",
+                "Blocked grant of permission {PermissionCode} to user {UserId} in org {OrganizationId} for app {ApplicationId}: actor {GrantedBy} does not hold it for that long",
                 permission.Code.Value, request.UserId, request.OrganizationId, request.ApplicationId, request.GrantedBy);
             return canGrant.Errors;
         }

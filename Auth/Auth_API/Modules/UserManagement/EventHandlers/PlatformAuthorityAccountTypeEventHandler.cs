@@ -9,15 +9,16 @@ namespace Auth_API.Modules.UserManagement.EventHandlers;
 /// <summary>
 /// Whoever is given a permission on the platform joins the team, however the account was made: a
 /// colleague who signed up like anyone else would otherwise stay among the people who use the
-/// applications, and the team's list would not show everybody who administers the platform.
+/// applications once the permission is taken away.
 /// </summary>
 /// <remarks>
 /// A role inside an application says nothing about the team. Neither does a platform role that
 /// carries no permission, such as the seeded "user" role, so what decides is what the role brings,
-/// not what the account already held: an administrator may have moved it out on purpose. Taking the
-/// permission away moves nobody back: leaving the team is an administrator's decision too. A
-/// permission added to a role later moves none of its holders, since such a role may be everybody's.
-/// Best-effort: the grant has committed, and a failure here leaves the account in the list it was in.
+/// not what the account already held. Taking the permission away moves nobody back: leaving the team
+/// is an administrator's decision. A permission added to a role later moves none of its holders, since
+/// such a role may be everybody's. What is stored here decides only while the account holds nothing on
+/// the platform: whoever holds a permission there is shown with the team in any case (<see cref="Auth.Domain.Entities.User.ListedAs"/>),
+/// so a failure here hides no administrator. Best-effort: the grant has committed.
 /// </remarks>
 public class PlatformAuthorityAccountTypeEventHandler
     : INotificationHandler<RoleAssignedEvent>, INotificationHandler<UserPermissionGrantedEvent>

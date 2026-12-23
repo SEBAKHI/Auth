@@ -1,11 +1,13 @@
 using System.Text.RegularExpressions;
 using Auth.Application.Behaviors;
 using Auth.Application.Common;
+using Auth.Application.DTOs;
 using Auth.Application.Features.Notifications.DeleteNotificationLayout;
 using Auth.Application.Features.Notifications.DeleteNotificationTemplate;
 using Auth.Application.Features.Notifications.PublishNotificationLayout;
 using Auth.Application.Features.Notifications.PublishNotificationTemplate;
 using Auth.Application.Features.Notifications.RollbackNotificationTemplate;
+using Auth.Application.Features.Notifications.SendTestNotification;
 using Auth.Application.Features.Notifications.UnpublishNotificationTemplate;
 using Auth.Application.Features.Permissions.GrantPermissionToUsers;
 using Auth.Application.Features.Roles.AssignRoleToUsers;
@@ -17,6 +19,7 @@ using Auth.Application.Features.Users.DeleteUser;
 using Auth.Application.Features.Users.GrantUserPermission;
 using Auth.Application.Features.Users.HardDeleteUser;
 using Auth.Application.Interfaces;
+using Auth.Application.SystemSettings;
 using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Errors;
@@ -34,8 +37,8 @@ namespace Auth_API.Tests.Authorization;
 
 /// <summary>
 /// What an administrator does only just after proving who they are (owner decision, 2026-12-21):
-/// delete an account, destroy one, give authority over the platform, and change the e-mail and
-/// two-factor settings; and, since OI-342, put an email's template or layout live, or take one away.
+/// delete an account, destroy one, give authority over the platform, and change the settings, every
+/// section since OI-341; and, since OI-342, put an email's template or layout live, or take one away.
 /// A session left open, or stolen, reaches none of them.
 /// </summary>
 public class RecentProofTests
@@ -46,14 +49,12 @@ public class RecentProofTests
 
     // ── The requests that always need it ─────────────────────────────────────
 
-    /// <summary>Every request marked, and whether this one needs the proof.</summary>
-    public static TheoryData<string, bool> Marked => new()
+    /// <summary>Every request marked; the settings sections are walked one by one below.</summary>
+    public static TheoryData<string> Marked => new()
     {
-        { "delete", true }, { "permanent delete", true },
-        { "save Email", true }, { "save twofactor", true }, { "reset Email", true }, { "reset TwoFactor", true },
-        { "save Session", false }, { "reset Password", false },
-        { "notification publish-template", true }, { "notification rollback-template", true }, { "notification unpublish-template", true },
-        { "notification delete-template", true }, { "notification publish-layout", true }, { "notification delete-layout", true },
+        "delete", "permanent delete", "save Email", "reset Email",
+        "notification publish-template", "notification rollback-template", "notification unpublish-template",
+        "notification delete-template", "notification publish-layout", "notification delete-layout",
     };
 
     private static INeedsRecentSignIn Request(string name) => name.Split(' ') switch
@@ -72,14 +73,13 @@ public class RecentProofTests
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
-    /// <remarks>Deliberate breaks, verified red: a section dropped from the list; the actor read from another field.</remarks>
+    /// <remarks>Deliberate break, verified red: the actor read from another field.</remarks>
     [Theory]
     [MemberData(nameof(Marked))]
-    public void AMarkedRequest_NamesItsAdministratorAndSession_AndSaysWhetherItNeedsTheProof(string name, bool needed)
+    public void AMarkedRequest_NamesItsAdministratorAndSession(string name)
     {
         var request = Request(name);
 
-        request.NeedsRecentSignIn.Should().Be(needed);
         request.ActorId.Should().Be(Actor);
         request.ActorSessionId.Should().Be(Session);
     }
@@ -135,17 +135,29 @@ public class RecentProofTests
         }
     }
 
+    /// <summary>
+    /// The registry is the list: a section added to it later is asked about with no word here.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: one section let through.</remarks>
     [Fact]
-    public async Task ASectionThatNeedsNoProof_IsSaved_WithoutAskingForOne()
+    public async Task EverySettingsSection_IsSavedAndReset_OnlyAfterARecentProof()
     {
-        var guard = GrantProofs.Guard(proved: false);
-        var behavior = new RecentSignInBehavior<ResetSystemSettingsCommand, ErrorOr<Success>>(guard.Object);
+        SystemSettingsRegistry.Sections.Should().NotBeEmpty();
 
-        var result = await behavior.Handle(
-            new ResetSystemSettingsCommand("Session", Actor), _ => Task.FromResult<ErrorOr<Success>>(Result.Success), CancellationToken.None);
+        foreach (var section in SystemSettingsRegistry.Sections)
+        {
+            var guard = GrantProofs.Guard(proved: false);
+            Task<ErrorOr<SystemSettingsSectionDto>> NotReached(CancellationToken _) =>
+                throw new InvalidOperationException($"{section.Key} reached its handler without a proof");
 
-        result.IsError.Should().BeFalse();
-        guard.VerifyNoOtherCalls();
+            var saved = await new RecentSignInBehavior<UpdateSystemSettingsCommand, ErrorOr<SystemSettingsSectionDto>>(guard.Object)
+                .Handle((UpdateSystemSettingsCommand)Request($"save {section.Key}"), NotReached, CancellationToken.None);
+            var reset = await new RecentSignInBehavior<ResetSystemSettingsCommand, ErrorOr<SystemSettingsSectionDto>>(guard.Object)
+                .Handle((ResetSystemSettingsCommand)Request($"reset {section.Key}"), NotReached, CancellationToken.None);
+
+            saved.FirstError.Should().Be(AuthErrors.ReauthenticationRequired, section.Key);
+            reset.FirstError.Should().Be(AuthErrors.ReauthenticationRequired, section.Key);
+        }
     }
 
     // ── Giving authority over the platform ───────────────────────────────────
@@ -173,25 +185,26 @@ public class RecentProofTests
         _permissions.Setup(r => r.GetUserEffectivePermissionsAsync(Actor, It.IsAny<CancellationToken>())).ReturnsAsync([holds]);
         _permissions.Setup(r => r.GetRolePermissionsAsync(role.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(grant.StartsWith("add", StringComparison.Ordinal) || grant.Contains("empty") ? [] : [permission]);
-        var (rules, factor, proof) = (new PermissionGrantGuard(_permissions.Object), TestHelpers.CreatePlatformGrantFactorGuard(), new PlatformGrantProof(guard.Object));
+        var (rules, factor, app, proof) = (Held.GrantGuard(_permissions), TestHelpers.CreatePlatformGrantFactorGuard(),
+            TestHelpers.CreatePasswordOrAppGuard(), new PlatformGrantProof(guard.Object));
         var ct = CancellationToken.None;
 
         return grant.Replace(" inside an application", "") switch
         {
             "a role" or "an empty role" => await new AssignRoleCommandHandler(
-                    _users.Object, _roles.Object, _applications.Object, _permissions.Object, rules, factor, proof,
+                    _users.Object, _roles.Object, _applications.Object, _permissions.Object, rules, factor, app, proof,
                     TestHelpers.CreateApplicationAccessWriter(), Mock.Of<IPublisher>(), Mock.Of<ILogger<AssignRoleCommandHandler>>())
                 .Handle(new AssignRoleCommand(Target, role.Id, ApplicationId: inside) { AssignedBy = Actor, ActorSessionId = Session }, ct),
             "a permission" => await new GrantUserPermissionCommandHandler(
-                    _users.Object, _permissions.Object, _applications.Object, rules, factor, proof,
+                    _users.Object, _permissions.Object, _applications.Object, rules, factor, app, proof,
                     TestHelpers.CreateApplicationAccessWriter(), Mock.Of<IPublisher>(), Mock.Of<ILogger<GrantUserPermissionCommandHandler>>())
                 .Handle(new GrantUserPermissionCommand(Target, permission.Id, inside) { GrantedBy = Actor, ActorSessionId = Session }, ct),
             "add a permission to a role" => await new GrantRolePermissionCommandHandler(
-                    _roles.Object, _permissions.Object, rules, factor, proof, Mock.Of<IPublisher>(), Mock.Of<ILogger<GrantRolePermissionCommandHandler>>())
+                    _roles.Object, _permissions.Object, rules, factor, app, proof, Mock.Of<IPublisher>(), Mock.Of<ILogger<GrantRolePermissionCommandHandler>>())
                 .Handle(new GrantRolePermissionCommand(role.Id, permission.Id) { GrantedBy = Actor, ActorSessionId = Session }, ct),
-            "a role to everybody chosen" => await new AssignRoleToUsersCommandHandler(_roles.Object, _permissions.Object, proof, _sender.Object)
+            "a role to everybody chosen" => await new AssignRoleToUsersCommandHandler(_roles.Object, _permissions.Object, rules, proof, _sender.Object)
                 .Handle(new AssignRoleToUsersCommand(role.Id, [Target]) { AssignedBy = Actor, ActorSessionId = Session }, ct),
-            "a permission to everybody chosen" => await new GrantPermissionToUsersCommandHandler(_permissions.Object, proof, _sender.Object)
+            "a permission to everybody chosen" => await new GrantPermissionToUsersCommandHandler(_permissions.Object, rules, proof, _sender.Object)
                 .Handle(new GrantPermissionToUsersCommand(permission.Id, [Target]) { GrantedBy = Actor, ActorSessionId = Session }, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(grant)),
         };
@@ -272,6 +285,7 @@ public class RecentProofTests
             nameof(UpdateSystemSettingsCommand), nameof(ResetSystemSettingsCommand),
             nameof(PublishNotificationTemplateCommand), nameof(RollbackNotificationTemplateCommand), nameof(UnpublishNotificationTemplateCommand),
             nameof(DeleteNotificationTemplateCommand), nameof(PublishNotificationLayoutCommand), nameof(DeleteNotificationLayoutCommand),
+            nameof(SendTestNotificationCommand),
         ];
         var controllers = Directory.GetFiles(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth_API", "Modules"), "*Controller.cs", SearchOption.AllDirectories)
             .Select(File.ReadAllText)

@@ -9,6 +9,7 @@ using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Domain.ValueObjects;
 using Auth.Application.DTOs;
 using ErrorOr;
@@ -132,6 +133,31 @@ public class InviteMemberCommandHandlerTests
             Times.Never());
     }
 
+    /// <summary>OI-341 T8: the role an invitation names has no end, so an inviter whose own has one cannot name it.</summary>
+    [Fact]
+    public async Task Handle_NamingAnApplicationRoleTheInviterHoldsUntilADate_IsRefused_NamingTheDate()
+    {
+        var ends = DateTime.UtcNow.Date.AddDays(30);
+        var (command, _) = ArrangeInvitableOrganization(MemberRole());
+        var (applicationId, appRoleId) = ArrangeApplicationRole(command.OrganizationId, "crm:leads:read");
+        InviterHolds(command, applicationId);
+        _organizationRepositoryMock
+            .Setup(r => r.GetEffectiveGrantsAsync(command.OrganizationId, command.InvitedBy, applicationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new HeldPermission("crm:leads:read", ends)]);
+
+        var result = await _handler.Handle(
+            command with
+            {
+                ApplicationRole = new InviteApplicationRole(applicationId, appRoleId),
+                CanAssignApplicationRoles = true
+            },
+            CancellationToken.None);
+
+        result.FirstError.Should().BeEquivalentTo(Auth.Domain.Errors.PermissionErrors.CannotGrantBeyondOwnEnd(ends));
+        _organizationRepositoryMock.Verify(
+            r => r.CreateInvitationAsync(It.IsAny<OrganizationInvitation>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
     [Fact]
     public async Task Handle_NamingAnApplicationRoleTheInviterCouldAssign_StoresItOnTheInvitation()
     {
@@ -206,10 +232,11 @@ public class InviteMemberCommandHandlerTests
 
     private void InviterHolds(InviteMemberCommand command, Guid applicationId, params string[] codes)
     {
+        _permissionRepositoryMock.GrantsFollowCodes();
         _organizationRepositoryMock
-            .Setup(r => r.GetEffectivePermissionCodesAsync(
+            .Setup(r => r.GetEffectiveGrantsAsync(
                 command.OrganizationId, command.InvitedBy, applicationId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(codes);
+            .ReturnsAsync(Held.WithoutEnd(codes));
     }
 
     [Fact]

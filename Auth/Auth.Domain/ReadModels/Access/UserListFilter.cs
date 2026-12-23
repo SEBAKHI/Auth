@@ -44,7 +44,10 @@ public sealed record UserListFilter
 
     public bool? TwoFactorEnabled { get; init; }
 
-    /// <summary>The team, or the people who use the applications; null lists both.</summary>
+    /// <summary>
+    /// The team, or the people who use the applications; null lists both. Whoever holds authority
+    /// over the platform is in the team (<see cref="Entities.User.ListedAs"/>).
+    /// </summary>
     public AccountType? AccountType { get; init; }
 
     /// <summary>True for accounts that never signed in, false for those that did.</summary>

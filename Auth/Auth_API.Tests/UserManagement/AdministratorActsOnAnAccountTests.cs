@@ -56,6 +56,8 @@ public class AdministratorActsOnAnAccountTests
     {
         [AccountAction.Update] = (typeof(UserProfileUpdatedEvent), true),
         [AccountAction.ProfileImage] = (typeof(UserProfileImageChangedEvent), true),
+        // It moves the account between two lists of the console and changes nothing the person has.
+        [AccountAction.LeaveTeam] = (typeof(AccountTypeChangedEvent), false),
         [AccountAction.Delete] = (typeof(UserDeletedEvent), true),
         // Its own notice, account-deleted-by-admin: the account is gone when it is sent.
         [AccountAction.PermanentDelete] = (typeof(UserHardDeletedEvent), false),
@@ -255,7 +257,7 @@ public class AdministratorActsOnAnAccountTests
         _organizations.Setup(r => r.GetMembershipAsync(organization.Id, Person, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => OrganizationUser.Create(organization.Id, Person, before.Id, owner));
         _organizations.Setup(r => r.IsApplicationEnabledAsync(organization.Id, Application, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _organizations.Setup(r => r.GetEffectivePermissionCodesAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _organizations.Setup(r => r.GetEffectiveGrantsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _organizations.Setup(r => r.GetByOwnerAsync(owner, It.IsAny<CancellationToken>())).ReturnsAsync([organization]);
         _organizations.Setup(r => r.GetMemberCountsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, int> { [organization.Id] = 1 });
@@ -263,6 +265,7 @@ public class AdministratorActsOnAnAccountTests
         _roles.Setup(r => r.GetByIdAsync(after.Id, It.IsAny<CancellationToken>())).ReturnsAsync(after);
         _applications.Setup(r => r.GetByIdAsync(Application, It.IsAny<CancellationToken>())).ReturnsAsync(TestHelpers.CreateApplication(id: Application));
         _permissions.Setup(r => r.GetByIdAsync(permission.Id, It.IsAny<CancellationToken>())).ReturnsAsync(permission);
+        _permissions.GrantsFollowCodes();
         _permissions.Setup(p => p.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(["*"]);
 
         var changed = await new UpdateMemberRoleCommandHandler(

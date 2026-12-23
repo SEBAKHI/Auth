@@ -982,21 +982,6 @@ public static class SystemSettingsRegistry
         => ByKey.GetValueOrDefault(sectionKey);
 
     /// <summary>
-    /// The sections an administrator saves, or resets, only after a recent proof of who they are.
-    /// Whoever holds a session left open could otherwise send every emailed code and link through a
-    /// server of their own, or switch off the second factor, and widen this very window, which
-    /// lives in the second of them.
-    /// </summary>
-    private static readonly HashSet<string> RecentSignInSections = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Email",
-        "TwoFactor",
-    };
-
-    /// <summary>Whether changing the section asks for a recent proof (<see cref="RecentSignInSections"/>).</summary>
-    public static bool NeedsRecentSignIn(string sectionKey) => RecentSignInSections.Contains(sectionKey);
-
-    /// <summary>
     /// Finds the field a flattened override path addresses. Array fields
     /// match their exact path only — index expansion happens later, in the
     /// configuration provider.

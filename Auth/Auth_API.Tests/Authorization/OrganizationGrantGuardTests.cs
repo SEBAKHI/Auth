@@ -1,5 +1,6 @@
 using Auth.Application.Common;
 using Auth.Domain.Interfaces.Repositories;
+using Auth_API.Tests.Helpers;
 
 namespace Auth_API.Tests.Authorization;
 
@@ -31,14 +32,16 @@ public class OrganizationGrantGuardTests
     {
         var organizations = new Mock<IOrganizationRepository>();
         organizations
-            .Setup(r => r.GetEffectivePermissionCodesAsync(
+            .Setup(r => r.GetEffectiveGrantsAsync(
                 Organization, Actor, Application, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(withinOrganization);
+            .ReturnsAsync(Held.WithoutEnd(withinOrganization));
 
         var permissions = new Mock<IPermissionRepository>();
         permissions
             .Setup(r => r.GetUserEffectivePermissionsAsync(Actor, It.IsAny<CancellationToken>()))
             .ReturnsAsync(acrossPlatform);
+
+        permissions.GrantsFollowCodes();
 
         return new OrganizationGrantGuard(organizations.Object, permissions.Object);
     }
@@ -48,7 +51,7 @@ public class OrganizationGrantGuardTests
     private static Task<ErrorOr.ErrorOr<ErrorOr.Success>> Grant(
         OrganizationGrantGuard guard, params string[] requested) =>
         guard.EnsureCanGrantAsync(
-            Organization, Actor, Application, requested, platformAuthorityInToken: true, CancellationToken.None);
+            Organization, Actor, Application, requested, grantEndsAt: null, platformAuthorityInToken: true, CancellationToken.None);
 
     [Fact]
     public async Task OrgAdmin_MayNotGrantWhatItDoesNotHoldInThatApplication()
@@ -158,7 +161,7 @@ public class OrganizationGrantGuardTests
         var guard = GuardHolding(withinOrganization: ["org:members:read"], acrossPlatform: ["*"]);
 
         var result = await guard.EnsureCanGrantAsync(
-            Organization, Actor, Application, ["crm:admin"], platformAuthorityInToken: false, CancellationToken.None);
+            Organization, Actor, Application, ["crm:admin"], grantEndsAt: null, platformAuthorityInToken: false, CancellationToken.None);
 
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(Auth.Domain.Errors.PermissionErrors.CannotGrantHigherPermission.Code);
@@ -169,12 +172,12 @@ public class OrganizationGrantGuardTests
     {
         var organizations = new Mock<IOrganizationRepository>();
         organizations
-            .Setup(r => r.GetEffectivePermissionCodesAsync(Organization, Actor, Application, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(["crm:*"]);
+            .Setup(r => r.GetEffectiveGrantsAsync(Organization, Actor, Application, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Held.WithoutEnd("crm:*"));
         var permissions = new Mock<IPermissionRepository>(MockBehavior.Strict);
 
         var result = await new OrganizationGrantGuard(organizations.Object, permissions.Object).EnsureCanGrantAsync(
-            Organization, Actor, Application, ["crm:leads:read"], platformAuthorityInToken: false, CancellationToken.None);
+            Organization, Actor, Application, ["crm:leads:read"], grantEndsAt: null, platformAuthorityInToken: false, CancellationToken.None);
 
         result.IsError.Should().BeFalse("what the actor holds inside the organization still counts");
         permissions.VerifyNoOtherCalls();
@@ -187,7 +190,7 @@ public class OrganizationGrantGuardTests
         var guard = GuardHolding(withinOrganization: [], acrossPlatform: []);
 
         var result = await guard.EnsureCanGrantAsync(
-            Organization, Actor, Application, ["crm:admin"], platformAuthorityInToken: true, CancellationToken.None);
+            Organization, Actor, Application, ["crm:admin"], grantEndsAt: null, platformAuthorityInToken: true, CancellationToken.None);
 
         result.IsError.Should().BeTrue();
     }

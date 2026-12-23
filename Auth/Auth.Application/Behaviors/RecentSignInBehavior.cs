@@ -32,14 +32,11 @@ public sealed class RecentSignInBehavior<TRequest, TResponse> : IPipelineBehavio
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        if (request.NeedsRecentSignIn)
+        var recent = await _reauthenticationGuard.EnsureRecentSignInAsync(
+            request.ActorId, request.ActorSessionId, cancellationToken);
+        if (recent.IsError)
         {
-            var recent = await _reauthenticationGuard.EnsureRecentSignInAsync(
-                request.ActorId, request.ActorSessionId, cancellationToken);
-            if (recent.IsError)
-            {
-                return (dynamic)recent.Errors;
-            }
+            return (dynamic)recent.Errors;
         }
 
         return await next();

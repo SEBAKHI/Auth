@@ -1,5 +1,6 @@
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
+using Auth.Domain.ReadModels.Access;
 using Auth.Domain.ValueObjects;
 
 namespace Auth.Domain.Interfaces.Repositories;
@@ -421,11 +422,12 @@ public interface IOrganizationRepository
     #region Authorization Helpers
 
     /// <summary>
-    /// Gets all effective permission codes for a user within an organization for a specific app.
+    /// Gets all effective permissions of a user within an organization for a specific app, each
+    /// with when it ends: the grant's end or the membership's, whichever comes first.
     /// This includes permissions from both app-level roles and individual grants, and only
     /// while the user holds an active, unexpired membership in that organization.
     /// </summary>
-    Task<IReadOnlyList<string>> GetEffectivePermissionCodesAsync(
+    Task<IReadOnlyList<HeldPermission>> GetEffectiveGrantsAsync(
         Guid organizationId,
         Guid userId,
         Guid applicationId,

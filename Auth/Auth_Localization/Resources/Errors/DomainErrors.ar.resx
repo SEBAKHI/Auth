@@ -483,6 +483,9 @@
   <data name="ApiKey.AlreadyRevoked" xml:space="preserve">
     <value>تم إبطال مفتاح API بالفعل.</value>
   </data>
+  <data name="ApiKey.CannotRotateExpired" xml:space="preserve">
+    <value>انتهت صلاحية مفتاح API، فلا يمكن تدويره. أنشئ مفتاحًا جديدًا.</value>
+  </data>
   <data name="MachineKey.NotFound" xml:space="preserve">
     <value>لم يتم العثور على مفتاح الآلة.</value>
   </data>
@@ -1905,5 +1908,23 @@
   </data>
   <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
     <value>أرسل متصفّحك هذا الطلب بطريقة لا تقبلها هذه الخدمة، كأن يُرسَل من صفحة على موقع آخر. افتح التطبيق الذي تريد استخدامه مباشرةً ثم حاول مجددًا.</value>
+  </data>
+  <data name="Permission.CannotGrantBeyondOwnEnd" xml:space="preserve">
+    <value>تنتهي صلاحياتك أنت على هذا في {0}. إن كان هنا تاريخ انتهاء فاختر تاريخًا لا يتجاوزه، وإلا فاطلب ذلك من مسؤول لا تاريخ انتهاء لصلاحياته.</value>
+  </data>
+  <data name="User.PlatformAuthorityNeedsPasswordOrApp" xml:space="preserve">
+    <value>ليس لهذا الحساب كلمة مرور ولا تطبيق مصادقة، فلا يمكن منحه صلاحيات على المنصّة. اطلب من صاحبه أن يعيّن كلمة مرور من «هل نسيت كلمة المرور؟» في صفحة تسجيل الدخول، أو أن يربط تطبيق مصادقة، ثم أعد المحاولة.</value>
+  </data>
+  <data name="User.PlatformAuthorityStaysInTeam" xml:space="preserve">
+    <value>لهذا الحساب صلاحيات على المنصّة، فيبقى في قائمة الفريق. أزل أدواره وصلاحياته على المنصّة أولًا، ثم انقله.</value>
+  </data>
+  <data name="Role.HolderNeedsPasswordOrApp" xml:space="preserve">
+    <value>بين أصحاب هذا الدور من ليست له كلمة مرور ولا تطبيق مصادقة، فلا يمكن منح الدور صلاحية على المنصّة. لتجدهم افتح صفحة المستخدمين وصفِّ بهذا الدور وبـ«بلا كلمة مرور» في التبويبين، مع الحسابات المحذوفة. ليعيّنوا كلمة مرور أو يربطوا التطبيق، أو أزل عنهم الدور، ثم أعد المحاولة. أمّا الحساب الذي ينتظر الحذف فلا يُحسب بعد حذفه.</value>
+  </data>
+  <data name="TwoFactor.AppNeededWithoutPassword" xml:space="preserve">
+    <value>لحسابك صلاحيات على المنصّة وليست له كلمة مرور، فيجب أن يبقى تطبيق المصادقة. عيّن كلمة مرور أولًا، ثم أوقف التطبيق.</value>
+  </data>
+  <data name="TwoFactor.ResetNeedsPassword" xml:space="preserve">
+    <value>لهذا الحساب صلاحيات على المنصّة وليست له كلمة مرور، فلا يمكن إعادة ضبط المصادقة الثنائية له بعد. اطلب من صاحبه أن يعيّن كلمة مرور من «هل نسيت كلمة المرور؟» في صفحة تسجيل الدخول، ثم أعد المحاولة.</value>
   </data>
 </root>

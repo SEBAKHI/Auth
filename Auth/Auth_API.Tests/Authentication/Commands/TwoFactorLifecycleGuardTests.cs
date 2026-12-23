@@ -102,6 +102,7 @@ public class TwoFactorLifecycleGuardTests
                     _revocation.Object,
                     _dispatcher.Object,
                     emailProofPolicy,
+                    TestHelpers.CreatePasswordOrAppGuard(),
                     Mock.Of<ILogger<DisableTwoFactorCommandHandler>>())
                 .Handle(new DisableTwoFactorCommand(UserId, "123456", false, SessionId, "idp-cookie", "203.0.113.7"), CancellationToken.None)),
 

@@ -483,6 +483,9 @@
   <data name="ApiKey.AlreadyRevoked" xml:space="preserve">
     <value>API anahtarı zaten iptal edilmiş.</value>
   </data>
+  <data name="ApiKey.CannotRotateExpired" xml:space="preserve">
+    <value>API anahtarının süresi dolmuş, bu yüzden yenilenemez. Yeni bir anahtar oluşturun.</value>
+  </data>
   <data name="MachineKey.NotFound" xml:space="preserve">
     <value>Makine anahtarı bulunamadı.</value>
   </data>
@@ -1903,5 +1906,23 @@
   </data>
   <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
     <value>Tarayıcınız bu isteği bu hizmetin kabul etmediği bir şekilde gönderdi; örneğin başka bir sitedeki bir sayfadan. Kullanmak istediğiniz uygulamayı doğrudan açıp yeniden deneyin.</value>
+  </data>
+  <data name="Permission.CannotGrantBeyondOwnEnd" xml:space="preserve">
+    <value>Bununla ilgili kendi izinleriniz {0} tarihinde sona eriyor. Burada bitiş tarihi seçilebiliyorsa bundan geç olmayan bir tarih seçin; seçilemiyorsa izinlerinin bitiş tarihi olmayan bir yöneticiden isteyin.</value>
+  </data>
+  <data name="User.PlatformAuthorityNeedsPasswordOrApp" xml:space="preserve">
+    <value>Bu hesabın ne parolası ne de doğrulayıcı uygulaması var, bu yüzden hesaba platform izni verilemez. Hesap sahibinden oturum açma sayfasındaki "Parolanızı mı unuttunuz?" bağlantısıyla bir parola belirlemesini veya doğrulayıcı uygulama eklemesini isteyin, sonra yeniden deneyin.</value>
+  </data>
+  <data name="User.PlatformAuthorityStaysInTeam" xml:space="preserve">
+    <value>Bu hesabın platform izinleri var, bu yüzden ekip listesinde kalır. Önce platform rollerini ve izinlerini kaldırın, sonra taşıyın.</value>
+  </data>
+  <data name="Role.HolderNeedsPasswordOrApp" xml:space="preserve">
+    <value>Bu role sahip olanlardan birinin ne parolası ne de doğrulayıcı uygulaması var, bu yüzden role platform izni verilemez. Bulmak için Kullanıcılar sayfasını açın, iki sekmede de bu role ve "Parolası yok" seçeneğine göre filtreleyin, silinen hesapları da dahil edin. Kişi parola belirlesin veya uygulamayı eklesin ya da rolü ondan alın, sonra yeniden deneyin. Silinmeyi bekleyen bir hesap, silindikten sonra sayılmaz.</value>
+  </data>
+  <data name="TwoFactor.AppNeededWithoutPassword" xml:space="preserve">
+    <value>Hesabınızın platform izinleri var ama parolası yok, bu yüzden doğrulayıcı uygulama kalmalıdır. Önce bir parola belirleyin, sonra uygulamayı kapatın.</value>
+  </data>
+  <data name="TwoFactor.ResetNeedsPassword" xml:space="preserve">
+    <value>Bu hesabın platform izinleri var ama parolası yok, bu yüzden iki faktörlü kimlik doğrulaması henüz sıfırlanamaz. Hesap sahibinden oturum açma sayfasındaki "Parolanızı mı unuttunuz?" bağlantısıyla bir parola belirlemesini isteyin, sonra yeniden deneyin.</value>
   </data>
 </root>

@@ -64,7 +64,7 @@ public class UserListFilterSqlTests
             { "role in the application through an organization", new() { ApplicationId = id }, "our.[ApplicationId] = @ApplicationId", ["ApplicationId"] },
             { "signed in to the application", new() { ApplicationId = id }, "us.[ApplicationId] = @ApplicationId", ["ApplicationId"] },
             { "organization", new() { OrganizationId = id }, "ou.[OrganizationId] = @OrganizationId", ["OrganizationId"] },
-            { "account type", new() { AccountType = AccountType.Team }, "u.[AccountType] = @AccountType", ["AccountType"] },
+            { "account type", new() { AccountType = AccountType.Team }, "t.[AccountType] = @AccountType", ["AccountType"] },
             { "two-factor", new() { TwoFactorEnabled = false }, "u.[IsTwoFactorEnabled] = @TwoFactorEnabled", ["TwoFactorEnabled"] },
             { "never signed in", new() { NeverSignedIn = true }, "u.[LastLoginUtc] IS NULL", [] },
             { "signed in at some point", new() { NeverSignedIn = false }, "u.[LastLoginUtc] IS NOT NULL", [] },
@@ -100,6 +100,102 @@ public class UserListFilterSqlTests
             .Should().Contain($"AND NOT {UserAccessSql.HoldsRoleAtItsOwnScope("u")}");
         Where(new UserListFilter { WithoutPermissionId = Guid.NewGuid() }).Sql
             .Should().Contain($"AND NOT {UserAccessSql.HasPermissionAtItsOwnScope("u")}");
+    }
+
+    /// <summary>
+    /// OI-341: the two lists share everybody out. Whoever holds authority over the platform is in
+    /// the team's, whatever the row says, and in no other.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the stored type alone, in either list.</remarks>
+    [Fact]
+    public void TheTeamAndTheUsers_AreEverybody_AndNobodyTwice()
+    {
+        Enum.GetValues<AccountType>().Should().BeEquivalentTo(
+            [AccountType.Team, AccountType.User], "an account of a third type would be in neither list");
+
+        var holders = UserAccessSql.PlatformAuthorityHolders;
+        foreach (var (type, condition) in new[]
+                 {
+                     (AccountType.Team, "u.[Id] IN ( SELECT t.[Id] FROM [dbo].[Users] t"
+                         + $" WHERE t.[AccountType] = @AccountType AND t.[IsDeleted] = 0 UNION ALL{holders})"),
+                     (AccountType.User, "u.[AccountType] = @AccountType"
+                         + " AND NOT EXISTS (SELECT 1 FROM @AuthorityHolders h WHERE h.[UserId] = u.[Id])"),
+                 })
+        {
+            var (sql, parameters) = Where(new UserListFilter { AccountType = type });
+
+            OneLine(sql).Should().Be(OneLine($"WHERE u.[IsDeleted] = 0 AND {condition}"));
+            parameters.Get<int>("AccountType").Should().Be((int)type);
+        }
+
+        OneLine(UserListFilterSql.Gather(new UserListFilter { AccountType = AccountType.User })).Trim().Should().Be(OneLine(
+            "DECLARE @AuthorityHolders TABLE ([UserId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY);"
+            + $" INSERT INTO @AuthorityHolders ([UserId]) SELECT DISTINCT h.[UserId] FROM ({holders}) h;"));
+    }
+
+    private static string OneLine(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+
+    /// <summary>
+    /// Whom the users' list leaves out is asked once, before the count and the page. Asked inside them, it
+    /// is asked again for every account a far page skips, and the export walks every page. The team's list
+    /// asks in place: gathering first makes its first page wait when many hold authority.
+    /// </summary>
+    /// <remarks>Deliberate breaks, verified red: the holders asked inside the list; gathered for the team as well; sent without them.</remarks>
+    [Theory]
+    [InlineData(null, 0, 0)]
+    [InlineData(AccountType.Team, 0, 2)]
+    [InlineData(AccountType.User, 1, 0)]
+    public async Task WhoHoldsAuthority_IsGatheredOnce_ForTheUsersAlone(AccountType? type, int gathered, int askedInPlace)
+    {
+        const string holders = "FROM [dbo].[UserRoles] ur"; // the first half of PlatformAuthorityHolders, as it is sent
+        Times(UserAccessSql.PlatformAuthorityHolders, holders).Should().Be(1);
+        var batch = (await ListCommandsAsync(new UserListFilter { AccountType = type }))[^1];
+
+        var list = batch.IndexOf("SELECT COUNT(1)", StringComparison.Ordinal);
+        Times(batch[..list], holders).Should().Be(gathered);
+        Times(batch[list..], holders).Should().Be(askedInPlace);
+        Times(batch[list..], "FROM @AuthorityHolders").Should().Be(gathered * 2, "the count and the page read the same ones");
+
+        static int Times(string text, string part) => text.Split(part).Length - 1;
+    }
+
+    /// <summary>
+    /// The deleted accounts of the team are in its list when the list shows deleted ones: the
+    /// condition that keeps the read on the index of the account type goes with them.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void TheTeamsList_ThatShowsTheDeleted_GathersThemToo(bool includeDeleted, bool onlyDeleted) =>
+        Where(new UserListFilter { AccountType = AccountType.Team, IncludeDeleted = includeDeleted, OnlyDeleted = onlyDeleted }).Sql
+            .Should().Contain("t.[AccountType] = @AccountType").And.NotContain("t.[IsDeleted]");
+
+    /// <summary>Which roles carry authority is read first, and handed to the page and to its count.</summary>
+    /// <remarks>Deliberate break, verified red: the read dropped, which the server would refuse on every tab.</remarks>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(AccountType.Team)]
+    [InlineData(AccountType.User)]
+    public async Task TheRolesWithAuthority_AreReadFirst_OnlyForATab(AccountType? type) =>
+        (await ListCommandsAsync(new UserListFilter { AccountType = type }))
+            .Select(text => text == UserAccessSql.RolesWithPlatformAuthority)
+            .Should().Equal(type is null ? [false] : [true, false]);
+
+    /// <summary>What the list sends, in order.</summary>
+    private static async Task<IReadOnlyList<string>> ListCommandsAsync(UserListFilter filter)
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 0);
+
+        try
+        {
+            await Repository(db).GetPagedAsync(1, 20, filter, null, SortDirection.Asc, CancellationToken.None);
+        }
+        catch (InvalidOperationException)
+        {
+            // The recording connection serves no rows, so reading the count throws; the texts are what is asked about.
+        }
+
+        return db.Commands.Select(command => command.CommandText).ToList();
     }
 
     /// <summary>
@@ -159,14 +255,7 @@ public class UserListFilterSqlTests
     public async Task ThePageAndItsCount_ReadTheSameFilter()
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 0);
-        var repository = new UserRepository(
-            db,
-            TestHelpers.CreateOptions(new PasswordSettings()),
-            Mock.Of<IIdentifierHasher>(),
-            TestHelpers.CreateOptions(new AccountDeletionSettings()),
-            Mock.Of<IPerUserCryptoService>(),
-            Mock.Of<IOtpHasher>());
-        var act = () => repository.GetPagedAsync(
+        var act = () => Repository(db).GetPagedAsync(
             2, 20, new UserListFilter { TwoFactorEnabled = true }, null, SortDirection.Asc, CancellationToken.None);
 
         // The recording connection serves no rows, so reading the count throws; the text is what is asked about.
@@ -176,6 +265,14 @@ public class UserListFilterSqlTests
         statement.Split("u.[IsTwoFactorEnabled] = @TwoFactorEnabled").Should().HaveCount(3,
             "a filter on the page and not on the count would show page numbers that lead nowhere");
     }
+
+    private static UserRepository Repository(RecordingDbConnectionFactory db) => new(
+        db,
+        TestHelpers.CreateOptions(new PasswordSettings()),
+        Mock.Of<IIdentifierHasher>(),
+        TestHelpers.CreateOptions(new AccountDeletionSettings()),
+        Mock.Of<IPerUserCryptoService>(),
+        Mock.Of<IOtpHasher>());
 
     /// <summary>
     /// The filter and the pages it stands for ask one definition. Deliberate break: write the

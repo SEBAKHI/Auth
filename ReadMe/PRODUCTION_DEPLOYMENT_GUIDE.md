@@ -5330,9 +5330,9 @@ existing deployment, in this order:
    account an administrator created, and one that holds a permission on the platform, joins the team; every
    other account is a user. A later publish sorts nothing again, so what administrators moved by hand stays.
 2. **The Auth API.** It reads the column in every users list and writes it with every new account, and
-   answers 500 to both without it. An account created in the console between the two steps, or given its
-   first platform permission there, stays among the users: move it with **Move to the team** in its row's
-   menu.
+   answers 500 to both without it. An account created in the console between the two steps stays among
+   the users: move it with **Move to the team** in its row's menu. One that holds a platform permission is
+   shown with the team in any case (section AH).
 3. **The console.** On an older API its two tabs would list the same accounts, so it never goes first.
 
 Check that the Users page opens on **Team** with every administrator in it, and that both tabs show a number.
@@ -5366,7 +5366,7 @@ administrator proves first, what is recorded, and who is told»). For each exist
   nothing is sent.
 * **A script that uses an administrator's token** and works for longer than
   `TwoFactor:ReauthenticationMaxAgeMinutes` after signing in has to sign in again before it deletes an
-  account, gives authority over the platform, or saves the email or two-factor settings.
+  account, gives authority over the platform, or saves the platform's settings.
 
 Check: change the last name of a test account with a confirmed address. An email arrives, and the account's
 audit tab shows **User details changed** with the name before and after.
@@ -5553,6 +5553,42 @@ was added included, and the console shows the reason when it is sooner. Manual e
 requests a minute from one network, like the welcome message.
 
 **Rollback:** redeploy the previous Auth API, then the previous Gateway. The console can stay.
+
+---
+
+## AH. Authority over the platform: within the giver's own, and only to accounts that can hold it
+
+Nobody gives a role, a permission or an API key that would outlast their own authority; authority over the
+platform goes only to an account that has a password or an authenticator app; whoever holds it is found on the
+**Team** tab; and every section of the settings, and a test message to somebody else, need a recent proof of who
+is asking (developer guide, «The account rules: who may act on whose account» and «What an administrator proves
+first, what is recorded, and who is told»). For each existing deployment, in this order:
+
+1. **The Auth API.** No database change, and the Gateway needs nothing. Nothing that was given before is taken away.
+2. **The console.** An older console shows the refusal of an act that needs a proof as a message and opens no
+   window: signing out and in again gets past it. It also still offers **Move to users** for an administrator, and
+   the API refuses it.
+3. **Open the Users page on the Team tab with the filter No password.** An account listed there that holds a role
+   or a permission on the platform and has no authenticator app held it before this change and keeps it: send it
+   the password link from its page, or ask its owner to set up the app. The others hold nothing on the platform,
+   and only wait for their first password.
+
+**Tell your administrators:**
+
+* **Whoever holds authority until a date gives until that date at most**, and nothing that has no end: a
+  permission added to a role, an application's default roles, an invitation's application role.
+* **An account without a password and without an authenticator app is refused authority over the platform.** Send
+  it the password link first. This does not depend on `TwoFactor:EnforceForPlatformAdmins`.
+* **An administrator without a password cannot switch the app off, and nobody resets it for them**, until they
+  have set a password.
+* **Rotating an API key never makes the old one last longer than it would have**, and a key that has expired is
+  replaced by creating a new one.
+* **An account leaves the Team tab only after its permissions on the platform are taken away.**
+* **Saving or resetting any section of the settings needs a recent proof** of who is asking, within
+  `TwoFactor:ReauthenticationMaxAgeMinutes` (15 by default), and so does a test message to any address but one's
+  own. A script that does either signs in again first.
+
+**Rollback:** redeploy the previous console, then the previous Auth API.
 
 ---
 

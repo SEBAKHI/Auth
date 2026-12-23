@@ -194,7 +194,11 @@ export function useApiKeyColumns({
             ),
             cell: ({ row }) => {
               const key = row.original
-              if (key.isRevoked) return null
+              // An expired key is replaced by a new one, never rotated.
+              const canRotate =
+                onRotate &&
+                !(key.expiresAt && Date.parse(key.expiresAt) <= Date.now())
+              if (key.isRevoked || !(canRotate || onRevoke)) return null
               return (
                 <div className="text-end">
                   <DropdownMenu>
@@ -208,16 +212,16 @@ export function useApiKeyColumns({
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuGroup>
-                        {onRotate ? (
+                      {canRotate ? (
+                        <DropdownMenuGroup>
                           <DropdownMenuItem onClick={() => onRotate(key)}>
                             {t("apiKeys.rotate")}
                           </DropdownMenuItem>
-                        ) : null}
-                      </DropdownMenuGroup>
+                        </DropdownMenuGroup>
+                      ) : null}
                       {onRevoke ? (
                         <>
-                          <DropdownMenuSeparator />
+                          {canRotate ? <DropdownMenuSeparator /> : null}
                           <DropdownMenuGroup>
                             <DropdownMenuItem
                               variant="destructive"

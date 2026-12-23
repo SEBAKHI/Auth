@@ -58,7 +58,7 @@ public class GetTwoFactorStatusQueryHandlerTests
             _store.Object,
             platformAuthority,
             new PasskeyOnlyAdministratorRule(usable, platformAuthority, Mock.Of<ILogger<PasskeyOnlyAdministratorRule>>()),
-            new TwoFactorResetAdministrators(_permissions.Object, new PermissionGrantGuard(_permissions.Object), usable),
+            new TwoFactorResetAdministrators(_permissions.Object, Held.GrantGuard(_permissions), usable),
             usable,
             Mock.Of<ILogger<GetTwoFactorStatusQueryHandler>>());
     }

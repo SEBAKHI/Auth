@@ -27,6 +27,11 @@ public static class ApiKeyErrors
         code: "ApiKey.AlreadyRevoked",
         description: "The API key has already been revoked.");
 
+    /// <summary>The replacement would carry the same end, so it would never work either.</summary>
+    public static Error CannotRotateExpired => Error.Conflict(
+        code: "ApiKey.CannotRotateExpired",
+        description: "The API key has expired, so it cannot be rotated. Create a new key.");
+
     // Request-validation rules (ADR 0001): validators declare these with
     // WithErrorCode, and the validation behavior carries the offending property.
 

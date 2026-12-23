@@ -59,6 +59,7 @@ public class BulkCreationTests
             .ReturnsAsync((string email, CancellationToken _) =>
                 string.Equals(email, Taken, StringComparison.OrdinalIgnoreCase)
                 || _saved.Any(user => string.Equals(user.Email.Value, email, StringComparison.OrdinalIgnoreCase)));
+        _permissions.Setup(r => r.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(["*"]);
         _hasher.Setup(h => h.HashPassword(It.IsAny<string>())).Returns("hashed");
         _publisher.Setup(p => p.Publish(It.IsAny<WelcomeMessageRequestedEvent>(), It.IsAny<CancellationToken>()))
             .Callback((object welcome, CancellationToken token) =>
@@ -90,7 +91,7 @@ public class BulkCreationTests
         Mock.Of<IDomainEventDispatcher>(), NullLogger<NewAccountWriter>.Instance);
 
     private BulkAccountCreation Creation() => new(
-        _roles.Object, _permissions.Object, new PlatformGrantProof(GrantProofs.Guard(_proved).Object),
+        _roles.Object, _permissions.Object, Held.GrantGuard(_permissions), new PlatformGrantProof(GrantProofs.Guard(_proved).Object),
         TestHelpers.CreatePlatformMfaPolicy(enforce: _enforcing), _sender.Object,
         _publisher.Object, TestHelpers.CreateOptions(new EmailSettings { Enabled = _emailOn }));
 

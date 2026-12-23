@@ -24,6 +24,9 @@ public class BulkAssignmentTests
     private readonly Mock<IRoleRepository> _roles = new();
     private readonly Mock<IPermissionRepository> _permissions = new();
 
+    public BulkAssignmentTests() =>
+        _permissions.Setup(r => r.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(["*"]);
+
     [Fact]
     public async Task AssignRole_SendsTheOneAccountCommandForEachPerson_WithTheActorAndTheEnd()
     {
@@ -131,9 +134,9 @@ public class BulkAssignmentTests
         Guid[] people = [Guid.NewGuid(), Guid.NewGuid()];
 
         var act = () => kind == "role"
-            ? new AssignRoleToUsersCommandHandler(_roles.Object, _permissions.Object, GrantProofs.Given(), _sender.Object).Handle(
+            ? new AssignRoleToUsersCommandHandler(_roles.Object, _permissions.Object, Held.GrantGuard(_permissions), GrantProofs.Given(), _sender.Object).Handle(
                 new AssignRoleToUsersCommand(role.Id, people), request.Token)
-            : new GrantPermissionToUsersCommandHandler(_permissions.Object, GrantProofs.Given(), _sender.Object).Handle(
+            : new GrantPermissionToUsersCommandHandler(_permissions.Object, Held.GrantGuard(_permissions), GrantProofs.Given(), _sender.Object).Handle(
                 new GrantPermissionToUsersCommand(permission.Id, people), request.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
@@ -189,10 +192,10 @@ public class BulkAssignmentTests
     }
 
     private Task<ErrorOr<BulkAssignmentResult>> AssignRole(Guid roleId, IReadOnlyList<Guid> people) =>
-        new AssignRoleToUsersCommandHandler(_roles.Object, _permissions.Object, GrantProofs.Given(), _sender.Object).Handle(
+        new AssignRoleToUsersCommandHandler(_roles.Object, _permissions.Object, Held.GrantGuard(_permissions), GrantProofs.Given(), _sender.Object).Handle(
             new AssignRoleToUsersCommand(roleId, people, _until) { AssignedBy = _actor }, CancellationToken.None);
 
     private Task<ErrorOr<BulkAssignmentResult>> GrantPermission(Guid permissionId, IReadOnlyList<Guid> people) =>
-        new GrantPermissionToUsersCommandHandler(_permissions.Object, GrantProofs.Given(), _sender.Object).Handle(
+        new GrantPermissionToUsersCommandHandler(_permissions.Object, Held.GrantGuard(_permissions), GrantProofs.Given(), _sender.Object).Handle(
             new GrantPermissionToUsersCommand(permissionId, people, _until) { GrantedBy = _actor }, CancellationToken.None);
 }

@@ -87,7 +87,8 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Error
                 requestedCodes.Add(PermissionCodes.Applications.Update);
             }
 
-            var canGrant = await _grantGuard.EnsureCanGrantAsync(
+            // Coverage alone: a new role reaches nobody until it is assigned, and that asks until when.
+            var canGrant = await _grantGuard.EnsureCoversAsync(
                 request.CreatedBy, requestedCodes, cancellationToken);
             if (canGrant.IsError)
             {

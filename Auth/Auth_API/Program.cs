@@ -1012,6 +1012,8 @@ builder.Services.AddScoped<Auth.Application.Features.Organizations.ApplicationDi
 // While TwoFactor:EnforceForPlatformAdmins is on, platform grants go only to
 // accounts that already have their own second factor.
 builder.Services.AddScoped<Auth.Application.Common.PlatformGrantFactorGuard>();
+// Always, whatever that switch says: only to accounts that have a password or an authenticator app.
+builder.Services.AddScoped<Auth.Application.Common.PasswordOrAppGuard>();
 // And only from an administrator who has just proved who they are.
 builder.Services.AddScoped<Auth.Application.Common.PlatformGrantProof>();
 builder.Services.AddScoped<Auth.Application.Common.ApplicationRoleUsabilityCheck>();
