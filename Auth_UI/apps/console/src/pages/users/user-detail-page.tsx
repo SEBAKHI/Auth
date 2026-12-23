@@ -80,7 +80,7 @@ import {
   ActorBoundaryNotice,
   AuditParticipantFilter,
 } from "@/pages/audit-logs/audit-participant-filter"
-import { accountTypeOf, otherAccountType } from "./account-type"
+import { accountTypeOf, moveAction, otherAccountType } from "./account-type"
 import { allowsAction, awaitsWelcome, useUserActions } from "./use-user-actions"
 import { UserFormDialog } from "./user-form-dialog"
 import { OrganizationHeldRoles } from "./organization-held-roles"
@@ -834,7 +834,7 @@ export function UserDetailPage() {
           },
         ]
       : []),
-    ...(moveTo && canUpdate && allows("update")
+    ...(moveTo && canUpdate && allows(moveAction(moveTo))
       ? [
           {
             id: "account-type",

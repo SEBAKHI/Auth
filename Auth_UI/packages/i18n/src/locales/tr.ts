@@ -3885,6 +3885,7 @@ export const tr: TranslationResources = {
     emailCodeOnButEmailOff: "Bu platform şu anda e-posta göndermiyor, bu yüzden kod gönderilemez. Gönderene kadar bir kurtarma koduyla oturum açın.",
     emailCodeNeedsPassword: "Hesabınızın bir parolası olduğunda kullanılabilir. Önce yukarıdan bir parola belirleyin.",
     twoFactorRequiredByPolicy: "Bu platformdaki rolünüz bir doğrulayıcı uygulama gerektiriyor: kapatılamaz ve e-postayla kodla değiştirilemez.",
+    twoFactorNeedsPassword: "Hesabınızın bu platformda izinleri var ama parolası yok, bu yüzden uygulama kalır. Önce bir parola belirleyin, sonra uygulamayı kapatabilirsiniz.",
     emailCodeUnavailable: "Şu anda kullanılamıyor: bu platform e-posta göndermiyor.",
     emailCodeTurnOn: "E-postayla kodu aç",
     emailCodeTurnOff: "E-postayla kodu kapat",

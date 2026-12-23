@@ -35,3 +35,11 @@ export function accountTypeOf(
 export function otherAccountType(type: AccountTypeKey): AccountTypeKey {
   return type === "team" ? "user" : "team"
 }
+
+/**
+ * Which allowed action the move to `type` is. Whoever holds a permission on the platform stays
+ * with the team, so leaving it has an answer of its own.
+ */
+export function moveAction(type: AccountTypeKey): "update" | "leaveTeam" {
+  return type === "user" ? "leaveTeam" : "update"
+}

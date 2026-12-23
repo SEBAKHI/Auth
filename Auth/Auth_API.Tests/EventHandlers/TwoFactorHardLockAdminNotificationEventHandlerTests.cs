@@ -68,7 +68,7 @@ public class TwoFactorHardLockAdminNotificationEventHandlerTests
         new(
             _users.Object,
             new TwoFactorResetAdministrators(
-                _permissions.Object, new PermissionGrantGuard(_permissions.Object), TestHelpers.UsableFactors(_factors.Object, passkeysRun)),
+                _permissions.Object, Held.GrantGuard(_permissions), TestHelpers.UsableFactors(_factors.Object, passkeysRun)),
             _notifications.Object,
             TestHelpers.CreateOptions(new EmailSettings { FrontendBaseUrl = "https://console.example.com/" }),
             _log);

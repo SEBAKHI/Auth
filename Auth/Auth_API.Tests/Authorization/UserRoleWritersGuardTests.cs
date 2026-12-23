@@ -43,7 +43,7 @@ public class UserRoleWritersGuardTests
     private static readonly Dictionary<string, (int Writes, string Reason)> RoleWriters = new()
     {
         ["AssignRoleCommandHandler.cs"] = (2,
-            "POST users/{id}/roles: PermissionGrantGuard (no amplification) and PlatformGrantFactorGuard run before the write (pinned below)"),
+            "POST users/{id}/roles: PermissionGrantGuard (no amplification), PlatformGrantFactorGuard and PasswordOrAppGuard run before the write (pinned below)"),
         ["GrantApplicationAccessCommandHandler.cs"] = (2,
             "the invitation's role is scoped to its own application, a non-nullable id, so it never writes platform scope (pinned below)"),
         ["DefaultMemberRoleGranter.cs"] = (1,
@@ -87,13 +87,13 @@ public class UserRoleWritersGuardTests
     }
 
     [Fact]
-    public void AssignRole_RunsBothGrantGuardsBeforeItWrites()
+    public void AssignRole_RunsEveryGrantGuardBeforeItWrites()
     {
         var handler = Source("AssignRoleCommandHandler.cs");
         var write = handler.IndexOf(".AssignToUserAsync(", StringComparison.Ordinal);
         write.Should().BePositive();
 
-        foreach (var guard in new[] { "PermissionGrantGuard", "PlatformGrantFactorGuard" })
+        foreach (var guard in new[] { "PermissionGrantGuard", "PlatformGrantFactorGuard", "PasswordOrAppGuard" })
         {
             // Injected, then called through the injected field before the row is stored.
             var fields = Regex.Matches(handler, $@"\b{guard}\s+(\w+)\s*[,;)]")

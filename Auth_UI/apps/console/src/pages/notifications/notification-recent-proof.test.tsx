@@ -11,7 +11,7 @@ import { TooltipProvider } from "@authsystem/ui/tooltip"
 
 /**
  * Putting an email's template or layout live, or taking one away, needs a recent proof of who the
- * administrator is (OI-342). The API refuses the first request; the window opens over the
+ * administrator is (OI-342), and so does a test message to somebody else (OI-341). The API refuses the first request; the window opens over the
  * confirmation, and after the proof the same request goes again with nothing more to click.
  *
  * Deliberate break, verified red: one act sent without `withRecentProof`.
@@ -156,6 +156,18 @@ const ACTS: [
     async (user) => {
       await choose(user, "Delete")
       await confirm(user, "Delete")
+    },
+  ],
+  [
+    "POST /api/v1/notification-templates/{id}/test-send",
+    "templates",
+    async (user) => {
+      await choose(user, "Send test")
+      await user.type(
+        await screen.findByLabelText("Recipient email"),
+        "someone@example.org"
+      )
+      await confirm(user, "Send test")
     },
   ],
   [

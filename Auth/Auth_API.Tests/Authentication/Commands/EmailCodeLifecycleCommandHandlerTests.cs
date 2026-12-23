@@ -364,6 +364,23 @@ public class EmailCodeLifecycleCommandHandlerTests
         result.FirstError.Should().Be(TwoFactorErrors.EmailCodeInvalid);
     }
 
+    /// <summary>OI-341: an emailed code is a second step only beside a password, and that may have gone since the code was asked for.</summary>
+    /// <remarks>Deliberate break, verified red: the password not looked at again.</remarks>
+    [Fact]
+    public async Task Handle_Confirm_AfterThePasswordWentAway_ReturnsEmailCodeRequiresPassword_AndBindsNothing()
+    {
+        GivenRow(App(_user.Id));
+        GivenSession(AuthenticationMethods.Password.With(AuthenticationMethods.Totp));
+        GivenLive(TwoFactorChallengePurpose.EmailEnrollment, "111111");
+        _users.Setup(u => u.GetByIdAsync(_user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestHelpers.CreateUser(id: _user.Id, passwordHash: null, twoFactorEnabled: true));
+
+        var result = await Confirm();
+
+        result.FirstError.Should().Be(TwoFactorErrors.EmailCodeRequiresPassword);
+        _store.Verify(s => s.TryBindEmailCodeAsync(It.IsAny<EmailCodeBinding>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task Handle_Confirm_OnAnAccountWithNoFactor_BindsTheEmailedCode_IssuesUnqualifiedCodes_AndSignsNobodyOut()
     {

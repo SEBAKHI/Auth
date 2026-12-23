@@ -41,6 +41,12 @@ public class CreateUsersCommandHandler : IRequestHandler<CreateUsersCommand, Err
             return roles.Errors;
         }
 
+        var givable = await _creation.EnsureMayGiveAsync(request.CreatedBy, roles.Value, cancellationToken);
+        if (givable.IsError)
+        {
+            return givable.Errors;
+        }
+
         var holdable = _creation.EnsureNewAccountsMayHold(roles.Value);
         if (holdable.IsError)
         {

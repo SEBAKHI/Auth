@@ -21,6 +21,7 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
     private readonly IPermissionRepository _permissionRepository;
     private readonly PermissionGrantGuard _grantGuard;
     private readonly PlatformGrantFactorGuard _factorGuard;
+    private readonly PasswordOrAppGuard _passwordOrAppGuard;
     private readonly PlatformGrantProof _grantProof;
     private readonly ApplicationAccessWriter _accessWriter;
     private readonly IPublisher _publisher;
@@ -33,6 +34,7 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
         IPermissionRepository permissionRepository,
         PermissionGrantGuard grantGuard,
         PlatformGrantFactorGuard factorGuard,
+        PasswordOrAppGuard passwordOrAppGuard,
         PlatformGrantProof grantProof,
         ApplicationAccessWriter accessWriter,
         IPublisher publisher,
@@ -44,6 +46,7 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
         _permissionRepository = permissionRepository;
         _grantGuard = grantGuard;
         _factorGuard = factorGuard;
+        _passwordOrAppGuard = passwordOrAppGuard;
         _grantProof = grantProof;
         _accessWriter = accessWriter;
         _publisher = publisher;
@@ -109,20 +112,15 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
         var rolePermissions = await _permissionRepository.GetRolePermissionsAsync(
             request.RoleId, cancellationToken);
 
-        var requestedCodes = rolePermissions.Select(p => p.Code.Value);
-        if (application is not null)
-        {
-            requestedCodes = requestedCodes.Append(PermissionCodes.Applications.Update);
-        }
-
         var canGrant = await _grantGuard.EnsureCanGrantAsync(
             request.AssignedBy,
-            requestedCodes,
+            PermissionGrantGuard.CodesOf(rolePermissions, insideApplication: application is not null),
+            request.ExpiresAt,
             cancellationToken);
         if (canGrant.IsError)
         {
             _logger.LogWarning(
-                "Blocked assignment of role {RoleId} ({RoleName}) to user {UserId} at application {ApplicationId}: actor {AssignedBy} does not hold every permission it requires",
+                "Blocked assignment of role {RoleId} ({RoleName}) to user {UserId} at application {ApplicationId}: actor {AssignedBy} does not hold every permission it requires for that long",
                 request.RoleId, role.Name, request.UserId, scope, request.AssignedBy);
             return canGrant.Errors;
         }
@@ -149,6 +147,14 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, Error
         if (factorReady.IsError)
         {
             return factorReady.Errors;
+        }
+
+        // Whether or not they must: never to an account its mailbox alone would open.
+        var protectedAccount = await _passwordOrAppGuard.EnsureAccountMayReceiveAsync(
+            user, atPlatformScope: scope is null, rolePermissions, cancellationToken);
+        if (protectedAccount.IsError)
+        {
+            return protectedAccount.Errors;
         }
 
         // Last of the checks: whoever gives authority over the platform has just proved who they are.

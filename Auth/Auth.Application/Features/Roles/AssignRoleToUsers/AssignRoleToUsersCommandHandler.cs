@@ -14,17 +14,20 @@ public class AssignRoleToUsersCommandHandler : IRequestHandler<AssignRoleToUsers
 {
     private readonly IRoleRepository _roleRepository;
     private readonly IPermissionRepository _permissionRepository;
+    private readonly PermissionGrantGuard _grantGuard;
     private readonly PlatformGrantProof _grantProof;
     private readonly ISender _sender;
 
     public AssignRoleToUsersCommandHandler(
         IRoleRepository roleRepository,
         IPermissionRepository permissionRepository,
+        PermissionGrantGuard grantGuard,
         PlatformGrantProof grantProof,
         ISender sender)
     {
         _roleRepository = roleRepository;
         _permissionRepository = permissionRepository;
+        _grantGuard = grantGuard;
         _grantProof = grantProof;
         _sender = sender;
     }
@@ -39,12 +42,24 @@ public class AssignRoleToUsersCommandHandler : IRequestHandler<AssignRoleToUsers
             return RoleErrors.NotFound(request.RoleId);
         }
 
-        // Nor one refusal per user when the administrator has to prove who they are first.
+        // Nor one refusal per user when the administrator may not give it, or not for that long.
+        var permissions = await _permissionRepository.GetRolePermissionsAsync(role.Id, cancellationToken);
+        var canGrant = await _grantGuard.EnsureCanGrantAsync(
+            request.AssignedBy,
+            PermissionGrantGuard.CodesOf(permissions, insideApplication: role.ApplicationId is not null),
+            request.ExpiresAt,
+            cancellationToken);
+        if (canGrant.IsError)
+        {
+            return canGrant.Errors;
+        }
+
+        // Nor when they have to prove who they are first.
         var proved = await _grantProof.EnsureProvedAsync(
             request.AssignedBy,
             request.ActorSessionId,
             atPlatformScope: role.ApplicationId is null,
-            await _permissionRepository.GetRolePermissionsAsync(role.Id, cancellationToken),
+            permissions,
             cancellationToken);
         if (proved.IsError)
         {

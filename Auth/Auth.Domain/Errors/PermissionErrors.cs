@@ -55,6 +55,16 @@ public static class PermissionErrors
         code: "Permission.CannotGrantHigher",
         description: "You cannot grant permissions that you do not have.");
 
+    /// <summary>
+    /// The grant would outlive the authority of whoever gives it, which ends at
+    /// <paramref name="giverEndsAt"/> (UTC). Two ways out, and the sentence names both: an earlier
+    /// end date, where what is given has one, or an administrator whose own permissions have none.
+    /// </summary>
+    public static Error CannotGrantBeyondOwnEnd(DateTime giverEndsAt) => Error.Forbidden(
+        code: "Permission.CannotGrantBeyondOwnEnd",
+        description: $"Your own permissions for this end on {giverEndsAt:u}. If you can choose an end date here, choose one no later than that. Otherwise ask an administrator whose permissions have no end date.",
+        metadata: new() { ["args"] = new object[] { giverEndsAt.ToString("u") } });
+
     public static Error CannotRemoveHigherPermission => Error.Forbidden(
         code: "Permission.CannotRemoveHigher",
         description: "You cannot remove a permission that you do not hold.");

@@ -94,7 +94,7 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Error
             DisplayName = user.DisplayName,
             PhoneNumber = user.PhoneNumber,
             Status = user.Status,
-            AccountType = user.AccountType,
+            AccountType = user.ListedAs(holdsPlatformAuthority: permissions.Count > 0),
             EmailConfirmed = user.EmailConfirmed,
             PhoneConfirmed = user.PhoneConfirmed,
             TwoFactorEnabled = user.TwoFactorEnabled,

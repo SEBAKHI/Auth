@@ -410,7 +410,12 @@ describe("moving the account between the team and the users", () => {
 
   it.each([
     ["on an API from before account types", undefined, undefined],
-    ["when the API would refuse it on this account", "Team", { update: false }],
+    [
+      "while the account holds authority over the platform",
+      "Team",
+      { leaveTeam: false },
+    ],
+    ["when the account may not be edited", "User", { update: false }],
   ])("is not offered %s", async (_when, type, allowedActions) => {
     user.accountType = type
     user.allowedActions = allowedActions
@@ -425,6 +430,7 @@ describe("moving the account between the team and the users", () => {
     const offered = await actionLabels(api)
     expect(offered).toContain("Manage roles")
     expect(offered).not.toContain("Move to users")
+    expect(offered).not.toContain("Move to the team")
   })
 })
 

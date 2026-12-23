@@ -16,7 +16,4 @@ public interface INeedsRecentSignIn
 
     /// <summary>The session the access token belongs to; null when the token names none, which is refused.</summary>
     Guid? ActorSessionId { get; }
-
-    /// <summary>Whether this one needs the proof: a settings request does for some sections only.</summary>
-    bool NeedsRecentSignIn => true;
 }

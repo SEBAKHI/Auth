@@ -63,6 +63,11 @@
       "source": "catalog"
     },
     {
+      "code": "ApiKey.CannotRotateExpired",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
       "code": "ApiKey.Expired",
       "status": 400,
       "source": "catalog",
@@ -2157,6 +2162,11 @@
       "source": "catalog"
     },
     {
+      "code": "Permission.CannotGrantBeyondOwnEnd",
+      "status": 403,
+      "source": "catalog"
+    },
+    {
       "code": "Permission.CannotGrantHigher",
       "status": 403,
       "source": "catalog"
@@ -2342,6 +2352,11 @@
     },
     {
       "code": "Role.DuplicateCode",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
+      "code": "Role.HolderNeedsPasswordOrApp",
       "status": 409,
       "source": "catalog"
     },
@@ -2783,6 +2798,11 @@
       "pointer": null
     },
     {
+      "code": "TwoFactor.AppNeededWithoutPassword",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
       "code": "TwoFactor.ChallengeInvalid",
       "status": 401,
       "source": "catalog"
@@ -2939,6 +2959,11 @@
     },
     {
       "code": "TwoFactor.RequiredForPlatformGrant",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
+      "code": "TwoFactor.ResetNeedsPassword",
       "status": 409,
       "source": "catalog"
     },
@@ -3282,6 +3307,16 @@
       "status": 400,
       "source": "catalog",
       "pointer": null
+    },
+    {
+      "code": "User.PlatformAuthorityNeedsPasswordOrApp",
+      "status": 409,
+      "source": "catalog"
+    },
+    {
+      "code": "User.PlatformAuthorityStaysInTeam",
+      "status": 409,
+      "source": "catalog"
     },
     {
       "code": "User.PreferredLanguageNotSupported",

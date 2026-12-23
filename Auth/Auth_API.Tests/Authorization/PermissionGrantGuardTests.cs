@@ -34,7 +34,7 @@ public class PermissionGrantGuardTests
         repository
             .Setup(r => r.GetUserEffectivePermissionsAsync(Actor, It.IsAny<CancellationToken>()))
             .ReturnsAsync(held);
-        return new PermissionGrantGuard(repository.Object);
+        return Held.GrantGuard(repository);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public class PermissionGrantGuardTests
         var guard = GuardHolding(new Mock<IPermissionRepository>(), "*");
 
         var result = await guard.EnsureCanGrantAsync(
-            Actor, ["users:read", "secrets.manage", "*"], CancellationToken.None);
+            Actor, ["users:read", "secrets.manage", "*"], grantEndsAt: null, CancellationToken.None);
 
         result.IsError.Should().BeFalse();
     }
@@ -57,7 +57,7 @@ public class PermissionGrantGuardTests
         var guard = GuardHolding(new Mock<IPermissionRepository>(), "users:*");
 
         var result = await guard.EnsureCanGrantAsync(
-            Actor, ["users:read", "users:manage-roles"], CancellationToken.None);
+            Actor, ["users:read", "users:manage-roles"], grantEndsAt: null, CancellationToken.None);
 
         result.IsError.Should().BeFalse();
     }
@@ -68,7 +68,7 @@ public class PermissionGrantGuardTests
         var guard = GuardHolding(new Mock<IPermissionRepository>(), "users:*");
 
         var result = await guard.EnsureCanGrantAsync(
-            Actor, ["roles:read"], CancellationToken.None);
+            Actor, ["roles:read"], grantEndsAt: null, CancellationToken.None);
 
         result.FirstError.Code.Should().Be("Permission.CannotGrantHigher");
     }
@@ -79,7 +79,7 @@ public class PermissionGrantGuardTests
         // The escalation this exists to stop, stated as its own case.
         var guard = GuardHolding(new Mock<IPermissionRepository>(), "users:*", "permissions:*");
 
-        var result = await guard.EnsureCanGrantAsync(Actor, ["*"], CancellationToken.None);
+        var result = await guard.EnsureCanGrantAsync(Actor, ["*"], grantEndsAt: null, CancellationToken.None);
 
         result.FirstError.Code.Should().Be("Permission.CannotGrantHigher");
     }
@@ -92,7 +92,7 @@ public class PermissionGrantGuardTests
         var guard = GuardHolding(new Mock<IPermissionRepository>(), "secrets:*");
 
         var result = await guard.EnsureCanGrantAsync(
-            Actor, ["secrets.manage"], CancellationToken.None);
+            Actor, ["secrets.manage"], grantEndsAt: null, CancellationToken.None);
 
         result.FirstError.Code.Should().Be("Permission.CannotGrantHigher");
     }
@@ -103,7 +103,7 @@ public class PermissionGrantGuardTests
         var guard = GuardHolding(new Mock<IPermissionRepository>(), "users:*");
 
         var result = await guard.EnsureCanGrantAsync(
-            Actor, ["users:read", "system-settings:manage"], CancellationToken.None);
+            Actor, ["users:read", "system-settings:manage"], grantEndsAt: null, CancellationToken.None);
 
         result.IsError.Should().BeTrue();
     }
@@ -117,7 +117,7 @@ public class PermissionGrantGuardTests
         var repository = new Mock<IPermissionRepository>();
         var guard = GuardHolding(repository, "users:read");
 
-        await guard.EnsureCanGrantAsync(Actor, ["users:read"], CancellationToken.None);
+        await guard.EnsureCanGrantAsync(Actor, ["users:read"], grantEndsAt: null, CancellationToken.None);
 
         repository.Verify(
             r => r.GetUserEffectivePermissionsAsync(Actor, It.IsAny<CancellationToken>()),
@@ -151,8 +151,9 @@ public class PermissionGrantGuardHandlerTests
             users.Object,
             permissions.Object,
             Mock.Of<IApplicationRepository>(),
-            new PermissionGrantGuard(permissions.Object),
+            Held.GrantGuard(permissions),
             TestHelpers.CreatePlatformGrantFactorGuard(),
+            TestHelpers.CreatePasswordOrAppGuard(),
             GrantProofs.Given(),
             TestHelpers.CreateApplicationAccessWriter(),
             new Mock<IPublisher>().Object,
@@ -194,8 +195,9 @@ public class PermissionGrantGuardHandlerTests
             roles.Object,
             applications.Object,
             permissions.Object,
-            new PermissionGrantGuard(permissions.Object),
+            Held.GrantGuard(permissions),
             TestHelpers.CreatePlatformGrantFactorGuard(),
+            TestHelpers.CreatePasswordOrAppGuard(),
             GrantProofs.Given(),
             TestHelpers.CreateApplicationAccessWriter(),
             new Mock<IPublisher>().Object,

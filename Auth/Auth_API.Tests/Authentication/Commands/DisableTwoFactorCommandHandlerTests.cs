@@ -41,6 +41,7 @@ public class DisableTwoFactorCommandHandlerTests
     private readonly Mock<ITotpService> _totpServiceMock = new();
     private readonly Mock<ITwoFactorSecretProtector> _secretProtectorMock = new();
     private readonly Mock<IUserRepository> _userRepositoryMock = new();
+    private readonly Mock<IPermissionRepository> _permissionsMock = new();
     private readonly Mock<ICredentialRevocationService> _revocationMock = new();
     private readonly Mock<IDomainEventDispatcher> _eventDispatcherMock = new();
     private readonly Mock<ILogger<DisableTwoFactorCommandHandler>> _loggerMock = new();
@@ -69,6 +70,7 @@ public class DisableTwoFactorCommandHandlerTests
             _revocationMock.Object,
             _eventDispatcherMock.Object,
             new FirstFactorEmailProofPolicy(TestHelpers.CreateOptions(_email)),
+            TestHelpers.CreatePasswordOrAppGuard(_stateStoreMock.Object, _permissionsMock.Object),
             _loggerMock.Object);
     }
 
@@ -492,7 +494,9 @@ public class DisableTwoFactorCommandHandlerTests
         result.IsError.Should().BeFalse();
         _guardMock.Verify(g => g.EnsureRecentSignInAsync(userId, SessionId, cts.Token), Times.Once);
         _stateStoreMock.Verify(s => s.TryReserveAttemptAsync(userId, It.IsAny<int?>(), cts.Token), Times.Once);
-        _userRepositoryMock.Verify(r => r.GetByIdAsync(userId, cts.Token), Times.Once);
+        _userRepositoryMock.Verify(r => r.GetByIdAsync(userId, cts.Token), Times.Exactly(2),
+            "the account is read before the attempt is counted, and again before the commit");
+        _userRepositoryMock.Verify(r => r.GetByIdAsync(userId, It.Is<CancellationToken>(token => token != cts.Token)), Times.Never);
         _stateStoreMock.Verify(
             s => s.TryDisableAsync(userId, It.IsAny<SecondFactorProof>(), It.IsAny<bool>(), cts.Token), Times.Once);
         _revocationMock.Verify(

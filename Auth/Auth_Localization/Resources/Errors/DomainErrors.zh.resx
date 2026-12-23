@@ -483,6 +483,9 @@
   <data name="ApiKey.AlreadyRevoked" xml:space="preserve">
     <value>API密钥已被撤销。</value>
   </data>
+  <data name="ApiKey.CannotRotateExpired" xml:space="preserve">
+    <value>API密钥已过期，因此无法轮换。请创建新密钥。</value>
+  </data>
   <data name="MachineKey.NotFound" xml:space="preserve">
     <value>未找到机器密钥。</value>
   </data>
@@ -1903,5 +1906,23 @@
   </data>
   <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
     <value>您的浏览器以本服务不接受的方式发送了此请求，例如从其他网站的页面发送。请直接打开您要使用的应用，然后重试。</value>
+  </data>
+  <data name="Permission.CannotGrantBeyondOwnEnd" xml:space="preserve">
+    <value>您自己的相关权限将于 {0} 到期。如果此处可以选择结束日期，请选择不晚于该时间的日期；否则，请权限没有结束日期的管理员来操作。</value>
+  </data>
+  <data name="User.PlatformAuthorityNeedsPasswordOrApp" xml:space="preserve">
+    <value>此账户既没有密码，也没有身份验证器应用，因此无法授予平台权限。请让本人在登录页面通过“忘记密码？”设置密码，或添加身份验证器应用，然后重试。</value>
+  </data>
+  <data name="User.PlatformAuthorityStaysInTeam" xml:space="preserve">
+    <value>此账户拥有平台权限，因此会保留在团队列表中。请先移除其平台角色和权限，然后再移动。</value>
+  </data>
+  <data name="Role.HolderNeedsPasswordOrApp" xml:space="preserve">
+    <value>拥有此角色的人员中，有人既没有密码，也没有身份验证器应用，因此无法为该角色授予平台权限。要找到这些人，请打开用户页面，在两个标签页中都按此角色和“无密码”筛选，并包含已删除的账户。请他们设置密码或添加应用，或移除其角色，然后重试。等待删除的账户在删除后不再计入。</value>
+  </data>
+  <data name="TwoFactor.AppNeededWithoutPassword" xml:space="preserve">
+    <value>您的账户拥有平台权限但没有密码，因此必须保留身份验证器应用。请先设置密码，然后再关闭该应用。</value>
+  </data>
+  <data name="TwoFactor.ResetNeedsPassword" xml:space="preserve">
+    <value>此账户拥有平台权限但没有密码，因此暂时无法重置其双因素身份验证。请让本人在登录页面通过“忘记密码？”设置密码，然后重试。</value>
   </data>
 </root>

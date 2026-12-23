@@ -41,7 +41,7 @@ public class CreateRoleCommandHandlerTests
         _handler = new CreateRoleCommandHandler(
             _roleRepositoryMock.Object,
             _permissionRepositoryMock.Object,
-            new PermissionGrantGuard(_permissionRepositoryMock.Object),
+            Held.GrantGuard(_permissionRepositoryMock),
             new Mock<IPublisher>().Object,
             _loggerMock.Object);
     }
@@ -540,8 +540,9 @@ public class GrantRolePermissionCommandHandlerTests
         _handler = new GrantRolePermissionCommandHandler(
             _roleRepositoryMock.Object,
             _permissionRepositoryMock.Object,
-            new PermissionGrantGuard(_permissionRepositoryMock.Object),
+            Held.GrantGuard(_permissionRepositoryMock),
             TestHelpers.CreatePlatformGrantFactorGuard(),
+            TestHelpers.CreatePasswordOrAppGuard(),
             GrantProofs.Given(),
             _publisherMock.Object,
             new Mock<ILogger<GrantRolePermissionCommandHandler>>().Object);

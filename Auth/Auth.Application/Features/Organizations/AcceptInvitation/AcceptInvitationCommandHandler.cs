@@ -238,6 +238,7 @@ public class AcceptInvitationCommandHandler : IRequestHandler<AcceptInvitationCo
             invitation.InvitedBy,
             named.ApplicationId,
             named.RoleId,
+            grantEndsAt: null,
             platformAuthorityInToken: true,
             cancellationToken);
         if (assignable.IsError)

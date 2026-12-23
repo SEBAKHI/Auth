@@ -230,15 +230,19 @@ public class ApiKey : EntityBase
     }
 
     /// <summary>
-    /// Schedules the API key to expire at the specified time.
-    /// Used during key rotation to keep the old key valid during the grace period.
+    /// Brings the key's end forward to <paramref name="expiresAt"/>, for the grace period of a
+    /// rotation. Never later than the end the key already has: that one was compared with the
+    /// authority of whoever gave it.
     /// </summary>
     public void ScheduleExpiration(DateTime expiresAt)
     {
         if (IsRevoked)
             throw new InvalidOperationException("Cannot schedule expiration for a revoked API key.");
 
-        ExpiresAt = expiresAt;
+        if (ExpiresAt is null || expiresAt < ExpiresAt)
+        {
+            ExpiresAt = expiresAt;
+        }
     }
 
     public void RecordUsage()

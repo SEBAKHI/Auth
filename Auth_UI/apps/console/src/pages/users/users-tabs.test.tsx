@@ -348,8 +348,8 @@ describe("moving an account from its row", () => {
       () => (held.codes = ["users:read"]),
     ],
     [
-      "the API would refuse it on this account",
-      () => (team[0].allowedActions = { update: false }),
+      "the account holds authority over the platform",
+      () => (team[0].allowedActions = { update: true, leaveTeam: false }),
     ],
     [
       "the API is from before account types",
@@ -364,5 +364,21 @@ describe("moving an account from its row", () => {
     expect(
       screen.queryByRole("menuitem", { name: en.users.moveTo.user })
     ).toBeNull()
+  })
+
+  // Joining the team is an edit like any other; only leaving it has an answer of its own.
+  it.each([
+    [{ update: true, leaveTeam: false }, true],
+    [{ update: false, leaveTeam: true }, false],
+  ])("to the team follows the edit: %j", async (allowedActions, offered) => {
+    users = [{ ...person("mia", "Mia Wong", "User"), allowedActions }]
+    const user = open("/users?accountType=user")
+    await screen.findByText("Mia Wong")
+    await user.click(screen.getByRole("button", { name: en.common.actions }))
+
+    expect(await screen.findByRole("menu")).toBeVisible()
+    expect(
+      screen.queryAllByRole("menuitem", { name: en.users.moveTo.team })
+    ).toHaveLength(offered ? 1 : 0)
   })
 })

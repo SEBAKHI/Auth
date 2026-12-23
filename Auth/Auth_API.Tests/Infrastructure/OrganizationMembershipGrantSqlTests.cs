@@ -200,7 +200,7 @@ public class OrganizationMembershipGrantSqlTests
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 0);
 
-        await new OrganizationRepository(db).GetEffectivePermissionCodesAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
+        await new OrganizationRepository(db).GetEffectiveGrantsAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
 
         var branches = Normalized(db.Commands.Should().ContainSingle().Subject.CommandText).Split(" UNION ");
         branches.Should().HaveCount(2);

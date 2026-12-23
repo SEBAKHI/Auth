@@ -1,6 +1,8 @@
-import { renderHook } from "@testing-library/react"
+import { render, renderHook, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import type { ColumnDef } from "@tanstack/react-table"
 import type { TFunction } from "i18next"
+import type { ReactNode } from "react"
 import { describe, expect, it } from "vitest"
 
 import "@authsystem/i18n"
@@ -73,5 +75,47 @@ describe.each([
     expect(live.autoColumnIds).not.toContain("revokeReason")
     expect(mixed.autoColumnIds).not.toContain("revokeReason")
     expect(live.reason?.meta?.defaultHidden).toBe(true)
+  })
+})
+
+// OI-341: the API refuses to rotate a key that has ended, so the menu does not offer it.
+describe("an API key's row menu", () => {
+  const nothing = () => {}
+
+  function Actions({
+    expiresAt,
+    onRevoke,
+  }: {
+    expiresAt: string | null
+    onRevoke?: () => void
+  }) {
+    const actions = useApiKeyColumns({ onRotate: nothing, onRevoke }).find(
+      (column) => column.id === "actions"
+    )
+    const cell = actions?.cell as (context: unknown) => ReactNode
+    return cell({ row: { original: key({ expiresAt }) } })
+  }
+
+  async function menuOf(expiresAt: string | null) {
+    render(<Actions expiresAt={expiresAt} onRevoke={nothing} />)
+    await userEvent.click(screen.getByRole("button"))
+    return screen.getAllByRole("menuitem").map((item) => item.textContent)
+  }
+
+  it.each([[null], ["2999-01-01T00:00:00Z"]])(
+    "offers both acts while the key works (%s)",
+    async (expiresAt) => {
+      expect(await menuOf(expiresAt)).toEqual(["Rotate", "Revoke"])
+    }
+  )
+
+  it("offers only to revoke from the moment the key has expired", async () => {
+    const aMinuteAgo = new Date(Date.now() - 60_000).toISOString()
+    expect(await menuOf(aMinuteAgo)).toEqual(["Revoke"])
+  })
+
+  it("is not there for whoever may only rotate an expired key", () => {
+    render(<Actions expiresAt="2026-01-01T00:00:00Z" />)
+    expect(screen.queryByRole("button")).toBeNull()
   })
 })

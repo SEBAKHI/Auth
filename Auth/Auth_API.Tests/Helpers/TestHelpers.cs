@@ -841,6 +841,35 @@ public static class TestHelpers
     }
 
     /// <summary>
+    /// The guard that keeps platform authority off an account with neither a password nor an app,
+    /// over accounts that all have the app: what every test about something else runs with.
+    /// </summary>
+    public static Auth.Application.Common.PasswordOrAppGuard CreatePasswordOrAppGuard()
+    {
+        var store = new Mock<Auth.Domain.Interfaces.Repositories.ITwoFactorStateStore>();
+        store
+            .Setup(s => s.GetQualifyingFactorsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Auth.Domain.ValueObjects.QualifyingSecondFactors(Totp: true, Passkey: false));
+
+        return CreatePasswordOrAppGuard(store.Object, HoldingNothing());
+    }
+
+    /// <summary>The same guard over the reads a test states.</summary>
+    public static Auth.Application.Common.PasswordOrAppGuard CreatePasswordOrAppGuard(
+        Auth.Domain.Interfaces.Repositories.ITwoFactorStateStore store,
+        Auth.Domain.Interfaces.Repositories.IPermissionRepository permissions) =>
+        new(store, permissions, Microsoft.Extensions.Logging.Abstractions.NullLogger<Auth.Application.Common.PasswordOrAppGuard>.Instance);
+
+    private static Auth.Domain.Interfaces.Repositories.IPermissionRepository HoldingNothing()
+    {
+        var permissions = new Mock<Auth.Domain.Interfaces.Repositories.IPermissionRepository>();
+        permissions
+            .Setup(r => r.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        return permissions.Object;
+    }
+
+    /// <summary>
     /// The usable second factors over <paramref name="store"/> (S20 PR B, D-150-4): the
     /// passkey is masked unless <paramref name="passkeysRun"/>, as on every deployment until
     /// passkeys are switched on.

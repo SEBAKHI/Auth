@@ -186,7 +186,7 @@ public class PlatformGrantFactorGuardTests
 
         var handler = new AssignRoleCommandHandler(
             _users.Object, _roles.Object, Mock.Of<IApplicationRepository>(), _permissions.Object,
-            new PermissionGrantGuard(_permissions.Object), Guard(), GrantProofs.Given(), TestHelpers.CreateApplicationAccessWriter(), Mock.Of<IPublisher>(),
+            Held.GrantGuard(_permissions), Guard(), TestHelpers.CreatePasswordOrAppGuard(), GrantProofs.Given(), TestHelpers.CreateApplicationAccessWriter(), Mock.Of<IPublisher>(),
             Mock.Of<ILogger<AssignRoleCommandHandler>>());
 
         var result = await handler.Handle(new AssignRoleCommand(Target, role.Id) { AssignedBy = Actor }, CancellationToken.None);
@@ -221,7 +221,7 @@ public class PlatformGrantFactorGuardTests
 
         var handler = new AssignRoleCommandHandler(
             _users.Object, _roles.Object, applications.Object, _permissions.Object,
-            new PermissionGrantGuard(_permissions.Object), Guard(), GrantProofs.Given(), TestHelpers.CreateApplicationAccessWriter(), Mock.Of<IPublisher>(),
+            Held.GrantGuard(_permissions), Guard(), TestHelpers.CreatePasswordOrAppGuard(), GrantProofs.Given(), TestHelpers.CreateApplicationAccessWriter(), Mock.Of<IPublisher>(),
             Mock.Of<ILogger<AssignRoleCommandHandler>>());
 
         var result = await handler.Handle(
@@ -245,7 +245,7 @@ public class PlatformGrantFactorGuardTests
         _permissions.Setup(r => r.GetByIdAsync(permission.Id, It.IsAny<CancellationToken>())).ReturnsAsync(permission);
 
         var handler = new GrantUserPermissionCommandHandler(
-            _users.Object, _permissions.Object, Mock.Of<IApplicationRepository>(), new PermissionGrantGuard(_permissions.Object), Guard(), GrantProofs.Given(),
+            _users.Object, _permissions.Object, Mock.Of<IApplicationRepository>(), Held.GrantGuard(_permissions), Guard(), TestHelpers.CreatePasswordOrAppGuard(), GrantProofs.Given(),
             TestHelpers.CreateApplicationAccessWriter(), Mock.Of<IPublisher>(), Mock.Of<ILogger<GrantUserPermissionCommandHandler>>());
 
         var result = await handler.Handle(new GrantUserPermissionCommand(Target, permission.Id) { GrantedBy = Actor }, CancellationToken.None);
@@ -279,7 +279,7 @@ public class PlatformGrantFactorGuardTests
         _permissions.Setup(r => r.GetRolePermissionsAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
         var handler = new GrantRolePermissionCommandHandler(
-            _roles.Object, _permissions.Object, new PermissionGrantGuard(_permissions.Object), Guard(), GrantProofs.Given(),
+            _roles.Object, _permissions.Object, Held.GrantGuard(_permissions), Guard(), TestHelpers.CreatePasswordOrAppGuard(), GrantProofs.Given(),
             Mock.Of<IPublisher>(), Mock.Of<ILogger<GrantRolePermissionCommandHandler>>());
 
         var result = await handler.Handle(new GrantRolePermissionCommand(role.Id, permission.Id) { GrantedBy = Actor }, CancellationToken.None);

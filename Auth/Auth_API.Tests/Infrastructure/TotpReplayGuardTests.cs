@@ -159,6 +159,8 @@ public class TotpReplayGuardTests
         // S08 PR B: who holds a platform role without a factor (a read), and an
         // administrator's reset, which removes the factor and checks no code.
         nameof(ITwoFactorStateStore.HasPlatformRoleHolderWithoutFactorAsync),
+        // OI-341: the same question for a password or the app (a read).
+        nameof(ITwoFactorStateStore.HasPlatformRoleHolderWithoutPasswordOrAppAsync),
         nameof(ITwoFactorStateStore.TryResetAsync),
         // S20: which qualifying factors an account holds (a read).
         nameof(ITwoFactorStateStore.GetQualifyingFactorsAsync),

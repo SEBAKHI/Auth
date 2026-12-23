@@ -26,6 +26,7 @@ public class BulkAccountCreation
 {
     private readonly IRoleRepository _roleRepository;
     private readonly IPermissionRepository _permissionRepository;
+    private readonly PermissionGrantGuard _grantGuard;
     private readonly PlatformGrantProof _grantProof;
     private readonly IPlatformMfaPolicy _platformMfaPolicy;
     private readonly ISender _sender;
@@ -35,6 +36,7 @@ public class BulkAccountCreation
     public BulkAccountCreation(
         IRoleRepository roleRepository,
         IPermissionRepository permissionRepository,
+        PermissionGrantGuard grantGuard,
         PlatformGrantProof grantProof,
         IPlatformMfaPolicy platformMfaPolicy,
         ISender sender,
@@ -43,6 +45,7 @@ public class BulkAccountCreation
     {
         _roleRepository = roleRepository;
         _permissionRepository = permissionRepository;
+        _grantGuard = grantGuard;
         _grantProof = grantProof;
         _platformMfaPolicy = platformMfaPolicy;
         _sender = sender;
@@ -77,6 +80,21 @@ public class BulkAccountCreation
 
         return roles;
     }
+
+    /// <summary>
+    /// Whether the administrator may give every role the batch gives, with no end as it gives them.
+    /// Refused here for the whole request: refused per person afterwards, every account would exist
+    /// without its role.
+    /// </summary>
+    public Task<ErrorOr<Success>> EnsureMayGiveAsync(
+        Guid actorId,
+        IEnumerable<(Role Role, IReadOnlyList<Permission> Permissions)> roles,
+        CancellationToken cancellationToken) =>
+        _grantGuard.EnsureCanGrantAsync(
+            actorId,
+            roles.SelectMany(held => PermissionGrantGuard.CodesOf(held.Permissions, insideApplication: held.Role.ApplicationId is not null)),
+            grantEndsAt: null,
+            cancellationToken);
 
     /// <summary>
     /// Whether the role reaches the platform and carries something: the grants that ask the giver for a

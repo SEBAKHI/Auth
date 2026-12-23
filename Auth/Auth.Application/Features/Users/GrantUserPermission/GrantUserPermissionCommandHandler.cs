@@ -20,6 +20,7 @@ public class GrantUserPermissionCommandHandler : IRequestHandler<GrantUserPermis
     private readonly IApplicationRepository _applicationRepository;
     private readonly PermissionGrantGuard _grantGuard;
     private readonly PlatformGrantFactorGuard _factorGuard;
+    private readonly PasswordOrAppGuard _passwordOrAppGuard;
     private readonly PlatformGrantProof _grantProof;
     private readonly ApplicationAccessWriter _accessWriter;
     private readonly IPublisher _publisher;
@@ -31,6 +32,7 @@ public class GrantUserPermissionCommandHandler : IRequestHandler<GrantUserPermis
         IApplicationRepository applicationRepository,
         PermissionGrantGuard grantGuard,
         PlatformGrantFactorGuard factorGuard,
+        PasswordOrAppGuard passwordOrAppGuard,
         PlatformGrantProof grantProof,
         ApplicationAccessWriter accessWriter,
         IPublisher publisher,
@@ -41,6 +43,7 @@ public class GrantUserPermissionCommandHandler : IRequestHandler<GrantUserPermis
         _applicationRepository = applicationRepository;
         _grantGuard = grantGuard;
         _factorGuard = factorGuard;
+        _passwordOrAppGuard = passwordOrAppGuard;
         _grantProof = grantProof;
         _accessWriter = accessWriter;
         _publisher = publisher;
@@ -100,15 +103,15 @@ public class GrantUserPermissionCommandHandler : IRequestHandler<GrantUserPermis
         // handing over. Authority inside an application is what the application
         // page gates with applications:update, so a grant at an application's
         // scope asks for it too, in the same read.
-        IEnumerable<string> requestedCodes = application is null
-            ? [permission.Code.Value]
-            : [permission.Code.Value, PermissionCodes.Applications.Update];
         var canGrant = await _grantGuard.EnsureCanGrantAsync(
-            request.GrantedBy, requestedCodes, cancellationToken);
+            request.GrantedBy,
+            PermissionGrantGuard.CodesOf([permission], insideApplication: application is not null),
+            request.ExpiresAt,
+            cancellationToken);
         if (canGrant.IsError)
         {
             _logger.LogWarning(
-                "Blocked grant of {PermissionCode} to user {UserId} at application {ApplicationId}: actor {GrantedBy} does not hold it",
+                "Blocked grant of {PermissionCode} to user {UserId} at application {ApplicationId}: actor {GrantedBy} does not hold it for that long",
                 permission.Code.Value, request.UserId, scope, request.GrantedBy);
             return canGrant.Errors;
         }
@@ -134,6 +137,14 @@ public class GrantUserPermissionCommandHandler : IRequestHandler<GrantUserPermis
         if (factorReady.IsError)
         {
             return factorReady.Errors;
+        }
+
+        // Whether or not they must: never to an account its mailbox alone would open.
+        var protectedAccount = await _passwordOrAppGuard.EnsureAccountMayReceiveAsync(
+            user, atPlatformScope: scope is null, [permission], cancellationToken);
+        if (protectedAccount.IsError)
+        {
+            return protectedAccount.Errors;
         }
 
         // Last of the checks: whoever gives authority over the platform has just proved who they are.

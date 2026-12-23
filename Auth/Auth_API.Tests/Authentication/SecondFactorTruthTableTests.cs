@@ -332,7 +332,7 @@ public class UserStatsMfaSplitTests
 
         var listed =(await new GetUsersQueryHandler(users.Object, roles.Object, permissions.Object, AccountRules.Policy(), Mock.Of<IImageUrlComposer>())
             .Handle(new GetUsersQuery(), CancellationToken.None)).Value.Users.Single();
-        var updated = (await new UpdateProfileCommandHandler(users.Object, Mock.Of<ILogger<UpdateProfileCommandHandler>>())
+        var updated = (await new UpdateProfileCommandHandler(users.Object, permissions.Object, Mock.Of<ILogger<UpdateProfileCommandHandler>>())
             .Handle(new UpdateProfileCommand(user.Id, FirstName: "Renamed"), CancellationToken.None)).Value;
 
         foreach (var dto in new[] { listed, updated })

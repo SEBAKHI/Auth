@@ -19,6 +19,7 @@ public class GrantRolePermissionCommandHandler
     private readonly IPermissionRepository _permissionRepository;
     private readonly PermissionGrantGuard _grantGuard;
     private readonly PlatformGrantFactorGuard _factorGuard;
+    private readonly PasswordOrAppGuard _passwordOrAppGuard;
     private readonly PlatformGrantProof _grantProof;
     private readonly IPublisher _publisher;
     private readonly ILogger<GrantRolePermissionCommandHandler> _logger;
@@ -28,6 +29,7 @@ public class GrantRolePermissionCommandHandler
         IPermissionRepository permissionRepository,
         PermissionGrantGuard grantGuard,
         PlatformGrantFactorGuard factorGuard,
+        PasswordOrAppGuard passwordOrAppGuard,
         PlatformGrantProof grantProof,
         IPublisher publisher,
         ILogger<GrantRolePermissionCommandHandler> logger)
@@ -36,6 +38,7 @@ public class GrantRolePermissionCommandHandler
         _permissionRepository = permissionRepository;
         _grantGuard = grantGuard;
         _factorGuard = factorGuard;
+        _passwordOrAppGuard = passwordOrAppGuard;
         _grantProof = grantProof;
         _publisher = publisher;
         _logger = logger;
@@ -86,8 +89,9 @@ public class GrantRolePermissionCommandHandler
         IEnumerable<string> requestedCodes = permission.ApplicationId is null
             ? [permission.Code.Value]
             : [permission.Code.Value, PermissionCodes.Applications.Update];
+        // With no end: the role keeps the permission after whoever added it has lost it.
         var canGrant = await _grantGuard.EnsureCanGrantAsync(
-            request.GrantedBy, requestedCodes, cancellationToken);
+            request.GrantedBy, requestedCodes, grantEndsAt: null, cancellationToken);
         if (canGrant.IsError)
         {
             _logger.LogWarning(
@@ -110,6 +114,13 @@ public class GrantRolePermissionCommandHandler
         if (holdersReady.IsError)
         {
             return holdersReady.Errors;
+        }
+
+        // Whether or not they must: never through an account its mailbox alone would open.
+        var protectedHolders = await _passwordOrAppGuard.EnsureRoleHoldersMayReceiveAsync(role, permission, cancellationToken);
+        if (protectedHolders.IsError)
+        {
+            return protectedHolders.Errors;
         }
 
         // Last of the checks: whoever gives authority over the platform has just proved who they are.

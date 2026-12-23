@@ -30,7 +30,7 @@ public class AccountActionPolicyGuardTests
     {
         // The actions of OI-118, each by its own handler.
         ["UpdateUserCommandHandler.cs"] = "AccountAction.Update)",
-        ["SetAccountTypeCommandHandler.cs"] = "AccountAction.Update)",
+        ["SetAccountTypeCommandHandler.cs"] = "AccountAction.Update : AccountAction.LeaveTeam;",
         ["SetProfileImageCommandHandler.cs"] = "AccountAction.ProfileImage)",
         ["RemoveProfileImageCommandHandler.cs"] = "AccountAction.ProfileImage)",
         ["DeleteUserCommandHandler.cs"] = "AccountAction.Delete)",

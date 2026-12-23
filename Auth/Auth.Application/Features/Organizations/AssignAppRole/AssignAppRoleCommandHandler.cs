@@ -63,6 +63,7 @@ public class AssignAppRoleCommandHandler : IRequestHandler<AssignAppRoleCommand,
             request.AssignedBy,
             request.ApplicationId,
             request.RoleId,
+            request.ExpiresAt,
             request.PlatformAuthorityInToken,
             cancellationToken);
         if (assignable.IsError)

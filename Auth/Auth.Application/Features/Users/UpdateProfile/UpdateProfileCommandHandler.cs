@@ -12,13 +12,16 @@ namespace Auth.Application.Features.Users.UpdateProfile;
 public class UpdateProfileCommandHandler : IRequestHandler<UpdateProfileCommand, ErrorOr<UserDto>>
 {
     private readonly IUserRepository _userRepository;
+    private readonly IPermissionRepository _permissionRepository;
     private readonly ILogger<UpdateProfileCommandHandler> _logger;
 
     public UpdateProfileCommandHandler(
         IUserRepository userRepository,
+        IPermissionRepository permissionRepository,
         ILogger<UpdateProfileCommandHandler> logger)
     {
         _userRepository = userRepository;
+        _permissionRepository = permissionRepository;
         _logger = logger;
     }
 
@@ -52,6 +55,8 @@ public class UpdateProfileCommandHandler : IRequestHandler<UpdateProfileCommand,
 
         await _userRepository.UpdateAsync(user, cancellationToken);
 
+        var permissions = await _permissionRepository.GetUserEffectivePermissionsAsync(user.Id, cancellationToken);
+
         _logger.LogInformation(
             "User {UserId} updated their profile",
             request.UserId);
@@ -68,7 +73,7 @@ public class UpdateProfileCommandHandler : IRequestHandler<UpdateProfileCommand,
             TimeZone = user.TimeZone,
             Theme = user.Theme,
             Status = user.Status,
-            AccountType = user.AccountType,
+            AccountType = user.ListedAs(holdsPlatformAuthority: permissions.Count > 0),
             EmailConfirmed = user.EmailConfirmed,
             PhoneConfirmed = user.PhoneConfirmed,
             TwoFactorEnabled = user.TwoFactorEnabled,

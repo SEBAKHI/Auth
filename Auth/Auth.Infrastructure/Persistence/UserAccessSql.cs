@@ -143,6 +143,45 @@ internal static class UserAccessSql
                       AND {SameScope("up.[ApplicationId]", "p.[ApplicationId]")}
                       AND {Live("up")})";
 
+    // ── Authority over the platform ─────────────────────────────────────────
+
+    /// <summary>The platform's active roles that carry an active permission: <c>@PlatformAuthorityRoleIds</c>.</summary>
+    /// <remarks>
+    /// A read of its own, before the list's. A role may be held by a handful or by everybody, and
+    /// only the roles themselves tell SQL Server which: joined inside the list, it reads every
+    /// assignment there is.
+    /// </remarks>
+    public const string RolesWithPlatformAuthority = @"
+            SELECT r.[Id]
+            FROM [dbo].[Roles] r
+            WHERE r.[ApplicationId] IS NULL
+              AND r.[IsActive] = 1
+              AND EXISTS (
+                SELECT 1 FROM [dbo].[RolePermissions] rp
+                INNER JOIN [dbo].[Permissions] p ON p.[Id] = rp.[PermissionId]
+                WHERE rp.[RoleId] = r.[Id] AND p.[IsActive] = 1)";
+
+    /// <summary>
+    /// Everyone who holds at least one permission on the platform now: what
+    /// GetUserEffectivePermissionsAsync answers without an application, asked of everybody at once.
+    /// The grant, the assignment and the role (<see cref="RolesWithPlatformAuthority"/>) are outside
+    /// every application, live, and the permission is active.
+    /// </summary>
+    /// <remarks>Read from the grants to the people, as <see cref="PermissionGrants"/> is.</remarks>
+    public static string PlatformAuthorityHolders { get; } = $@"
+                    SELECT ur.[UserId]
+                    FROM [dbo].[UserRoles] ur
+                    WHERE ur.[RoleId] IN @PlatformAuthorityRoleIds
+                      AND ur.[ApplicationId] IS NULL
+                      AND {Live("ur")}
+                    UNION ALL
+                    SELECT up.[UserId]
+                    FROM [dbo].[UserPermissions] up
+                    INNER JOIN [dbo].[Permissions] p ON p.[Id] = up.[PermissionId]
+                    WHERE up.[ApplicationId] IS NULL
+                      AND p.[IsActive] = 1
+                      AND {Live("up")}";
+
     // ── An application: @ApplicationId ──────────────────────────────────────
 
     public static string IsInvitedToApplication(string user) => $@"EXISTS (

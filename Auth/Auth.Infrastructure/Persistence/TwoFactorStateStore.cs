@@ -662,6 +662,50 @@ public class TwoFactorStateStore : ITwoFactorStateStore
             cancellationToken: cancellationToken));
     }
 
+    /// <inheritdoc />
+    public async Task<bool> HasPlatformRoleHolderWithoutPasswordOrAppAsync(Guid roleId, CancellationToken cancellationToken)
+    {
+        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+            HasPlatformRoleHolderWithoutPasswordOrAppSql,
+            new
+            {
+                RoleId = roleId,
+                PendingGrace = (int)AccountDeletionStatus.PendingGrace,
+                Processing = (int)AccountDeletionStatus.Processing
+            },
+            cancellationToken: cancellationToken));
+    }
+
+    // A platform holder of the role — the predicates the platform token reads
+    // (PermissionRepository's platform query; the pre-switch inventory) — who lacks what
+    // the condition says. Accounts waiting for deletion count too: one its owner recovers
+    // comes back with its roles (RecoverAccountCommandHandler), and the deployment guide's
+    // inventory lists them for the same reason.
+    private static string AnyPlatformRoleHolder(string lacking) => @"
+            SELECT CAST(CASE WHEN EXISTS (
+                SELECT 1 FROM [dbo].[UserRoles] ur
+                INNER JOIN [dbo].[Roles] r ON r.[Id] = ur.[RoleId]
+                WHERE ur.[RoleId] = @RoleId
+                  AND ur.[ApplicationId] IS NULL AND r.[ApplicationId] IS NULL
+                  AND ur.[IsActive] = 1 AND r.[IsActive] = 1
+                  AND (ur.[ExpiresAt] IS NULL OR ur.[ExpiresAt] > GETUTCDATE())
+                  AND " + lacking + @")
+                THEN 1 ELSE 0 END AS BIT)";
+
+    // Of the deleted accounts, only those whose owner may still recover them: this question is always
+    // asked, and nobody can give any other a password, or take its role. A deletion that is running
+    // counts too (AccountDeletionRequest.IsActive): one that fails goes back to waiting.
+    internal static readonly string HasPlatformRoleHolderWithoutPasswordOrAppSql = AnyPlatformRoleHolder(
+        @"EXISTS (
+                SELECT 1 FROM [dbo].[Users] u
+                WHERE u.[Id] = ur.[UserId] AND u.[PasswordHash] IS NULL
+                  AND (u.[IsDeleted] = 0 OR EXISTS (
+                      SELECT 1 FROM [dbo].[AccountDeletionRequests] d
+                      WHERE d.[UserId] = u.[Id] AND d.[Status] IN (@PendingGrace, @Processing))))
+                  AND NOT " + string.Format(CultureInfo.InvariantCulture, TotpFactorOf, "ur.[UserId]"));
+
     /// <summary>
     /// The statements built from the one definition of a qualifying factor: either the
     /// authenticator app alone (no passkey fragment), or the app or a passkey.
@@ -701,21 +745,8 @@ public class TwoFactorStateStore : ITwoFactorStateStore
                       AND s.[StartedAt] >= @Since) a
             ) u";
 
-            // A platform holder of the role — the predicates the platform token reads
-            // (PermissionRepository's platform query; the pre-switch inventory) — whose
-            // account has no qualifying factor. Accounts waiting for deletion count too: one
-            // its owner recovers comes back with its roles (RecoverAccountCommandHandler),
-            // and the deployment guide's inventory lists them for the same reason.
-            HasPlatformRoleHolderWithoutFactor = @"
-            SELECT CAST(CASE WHEN EXISTS (
-                SELECT 1 FROM [dbo].[UserRoles] ur
-                INNER JOIN [dbo].[Roles] r ON r.[Id] = ur.[RoleId]
-                WHERE ur.[RoleId] = @RoleId
-                  AND ur.[ApplicationId] IS NULL AND r.[ApplicationId] IS NULL
-                  AND ur.[IsActive] = 1 AND r.[IsActive] = 1
-                  AND (ur.[ExpiresAt] IS NULL OR ur.[ExpiresAt] > GETUTCDATE())
-                  AND NOT " + Fill(enabledFactorOf, "ur.[UserId]") + @")
-                THEN 1 ELSE 0 END AS BIT)";
+            HasPlatformRoleHolderWithoutFactor =
+                AnyPlatformRoleHolder("NOT " + Fill(enabledFactorOf, "ur.[UserId]"));
         }
 
         /// <summary>Whether the account has any qualifying factor.</summary>

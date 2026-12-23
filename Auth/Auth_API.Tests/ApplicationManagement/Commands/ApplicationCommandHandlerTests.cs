@@ -341,7 +341,7 @@ public class UpdateApplicationCommandHandlerTests
             ApplicationTestImages.Composer(),
             new Auth.Application.Common.ApplicationRoleUsabilityCheck(
                 _roleRepositoryMock.Object, _permissionRepositoryMock.Object),
-            new Auth.Application.Common.PermissionGrantGuard(_permissionRepositoryMock.Object),
+            Held.GrantGuard(_permissionRepositoryMock),
             ApplicationTestImages.Guard(_uploadedImagesMock),
             Mock.Of<MediatR.IPublisher>(),
             new Auth.Infrastructure.MediatRDomainEventDispatcher(Mock.Of<MediatR.IPublisher>()),

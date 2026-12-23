@@ -41,6 +41,12 @@ public class CreateUsersWithWelcomeCommandHandler : IRequestHandler<CreateUsersW
             return UserErrors.WelcomeCannotGivePlatformAuthority;
         }
 
+        var givable = await _creation.EnsureMayGiveAsync(request.CreatedBy, roles.Value, cancellationToken);
+        if (givable.IsError)
+        {
+            return givable.Errors;
+        }
+
         return await _creation.RunAsync(
             request.People,
             (person, _) => _sender.Send(

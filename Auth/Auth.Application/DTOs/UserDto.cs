@@ -20,7 +20,10 @@ public class UserDto
 
     public UserStatus Status { get; set; }
 
-    /// <summary>Whether the account belongs to the team or to a person who uses the applications. Sorts lists; grants nothing.</summary>
+    /// <summary>
+    /// Whether the account belongs to the team or to a person who uses the applications. Sorts lists;
+    /// grants nothing. An account that holds a permission on the platform reads as the team's.
+    /// </summary>
     public AccountType AccountType { get; set; }
     public bool EmailConfirmed { get; set; }
     public bool PhoneConfirmed { get; set; }
@@ -136,6 +139,12 @@ public class UserAllowedActionsDto
     /// <summary>Setting or removing the profile image (<c>PUT/DELETE users/{id}/profile-image</c>).</summary>
     public bool ProfileImage { get; set; }
 
+    /// <summary>
+    /// Moving the account out of the team's list (<c>PUT users/{id}/account-type</c>): never while it
+    /// holds a permission on the platform.
+    /// </summary>
+    public bool LeaveTeam { get; set; }
+
     /// <summary><c>POST users/{id}/lock</c>.</summary>
     public bool Lock { get; set; }
 
@@ -174,6 +183,7 @@ public class UserAllowedActionsDto
     {
         Update = decisions.Allows(accountId, AccountAction.Update),
         ProfileImage = decisions.Allows(accountId, AccountAction.ProfileImage),
+        LeaveTeam = decisions.Allows(accountId, AccountAction.LeaveTeam),
         Lock = decisions.Allows(accountId, AccountAction.Lock),
         Unlock = decisions.Allows(accountId, AccountAction.Unlock),
         Activate = decisions.Allows(accountId, AccountAction.Activate),

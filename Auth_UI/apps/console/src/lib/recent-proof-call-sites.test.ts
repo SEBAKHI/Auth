@@ -29,6 +29,7 @@ const PROVED = [
   ["POST", "/api/v1/notification-templates/{id}/publish"],
   ["POST", "/api/v1/notification-templates/{id}/rollback"],
   ["POST", "/api/v1/notification-templates/{id}/unpublish"],
+  ["POST", "/api/v1/notification-templates/{id}/test-send"],
   ["DELETE", "/api/v1/notification-templates/{id}"],
 ] as const
 

@@ -14,8 +14,10 @@ using Auth.Application.Features.Users.LockAccount;
 using Auth.Application.Features.Users.RemoveProfileImage;
 using Auth.Application.Features.Users.RemoveUserRole;
 using Auth.Application.Features.Users.RevokeUserPermission;
+using Auth.Application.Features.Users.SetAccountType;
 using Auth.Application.Features.Users.SetProfileImage;
 using Auth.Application.Features.Users.UnlockAccount;
+using Auth.Application.Features.Users.UpdateProfile;
 using Auth.Application.Features.Users.UpdateUser;
 using Auth.Application.Interfaces;
 using Auth.Domain.Constants;
@@ -102,8 +104,13 @@ public class AccountActionMatrixTests
     private static readonly string[] Actions =
     [
         "Update", "SetProfileImage", "RemoveProfileImage", "Delete", "PermanentDelete", "RemoveRole",
-        "RevokePermission", "Lock", "Unlock", "Activate", "Deactivate", "RequestOwnDeletion",
+        "RevokePermission", "Lock", "Unlock", "Activate", "Deactivate", "RequestOwnDeletion", LeaveTeam,
     ];
+
+    /// <summary>OI-341: whoever holds a platform permission stays in the team's list, one's own account included.</summary>
+    private const string LeaveTeam = "LeaveTeam";
+
+    private const string StaysInTeam = "User.PlatformAuthorityStaysInTeam";
 
     /// <summary>Every (action, scenario) the action allows, with the code expected; null when allowed.</summary>
     public static TheoryData<string, Scenario, string?> Matrix()
@@ -120,7 +127,12 @@ public class AccountActionMatrixTests
                 data.Add(action, Scenario.OrdinaryAccountByUserAdministrator, null);
             }
 
-            data.Add(action, Scenario.SecondFullAdministratorRemains, null);
+            data.Add(action, Scenario.SecondFullAdministratorRemains, action == LeaveTeam ? StaysInTeam : null);
+            if (action == LeaveTeam)
+            {
+                data.Add(action, Scenario.LastFullAdministratorOnItself, StaysInTeam);
+            }
+
             if (SubjectToRuleThree.Contains(action))
             {
                 var code = action == "RemoveRole" ? "Role.CannotRemoveLastAdmin" : "User.LastFullAdministrator";
@@ -221,7 +233,7 @@ public class AccountActionMatrixTests
 
         result.IsError.Should().BeTrue($"{action} in {scenario} is refused");
         result.Errors![0].Code.Should().Be(expectedCode);
-        result.Errors![0].Type.Should().Be(ErrorType.Forbidden);
+        result.Errors![0].Type.Should().Be(expectedCode == StaysInTeam ? ErrorType.Conflict : ErrorType.Forbidden);
         Writes().Should().BeEmpty($"a refused {action} changes nothing");
         _publisher.Invocations.Should().BeEmpty($"a refused {action} publishes nothing");
     }
@@ -303,7 +315,9 @@ public class AccountActionMatrixTests
                 _ => UserStatus.Active,
             },
             isDeleted: action == "PermanentDelete",
-            deletedAt: action == "PermanentDelete" ? Now.AddDays(-1) : null);
+            deletedAt: action == "PermanentDelete" ? Now.AddDays(-1) : null,
+            accountType: action == LeaveTeam ? AccountType.Team : AccountType.User);
+        _users.Setup(u => u.SetAccountTypeAsync(_target, AccountType.User, _actor, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _users.Setup(u => u.GetByIdAsync(_target, It.IsAny<CancellationToken>())).ReturnsAsync(target);
         _users.Setup(u => u.GetByIdIncludeDeletedAsync(_target, It.IsAny<CancellationToken>())).ReturnsAsync(target);
     }
@@ -374,6 +388,7 @@ public class AccountActionMatrixTests
             bool? field = action switch
             {
                 "Update" => actions.Update,
+                LeaveTeam => actions.LeaveTeam,
                 "SetProfileImage" or "RemoveProfileImage" => actions.ProfileImage,
                 "Delete" => actions.Delete,
                 "PermanentDelete" => actions.PermanentDelete,
@@ -385,6 +400,18 @@ public class AccountActionMatrixTests
                 _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
             };
             field.Should().Be(allowed, $"{action} in {scenario}");
+        }
+
+        // OI-341, T11: the list each answer names is the one the filter finds the account in.
+        var holds = (await _permissions.Object.GetUserEffectivePermissionsAsync(_target, CancellationToken.None)).Any();
+        var listed = holds || action == LeaveTeam ? AccountType.Team : AccountType.User;
+        page.Value.Users.Single().AccountType.Should().Be(listed);
+        account.Value.AccountType.Should().Be(listed);
+        if (await _users.Object.GetByIdAsync(_target, CancellationToken.None) is not null)
+        {
+            (await new UpdateProfileCommandHandler(_users.Object, _permissions.Object, Mock.Of<ILogger<UpdateProfileCommandHandler>>())
+                    .Handle(new UpdateProfileCommand(_target), CancellationToken.None))
+                .Value.AccountType.Should().Be(listed, "the answer to one's own save names the same list");
         }
 
         // The own-deletion flag rides only on one's own account.
@@ -403,6 +430,9 @@ public class AccountActionMatrixTests
             "Update" => await new UpdateUserCommandHandler(
                     _users.Object, _roles.Object, _permissions.Object, _policy, _publisher.Object, Mock.Of<ILogger<UpdateUserCommandHandler>>())
                 .Handle(new UpdateUserCommand(_target, "First", "Last") { ModifiedBy = _actor }, ct),
+            LeaveTeam => await new SetAccountTypeCommandHandler(
+                    _users.Object, _policy, _dispatcher.Object, Mock.Of<ILogger<SetAccountTypeCommandHandler>>())
+                .Handle(new SetAccountTypeCommand(_target, AccountType.User, _actor), ct),
             "SetProfileImage" => await new SetProfileImageCommandHandler(_users.Object, _policy, _storage.Object, _uploads.Object, _publisher.Object)
                 .Handle(new SetProfileImageCommand(_target, "images/new.png", _actor), ct),
             "RemoveProfileImage" => await new RemoveProfileImageCommandHandler(_users.Object, _policy, _storage.Object, _publisher.Object)
@@ -446,7 +476,7 @@ public class AccountActionMatrixTests
     private List<string> Writes()
     {
         string[] changeWrites = ["RemoveRoleAsync", "RevokePermissionAsync", "SetAccountStatusAsync", "DeleteAsync", "Commit"];
-        string[] userWrites = ["UpdateAsync", "SetAccountStatusAsync", "DeleteAsync", "HardDeleteAsync", "RemoveRoleAsync", "RevokePermissionAsync"];
+        string[] userWrites = ["UpdateAsync", "SetAccountStatusAsync", "DeleteAsync", "HardDeleteAsync", "RemoveRoleAsync", "RevokePermissionAsync", "SetAccountTypeAsync"];
 
         return _change.Invocations.Where(i => changeWrites.Contains(i.Method.Name)).Select(i => "change." + i.Method.Name)
             .Concat(_users.Invocations.Where(i => userWrites.Contains(i.Method.Name)).Select(i => "users." + i.Method.Name))

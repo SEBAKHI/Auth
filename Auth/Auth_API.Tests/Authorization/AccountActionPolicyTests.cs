@@ -50,6 +50,7 @@ public class AccountActionPolicyTests
     [Theory]
     [InlineData(AccountAction.Update, "User.CannotModifySystemUser")]
     [InlineData(AccountAction.ProfileImage, "User.CannotModifySystemUser")]
+    [InlineData(AccountAction.LeaveTeam, "User.CannotModifySystemUser")]
     [InlineData(AccountAction.Lock, "User.CannotModifySystemUser")]
     [InlineData(AccountAction.Unlock, "User.CannotModifySystemUser")]
     [InlineData(AccountAction.Activate, "User.CannotModifySystemUser")]
@@ -77,6 +78,7 @@ public class AccountActionPolicyTests
     [InlineData(AccountAction.Unlock)]
     [InlineData(AccountAction.Activate)]
     [InlineData(AccountAction.Delete)]
+    [InlineData(AccountAction.LeaveTeam)]
     public async Task EnsureAllowed_AccountHoldingWhatTheActorDoesNot_IsNotCovered(AccountAction action)
     {
         Holds(_actor, "users:*");
@@ -115,6 +117,29 @@ public class AccountActionPolicyTests
         _permissions.Verify(
             p => p.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never(),
             "one's own account needs nobody's grants read");
+    }
+
+    /// <summary>
+    /// OI-341: whoever holds a platform permission stays in the team's list, by anybody's hand and by
+    /// their own; once nothing is held, the account moves.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: one's own account let through before what it holds is read.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnsureAllowed_LeavingTheTeam_WaitsUntilNothingIsHeldOnThePlatform(bool own)
+    {
+        var account = own ? _actor : _account;
+        var request = new AccountActionRequest(_actor, account, AccountAction.LeaveTeam);
+        Holds(_actor, "*");
+        Holds(account, own ? "*" : "users:read");
+
+        var held = await _policy.EnsureAllowedAsync(request, CancellationToken.None);
+        Holds(account);
+        var given = await _policy.EnsureAllowedAsync(request, CancellationToken.None);
+
+        held.FirstError.Should().Be(UserErrors.PlatformAuthorityStaysInTeam);
+        given.IsError.Should().BeFalse();
     }
 
     // --- Rule 3 -----------------------------------------------------------

@@ -483,6 +483,9 @@
   <data name="ApiKey.AlreadyRevoked" xml:space="preserve">
     <value>API کلید پہلے سے منسوخ کی جا چکی ہے۔</value>
   </data>
+  <data name="ApiKey.CannotRotateExpired" xml:space="preserve">
+    <value>API کلید کی میعاد ختم ہو چکی ہے، اس لیے اسے گھمایا نہیں جا سکتا۔ نئی کلید بنائیں۔</value>
+  </data>
   <data name="MachineKey.NotFound" xml:space="preserve">
     <value>مشین کلید نہیں ملی۔</value>
   </data>
@@ -1903,5 +1906,23 @@
   </data>
   <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
     <value>آپ کے براؤزر نے یہ درخواست ایسے طریقے سے بھیجی جسے یہ سروس قبول نہیں کرتی، مثلاً کسی دوسری سائٹ کے صفحے سے۔ جس ایپ کو آپ استعمال کرنا چاہتے ہیں اسے براہِ راست کھولیں اور دوبارہ کوشش کریں۔</value>
+  </data>
+  <data name="Permission.CannotGrantBeyondOwnEnd" xml:space="preserve">
+    <value>اس کے لیے آپ کی اپنی اجازتیں {0} کو ختم ہو رہی ہیں۔ اگر یہاں اختتامی تاریخ منتخب کی جا سکتی ہے تو ایسی تاریخ منتخب کریں جو اس سے بعد کی نہ ہو، ورنہ کسی ایسے منتظم سے کہیں جس کی اجازتوں کی کوئی اختتامی تاریخ نہیں۔</value>
+  </data>
+  <data name="User.PlatformAuthorityNeedsPasswordOrApp" xml:space="preserve">
+    <value>اس اکاؤنٹ کا نہ پاس ورڈ ہے نہ تصدیقی ایپ، اس لیے اسے پلیٹ فارم کی اجازتیں نہیں دی جا سکتیں۔ اکاؤنٹ کے مالک سے کہیں کہ سائن اِن صفحے پر "پاس ورڈ بھول گئے؟" سے پاس ورڈ مقرر کریں یا تصدیقی ایپ شامل کریں، پھر دوبارہ کوشش کریں۔</value>
+  </data>
+  <data name="User.PlatformAuthorityStaysInTeam" xml:space="preserve">
+    <value>اس اکاؤنٹ کے پاس پلیٹ فارم کی اجازتیں ہیں، اس لیے یہ ٹیم کی فہرست میں رہتا ہے۔ پہلے اس کے پلیٹ فارم کے کردار اور اجازتیں ہٹائیں، پھر اسے منتقل کریں۔</value>
+  </data>
+  <data name="Role.HolderNeedsPasswordOrApp" xml:space="preserve">
+    <value>اس کردار کے حاملین میں سے کسی کا نہ پاس ورڈ ہے نہ تصدیقی ایپ، اس لیے اس کردار کو پلیٹ فارم کی اجازت نہیں دی جا سکتی۔ انہیں تلاش کرنے کے لیے صارفین کا صفحہ کھولیں اور دونوں ٹیبز میں اس کردار اور "بغیر پاس ورڈ" سے فلٹر کریں، حذف شدہ اکاؤنٹس سمیت۔ وہ پاس ورڈ مقرر کریں یا ایپ شامل کریں، یا آپ ان سے کردار واپس لیں، پھر دوبارہ کوشش کریں۔ حذف ہونے کا منتظر اکاؤنٹ حذف ہو جانے کے بعد شمار نہیں ہوتا۔</value>
+  </data>
+  <data name="TwoFactor.AppNeededWithoutPassword" xml:space="preserve">
+    <value>آپ کے اکاؤنٹ کے پاس پلیٹ فارم کی اجازتیں ہیں اور پاس ورڈ نہیں، اس لیے تصدیقی ایپ کا رہنا ضروری ہے۔ پہلے پاس ورڈ مقرر کریں، پھر ایپ بند کریں۔</value>
+  </data>
+  <data name="TwoFactor.ResetNeedsPassword" xml:space="preserve">
+    <value>اس اکاؤنٹ کے پاس پلیٹ فارم کی اجازتیں ہیں اور پاس ورڈ نہیں، اس لیے اس کی دو مرحلہ تصدیق ابھی ری سیٹ نہیں کی جا سکتی۔ اکاؤنٹ کے مالک سے کہیں کہ سائن اِن صفحے پر "پاس ورڈ بھول گئے؟" سے پاس ورڈ مقرر کریں، پھر دوبارہ کوشش کریں۔</value>
   </data>
 </root>

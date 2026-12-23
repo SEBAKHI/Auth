@@ -6,6 +6,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.ValueObjects;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ReadModels.Access;
 using Auth.Application.Interfaces;
 using Auth.Application.DTOs;
 using ErrorOr;
@@ -408,6 +409,21 @@ public class AcceptInvitationCommandHandlerTests
         result.Value.LaunchUrl.Should().BeNull("a switched-off application admits nobody");
     }
 
+    /// <summary>OI-341 T8: the inviter's own authority was given an end since: the role, which has none, is dropped.</summary>
+    [Fact]
+    public async Task Handle_WhenTheInvitersAuthorityNowEnds_JoinsWithoutTheRole()
+    {
+        var (command, orgId, _, applicationId, _, inviterId) = ArrangeInvitationWithApplicationRole();
+        _organizationRepositoryMock
+            .Setup(r => r.GetEffectiveGrantsAsync(orgId, inviterId, applicationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new HeldPermission("crm:leads:read", DateTime.UtcNow.AddDays(30))]);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        result.Value.ApplicationRoleOutcome.Should().Be(InvitationApplicationRoleOutcome.Dropped);
+    }
+
     [Fact]
     public async Task Handle_WhenTheApplicationWasDisabledSinceTheInvitation_JoinsWithoutTheRole()
     {
@@ -480,8 +496,9 @@ public class AcceptInvitationCommandHandlerTests
             .Setup(r => r.GetRolePermissionsAsync(appRoleId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([TestHelpers.CreatePermission(applicationId: applicationId, code: "crm:leads:read")]);
         _organizationRepositoryMock
-            .Setup(r => r.GetEffectivePermissionCodesAsync(orgId, inviterId, applicationId, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetEffectiveGrantsAsync(orgId, inviterId, applicationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        _permissionRepositoryMock.GrantsFollowCodes();
         _permissionRepositoryMock
             .Setup(r => r.GetUserEffectivePermissionsAsync(inviterId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -493,8 +510,8 @@ public class AcceptInvitationCommandHandlerTests
     private void InviterHoldsInOrganization(Guid orgId, Guid inviterId, Guid applicationId, params string[] codes)
     {
         _organizationRepositoryMock
-            .Setup(r => r.GetEffectivePermissionCodesAsync(orgId, inviterId, applicationId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(codes);
+            .Setup(r => r.GetEffectiveGrantsAsync(orgId, inviterId, applicationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Held.WithoutEnd(codes));
     }
 
     [Fact]

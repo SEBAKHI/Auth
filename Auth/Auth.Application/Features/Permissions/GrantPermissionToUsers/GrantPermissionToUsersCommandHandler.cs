@@ -15,15 +15,18 @@ public class GrantPermissionToUsersCommandHandler
     : IRequestHandler<GrantPermissionToUsersCommand, ErrorOr<BulkAssignmentResult>>
 {
     private readonly IPermissionRepository _permissionRepository;
+    private readonly PermissionGrantGuard _grantGuard;
     private readonly PlatformGrantProof _grantProof;
     private readonly ISender _sender;
 
     public GrantPermissionToUsersCommandHandler(
         IPermissionRepository permissionRepository,
+        PermissionGrantGuard grantGuard,
         PlatformGrantProof grantProof,
         ISender sender)
     {
         _permissionRepository = permissionRepository;
+        _grantGuard = grantGuard;
         _grantProof = grantProof;
         _sender = sender;
     }
@@ -38,7 +41,18 @@ public class GrantPermissionToUsersCommandHandler
             return PermissionErrors.NotFound(request.PermissionId);
         }
 
-        // Nor one refusal per user when the administrator has to prove who they are first.
+        // Nor one refusal per user when the administrator may not give it, or not for that long.
+        var canGrant = await _grantGuard.EnsureCanGrantAsync(
+            request.GrantedBy,
+            PermissionGrantGuard.CodesOf([permission], insideApplication: permission.ApplicationId is not null),
+            request.ExpiresAt,
+            cancellationToken);
+        if (canGrant.IsError)
+        {
+            return canGrant.Errors;
+        }
+
+        // Nor when they have to prove who they are first.
         var proved = await _grantProof.EnsureProvedAsync(
             request.GrantedBy,
             request.ActorSessionId,

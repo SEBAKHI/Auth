@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Auth.Infrastructure.Persistence;
 
 namespace Auth_API.Tests.Infrastructure;
 
@@ -67,6 +68,19 @@ public class PlatformAuthorityScopeSqlTests
     }
 
     /// <summary>
+    /// OI-341: the codes a token carries and the ends <c>PermissionGrantGuard</c> compares come from
+    /// one read, so one cannot see a grant the other does not.
+    /// </summary>
+    [Fact]
+    public void ThePlatformCodes_AreTheGrantsOwn_WithNoQueryBesideThem() =>
+        Slice(
+                ReadPersistence("PermissionRepository.cs"),
+                PlatformCodesSignature,
+                "public async Task<IReadOnlyList<string>> GetUserEffectivePermissionsAsync(\n        Guid userId,\n        Guid applicationId,")
+            .Should().Contain("await GetUserEffectiveGrantsAsync(userId, cancellationToken)")
+            .And.NotContain("SELECT").And.NotContain("QueryAsync");
+
+    /// <summary>
     /// X12 PR B: the platform query for every account at once — who holds platform
     /// authority — carries the same boundary as the per-account one, so an
     /// application-scoped grant never makes anyone an administrator who is told
@@ -109,6 +123,31 @@ public class PlatformAuthorityScopeSqlTests
                 + " AND p.[IsActive] = 1 AND (ur.[ExpiresAt] IS NULL OR ur.[ExpiresAt] > GETUTCDATE())",
             "up.[ApplicationId] IS NULL AND up.[IsActive] = 1 AND p.[IsActive] = 1"
                 + " AND (up.[ExpiresAt] IS NULL OR up.[ExpiresAt] > GETUTCDATE())");
+    }
+
+    /// <summary>
+    /// OI-341: the users list asks the same of everybody at once, to say who is in the team: which roles
+    /// carry authority first, and then who holds one of them. The whole of both texts is pinned.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: <c>ur.[ApplicationId] IS NULL</c> dropped.</remarks>
+    [Fact]
+    public void WhoHoldsPlatformAuthority_IsThePlatformBoundary_AskedOfEverybody()
+    {
+        OneLine(UserAccessSql.RolesWithPlatformAuthority).Should().Be(
+            "SELECT r.[Id] FROM [dbo].[Roles] r WHERE r.[ApplicationId] IS NULL AND r.[IsActive] = 1"
+            + " AND EXISTS ( SELECT 1 FROM [dbo].[RolePermissions] rp"
+            + " INNER JOIN [dbo].[Permissions] p ON p.[Id] = rp.[PermissionId]"
+            + " WHERE rp.[RoleId] = r.[Id] AND p.[IsActive] = 1)");
+        OneLine(UserAccessSql.PlatformAuthorityHolders).Should().Be(
+            "SELECT ur.[UserId] FROM [dbo].[UserRoles] ur"
+            + " WHERE ur.[RoleId] IN @PlatformAuthorityRoleIds AND ur.[ApplicationId] IS NULL"
+            + " AND ur.[IsActive] = 1 AND (ur.[ExpiresAt] IS NULL OR ur.[ExpiresAt] > GETUTCDATE())"
+            + " UNION ALL SELECT up.[UserId] FROM [dbo].[UserPermissions] up"
+            + " INNER JOIN [dbo].[Permissions] p ON p.[Id] = up.[PermissionId]"
+            + " WHERE up.[ApplicationId] IS NULL AND p.[IsActive] = 1"
+            + " AND up.[IsActive] = 1 AND (up.[ExpiresAt] IS NULL OR up.[ExpiresAt] > GETUTCDATE())");
+
+        static string OneLine(string text) => Regex.Replace(text, @"\s+", " ").Trim();
     }
 
     /// <summary>
@@ -213,11 +252,14 @@ public class PlatformAuthorityScopeSqlTests
         ApplicationScopedPermissionQuery().Should().Contain(predicate);
     }
 
+    private const string PlatformCodesSignature =
+        "public async Task<IReadOnlyList<string>> GetUserEffectivePermissionsAsync(\n        Guid userId,\n        CancellationToken cancellationToken)";
+
     private static string PlatformPermissionQuery() =>
         Slice(
             ReadPersistence("PermissionRepository.cs"),
-            "public async Task<IReadOnlyList<string>> GetUserEffectivePermissionsAsync(\r\n        Guid userId,\r\n        CancellationToken cancellationToken)",
-            "public async Task<IReadOnlyList<string>> GetUserEffectivePermissionsAsync(\r\n        Guid userId,\r\n        Guid applicationId,");
+            "public async Task<IReadOnlyList<HeldPermission>> GetUserEffectiveGrantsAsync(",
+            PlatformCodesSignature);
 
     private static string ApplicationScopedPermissionQuery() =>
         Slice(

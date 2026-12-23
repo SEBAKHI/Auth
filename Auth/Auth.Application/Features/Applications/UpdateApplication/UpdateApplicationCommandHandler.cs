@@ -420,7 +420,9 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
                 return ApplicationErrors.OrganizationCreatorRoleInvalid;
             }
 
-            var canGrant = await _grantGuard.EnsureCanGrantAsync(request.ModifiedBy, codes, cancellationToken);
+            // Whoever creates an organization later receives it with no end.
+            var canGrant = await _grantGuard.EnsureCanGrantAsync(
+                request.ModifiedBy, PermissionGrantGuard.InsideAnApplication(codes), grantEndsAt: null, cancellationToken);
             if (canGrant.IsError)
             {
                 _logger.LogWarning(
@@ -515,7 +517,9 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         Guid modifiedBy,
         CancellationToken cancellationToken)
     {
-        var canGrant = await _grantGuard.EnsureCanGrantAsync(modifiedBy, codes, cancellationToken);
+        // Whoever enters the application receives it with no end.
+        var canGrant = await _grantGuard.EnsureCanGrantAsync(
+            modifiedBy, PermissionGrantGuard.InsideAnApplication(codes), grantEndsAt: null, cancellationToken);
         if (canGrant.IsError)
         {
             _logger.LogWarning(

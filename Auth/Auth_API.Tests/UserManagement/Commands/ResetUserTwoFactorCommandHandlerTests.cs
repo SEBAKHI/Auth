@@ -72,7 +72,8 @@ public class ResetUserTwoFactorCommandHandlerTests
                 Mock.Of<ILogger<ReauthenticationGuard>>()),
             _users.Object,
             _permissions.Object,
-            new PermissionGrantGuard(_permissions.Object),
+            Held.GrantGuard(_permissions),
+            TestHelpers.CreatePasswordOrAppGuard(_store.Object, _permissions.Object),
             _store.Object,
             _revocation.Object,
             _dispatcher.Object,
@@ -207,6 +208,35 @@ public class ResetUserTwoFactorCommandHandlerTests
 
         result.FirstError.Code.Should().Be(UserErrors.TwoFactorNotEnabled.Code);
         VerifyNothingChanged();
+    }
+
+    /// <summary>
+    /// OI-341: the app is all that keeps an administrator who has no password from their mailbox, so it
+    /// goes only once they have one. Whoever holds nothing on the platform is reset as before.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the condition dropped.</remarks>
+    [Theory]
+    [InlineData("users:read", true)]
+    [InlineData(null, false)]
+    public async Task ATargetWithoutAPassword_IsReset_OnlyWhileItHoldsNothingOnThePlatform(string? holds, bool refused)
+    {
+        GivenTarget(Target, platformPermissions: holds is null ? [] : [holds]);
+        _users.Setup(r => r.GetByIdAsync(Target, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestHelpers.CreateUser(id: Target, email: "target@example.org", twoFactorEnabled: true, passwordHash: null));
+        GivenActorHolds("users:*");
+
+        var result = await Handler().Handle(Command(Target, Actor), CancellationToken.None);
+
+        if (refused)
+        {
+            result.FirstError.Should().Be(TwoFactorErrors.ResetNeedsPassword);
+            VerifyNothingChanged();
+        }
+        else
+        {
+            result.IsError.Should().BeFalse();
+            _store.Verify(s => s.TryResetAsync(Target, Actor, It.IsAny<CancellationToken>()), Times.Once);
+        }
     }
 
     [Fact]

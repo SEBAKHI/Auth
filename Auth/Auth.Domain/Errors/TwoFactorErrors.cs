@@ -52,6 +52,21 @@ public static class TwoFactorErrors
         description: "You cannot reset two-factor authentication for this account. Ask an administrator with at least the same permissions.");
 
     /// <summary>
+    /// The account holds platform authority and has no password: without the app, the mailbox
+    /// alone would open it. The person sets a password first, then turns the app off.
+    /// </summary>
+    public static readonly Error AppNeededWithoutPassword = Error.Conflict(
+        code: "TwoFactor.AppNeededWithoutPassword",
+        description: "Your account has permissions on the platform and no password, so the authenticator app has to stay. Set a password first, then turn the app off.");
+
+    /// <summary>
+    /// <see cref="AppNeededWithoutPassword"/> when an administrator resets the app for the person.
+    /// </summary>
+    public static readonly Error ResetNeedsPassword = Error.Conflict(
+        code: "TwoFactor.ResetNeedsPassword",
+        description: "This account has permissions on the platform and no password, so its two-factor authentication cannot be reset yet. Ask the person to set a password with \"Forgot password\" on the sign-in page, then try again.");
+
+    /// <summary>
     /// The code that confirms a new authenticator arrived with no replacement
     /// waiting: none was started, it was confirmed already, or it is older than
     /// <c>TwoFactorAuth.PendingReplacementLifetimeMinutes</c>. Start the

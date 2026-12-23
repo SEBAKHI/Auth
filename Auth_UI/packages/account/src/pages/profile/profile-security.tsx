@@ -203,6 +203,10 @@ function TwoFactorCard({
   // A policy keeps the app (S08): its switch-off would be refused, so the card says
   // why instead of offering it (review of #107).
   const keptByPolicy = me.twoFactorRequiredByPolicy === true
+  // So would it be for whoever administers the platform without a password: the
+  // mailbox alone would open the account. A password first, then the app may go.
+  const needsPasswordFirst =
+    me.hasPassword === false && (me.permissions?.length ?? 0) > 0
   const replacesEmailCode = me.emailCodeEnabled === true
 
   const [disableCode, setDisableCode] = React.useState("")
@@ -340,12 +344,18 @@ function TwoFactorCard({
               </Button>
             </Field>
             <FieldSeparator />
-            {keptByPolicy ? (
+            {keptByPolicy || needsPasswordFirst ? (
               <p
                 className="text-sm text-muted-foreground"
-                data-testid="two-factor-required-by-policy"
+                data-testid={
+                  keptByPolicy
+                    ? "two-factor-required-by-policy"
+                    : "two-factor-needs-password"
+                }
               >
-                {t("profile.twoFactorRequiredByPolicy")}
+                {keptByPolicy
+                  ? t("profile.twoFactorRequiredByPolicy")
+                  : t("profile.twoFactorNeedsPassword")}
               </p>
             ) : (
             <>

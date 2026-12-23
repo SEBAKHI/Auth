@@ -3690,6 +3690,7 @@ export const zh: TranslationResources = {
     emailCodeOnButEmailOff: "本平台目前不发送邮件，因此无法发送验证码。在恢复之前，请使用恢复代码登录。",
     emailCodeNeedsPassword: "您的账户设置密码后即可使用。请先在上方设置密码。",
     twoFactorRequiredByPolicy: "您在本平台的角色要求使用验证器应用：无法关闭，也不能改用邮件验证码。",
+    twoFactorNeedsPassword: "您的账户在本平台拥有权限但没有密码，因此会保留该应用。请先设置密码，然后即可关闭该应用。",
     emailCodeUnavailable: "目前不可用：本平台不发送邮件。",
     emailCodeTurnOn: "开启邮件验证码",
     emailCodeTurnOff: "关闭邮件验证码",

@@ -207,6 +207,7 @@ public sealed class IsolatingNotificationPublisherTests
         roles.Setup(r => r.GetByIdAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
         var permissions = new Mock<IPermissionRepository>();
         permissions.Setup(r => r.GetRolePermissionsAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        permissions.Setup(r => r.GetUserEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(["*"]);
         var given = new List<Guid>();
         var sender = new Mock<ISender>();
         sender.Setup(s => s.Send(It.IsAny<AssignRoleCommand>(), It.IsAny<CancellationToken>()))
@@ -218,7 +219,7 @@ public sealed class IsolatingNotificationPublisherTests
             .Returns((IRequest<ErrorOr<Guid>> command, CancellationToken token) =>
                 new Auth.Application.Features.Users.CreatePasswordlessUser.CreatePasswordlessUserCommandHandler(writer)
                     .Handle((Auth.Application.Features.Users.CreatePasswordlessUser.CreatePasswordlessUserCommand)command, token));
-        var creation = new BulkAccountCreation(roles.Object, permissions.Object, new PlatformGrantProof(GrantProofs.Guard(true).Object),
+        var creation = new BulkAccountCreation(roles.Object, permissions.Object, Held.GrantGuard(permissions), new PlatformGrantProof(GrantProofs.Guard(true).Object),
             TestHelpers.CreatePlatformMfaPolicy(enforce: false), sender.Object, publisher,
             TestHelpers.CreateOptions(new EmailSettings { Enabled = true }));
         NewAccount Person(string email) => new(email, "Rana", "Haddad", null, null, "ar", null, AccountType.Team, role.Id);

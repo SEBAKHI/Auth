@@ -483,6 +483,9 @@
   <data name="ApiKey.AlreadyRevoked" xml:space="preserve">
     <value>کلید API قبلاً باطل شده است.</value>
   </data>
+  <data name="ApiKey.CannotRotateExpired" xml:space="preserve">
+    <value>کلید API منقضی شده است، بنابراین نمی‌توان آن را چرخاند. کلید تازه‌ای بسازید.</value>
+  </data>
   <data name="MachineKey.NotFound" xml:space="preserve">
     <value>کلید ماشین یافت نشد.</value>
   </data>
@@ -1903,5 +1906,23 @@
   </data>
   <data name="BrowserRequest.ContextNotAllowed" xml:space="preserve">
     <value>مرورگر شما این درخواست را به روشی فرستاد که این سرویس نمی‌پذیرد، برای نمونه از صفحه‌ای در سایتی دیگر. برنامه‌ای را که می‌خواهید استفاده کنید مستقیماً باز کنید و دوباره تلاش کنید.</value>
+  </data>
+  <data name="Permission.CannotGrantBeyondOwnEnd" xml:space="preserve">
+    <value>مجوزهای خود شما برای این کار در {0} پایان می‌یابد. اگر در اینجا می‌توان تاریخ پایان انتخاب کرد، تاریخی انتخاب کنید که دیرتر از آن نباشد؛ وگرنه از مدیری بخواهید که مجوزهایش تاریخ پایان ندارد.</value>
+  </data>
+  <data name="User.PlatformAuthorityNeedsPasswordOrApp" xml:space="preserve">
+    <value>این حساب نه رمز عبور دارد و نه برنامهٔ احراز هویت، بنابراین نمی‌توان به آن مجوز پلتفرم داد. از صاحب حساب بخواهید با «رمز عبور را فراموش کرده‌اید؟» در صفحهٔ ورود رمز عبور تعیین کند یا برنامهٔ احراز هویت اضافه کند، سپس دوباره تلاش کنید.</value>
+  </data>
+  <data name="User.PlatformAuthorityStaysInTeam" xml:space="preserve">
+    <value>این حساب مجوز پلتفرم دارد، بنابراین در فهرست تیم می‌ماند. نخست نقش‌ها و مجوزهای پلتفرمی آن را بردارید، سپس منتقلش کنید.</value>
+  </data>
+  <data name="Role.HolderNeedsPasswordOrApp" xml:space="preserve">
+    <value>یکی از دارندگان این نقش نه رمز عبور دارد و نه برنامهٔ احراز هویت، بنابراین نمی‌توان به این نقش مجوز پلتفرم داد. برای یافتن او صفحهٔ کاربران را باز کنید و در هر دو زبانه با این نقش و «بدون گذرواژه» فیلتر کنید، حساب‌های حذف‌شده را هم در بر بگیرید. او رمز عبور تعیین کند یا برنامه را اضافه کند، یا نقش را از او بگیرید، سپس دوباره تلاش کنید. حسابی که در انتظار حذف است پس از حذف شدن دیگر به حساب نمی‌آید.</value>
+  </data>
+  <data name="TwoFactor.AppNeededWithoutPassword" xml:space="preserve">
+    <value>حساب شما مجوز پلتفرم دارد و رمز عبور ندارد، بنابراین برنامهٔ احراز هویت باید بماند. نخست رمز عبور تعیین کنید، سپس برنامه را خاموش کنید.</value>
+  </data>
+  <data name="TwoFactor.ResetNeedsPassword" xml:space="preserve">
+    <value>این حساب مجوز پلتفرم دارد و رمز عبور ندارد، بنابراین هنوز نمی‌توان احراز هویت دو مرحله‌ای آن را بازنشانی کرد. از صاحب حساب بخواهید با «رمز عبور را فراموش کرده‌اید؟» در صفحهٔ ورود رمز عبور تعیین کند، سپس دوباره تلاش کنید.</value>
   </data>
 </root>

@@ -138,6 +138,12 @@ public class ConfirmEmailCodeCommandHandler
             return UserErrors.NotFound(request.UserId);
         }
 
+        // The password may have gone since the code was asked for (EnableEmailCodeCommandHandler).
+        if (user.PasswordHash is null)
+        {
+            return TwoFactorErrors.EmailCodeRequiresPassword;
+        }
+
         // 6. The challenge and the factor row, in one transaction. A row that changed
         //    between the read and the write — a setup in another tab rotating a pending
         //    secret — leaves the code unspent, so the bind is tried once more against

@@ -342,17 +342,30 @@ public class AccountTypeTests
     }
 
     /// <summary>The console decides from it which tab an account is in and where it may be moved.</summary>
-    /// <remarks>Deliberate break, verified red: one answer that leaves the type out.</remarks>
+    /// <remarks>
+    /// Deliberate breaks, verified red: one answer that leaves the type out; one that carries the stored type
+    /// although it read the permissions.
+    /// </remarks>
     [Fact]
-    public void EveryAnswerThatCarriesAnAccount_CarriesItsType()
+    public void EveryAnswerThatCarriesAnAccount_CarriesTheListItIsIn()
     {
+        var stored = new Dictionary<string, string>
+        {
+            ["CreateUserCommandHandler.cs"] = "an account made just now holds nothing",
+        };
         var answers = Directory.GetFiles(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth.Application", "Features"), "*.cs", SearchOption.AllDirectories)
-            .Select(File.ReadAllText)
-            .Where(source => source.Contains("new UserDto", StringComparison.Ordinal))
-            .ToList();
+            .Where(file => File.ReadAllText(file).Contains("new UserDto", StringComparison.Ordinal))
+            .ToDictionary(file => Path.GetFileName(file), File.ReadAllText);
 
-        answers.Should().HaveCountGreaterThanOrEqualTo(5)
-            .And.OnlyContain(source => source.Contains("AccountType = user.AccountType,", StringComparison.Ordinal));
+        answers.Should().HaveCountGreaterThanOrEqualTo(5).And.ContainKeys(stored.Keys);
+        foreach (var (file, source) in answers)
+        {
+            source.Should().Contain(
+                stored.ContainsKey(file)
+                    ? "AccountType = user.AccountType,"
+                    : "AccountType = user.ListedAs(holdsPlatformAuthority: permissions.Count > 0),",
+                file);
+        }
     }
 
     // ── Sorting the accounts that exist ──────────────────────────────────────
