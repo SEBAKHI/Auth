@@ -150,7 +150,8 @@ public sealed class OwnerRowOrderTests
     /// <summary>
     /// T8: the sweeps that reach a live person's rows yield, so when one and a person's act each hold what the other
     /// waits for, the database fails the sweep, which runs again. The rest of a sweep reaches rows no act takes any more:
-    /// those already revoked.
+    /// those already revoked. What ends the idle browsers of everybody yields too: it runs before the limit is saved, so
+    /// the administrator saves again.
     /// </summary>
     /// <remarks>Deliberate break, verified red: the priority taken out of each.</remarks>
     [Fact]
@@ -162,10 +163,11 @@ public sealed class OwnerRowOrderTests
         await new TwoFactorChallengeRepository(db).CleanupExpiredAsync(DateTime.UtcNow, 100, CancellationToken.None);
         await new RefreshTokenRepository(db).CleanupExpiredAsync(DateTime.UtcNow, 100, CancellationToken.None);
         await new IdpSessionRepository(db).CleanupExpiredAsync(DateTime.UtcNow, 100, CancellationToken.None);
+        await new IdpSessionRepository(db).EndIdleBrowserSessionsAsync(DateTime.UtcNow, DateTime.UtcNow, CancellationToken.None);
 
         bool Yields(RecordedCommand command) =>
             command.CommandText.TrimStart().StartsWith("SET DEADLOCK_PRIORITY LOW;", StringComparison.Ordinal);
-        db.Commands.Should().HaveCount(6);
+        db.Commands.Should().HaveCount(7);
         db.Commands.Where(command => !Yields(command)).Should().HaveCount(2)
             .And.OnlyContain(command => command.CommandText.Contains("WHERE [RevokedAt] IS NOT NULL", StringComparison.Ordinal));
     }

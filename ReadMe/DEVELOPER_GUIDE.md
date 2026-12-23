@@ -3366,7 +3366,7 @@ List the browsers this account has signed in from. A *device* here is one browse
 
 Forget a browser: end every session it still holds and its single sign-on, then remove its recognition record. From then on that browser asks for a sign-in before it enters any application. The person's other browsers keep their single sign-on, the one that asks among them.
 
-The two endings are one transaction. When it fails, the answer is an error, nothing has changed and the browser is still in the list. A browser has an entry in the list for each address of the platform it signs in at, because it keeps its identifier per address, and one single sign-on for all of them: forgetting any of these entries from another browser ends it.
+The two endings are one transaction. When it fails, the answer is an error, nothing has changed and the browser is still in the list. A browser has an entry in the list for each address of the platform it signs in at, because it keeps its identifier per address, and one single sign-on for all of them: forgetting one of these entries from another browser ends it, unless every session of that entry had ended before the browser last signed in: the single sign-on then belongs to the other entry, which is still in the list.
 
 **Auth:** Authenticated
 

@@ -193,7 +193,10 @@ public class IdpSessionRepository : IIdpSessionRepository
     // browser session at once. NULL IsPersistent is a browser session. No owner's
     // lock: these are the sessions of many people. By the same index as every other
     // revocation, so it takes each person's rows in the order their own act does.
+    // It yields to people, like the sweeps (OI-114): it runs before the save, so when
+    // it loses, the limit is unchanged and the administrator saves again.
     private const string EndIdleSql = @"
+            SET DEADLOCK_PRIORITY LOW;
             UPDATE t SET
                 [RevokedAt] = @Now
             FROM [dbo].[IdpSessions] t WITH (INDEX ([IX_IdpSessions_UserId]))
