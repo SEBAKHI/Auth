@@ -1582,7 +1582,8 @@ public class AuthController : ApiController
 
     /// <summary>
     /// Forgets a browser: removes its recognition record and ends every session
-    /// it still holds. The browser carrying the current session cannot be
+    /// it still holds and its single sign-on, so it asks for a sign-in in every
+    /// application. The browser carrying the current session cannot be
     /// forgotten — signing out is what ends that one.
     /// </summary>
     /// <param name="deviceId">The ID of the device to forget.</param>

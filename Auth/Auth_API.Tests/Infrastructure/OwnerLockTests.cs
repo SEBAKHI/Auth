@@ -19,7 +19,7 @@ namespace Auth_API.Tests.Infrastructure;
 /// Deliberate breaks, verified red: the lock taken out of one site; taken after the statement in one site; another
 /// owner's id in its name; a count under a range lock added to another repository; a revocation that is not on the list;
 /// an ending of a session, or of a browser's single sign-on, that is not on its list (OI-114); the browsers ended
-/// outside the transaction of the act that ends their person's sessions.
+/// outside the transaction of the act that ends their person's sessions, the forgotten one included.
 /// </remarks>
 public sealed class OwnerLockTests
 {
@@ -130,6 +130,9 @@ public sealed class OwnerLockTests
         ["every session, token and browser ends"] = new(
             db => new RefreshTokenRepository(db).RevokeAllWithBrowsersAsync(Owner, null, Owner, "r", CancellationToken.None),
             ["[sp_RevokeAllUserTokens]", "FROM [dbo].[IdpSessions] t"]),
+        ["a browser is forgotten"] = new(
+            db => Sessions(db).TerminateBrowserAsync(Owner, "hash", Guid.NewGuid(), "r", CancellationToken.None),
+            ["FROM [dbo].[UserSessions] t", "FROM [dbo].[IdpSessions] i", "FROM [dbo].[IdpSessions] t"]),
         ["a person's browsers end"] = new(
             db => new IdpSessionRepository(db).RevokeAllForUserExceptAsync(Owner, except: null, CancellationToken.None),
             ["FROM [dbo].[IdpSessions] t"]),
@@ -295,6 +298,7 @@ public sealed class OwnerLockTests
             [
                 "IdpSessionRepository.cs: EndOneSql",
                 "IdpSessionRepository.cs: EndSql",
+                "IdpSessionRepository.cs: EndTheseSql",
                 "IdpSessionRepository.cs: EndIdleSql",
             ], "an ending of one person's browsers runs under the owner's lock (NamedLock), and its act needs a row in Sites");
     }
@@ -304,7 +308,9 @@ public sealed class OwnerLockTests
         affectedRows: 1,
         rowFor: command => command.CommandText.Contains("[sp_RevokeAllUserTokens]", StringComparison.Ordinal)
             ? new { RevokedTokenCount = 1 }
-            : AccountLookDoubles.Row(command),
+            : command.CommandText.Contains("[SignedInHere]", StringComparison.Ordinal)
+                ? new { Id = Guid.NewGuid(), DeviceId = (string?)null, DeviceInfo = (string?)null, SignedInHere = true, IsCurrent = false }
+                : AccountLookDoubles.Row(command),
         throwOn: command => failing?.Invoke(command) == true ? new TimeoutException() : null);
 
     private static IdpSession EndedBrowser()

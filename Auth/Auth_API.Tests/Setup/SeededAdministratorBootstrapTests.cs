@@ -80,7 +80,7 @@ public class SeededAdministratorBootstrapTests
         update.Should().BePositive();
         guard.Should().BeGreaterThan(update);
         sql[..guard].TrimEnd().Should().EndWith("  AND [IsDeleted] = 0;", "the guard counts the rows of the account, and THROW needs a semicolon before it");
-        sql.Should().StartWith("SET XACT_ABORT ON; BEGIN TRANSACTION;", "a guard that throws takes everything back")
+        sql.Should().StartWith("SET QUOTED_IDENTIFIER ON; SET XACT_ABORT ON; BEGIN TRANSACTION;", "a guard that throws takes everything back")
             .And.EndWith("COMMIT;");
         Regex.Count(sql, @"\b(?:COMMIT|BEGIN TRANSACTION)\b").Should().Be(2);
     }

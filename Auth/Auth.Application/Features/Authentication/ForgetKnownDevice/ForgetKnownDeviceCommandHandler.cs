@@ -12,8 +12,8 @@ namespace Auth.Application.Features.Authentication.ForgetKnownDevice;
 /// Forgetting is deliberately more than deleting a row. The record on its own is
 /// recognition state — dropping it alone would leave the browser signed in while
 /// telling the user it had been removed, and would silently re-arm the
-/// new-device email for a browser they still use. Ending the sessions is what
-/// makes the label true.
+/// new-device email for a browser they still use. Ending the sessions, and the
+/// single sign-on that would open new ones, is what makes the label true.
 /// </summary>
 public class ForgetKnownDeviceCommandHandler : IRequestHandler<ForgetKnownDeviceCommand, ErrorOr<int>>
 {
@@ -50,12 +50,11 @@ public class ForgetKnownDeviceCommandHandler : IRequestHandler<ForgetKnownDevice
             return DeviceErrors.NotFound;
         }
 
-        if (request.CurrentSessionId.HasValue)
+        // The current session's own row says which browser it is in.
+        if (request.CurrentSessionId is { } currentSessionId)
         {
-            var sessions = await _sessionRepository.GetActiveByDeviceHashAsync(
-                request.UserId, device.DeviceHash, cancellationToken);
-
-            if (sessions.Any(s => s.Id == request.CurrentSessionId.Value))
+            var current = await _sessionRepository.GetByIdAsync(currentSessionId, cancellationToken);
+            if (current?.UserId == request.UserId && current.DeviceHash == device.DeviceHash)
             {
                 return DeviceErrors.CannotForgetCurrent;
             }
@@ -65,7 +64,7 @@ public class ForgetKnownDeviceCommandHandler : IRequestHandler<ForgetKnownDevice
         // be told the browser was removed while it stayed signed in — the one
         // outcome the wording must never produce.
         var terminated = await _revocationService.TerminateSessionsByDeviceAsync(
-            request.UserId, device.DeviceHash, TerminationReason, cancellationToken);
+            request.UserId, device.DeviceHash, request.CurrentSessionId, TerminationReason, cancellationToken);
 
         await _deviceRepository.DeleteAsync(request.UserId, request.DeviceId, cancellationToken);
 

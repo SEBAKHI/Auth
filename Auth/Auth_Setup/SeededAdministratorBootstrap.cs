@@ -86,8 +86,10 @@ public static class SeededAdministratorBootstrap
         // rows then go in the order the API takes them, the account last.
         // ToNormalized is the upper-casing the sign-in lookup compares against —
         // never SQL UPPER(), which can differ outside ASCII.
+        // The first words are for a client that leaves the option off, as sqlcmd does: without it the
+        // database refuses to write a table that has a filtered index.
         return
-            "SET XACT_ABORT ON; BEGIN TRANSACTION;\n" +
+            "SET QUOTED_IDENTIFIER ON; SET XACT_ABORT ON; BEGIN TRANSACTION;\n" +
             $"DECLARE @U UNIQUEIDENTIFIER = '{id}', @Lock INT, @Ended INT;\n" +
             $"EXEC @Lock = sp_getapplock @Resource = N'Auth.Owner:{id}', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 15000;\n" +
             "IF @Lock < 0 THROW 50000, N'Another change of this account is still running; nothing was changed. Run this again.', 1;\n" +

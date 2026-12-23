@@ -26,8 +26,10 @@ public interface ICredentialRevocationService
     Task<int> TerminateSessionsAsync(Guid userId, Guid? exceptSessionId, Guid? revokedBy, string reason, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Terminates every active session started from one browser, with the same
-    /// refresh-token revocation and session-id blacklisting as the other paths.
+    /// Terminates every active session started from one browser together with that
+    /// browser's single sign-on, so it opens no application without a sign-in
+    /// (OI-114), with the same refresh-token revocation and session-id blacklisting
+    /// as the other paths. The person's other browsers keep theirs.
     ///
     /// This is the sanctioned direction of the cascade. Forgetting a browser may
     /// end its sessions; ending a session must never forget a browser, or an
@@ -36,10 +38,11 @@ public interface ICredentialRevocationService
     /// </summary>
     /// <param name="userId">The user whose sessions to terminate.</param>
     /// <param name="deviceHash">Signature of the browser whose sessions to end.</param>
+    /// <param name="currentSessionId">The session of whoever asks: the single sign-on it came from stays.</param>
     /// <param name="reason">Human-readable reason recorded on the terminations/revocations.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of sessions terminated.</returns>
-    Task<int> TerminateSessionsByDeviceAsync(Guid userId, string deviceHash, string reason, CancellationToken cancellationToken);
+    Task<int> TerminateSessionsByDeviceAsync(Guid userId, string deviceHash, Guid? currentSessionId, string reason, CancellationToken cancellationToken);
 
     /// <summary>
     /// Brings the user back within <paramref name="maxSessions"/> by killing their

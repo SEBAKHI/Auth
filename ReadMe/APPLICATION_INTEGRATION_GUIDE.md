@@ -2775,7 +2775,7 @@ where the sign-in came from.
   recognised as the browser the person used, so the token request's own HTTP library never reads as
   a new device. The session's address and description and the sign-in history stay the token
   request's; the session is listed under that browser in the person's devices, and forgetting that
-  browser also ends it.
+  browser also ends it. After that, the browser asks for a sign-in before it enters any application.
 
 Your server's renewals change only the session's "last active" time. A BFF that refreshes ahead of
 time, while the person is idle, moves it too.

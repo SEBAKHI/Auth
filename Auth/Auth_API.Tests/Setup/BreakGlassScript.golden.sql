@@ -5,7 +5,7 @@
 -- ModifiedAt (LastPasswordChangeUtc > ModifiedAt), and you confirmed it is the
 -- owner outside email. The check reads and changes nothing:
 -- SELECT t.[FailedAttempts], t.[ModifiedAt], u.[LastPasswordChangeUtc] FROM [dbo].[Users] u LEFT JOIN [dbo].[TwoFactorAuth] t ON t.[UserId] = u.[Id] WHERE u.[NormalizedEmail] = N'O''NEIL@EXAMPLE.ORG' AND u.[IsDeleted] = 0;
-SET XACT_ABORT ON; BEGIN TRANSACTION;
+SET QUOTED_IDENTIFIER ON; SET XACT_ABORT ON; BEGIN TRANSACTION;
 DECLARE @U UNIQUEIDENTIFIER = (SELECT [Id] FROM [dbo].[Users] WHERE [NormalizedEmail] = N'O''NEIL@EXAMPLE.ORG' AND [IsDeleted] = 0);
 IF @U IS NULL THROW 50001, N'No such user', 1;
 DELETE FROM [dbo].[TwoFactorAuth] WHERE [UserId] = @U;

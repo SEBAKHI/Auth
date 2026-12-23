@@ -148,38 +148,21 @@ public class CredentialRevocationService : ICredentialRevocationService
     public async Task<int> TerminateSessionsByDeviceAsync(
         Guid userId,
         string deviceHash,
+        Guid? currentSessionId,
         string reason,
         CancellationToken cancellationToken)
     {
-        var sessions = await _sessionRepository.GetActiveByDeviceHashAsync(
-            userId, deviceHash, cancellationToken);
+        var ended = await _sessionRepository.TerminateBrowserAsync(
+            userId, deviceHash, currentSessionId, reason, cancellationToken);
 
-        var ended = new List<UserSession>();
-        try
-        {
-            foreach (var session in sessions)
-            {
-                // What a session holds is revoked whatever its row said, as in TerminateSessionAsync. It is
-                // counted and told only when this call ended it: another act that ended it first told it.
-                if (await _sessionRepository.TerminateAsync(session.Id, userId, reason, cancellationToken))
-                {
-                    ended.Add(session);
-                }
+        await KillEndedAsync(userId, ended, userId, reason);
 
-                await KillEndedAsync(userId, [session], userId, reason);
-            }
+        _logger.LogInformation(
+            "Terminated {SessionCount} sessions for user {UserId} on one device",
+            ended.Count, userId);
 
-            _logger.LogInformation(
-                "Terminated {SessionCount} sessions for user {UserId} on one device",
-                ended.Count, userId);
-        }
-        finally
-        {
-            // Each row is an act of its own: the ones ended before one that could not be
-            // are told (review F7). Never throws.
-            await PublishSessionsEndedAsync(
-                userId, Told(ended), applicationsKnown: true, SessionEndOrigin.Elsewhere, userId);
-        }
+        await PublishSessionsEndedAsync(
+            userId, Told(ended), applicationsKnown: true, SessionEndOrigin.Elsewhere, userId);
 
         return ended.Count;
     }

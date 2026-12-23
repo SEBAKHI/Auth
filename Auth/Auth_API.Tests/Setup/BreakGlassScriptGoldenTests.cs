@@ -72,7 +72,7 @@ public class BreakGlassScriptGoldenTests
     {
         var script = BreakGlassScript.Build("someone@example.org").Value;
         var lines = script.Split('\n');
-        var transaction = Array.FindIndex(lines, line => line.StartsWith("SET XACT_ABORT ON;", StringComparison.Ordinal));
+        var transaction = Array.FindIndex(lines, line => line.StartsWith("SET ", StringComparison.Ordinal));
 
         transaction.Should().BePositive("the rule comes before the statement");
         lines[..transaction].Should().OnlyContain(line => line.StartsWith("-- ", StringComparison.Ordinal),

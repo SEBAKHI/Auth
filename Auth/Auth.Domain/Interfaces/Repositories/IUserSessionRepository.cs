@@ -104,15 +104,6 @@ public interface IUserSessionRepository
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets the user's active sessions that were started from one browser.
-    /// Used to end them all when that browser is forgotten.
-    /// </summary>
-    Task<IReadOnlyList<UserSession>> GetActiveByDeviceHashAsync(
-        Guid userId,
-        string deviceHash,
-        CancellationToken cancellationToken);
-
-    /// <summary>
     /// Counts the user's live sessions and reports when the first of them frees
     /// its slot, using the same "active" definition as
     /// <see cref="GetActiveSessionsForUserAsync"/>: not ended and not expired.
@@ -170,6 +161,21 @@ public interface IUserSessionRepository
     /// </summary>
     /// <returns>The sessions THIS call ended.</returns>
     Task<IReadOnlyList<UserSession>> TerminateWithBrowsersAsync(Guid userId, SessionEnding ending, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Ends every session one browser of the person started and then its single sign-on, in one transaction, under
+    /// the owner's lock (OI-114): a browser that is forgotten opens no application without a sign-in, and one that
+    /// could not be forgotten has lost nothing. The person's other browsers keep theirs.
+    /// </summary>
+    /// <param name="userId">The person.</param>
+    /// <param name="deviceHash">Signature of the browser.</param>
+    /// <param name="currentSessionId">The session of whoever asks: the single sign-on it came from stays, also when
+    /// one browser is known under two signatures, one of them the forgotten one. Null spares none.</param>
+    /// <param name="reason">The reason recorded on each ended row.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The sessions THIS call ended.</returns>
+    Task<IReadOnlyList<UserSession>> TerminateBrowserAsync(
+        Guid userId, string deviceHash, Guid? currentSessionId, string reason, CancellationToken cancellationToken);
 
     /// <summary>
     /// Terminates a specific session of <paramref name="userId"/>; a session of anyone else is left alone.

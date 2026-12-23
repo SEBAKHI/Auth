@@ -84,9 +84,9 @@ public class CredentialHasherSourceGuardTests
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:77 Candidates WebhookKey",
         // S11 PR B: the issuing form a matched webhook key is compared with, to re-fingerprint it.
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:97 Hash WebhookKey",
-        Infra + "Authentication/CredentialRevocationService.cs:490 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:560 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:624 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:473 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:543 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:607 Candidates IdpSession",
         // The OTP hasher routes by scope prefix: Otp, TwoFactorBind and, from S24, TwoFactorEmailCode.
         Infra + "Authentication/HmacOtpHasher.cs:67 Hash PurposeOf(scope)",
         Infra + "Authentication/HmacOtpHasher.cs:82 Verify PurposeOf(scope)",
@@ -131,6 +131,7 @@ public class CredentialHasherSourceGuardTests
         "UserKnownDeviceRepository.cs [DeviceHash] @LegacyHash",
         "UserKnownDeviceRepository.cs [DeviceHash] @CurrentHash",
         "UserSessionRepository.cs [DeviceHash] @DeviceHash",
+        "IdpSessionRepository.cs [DeviceHash] @DeviceHash",
         // A password-hash concurrency guard on the Argon2id value the same request verified.
         "UserRepository.cs [PasswordHash] @VerifiedHash",
         // OI-215: a password removed by its owner only while the stored Argon2id value is the

@@ -54,6 +54,9 @@ public sealed class OwnerRowOrderTests
         ["every session ends, and every browser with it"] = new(
             db => new UserSessionRepository(db).TerminateWithBrowsersAsync(Owner, new SessionEnding(null, "r"), CancellationToken.None),
             [Sessions, Idp]),
+        ["a browser is forgotten"] = new(
+            db => new UserSessionRepository(db).TerminateBrowserAsync(Owner, "hash", null, "r", CancellationToken.None),
+            [Sessions, Idp]),
         ["every session, token and browser ends"] = new(
             db => new RefreshTokenRepository(db).RevokeAllWithBrowsersAsync(Owner, null, Owner, "r", CancellationToken.None),
             [Sessions, Tokens, Idp]),

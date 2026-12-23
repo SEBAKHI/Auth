@@ -285,26 +285,6 @@ public class UserSessionRepository : IUserSessionRepository
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<UserSession>> GetActiveByDeviceHashAsync(
-        Guid userId,
-        string deviceHash,
-        CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        var sessions = await connection.QueryAsync<UserSession>($@"
-            SELECT {SelectColumns}
-            FROM [dbo].[UserSessions] {ByOwner}
-            WHERE [UserId] = @UserId
-              AND [DeviceHash] = @DeviceHash
-              AND [EndedAt] IS NULL
-              AND [ExpiresAt] > GETUTCDATE()",
-            new { UserId = userId, DeviceHash = deviceHash });
-
-        return sessions.ToList().AsReadOnly();
-    }
-
-    /// <inheritdoc />
     public async Task<ActiveSessionPressure> GetActiveSessionPressureAsync(
         Guid userId,
         CancellationToken cancellationToken)
@@ -383,6 +363,9 @@ public class UserSessionRepository : IUserSessionRepository
     private const string EndOthersSql = $@"{EndAllSql}
               AND t.[Id] <> @ExceptSessionId";
 
+    private const string EndBrowserSql = $@"{EndAllSql}
+              AND t.[DeviceHash] = @DeviceHash";
+
     // By the owner, not by the id alone: a statement that finds the row by its id takes the row and then
     // its entry in the owner's index, and the endings above take the two the other way round.
     private const string EndOneSql = $@"
@@ -431,6 +414,27 @@ public class UserSessionRepository : IUserSessionRepository
             _connectionFactory,
             userId,
             (connection, transaction) => EndWithBrowsersAsync(connection, transaction, userId, ending, cancellationToken),
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<UserSession>> TerminateBrowserAsync(
+        Guid userId, string deviceHash, Guid? currentSessionId, string reason, CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync<IReadOnlyList<UserSession>>(
+            _connectionFactory,
+            userId,
+            async (connection, transaction) =>
+            {
+                var ended = (await connection.QueryAsync<UserSession>(new CommandDefinition(
+                    EndBrowserSql,
+                    new { UserId = userId, DeviceHash = deviceHash, Reason = EndReason(reason) },
+                    transaction,
+                    cancellationToken: cancellationToken))).ToList().AsReadOnly();
+
+                await IdpSessionRepository.EndOfBrowserAsync(
+                    connection, transaction, userId, deviceHash, currentSessionId, cancellationToken);
+
+                return ended;
+            },
             cancellationToken);
 
     /// <summary>

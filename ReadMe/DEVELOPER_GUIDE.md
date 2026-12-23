@@ -2106,7 +2106,7 @@ These three carry no `/api/v1/` segment. They are the fixed addresses another sy
 | DELETE | `/api/v1/Auth/sessions/{sessionId}` | End one of one's own sessions | Authenticated |
 | DELETE | `/api/v1/Auth/sessions` | End all of one's own sessions except the current one | Authenticated |
 | GET | `/api/v1/Auth/devices` | List the browsers this account has signed in from | Authenticated |
-| DELETE | `/api/v1/Auth/devices/{deviceId}` | Forget a browser and end every session it still holds | Authenticated |
+| DELETE | `/api/v1/Auth/devices/{deviceId}` | Forget a browser: end every session it still holds, and its single sign-on | Authenticated |
 | GET | `/api/v1/Auth/login-history` | One's own recent sign-in attempts, successful and failed | Authenticated |
 | GET | `/api/v1/Auth/me` | Echo the caller's own token claims. Reads no database row | Authenticated |
 | GET, POST | `/api/v1/Auth/userinfo` | The OpenID Connect UserInfo endpoint, for applications: the user's profile, read at the call and limited to the token's scopes | An application's access token only |
@@ -3364,7 +3364,9 @@ List the browsers this account has signed in from. A *device* here is one browse
 
 #### DELETE `/api/v1/auth/devices/{deviceId}`
 
-Forget a browser: remove its recognition record and end every session it still holds.
+Forget a browser: end every session it still holds and its single sign-on, then remove its recognition record. From then on that browser asks for a sign-in before it enters any application. The person's other browsers keep their single sign-on, the one that asks among them.
+
+The two endings are one transaction. When it fails, the answer is an error, nothing has changed and the browser is still in the list. A browser has an entry in the list for each address of the platform it signs in at, because it keeps its identifier per address, and one single sign-on for all of them: forgetting any of these entries from another browser ends it.
 
 **Auth:** Authenticated
 
@@ -3375,6 +3377,8 @@ Forget a browser: remove its recognition record and end every session it still h
   "terminatedCount": 2
 }
 ```
+
+`terminatedCount` counts the sessions alone. It can be `0`, when they had all ended before; the single sign-on ends then too.
 
 **You cannot forget the browser you are calling from.** That request is refused. Signing out is what ends the current session; forgetting is for the other machines.
 

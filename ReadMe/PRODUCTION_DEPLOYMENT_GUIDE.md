@@ -445,7 +445,7 @@ dotnet run --project Auth/Auth_Setup -- --email <a mailbox you read>
 ```
 
 What it prints is one transaction, keyed on the seeded **Id** (never on the address). Run all of it, from
-`SET XACT_ABORT ON` to `COMMIT`, in one batch. It:
+`SET QUOTED_IDENTIFIER ON` to `COMMIT`, in one batch. It:
 
 - sets `[Email]` to your address and `[NormalizedEmail]` to the same address in capitals (the form
   the sign-in lookup compares);
@@ -5566,8 +5566,9 @@ requests a minute from one network, like the welcome message.
 A session that has ended does not renew. A password that has been changed, reset or removed signs nobody in, a
 sign-in that was already on its way included, and nothing saved from an earlier read brings it back (developer
 guide, «Token Security»). The single sign-on sessions of the account's other browsers end with its sessions, in the
-same transaction, so none of them enters an application without a new sign-in. For each existing deployment, in this
-order:
+same transaction, so none of them enters an application without a new sign-in. Forgetting a browser ends that browser's
+sessions and its single sign-on the same way: it asks for a sign-in before it enters any application. For each
+existing deployment, in this order:
 
 1. **Count, before deploying.** This only reads. Each row is a kind of end, with the refresh tokens that are still
    live behind it; the row without a reason also counts the tokens whose session has no row at all. Their holders
@@ -5588,8 +5589,10 @@ order:
 
 **Check, with a test account signed in on two browsers:** end one browser's session from the other (**Revoke** on
 its row in the list of browsers): the ended browser asks for a sign-in at its next action. Change the password: the
-browser that changed it stays signed in, and the old password is refused. The query of step 1 may still show a count
-for a while: these tokens no longer renew, and each is gone once it expires or is presented.
+browser that changed it stays signed in, and the old password is refused. Sign in on the second browser again and
+forget it from the first (**Forget** on its entry): the forgotten browser asks for a sign-in in the accounts
+application and in every application it opens, and the first one stays signed in. The query of step 1 may still show a
+count for a while: these tokens no longer renew, and each is gone once it expires or is presented.
 
 **What people notice:** somebody who is on the second step of a sign-in when the password is changed on another
 device starts that sign-in again. When the database cannot save a session, the sign-in fails instead of going on
@@ -5603,7 +5606,8 @@ other step the ended sessions still cannot renew: an access token issued to one 
 expires (`Jwt:AccessTokenLifetimeMinutes`).
 
 **The first administrator's script** (`Auth_Setup --email`) now signs that account out everywhere when it is run on an
-account already in use.
+account already in use. It and the two other scripts that `Auth_Setup` prints run in `sqlcmd` as they are, without
+its `-I` option.
 
 **Rollback:** redeploy the previous Auth API. The procedure can stay: the previous API works with it as it is.
 

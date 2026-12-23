@@ -29,8 +29,9 @@ public sealed class SessionIndexSqlTests
         ["the sessions beyond the limit end"] = db => Sessions(db).TerminateBeyondLimitAsync(Owner, 3, "r", CancellationToken.None),
         ["every session ends, and every browser with it"] = db =>
             Sessions(db).TerminateWithBrowsersAsync(Owner, new SessionEnding(Guid.NewGuid(), "r"), CancellationToken.None),
+        ["a browser is forgotten"] = db =>
+            Sessions(db).TerminateBrowserAsync(Owner, "hash", Guid.NewGuid(), "r", CancellationToken.None),
         ["the list"] = db => Sessions(db).GetActiveSessionsForUserAsync(Owner, null, SortDirection.Desc, CancellationToken.None),
-        ["the list of one browser"] = db => Sessions(db).GetActiveByDeviceHashAsync(Owner, "hash", CancellationToken.None),
         ["the count"] = db => Sessions(db).GetActiveSessionPressureAsync(Owner, CancellationToken.None),
         ["a password change"] = db => PasswordActSqlTests.Users(db).ChangePasswordAsync(
             PasswordActSqlTests.Account(Owner), "new-hash", new SessionEnding(Guid.NewGuid(), "r"), CancellationToken.None),
@@ -53,7 +54,7 @@ public sealed class SessionIndexSqlTests
 
         await Acts[name](db);
 
-        var statement = db.Statements.Single(command => command.CommandText.Contains("[UserSessions]", StringComparison.Ordinal)).CommandText;
+        var statement = db.Statements.Single(command => command.CommandText.Contains("FROM [dbo].[UserSessions]", StringComparison.Ordinal)).CommandText;
         var named = Regex.Count(statement, @"(?:FROM|JOIN) \[dbo\]\.\[UserSessions\]");
         named.Should().BePositive();
         Regex.Count(statement, @"(?:FROM|JOIN) \[dbo\]\.\[UserSessions\](?: \[?\w+\]?)? WITH \(FORCESEEK \(\[IX_UserSessions_UserId\] \(\[UserId\]\)\)\)")

@@ -26,8 +26,7 @@ namespace Auth_API.Tests.Authentication.BackchannelLogout;
 /// Deliberate breaks: the handler's origin check removed (TB2-15 red); the cascade naming no
 /// application (A-D3 undone: TB2-14, first half, red); the sweep's sessions left out of the
 /// password change's notice (A-D4 undone: TB2-14, second half, red); a step after the rows let through
-/// uncaught (the later-step failure tests red, OI-114 T13); the notice of a device's sessions taken out of its
-/// <c>finally</c> (review F7: its part-way failure test red); the request's token forwarded to a publish
+/// uncaught (the later-step failure tests red, OI-114 T13); the request's token forwarded to a publish
 /// (review F8: that path's test red). All seen red on CI, the test assembly being unable to load
 /// on the authoring machine.
 /// </remarks>
@@ -319,32 +318,13 @@ public class SessionsEndedPublishingTests
     {
         var userId = Guid.NewGuid();
         var session = TestHelpers.CreateUserSession(userId: userId);
-        _sessions.Setup(r => r.GetActiveByDeviceHashAsync(userId, "device", It.IsAny<CancellationToken>())).ReturnsAsync([session]);
-        EndsHere(session);
+        var asking = Guid.NewGuid();
+        ForgettingReturns(userId, asking, session);
 
-        await _service.TerminateSessionsByDeviceAsync(userId, "device", "Device forgotten", RequestToken);
-
-        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(session.Id, session.ApplicationId));
-    }
-
-    /// <summary>
-    /// A session another act ended between the read and the write was told by that act: it is neither counted nor told
-    /// again. What it holds is revoked all the same, since the other act may have stopped before that.
-    /// </summary>
-    /// <remarks>Deliberate break, verified red: the answer of the row ignored.</remarks>
-    [Fact]
-    public async Task ForgettingADevice_CountsAndTellsOnlyTheSessionsItEnded()
-    {
-        var userId = Guid.NewGuid();
-        var (mine, endedElsewhere) = TwoSessions(userId);
-        _sessions.Setup(r => r.GetActiveByDeviceHashAsync(userId, "device", It.IsAny<CancellationToken>())).ReturnsAsync([mine, endedElsewhere]);
-        EndsHere(mine);
-
-        var count = await _service.TerminateSessionsByDeviceAsync(userId, "device", "Device forgotten", RequestToken);
+        var count = await _service.TerminateSessionsByDeviceAsync(userId, "device", asking, "Device forgotten", RequestToken);
 
         count.Should().Be(1);
-        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(mine.Id, mine.ApplicationId));
-        _tokens.Verify(r => r.RevokeBySessionIdAsync(endedElsewhere.Id, userId, "Device forgotten", CancellationToken.None), Times.Once);
+        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(session.Id, session.ApplicationId));
     }
 
     [Fact]
@@ -467,21 +447,34 @@ public class SessionsEndedPublishingTests
     }
 
     [Fact]
-    public async Task ForgettingADevice_ThatFailsAtTheSecondSession_TellsTheFirst_AndThrows()
+    public async Task ForgettingADevice_ThatFailsAtTheFirstSessionsTokens_StillRevokesTheSeconds_AndTellsBoth()
     {
         var userId = Guid.NewGuid();
         var (first, second) = TwoSessions(userId);
-        _sessions.Setup(r => r.GetActiveByDeviceHashAsync(userId, "device", It.IsAny<CancellationToken>())).ReturnsAsync([first, second]);
-        EndsHere(first);
-        // This one ends its rows one by one, so a row can fail after another ended.
+        ForgettingReturns(userId, null, first, second);
+        FailRevokingTokensOf(first);
+
+        var count = await _service.TerminateSessionsByDeviceAsync(userId, "device", null, "Device forgotten", RequestToken);
+
+        count.Should().Be(2);
+        BothWereTriedAndTold(userId, first, second);
+    }
+
+    /// <summary>OI-114 T17: the rows are one transaction, so a browser that could not be forgotten has lost nothing.</summary>
+    [Fact]
+    public async Task ForgettingADevice_WhoseRowsCannotEnd_Throws_AndTouchesNothing()
+    {
         _sessions
-            .Setup(r => r.TerminateAsync(second.Id, userId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.TerminateBrowserAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException());
 
-        var forget = () => _service.TerminateSessionsByDeviceAsync(userId, "device", "Device forgotten", RequestToken);
+        var forget = () => _service.TerminateSessionsByDeviceAsync(Guid.NewGuid(), "device", null, "Device forgotten", RequestToken);
 
         await forget.Should().ThrowAsync<TimeoutException>();
-        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(first.Id, first.ApplicationId));
+        _blacklist.VerifyNoOtherCalls();
+        _tokens.VerifyNoOtherCalls();
+        _published.Should().BeEmpty();
     }
 
     [Fact]
@@ -511,10 +504,10 @@ public class SessionsEndedPublishingTests
         TheOneErrorNames(userId);
     }
 
-    private void EndsHere(UserSession session) =>
+    private void ForgettingReturns(Guid userId, Guid? asking, params UserSession[] ended) =>
         _sessions
-            .Setup(r => r.TerminateAsync(session.Id, session.UserId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Setup(r => r.TerminateBrowserAsync(userId, "device", asking, "Device forgotten", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ended);
 
     private void EndingEverySessionReturns(Guid userId, params UserSession[] ended)
     {
