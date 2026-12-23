@@ -267,10 +267,31 @@ public class SessionsEndedPublishingTests
         var userId = Guid.NewGuid();
         var session = TestHelpers.CreateUserSession(userId: userId);
         _sessions.Setup(r => r.GetActiveByDeviceHashAsync(userId, "device", It.IsAny<CancellationToken>())).ReturnsAsync([session]);
+        EndsHere(session);
 
         await _service.TerminateSessionsByDeviceAsync(userId, "device", "Device forgotten", RequestToken);
 
         TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(session.Id, session.ApplicationId));
+    }
+
+    /// <summary>
+    /// A session another act ended between the read and the write was told by that act: it is neither counted nor told
+    /// again. What it holds is revoked all the same, since the other act may have stopped before that.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the answer of the row ignored.</remarks>
+    [Fact]
+    public async Task ForgettingADevice_CountsAndTellsOnlyTheSessionsItEnded()
+    {
+        var userId = Guid.NewGuid();
+        var (mine, endedElsewhere) = TwoSessions(userId);
+        _sessions.Setup(r => r.GetActiveByDeviceHashAsync(userId, "device", It.IsAny<CancellationToken>())).ReturnsAsync([mine, endedElsewhere]);
+        EndsHere(mine);
+
+        var count = await _service.TerminateSessionsByDeviceAsync(userId, "device", "Device forgotten", RequestToken);
+
+        count.Should().Be(1);
+        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(mine.Id, mine.ApplicationId));
+        _tokens.Verify(r => r.RevokeBySessionIdAsync(endedElsewhere.Id, userId, "Device forgotten", RequestToken), Times.Once);
     }
 
     [Fact]
@@ -303,6 +324,25 @@ public class SessionsEndedPublishingTests
         var ended = TheOnlyEvent();
         ended.Sessions.Should().BeEquivalentTo([new SessionEnded(revoked, applicationId), new SessionEnded(rowOnly, applicationId)]);
         ended.UserId.Should().BeNull("an application's sessions span people");
+    }
+
+    /// <remarks>Deliberate break, verified red: the notice moved out of the <c>finally</c>.</remarks>
+    [Fact]
+    public async Task EndingAnApplicationsSessions_ThatFailsAtTheirTokens_TellsTheOnesItEnded_AndThrows()
+    {
+        var applicationId = Guid.NewGuid();
+        var ended = Guid.NewGuid();
+        _sessions
+            .Setup(r => r.TerminateForApplicationAsync(applicationId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([ended]);
+        _tokens
+            .Setup(r => r.RevokeAllForApplicationAsync(applicationId, It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("database"));
+
+        var end = () => _service.TerminateApplicationSessionsAsync(applicationId, null, Guid.NewGuid(), "Access revoked", RequestToken);
+
+        await end.Should().ThrowAsync<TimeoutException>("the failure reaches the caller unchanged");
+        TheOnlyEvent().Sessions.Should().Equal(new SessionEnded(ended, applicationId));
     }
 
     [Fact]
@@ -352,6 +392,7 @@ public class SessionsEndedPublishingTests
         var userId = Guid.NewGuid();
         var (first, second) = TwoSessions(userId);
         _sessions.Setup(r => r.GetActiveByDeviceHashAsync(userId, "device", It.IsAny<CancellationToken>())).ReturnsAsync([first, second]);
+        EndsHere(first);
         // This one ends its rows one by one, so a row can fail after another ended.
         _sessions
             .Setup(r => r.TerminateAsync(second.Id, userId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -377,6 +418,11 @@ public class SessionsEndedPublishingTests
         TheOnlyEvent().Sessions.Should().Equal(
             new SessionEnded(first.Id, first.ApplicationId), new SessionEnded(second.Id, second.ApplicationId));
     }
+
+    private void EndsHere(UserSession session) =>
+        _sessions
+            .Setup(r => r.TerminateAsync(session.Id, session.UserId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
     private void EndingEverySessionReturns(Guid userId, params UserSession[] ended) =>
         _sessions

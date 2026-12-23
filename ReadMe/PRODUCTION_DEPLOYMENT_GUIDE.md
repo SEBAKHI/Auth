@@ -5559,7 +5559,8 @@ requests a minute from one network, like the welcome message.
 
 A session that has ended does not renew. A password that has been changed, reset or removed signs nobody in, a
 sign-in that was already on its way included, and nothing saved from an earlier read brings it back (developer
-guide, «Token Security»). For each existing deployment, in this order:
+guide, «Token Security»). The single sign-on sessions of the account's other browsers end right after the change, as
+before. For each existing deployment, in this order:
 
 1. **Count, before deploying.** This only reads. Each row is a kind of end, with the refresh tokens that are still
    live behind it; the row without a reason also counts the tokens whose session has no row at all. Their holders

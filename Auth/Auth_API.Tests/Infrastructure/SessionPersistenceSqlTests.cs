@@ -157,7 +157,7 @@ public class SessionPersistenceSqlTests
         // The predicate that makes the statement idempotent under concurrency.
         Regex.IsMatch(
             method,
-            @"WHERE\s+\[r\]\.\[rn\]\s*>\s*@KeepNewest\s+AND\s+\[s\]\.\[EndedAt\]\s+IS\s+NULL",
+            @"WHERE\s+\[s\]\.\[UserId\]\s*=\s*@UserId\s+AND\s+\[r\]\.\[rn\]\s*>\s*@KeepNewest\s+AND\s+\[s\]\.\[EndedAt\]\s+IS\s+NULL",
             RegexOptions.IgnoreCase | RegexOptions.Singleline)
             .Should().BeTrue("the UPDATE must re-check EndedAt so a lost race changes nothing");
     }

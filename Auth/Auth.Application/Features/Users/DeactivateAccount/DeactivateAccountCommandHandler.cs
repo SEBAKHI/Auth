@@ -67,8 +67,8 @@ public class DeactivateAccountCommandHandler : IRequestHandler<DeactivateAccount
         // browsers' single sign-on, are ended only by this service.
         //
         // This REPLACES the direct TerminateAllForUserAsync rather than joining
-        // it. Called after it, the enumeration inside this service would come
-        // back empty, because it lists active sessions and the direct call has
+        // it. Called after it, this service would find nothing left to end: it
+        // blacklists what its own statement ended, and the direct call has
         // already stamped EndedAt on all of them — nothing would be blacklisted
         // and the caller would still see a green result.
         //

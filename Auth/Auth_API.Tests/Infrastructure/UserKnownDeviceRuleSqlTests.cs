@@ -41,7 +41,7 @@ public class UserKnownDeviceRuleSqlTests
 
         (await Adopt(db)).Should().BeTrue();
 
-        var probe = db.Commands[0];
+        var probe = db.Statements[0];
         probe.CommandText.Should().Contain("[DeviceHash] = @LegacyHash").And.Contain(FirstSeenCondition);
         probe.Parameters["FirstSeenBefore"].Should().Be(UserKnownDevice.IdentifierHeaderShippedAtUtc);
         probe.ParameterTypes["FirstSeenBefore"].Should().Be(DbType.DateTime2, "Dapper's default DATETIME rounds to about 3 ms");
@@ -80,7 +80,7 @@ public class UserKnownDeviceRuleSqlTests
 
         (await Adopt(db)).Should().BeFalse();
 
-        db.Commands.Should().ContainSingle("the probe alone: no write, no session re-filed");
+        db.Statements.Should().ContainSingle("the probe alone: no write, no session re-filed");
         db.LastTransaction!.RolledBack.Should().BeTrue();
     }
 
@@ -109,7 +109,7 @@ public class UserKnownDeviceRuleSqlTests
 
         (await Adopt(db)).Should().BeFalse("the older row was gone by the time of the write");
 
-        db.Commands.Should().HaveCount(3, "the two probes and the write that moved nothing");
+        db.Statements.Should().HaveCount(3, "the two probes and the write that moved nothing");
         db.Commands.Should().NotContain(c => c.CommandText.Contains("[dbo].[UserSessions]", StringComparison.Ordinal));
         db.LastTransaction!.RolledBack.Should().BeTrue();
         db.LastTransaction.Committed.Should().BeFalse();

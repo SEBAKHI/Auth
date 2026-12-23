@@ -161,9 +161,6 @@ public class RemovePasswordCommandHandler : IRequestHandler<RemovePasswordComman
             return removed.Errors;
         }
 
-        await _passwordHistoryRepository.CleanupOldHistoryAsync(
-            user.Id, _passwordSettings.HistoryCount, cancellationToken);
-
         // And through the revocation service: the end of the rows stops their refreshes, and
         // the access tokens already issued and the other browsers are still to go.
         await _credentialRevocation.RevokeCredentialsAfterEndingAsync(
@@ -177,6 +174,10 @@ public class RemovePasswordCommandHandler : IRequestHandler<RemovePasswordComman
 
         _logger.LogInformation(
             "Password removed by user {UserId}; other credentials revoked, current session kept", user.Id);
+
+        // After the revocation, as in a change and a reset: a failure here costs old history rows alone.
+        await _passwordHistoryRepository.CleanupOldHistoryAsync(
+            user.Id, _passwordSettings.HistoryCount, cancellationToken);
 
         await _eventDispatcher.DispatchEventsAsync(user, cancellationToken);
 

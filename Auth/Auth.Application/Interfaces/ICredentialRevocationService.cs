@@ -211,8 +211,8 @@ public interface ICredentialRevocationService
     /// that replaced or removed the password (OI-114): what is left of the wipe, after that commit.
     /// </summary>
     /// <remarks>
-    /// No refresh of those sessions is answered from that commit on, so a failure here keeps nobody in: what it
-    /// leaves are access tokens until they expire, and the SSO sessions.
+    /// No refresh of those sessions is answered from that commit on. What a failure here leaves are their access
+    /// tokens until they expire, and the account's SSO sessions, which this call ends and that transaction does not.
     /// </remarks>
     /// <param name="userId">The user whose credentials to revoke.</param>
     /// <param name="ended">The sessions the act ended, as its statement returned them.</param>

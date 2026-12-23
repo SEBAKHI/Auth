@@ -162,13 +162,15 @@ public class CredentialRevocationService : ICredentialRevocationService
         {
             foreach (var session in sessions)
             {
-                await _sessionRepository.TerminateAsync(session.Id, userId, reason, cancellationToken);
-                await KillEndedAsync([session], userId, reason, ended, cancellationToken);
+                // What a session holds is revoked whatever its row said, as in TerminateSessionAsync. It is
+                // counted and told only when this call ended it: another act that ended it first told it.
+                var endedHere = await _sessionRepository.TerminateAsync(session.Id, userId, reason, cancellationToken);
+                await KillEndedAsync([session], userId, reason, endedHere ? ended : [], cancellationToken);
             }
 
             _logger.LogInformation(
                 "Terminated {SessionCount} sessions for user {UserId} on one device",
-                sessions.Count, userId);
+                ended.Count, userId);
         }
         finally
         {
@@ -177,7 +179,7 @@ public class CredentialRevocationService : ICredentialRevocationService
                 userId, ended, applicationsKnown: true, SessionEndOrigin.Elsewhere, userId);
         }
 
-        return sessions.Count;
+        return ended.Count;
     }
 
     /// <inheritdoc />
@@ -289,24 +291,32 @@ public class CredentialRevocationService : ICredentialRevocationService
                 applicationId, reason, cancellationToken);
         BlacklistSessions(ended, blacklistedUntil);
 
-        var revokedSessions = userId.HasValue
-            ? await _refreshTokenRepository.RevokeForUserAndApplicationAsync(
-                userId.Value, applicationId, revokedBy, reason, cancellationToken)
-            : await _refreshTokenRepository.RevokeAllForApplicationAsync(
-                applicationId, revokedBy, reason, cancellationToken);
-        var revokedOnly = revokedSessions.Except(ended).ToList();
-        BlacklistSessions(revokedOnly, blacklistedUntil);
+        var killed = ended.ToList();
+        try
+        {
+            var revokedSessions = userId.HasValue
+                ? await _refreshTokenRepository.RevokeForUserAndApplicationAsync(
+                    userId.Value, applicationId, revokedBy, reason, cancellationToken)
+                : await _refreshTokenRepository.RevokeAllForApplicationAsync(
+                    applicationId, revokedBy, reason, cancellationToken);
+            var revokedOnly = revokedSessions.Except(ended).ToList();
+            BlacklistSessions(revokedOnly, blacklistedUntil);
+            killed.AddRange(revokedOnly);
 
-        var killed = ended.Count + revokedOnly.Count;
-        _logger.LogInformation(
-            "Killed {SessionCount} sessions of application {ApplicationId} (user {UserId}): {RevokedCount} with live refresh tokens revoked, {EndedCount} rows ended. {Reason}",
-            killed, applicationId, userId, revokedSessions.Count, ended.Count, reason);
+            _logger.LogInformation(
+                "Killed {SessionCount} sessions of application {ApplicationId} (user {UserId}): {RevokedCount} with live refresh tokens revoked, {EndedCount} rows ended. {Reason}",
+                killed.Count, applicationId, userId, revokedSessions.Count, ended.Count, reason);
+        }
+        finally
+        {
+            // Told even when the revocation failed, as every ending here is: a repeat finds
+            // these rows ended, and would never name them. Never throws.
+            await PublishSessionsEndedAsync(
+                userId, [.. killed.Select(id => new SessionEnded(id, applicationId))],
+                applicationsKnown: true, SessionEndOrigin.Elsewhere, revokedBy);
+        }
 
-        await PublishSessionsEndedAsync(
-            userId, [.. ended.Concat(revokedOnly).Select(id => new SessionEnded(id, applicationId))],
-            applicationsKnown: true, SessionEndOrigin.Elsewhere, revokedBy);
-
-        return killed;
+        return killed.Count;
     }
 
     private void BlacklistSessions(IEnumerable<Guid> sessionIds, DateTime until)

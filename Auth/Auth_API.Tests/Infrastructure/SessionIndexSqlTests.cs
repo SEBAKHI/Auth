@@ -11,7 +11,10 @@ namespace Auth_API.Tests.Infrastructure;
 /// may read them through the index of the application or of the expiry, where everyone's sessions are, and an act of one
 /// person then waits for a row of another.
 /// </summary>
-/// <remarks>Deliberate breaks, verified red: the name taken out of one statement, and out of the procedure.</remarks>
+/// <remarks>
+/// Deliberate breaks, verified red: the name taken out of one statement, out of the procedure, and out of the second of
+/// the two places where the limit's statement names the table.
+/// </remarks>
 public sealed class SessionIndexSqlTests
 {
     private static readonly Guid Owner = Guid.NewGuid();
@@ -49,8 +52,12 @@ public sealed class SessionIndexSqlTests
         await Acts[name](db);
 
         var statement = db.Statements.Single(command => command.CommandText.Contains("[UserSessions]", StringComparison.Ordinal)).CommandText;
-        statement.Should().Contain("WITH (FORCESEEK ([IX_UserSessions_UserId] ([UserId])))");
-        statement.Should().MatchRegex(@"\[UserId\] = @UserId").And.Contain("[EndedAt] IS NULL", "the index holds live rows alone");
+        var named = Regex.Count(statement, @"(?:FROM|JOIN) \[dbo\]\.\[UserSessions\]");
+        named.Should().BePositive();
+        Regex.Count(statement, @"(?:FROM|JOIN) \[dbo\]\.\[UserSessions\](?: \[?\w+\]?)? WITH \(FORCESEEK \(\[IX_UserSessions_UserId\] \(\[UserId\]\)\)\)")
+            .Should().Be(named, "each place that names the table is read by the person's index");
+        Regex.Count(statement, @"\[UserId\] = @UserId").Should().BeGreaterThanOrEqualTo(named);
+        statement.Should().Contain("[EndedAt] IS NULL", "the index holds live rows alone");
     }
 
     /// <summary>The procedure of "sign out everywhere" ends the person's sessions by the same index.</summary>

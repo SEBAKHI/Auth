@@ -166,7 +166,8 @@ public interface IUserSessionRepository
     /// <summary>
     /// Terminates a specific session of <paramref name="userId"/>; a session of anyone else is left alone.
     /// </summary>
-    Task TerminateAsync(Guid sessionId, Guid userId, string reason, CancellationToken cancellationToken);
+    /// <returns>Whether THIS call ended it: false when it had already ended, or is not that person's.</returns>
+    Task<bool> TerminateAsync(Guid sessionId, Guid userId, string reason, CancellationToken cancellationToken);
 
     /// <summary>
     /// Terminates every active session belonging to one application. Only the

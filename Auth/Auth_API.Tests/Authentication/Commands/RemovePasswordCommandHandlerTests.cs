@@ -43,6 +43,25 @@ public class RemovePasswordCommandHandlerTests
             .Which.Reason.Should().Be(PasswordRemovalReasons.Owner);
     }
 
+    /// <summary>
+    /// The password is gone by then and cannot be removed twice, so nothing of lesser weight stands before the end of
+    /// what the other devices hold.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the history cleaned before the revocation.</remarks>
+    [Fact]
+    public async Task Handle_WhenTheHistoryCannotBeCleaned_TheOtherDevicesAreSignedOutAllTheSame()
+    {
+        var scenario = new Scenario();
+        scenario.History
+            .Setup(h => h.CleanupOldHistoryAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        await FluentActions.Awaiting(scenario.RunAsync).Should().ThrowAsync<TimeoutException>();
+
+        scenario.Revocation.Verify(r => r.RevokeCredentialsAfterEndingAsync(
+            scenario.User.Id, scenario.Ended, scenario.SessionId, "idp-cookie", scenario.User.Id, "Password removed", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task Handle_WithTheAppBound_NeedsASignInThatProvedItToo()
     {

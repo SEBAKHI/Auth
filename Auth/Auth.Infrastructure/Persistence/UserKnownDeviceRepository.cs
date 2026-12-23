@@ -114,6 +114,10 @@ public class UserKnownDeviceRepository : IUserKnownDeviceRepository
         // throws, and the failure surfaces far from here.
         using var transaction = connection.BeginTransaction();
 
+        // The person's lock first (OI-114): the last statement below takes a session's entry in the
+        // index of the person's browsers and then its row, and an ending takes the two the other way round.
+        await NamedLock.TakeAsync(connection, transaction, NamedLock.OfOwner(userId), cancellationToken);
+
         var parameters = new DynamicParameters();
         parameters.Add("UserId", userId);
         parameters.Add("LegacyHash", legacyHash);

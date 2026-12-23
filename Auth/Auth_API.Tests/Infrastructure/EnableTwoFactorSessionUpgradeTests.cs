@@ -127,7 +127,7 @@ public class EnableTwoFactorSessionUpgradeTests
     [Fact]
     public async Task Enable_SessionUpgradesMatchNothing_LogAndStillCommit()
     {
-        // The A4 exception: the session row is written on a path allowed to fail and
+        // The A4 exception: the session may have ended meanwhile and
         // the cookie may not arrive, so an upgrade matching no row never stops the
         // factor switching on. It is logged.
         var db = new RecordingDbConnectionFactory(

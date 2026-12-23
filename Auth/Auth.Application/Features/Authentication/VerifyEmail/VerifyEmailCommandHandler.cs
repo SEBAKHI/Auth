@@ -265,7 +265,8 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
 
         if (loginResponse.IsError)
         {
-            // At the concurrent session limit. The email is verified and stays
+            // At the concurrent session limit, or the account changed since it was
+            // read (OI-114). The email is verified and stays
             // verified — only the courtesy auto sign-in is refused, and the
             // pending UserLoggedInEvent is dropped with it.
             return loginResponse.Errors;

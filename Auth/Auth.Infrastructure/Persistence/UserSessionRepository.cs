@@ -362,9 +362,10 @@ public class UserSessionRepository : IUserSessionRepository
                 [EndedAt] = GETUTCDATE(),
                 [EndReason] = @Reason
             OUTPUT {OutputInsertedColumns}
-            FROM [dbo].[UserSessions] [s]
+            FROM [dbo].[UserSessions] [s] {ByOwner}
             INNER JOIN [ranked] [r] ON [r].[Id] = [s].[Id]
-            WHERE [r].[rn] > @KeepNewest
+            WHERE [s].[UserId] = @UserId
+              AND [r].[rn] > @KeepNewest
               AND [s].[EndedAt] IS NULL",
             new { UserId = userId, KeepNewest = keepNewest, Reason = EndReason(reason) },
             cancellationToken);
@@ -415,12 +416,13 @@ public class UserSessionRepository : IUserSessionRepository
             cancellationToken);
 
     /// <inheritdoc />
-    public Task TerminateAsync(Guid sessionId, Guid userId, string reason, CancellationToken cancellationToken) =>
-        EndAsync<Guid>(
+    public async Task<bool> TerminateAsync(
+        Guid sessionId, Guid userId, string reason, CancellationToken cancellationToken) =>
+        (await EndAsync<Guid>(
             userId,
             EndOneSql,
             new { SessionId = sessionId, UserId = userId, Reason = EndReason(reason) },
-            cancellationToken);
+            cancellationToken)).Count > 0;
 
     /// <summary>
     /// One ending of a person's sessions: the person's lock, then <paramref name="sql"/>, then the commit.

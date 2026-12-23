@@ -346,7 +346,8 @@ public class ExchangeAuthorizationCodeCommandHandler
 
         if (built.IsError)
         {
-            // At the concurrent session limit. The authorization code has already
+            // At the concurrent session limit, or the account changed since it was
+            // read (OI-114). The authorization code has already
             // been consumed single-use; that is correct — the code was spent, and
             // the client must start a fresh authorize round after the user frees
             // a session.

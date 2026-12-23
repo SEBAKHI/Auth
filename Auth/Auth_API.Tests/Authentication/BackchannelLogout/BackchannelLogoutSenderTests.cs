@@ -161,7 +161,7 @@ public sealed class BackchannelLogoutSenderTests : IAsyncDisposable
     [Fact]
     public async Task ASessionWhoseRowIsMissing_IsStillTold_WhenItsPathKnewThePersonAndTheApplication()
     {
-        // A-D3: the row is written on a path allowed to fail; the cascade knows both ids.
+        // A-D3: a session may have no row left; the cascade knows both ids.
         Register(Crm, "CRM");
         await StartAsync();
 

@@ -16,7 +16,8 @@ namespace Auth.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// A revocation is among them because it takes two things as well: the row, then its entry in the index of the live
-/// ones. An act that changes a row and leaves it live takes no lock.
+/// ones. An act that changes a row and leaves it live takes no lock, unless it finds the row by an entry that an
+/// ending removes, as the move of a browser's signature does (OI-114).
 /// </para>
 /// <para>
 /// A sign-in takes it too, before it writes its session or opens its second step, and so does every act that

@@ -114,6 +114,9 @@ public sealed class OwnerLockTests
         ["every session ends, and every token with it"] = new(
             db => new RefreshTokenRepository(db).RevokeAllForUserAsync(Owner, Owner, "r", CancellationToken.None),
             ["[sp_RevokeAllUserTokens]"]),
+        ["a browser's signature moves, and its sessions with it"] = new(
+            db => new UserKnownDeviceRepository(db).AdoptLegacySignatureAsync(Owner, "old", "new", DateTime.UtcNow, CancellationToken.None),
+            ["[UserKnownDevices]", "[UserKnownDevices]", "DELETE FROM [dbo].[UserKnownDevices]", "FROM [dbo].[UserSessions] s"]),
         ["the budget of codes returns"] = new(
             db => Challenges(db).RestoreEmailCodeSendBudgetAsync(Owner, CancellationToken.None),
             ["UPDATE t SET"]),

@@ -217,7 +217,8 @@ public class SignInWithEmailCodeCommandHandler : IRequestHandler<SignInWithEmail
 
         if (loginResponse.IsError)
         {
-            // At the concurrent session limit: the pending UserLoggedInEvent is dropped.
+            // At the concurrent session limit, or the account changed since it was read
+            // (OI-114): the pending UserLoggedInEvent is dropped.
             return loginResponse.Errors;
         }
 

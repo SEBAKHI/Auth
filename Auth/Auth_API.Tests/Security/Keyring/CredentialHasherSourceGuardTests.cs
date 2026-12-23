@@ -82,10 +82,10 @@ public class CredentialHasherSourceGuardTests
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:77 Candidates WebhookKey",
         // S11 PR B: the issuing form a matched webhook key is compared with, to re-fingerprint it.
         App + "WebhookKeys/ValidateWebhookKey/ValidateWebhookKeyQueryHandler.cs:97 Hash WebhookKey",
-        Infra + "Authentication/CredentialRevocationService.cs:458 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:491 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:561 Candidates IdpSession",
-        Infra + "Authentication/CredentialRevocationService.cs:625 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:468 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:501 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:571 Candidates IdpSession",
+        Infra + "Authentication/CredentialRevocationService.cs:635 Candidates IdpSession",
         // The OTP hasher routes by scope prefix: Otp, TwoFactorBind and, from S24, TwoFactorEmailCode.
         Infra + "Authentication/HmacOtpHasher.cs:67 Hash PurposeOf(scope)",
         Infra + "Authentication/HmacOtpHasher.cs:82 Verify PurposeOf(scope)",

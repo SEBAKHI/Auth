@@ -527,7 +527,7 @@ public class CredentialRevocationServiceTests
         _sessionRepositoryMock
             .Setup(r => r.TerminateAsync(sessionId, userId, "logout", It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("row"))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(true);
 
         await _service.TerminateSessionAsync(sessionId, userId, null, "logout", CancellationToken.None);
 
