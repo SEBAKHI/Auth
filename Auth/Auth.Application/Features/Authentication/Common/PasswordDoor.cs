@@ -58,7 +58,8 @@ public sealed record PasswordAccepted(User User, string VerifiedHash)
 /// from within thirty days, or a device with a live session) may still prove the password, because
 /// the lock exists to stop the strangers, not the owner. The door is sealed once the count passes
 /// the hard limit by a full timed-lock threshold, and the per-source ceiling bounds it per address.
-/// Admission lifts nothing: only a completed sign-in does.</item>
+/// Admission lifts nothing: only what the caller completes does, a sign-in or a change of password,
+/// never a proof inside a session.</item>
 /// <item>administrator: refused for everyone.</item>
 /// </list>
 /// <para>
