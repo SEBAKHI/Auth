@@ -42,8 +42,9 @@ public sealed record PasswordAccepted(User User, string VerifiedHash)
 /// <summary>
 /// The door a password goes through, in the order that makes it hold: the lapsed lock repaired,
 /// the status, the lock, the per-address ceiling, the hash with a wrong one counted, and every
-/// judgement again on the row as it is after the hash. The password sign-in and a signed-in
-/// person proving themself again share it, so a guess is bounded the same at either.
+/// judgement again on the row as it is after the hash. The password sign-in, a signed-in person
+/// proving themself again and a change of password share it, so a guess is counted and bounded the
+/// same at each.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -209,6 +210,23 @@ public sealed class PasswordDoor
         _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         return new PasswordAccepted(user, verifiedHash);
+    }
+
+    /// <summary>
+    /// The same door, for a person who is signed in already and types their current password: a
+    /// wrong one is answered <see cref="UserErrors.InvalidCurrentPassword"/>, the field's own
+    /// sentence, not the sign-in's. Every other refusal goes through as it is.
+    /// </summary>
+    public async Task<ErrorOr<PasswordAccepted>> CheckCurrentPasswordAsync(
+        User user,
+        PasswordAttempt attempt,
+        CancellationToken cancellationToken)
+    {
+        var accepted = await CheckAsync(user, attempt, cancellationToken);
+
+        return accepted.IsError && accepted.FirstError.Code == UserErrors.InvalidCredentials.Code
+            ? UserErrors.InvalidCurrentPassword
+            : accepted;
     }
 
     /// <summary>

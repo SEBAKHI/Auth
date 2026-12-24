@@ -219,17 +219,14 @@ public sealed class ReauthenticateCommandHandler : IRequestHandler<Reauthenticat
             return UserErrors.InvalidCurrentPassword;
         }
 
-        var accepted = await _passwordDoor.CheckAsync(
+        var accepted = await _passwordDoor.CheckCurrentPasswordAsync(
             user,
             new PasswordAttempt(user.Email.Value, request.Password!, request.IpAddress, request.UserAgent, request.DeviceId),
             cancellationToken);
 
         if (accepted.IsError)
         {
-            // The person is signed in: the field's own sentence, not the sign-in's.
-            return accepted.FirstError.Code == UserErrors.InvalidCredentials.Code
-                ? UserErrors.InvalidCurrentPassword
-                : accepted.Errors;
+            return accepted.Errors;
         }
 
         return new FirstProof(AuthenticationMethods.Password, Code: null);

@@ -27,6 +27,9 @@ namespace Auth.Application.Features.Authentication.ChangePassword;
 /// The new password typed a second time, which must equal <paramref name="NewPassword"/>.
 /// Null when the caller carries no confirmation.
 /// </param>
+/// <param name="IpAddress">The client's address: the current password is checked as at a sign-in.</param>
+/// <param name="UserAgent">The client's user agent.</param>
+/// <param name="DeviceId">The browser's own identifier.</param>
 public record ChangePasswordCommand(
     Guid UserId,
     string CurrentPassword,
@@ -34,7 +37,10 @@ public record ChangePasswordCommand(
     bool? TerminateSessions = null,
     Guid? CurrentSessionId = null,
     string? IdpSessionToken = null,
-    string? ConfirmNewPassword = null) : IRequest<ErrorOr<Success>>, IArgon2idWork, ICandidatePasswordRequest
+    string? ConfirmNewPassword = null,
+    string? IpAddress = null,
+    string? UserAgent = null,
+    string? DeviceId = null) : IRequest<ErrorOr<Success>>, IArgon2idWork, ICandidatePasswordRequest
 {
     string? ICandidatePasswordRequest.CandidatePassword => NewPassword;
 }
