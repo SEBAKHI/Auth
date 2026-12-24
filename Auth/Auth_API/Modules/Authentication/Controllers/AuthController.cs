@@ -1363,6 +1363,14 @@ public class AuthController : ApiController
     /// <summary>
     /// Changes the current user's password.
     /// </summary>
+    /// <remarks>
+    /// The current password is checked as at a sign-in: a wrong one is 400
+    /// <c>User.InvalidCurrentPassword</c>, counted in the same count and with the same numbers. 403
+    /// <c>User.AccountLockedUntil</c>, <c>User.AccountLocked</c> or
+    /// <c>User.AccountLockedResetRequired</c> while a lock, or the limit of the client's address,
+    /// refuses it; 403 <c>User.AccountInactive</c> or <c>User.AccountPending</c> for an account that
+    /// may not sign in.
+    /// </remarks>
     /// <param name="request">Password change request with current and new passwords.</param>
     /// <returns>Success status</returns>
     [HttpPost("change-password")]
@@ -1370,6 +1378,7 @@ public class AuthController : ApiController
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request, CancellationToken cancellationToken)
     {
@@ -1386,7 +1395,10 @@ public class AuthController : ApiController
             request.TerminateSessions,
             GetCurrentSessionId(),
             IdpSessionCookie.Read(Request, _idpSettings),
-            request.ConfirmNewPassword);
+            request.ConfirmNewPassword,
+            GetClientIpAddress(),
+            GetUserAgent(),
+            GetDeviceId());
 
         var result = await _sender.Send(command, cancellationToken);
 

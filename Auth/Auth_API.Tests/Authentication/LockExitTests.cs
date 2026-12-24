@@ -28,6 +28,7 @@ namespace Auth_API.Tests.Authentication;
 public class LockExitResetTests
 {
     private readonly Mock<IUserRepository> _users = new();
+    private readonly Mock<ILoginAttemptRepository> _attempts = new();
     private readonly Mock<IPasswordResetTokenRepository> _tokens = new();
     private readonly Mock<IPasswordHistoryRepository> _history = new();
     private readonly Mock<IPasswordHasher> _hasher = new();
@@ -48,7 +49,8 @@ public class LockExitResetTests
     }
 
     private ChangePasswordCommandHandler Change() => new(
-        _users.Object, _history.Object, new Mock<ICredentialRevocationService>().Object, _hasher.Object, new FakeCredentialHasher(),
+        _users.Object, _history.Object, new Mock<ICredentialRevocationService>().Object,
+        TestHelpers.CreatePasswordDoor(_users.Object, _attempts.Object, _hasher.Object, _settings), _hasher.Object, new FakeCredentialHasher(),
         new PasswordValidator(TestHelpers.CreateOptions(_settings)), TestHelpers.CreatePassingBreachEvaluator(),
         new Mock<IDomainEventDispatcher>().Object, TestHelpers.CreateAccountLockout(_users.Object, _settings),
         TestHelpers.CreateOptions(_settings), TestHelpers.CreateOptions(TestHelpers.CreateSessionSettings()),
@@ -60,6 +62,7 @@ public class LockExitResetTests
             status: UserStatus.Locked, failedLoginAttempts: count,
             lockoutEnd: minutes is { } m ? DateTime.UtcNow.AddMinutes(m) : null);
         _users.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _users.Setup(r => r.GetLockStateAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user.LockState);
         _users.WritesPasswords();
         _hasher.Setup(h => h.HashPassword(It.IsAny<string>())).Returns("NewHash");
         _history.Setup(r => r.GetRecentHashesAsync(user.Id, It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
@@ -109,6 +112,18 @@ public class LockExitResetTests
         order.Should().Equal("spend", "lift");
     }
 
+    /// <summary>
+    /// A change of password goes through the sign-in's own door (S14), so under a hard lock only a
+    /// familiar source may prove the current password.
+    /// </summary>
+    private ChangePasswordCommand FromAFamiliarSource(User user, string currentPassword)
+    {
+        _attempts
+            .Setup(r => r.HasSucceededFromAsync(user.Id, "203.0.113.7", "known-device", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return new(user.Id, currentPassword, "NewPass1!", IpAddress: "203.0.113.7", DeviceId: "known-device");
+    }
+
     [Fact]
     public async Task SuccessfulChange_LiftsTheAutomaticLock()
     {
@@ -116,7 +131,7 @@ public class LockExitResetTests
         _hasher.Setup(h => h.VerifyPassword("OldPass1!", user.PasswordHash!)).Returns(true);
         _hasher.Setup(h => h.VerifyPassword("NewPass1!", It.IsAny<string>())).Returns(false);
 
-        var result = await Change().Handle(new ChangePasswordCommand(user.Id, "OldPass1!", "NewPass1!"), CancellationToken.None);
+        var result = await Change().Handle(FromAFamiliarSource(user, "OldPass1!"), CancellationToken.None);
 
         result.IsError.Should().BeFalse();
         _users.Verify(r => r.ClearAutomaticLockAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once());
@@ -128,9 +143,9 @@ public class LockExitResetTests
         var user = Given(100, null);
         _hasher.Setup(h => h.VerifyPassword(It.IsAny<string>(), It.IsAny<string>())).Returns(false);
 
-        var result = await Change().Handle(new ChangePasswordCommand(user.Id, "Wrong1!", "NewPass1!"), CancellationToken.None);
+        var result = await Change().Handle(FromAFamiliarSource(user, "Wrong1!"), CancellationToken.None);
 
-        result.IsError.Should().BeTrue();
+        result.FirstError.Code.Should().Be("User.InvalidCurrentPassword");
         _users.Verify(r => r.ClearAutomaticLockAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 }

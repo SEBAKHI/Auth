@@ -1,8 +1,11 @@
 using Auth.Application.Configuration;
 using Auth.Application.Features.Authentication.ChangePassword;
+using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Interfaces;
 using Auth.Application.Validators;
+using Auth.Domain.Constants;
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ValueObjects;
@@ -18,12 +21,15 @@ namespace Auth_API.Tests.Authentication.Commands;
 /// </summary>
 public class ChangePasswordCommandHandlerTests
 {
+    private const string Ip = "203.0.113.7";
+
     // S20 (PK12): the passkeys the 72-hour revocation sees, on a fixed clock.
     private static readonly DateTimeOffset PasskeyNow = new(2026, 11, 5, 9, 14, 0, TimeSpan.Zero);
     private readonly Mock<Auth.Domain.Interfaces.Repositories.IUserPasskeyRepository> _passkeysMock = PasskeyTestDoubles.EmptyRepository();
     private readonly Mock<MediatR.IPublisher> _passkeyPublisherMock = new();
 
     private readonly Mock<IUserRepository> _userRepositoryMock;
+    private readonly Mock<ILoginAttemptRepository> _loginAttemptsMock = new();
     private readonly Mock<IPasswordHistoryRepository> _passwordHistoryRepositoryMock;
     private readonly Mock<ICredentialRevocationService> _credentialRevocationMock;
     private readonly Mock<IPasswordHasher> _passwordHasherMock;
@@ -33,6 +39,7 @@ public class ChangePasswordCommandHandlerTests
     private readonly PasswordSettings _passwordSettings;
     private readonly SessionSettings _sessionSettings;
     private readonly PasswordValidator _passwordValidator;
+    private readonly PasswordDoor _passwordDoor;
     private readonly ChangePasswordCommandHandler _handler;
     private readonly UserSession[] _endedByTheChange = [TestHelpers.CreateUserSession()];
 
@@ -49,6 +56,13 @@ public class ChangePasswordCommandHandlerTests
         _sessionSettings = TestHelpers.CreateSessionSettings();
         _userRepositoryMock.WritesPasswords(_endedByTheChange);
 
+        // The real door, which reads the lock columns again after the hash.
+        _passwordDoor = TestHelpers.CreatePasswordDoor(
+            _userRepositoryMock.Object, _loginAttemptsMock.Object, _passwordHasherMock.Object, _passwordSettings);
+        _userRepositoryMock
+            .Setup(r => r.GetLockStateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AccountLockState(UserStatus.Active, 0, null));
+
         _passwordValidator = new PasswordValidator(
             TestHelpers.CreateOptions(_passwordSettings));
 
@@ -56,6 +70,7 @@ public class ChangePasswordCommandHandlerTests
             _userRepositoryMock.Object,
             _passwordHistoryRepositoryMock.Object,
             _credentialRevocationMock.Object,
+            _passwordDoor,
             _passwordHasherMock.Object,
             _credentialHasher,
             _passwordValidator,
@@ -151,28 +166,103 @@ public class ChangePasswordCommandHandlerTests
         result.FirstError.Code.Should().Be("User.NotFound");
     }
 
+    /// <summary>
+    /// S14 T1: a wrong current password is counted as at a sign-in, once, and written once to the
+    /// sign-in activity with the request's address and browser. The answer is the field's own.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the handler checks the password itself.</remarks>
     [Fact]
-    public async Task Handle_InvalidCurrentPassword_ReturnsInvalidCurrentPasswordError()
+    public async Task Handle_InvalidCurrentPassword_IsCountedAsAtASignIn_AndAnswersTheFieldsOwnSentence()
     {
         // Arrange
         var userId = Guid.NewGuid();
         var user = TestHelpers.CreateUser(id: userId);
-        var command = new ChangePasswordCommand(userId, "WrongPass1!", "NewPass1!");
-
-        _userRepositoryMock
-            .Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(user);
-
-        _passwordHasherMock
-            .Setup(h => h.VerifyPassword("WrongPass1!", user.PasswordHash!))
-            .Returns(false);
+        SetupSuccessfulPasswordChange(userId, user);
+        var command = FromABrowser(userId, "WrongPass1!");
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
 
         // Assert
-        result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be("User.InvalidCurrentPassword");
+        _userRepositoryMock.Verify(r => r.RecordFailedLoginAsync(
+            userId, It.IsAny<int?>(), _passwordSettings.MaxFailedAttempts, _passwordSettings.LockoutDuration, It.IsAny<CancellationToken>()), Times.Once);
+        _loginAttemptsMock.Verify(r => r.CreateAsync(
+            It.Is<LoginAttempt>(row => row.UserId == userId && row.FailureReason == LoginFailureReasons.InvalidPassword
+                && row.IpAddress == Ip && row.UserAgent == "Agent/1.0"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _loginAttemptsMock.Verify(r => r.CreateAsync(It.IsAny<LoginAttempt>(), It.IsAny<CancellationToken>()), Times.Once);
+        VerifyNothingChanged();
+    }
+
+    /// <summary>
+    /// S14 T2: what refuses a sign-in refuses a change of password, with the door's own code and
+    /// before the password is looked at: even the right one changes nothing.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the handler checks the password itself.</remarks>
+    [Theory]
+    [InlineData("a stranger under a timed lock", UserStatus.Locked, 5, 15, false, false, "User.AccountLockedUntil")]
+    [InlineData("a stranger under a hard lock", UserStatus.Locked, 100, null, false, false, "User.AccountLockedResetRequired")]
+    [InlineData("a familiar source under an administrator's lock", UserStatus.Locked, 0, null, true, false, "User.AccountLocked")]
+    [InlineData("an address at its limit", UserStatus.Active, 0, null, true, true, "User.AccountLocked")]
+    public async Task Handle_WhatRefusesASignIn_RefusesTheChange_BeforeTheHash(
+        string who, UserStatus status, int failedAttempts, int? minutes, bool familiar, bool addressAtItsLimit, string code)
+    {
+        var userId = Guid.NewGuid();
+        SetupSuccessfulPasswordChange(userId, TestHelpers.CreateUser(
+            id: userId, status: status, failedLoginAttempts: failedAttempts,
+            lockoutEnd: minutes is { } ahead ? DateTime.UtcNow.AddMinutes(ahead) : null));
+        _loginAttemptsMock
+            .Setup(r => r.HasSucceededFromAsync(userId, Ip, "device-1", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(familiar);
+        _loginAttemptsMock
+            .Setup(r => r.HasReachedSourceFailureCeilingAsync(
+                userId, Ip, _passwordSettings.MaxFailedAttempts, _passwordSettings.LockoutDuration, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(addressAtItsLimit);
+
+        var result = await _handler.Handle(FromABrowser(userId, "OldPass1!"), CancellationToken.None);
+
+        result.IsError.Should().BeTrue(who);
+        result.FirstError.Code.Should().Be(code, who);
+        _passwordHasherMock.Verify(h => h.VerifyPassword(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        VerifyNothingChanged();
+    }
+
+    /// <summary>
+    /// S14 D3: the door repairs a lapsed lock and reads the row again; the change is written over
+    /// the account it returned, never over the one read before.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: the handler keeps the account it read first.</remarks>
+    [Fact]
+    public async Task Handle_AfterALapsedLock_ChangesTheAccountAsTheDoorReturnedIt()
+    {
+        var userId = Guid.NewGuid();
+        var lapsed = TestHelpers.CreateUser(
+            id: userId, status: UserStatus.Locked, failedLoginAttempts: 5, lockoutEnd: DateTime.UtcNow.AddMinutes(-1));
+        var repaired = TestHelpers.CreateUser(id: userId, failedLoginAttempts: 5);
+        SetupSuccessfulPasswordChange(userId, lapsed);
+        _userRepositoryMock
+            .SetupSequence(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lapsed)
+            .ReturnsAsync(repaired);
+
+        var result = await _handler.Handle(FromABrowser(userId, "OldPass1!"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _userRepositoryMock.Verify(r => r.ChangePasswordAsync(
+            It.Is<User>(user => ReferenceEquals(user, repaired)), "NewHashedPassword", It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static ChangePasswordCommand FromABrowser(Guid userId, string currentPassword) =>
+        new(userId, currentPassword, "NewPass1!", IpAddress: Ip, UserAgent: "Agent/1.0", DeviceId: "device-1");
+
+    private void VerifyNothingChanged()
+    {
+        _userRepositoryMock.Verify(r => r.ChangePasswordAsync(
+            It.IsAny<User>(), It.IsAny<string>(), It.IsAny<SessionEnding?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _userRepositoryMock.Verify(r => r.ClearAutomaticLockAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _credentialRevocationMock.Invocations.Should().BeEmpty();
+        _eventDispatcherMock.Invocations.Should().BeEmpty();
     }
 
     [Fact]
@@ -634,6 +724,7 @@ public class ChangePasswordCommandHandlerTests
             _userRepositoryMock.Object,
             _passwordHistoryRepositoryMock.Object,
             _credentialRevocationMock.Object,
+            _passwordDoor,
             _passwordHasherMock.Object,
             _credentialHasher,
             _passwordValidator,

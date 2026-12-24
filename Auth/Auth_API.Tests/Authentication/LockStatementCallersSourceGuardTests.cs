@@ -29,8 +29,8 @@ public class LockStatementCallersSourceGuardTests
     private static readonly Dictionary<string, string[]> Allowed = new()
     {
         // The lockout's own writes: one class each owns the decision to call them.
-        // The door a password goes through: the password sign-in, and a signed-in person
-        // proving themself again.
+        // The door a password goes through: the password sign-in, a signed-in person proving
+        // themself again, and a change of password.
         ["IAccountLockout.RecordPasswordFailureAsync"] = ["PasswordDoor.cs"],
         ["IAccountLockout.RecordSignInAsync"] = ["LoginResponseBuilder.cs"],
         ["IAccountLockout.ClearAutomaticLockAsync"] = ["ResetPasswordCommandHandler.cs", "ChangePasswordCommandHandler.cs"],

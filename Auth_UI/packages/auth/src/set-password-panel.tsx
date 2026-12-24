@@ -21,6 +21,10 @@ const RESEND_COOLDOWN_SECONDS = 60
 interface SetPasswordPanelProps {
   /** The signed-in user's own address; the link goes here and nowhere else. */
   email: string
+  /** The sentence above the button; by default, that the account has no password yet. */
+  body?: string
+  /** The button's variant: a quieter one where the card has a primary action of its own. */
+  variant?: React.ComponentProps<typeof Button>["variant"]
 }
 
 interface SentState {
@@ -29,12 +33,15 @@ interface SentState {
 }
 
 /**
- * Lets an account that has never had a password acquire one.
+ * Lets an account that has never had a password acquire one, and somebody who
+ * forgot the current one replace it without signing out (S14).
  *
  * It sends the ordinary reset link rather than taking a new password inline, and
  * that is the security decision, not a shortcut. A session alone must not be
  * enough to plant a first password: an attacker holding a stolen session would
- * otherwise gain a credential that outlives revoking it. This system has no
+ * otherwise gain a credential that outlives revoking it. The same holds for a
+ * forgotten one: whoever cannot type the current password proves the mailbox
+ * instead, so the link goes there and is never shown here. This system has no
  * change-email capability anywhere, so the mailbox is the one factor a
  * session-only attacker genuinely cannot reach.
  *
@@ -42,10 +49,14 @@ interface SentState {
  * anyone with the mailbox, and ResetPasswordCommandHandler already tolerates a
  * null hash. What was missing was any way to find it from inside the product.
  *
- * Rendered as a bare body so callers can frame it: a Card on Profile > Security,
- * the AuthLayout on the forced-change page.
+ * Rendered as a bare body so callers can frame it: a Card on Profile > Security
+ * (its own, or under the change form), the AuthLayout on the forced-change page.
  */
-export function SetPasswordPanel({ email }: SetPasswordPanelProps) {
+export function SetPasswordPanel({
+  email,
+  body,
+  variant,
+}: SetPasswordPanelProps) {
   const { t } = useTranslation()
   const [pending, setPending] = React.useState(false)
   const [sent, setSent] = React.useState<SentState | null>(null)
@@ -117,10 +128,11 @@ export function SetPasswordPanel({ email }: SetPasswordPanelProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
-        {t("profile.setPasswordBody")}
+        {body ?? t("profile.setPasswordBody")}
       </p>
       <Button
         type="button"
+        variant={variant}
         className="w-fit"
         disabled={pending}
         onClick={() => void send()}

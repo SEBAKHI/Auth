@@ -101,6 +101,40 @@ describe("the Security tab password card", () => {
     expect(screen.queryByText(SET_PASSWORD_TITLE)).not.toBeInTheDocument()
   })
 
+  it("offers a link by email to somebody who forgot the current password", async () => {
+    // Under the form, not instead of it: the person stays signed in, what they
+    // typed stays, and the link goes to the mailbox alone (S14).
+    const post = api.POST as unknown as ReturnType<typeof vi.fn>
+    post.mockReset()
+    post.mockResolvedValue({ data: { maskedEmail: "j***@example.com" } })
+    const user = userEvent.setup()
+    renderTab({ email: "john@example.com", hasPassword: true })
+    await user.type(screen.getByLabelText(CURRENT_PASSWORD_LABEL), "a guess")
+
+    expect(screen.getByText("auth.forgotCurrentPassword")).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "profile.emailSetPasswordLink" })
+    )
+
+    expect(post.mock.calls).toEqual([["/api/v1/Auth/me/password-setup-link"]])
+    expect(
+      await screen.findByText(/auth\.resetLinkSentDescription/)
+    ).toHaveTextContent("j***@example.com")
+    expect(screen.getByLabelText(CURRENT_PASSWORD_LABEL)).toHaveValue("a guess")
+  }, 15_000)
+
+  it("offers no link when there is no address to mail it to", () => {
+    renderTab({ email: undefined, hasPassword: true })
+
+    expect(screen.getByText(CURRENT_PASSWORD_LABEL)).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "profile.emailSetPasswordLink" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("auth.forgotCurrentPassword")
+    ).not.toBeInTheDocument()
+  })
+
   it("puts every reason the server refuses the new password under its field", async () => {
     // The API reports every broken rule at once; the card must show them all
     // under the control rather than the first one in a toast.

@@ -120,7 +120,9 @@ public class BuildAsyncCallersRepairGuardTests
 
         // From the write on no step takes the request's token (REVIEW-FIXES 150 F14).
         source.Should().Contain("_accountLockout.ClearAutomaticLockAsync(request.UserId, CancellationToken.None)");
-        source.IndexOf("UpdatePasswordAsync", StringComparison.Ordinal).Should().BeLessThan(
+        var write = source.IndexOf("_userRepository.ChangePasswordAsync(", StringComparison.Ordinal);
+        write.Should().BeGreaterThanOrEqualTo(0, "the order below is compared with the write, so a renamed write fails here");
+        write.Should().BeLessThan(
             source.IndexOf("ClearAutomaticLockAsync", StringComparison.Ordinal),
             "the lock is lifted after the new password is written, never before");
     }

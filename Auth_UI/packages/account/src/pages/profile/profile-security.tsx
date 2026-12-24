@@ -15,6 +15,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@authsystem/ui/card"
@@ -66,7 +67,7 @@ import { EmailCodeCard } from "./email-code-card"
 import { usePasskeys } from "./passkey-list"
 import { PasskeysCard } from "./passkeys-card"
 
-function ChangePasswordCard() {
+function ChangePasswordCard({ email }: { email?: string | null }) {
   const { t } = useTranslation()
   const { policy } = usePasswordPolicy()
 
@@ -182,6 +183,17 @@ function ChangePasswordCard() {
           </form>
         </Form>
       </CardContent>
+      {/* The way out for somebody who does not know the current password (S14):
+          outside the form, so it neither submits nor clears it. */}
+      {email ? (
+        <CardFooter>
+          <SetPasswordPanel
+            email={email}
+            body={t("auth.forgotCurrentPassword")}
+            variant="outline"
+          />
+        </CardFooter>
+      ) : null}
     </Card>
   )
 }
@@ -497,7 +509,7 @@ export function ProfileSecurity({ me }: { me: Schemas["UserDto"] }) {
         <SetPasswordCard email={me.email!} />
       ) : (
         <>
-          <ChangePasswordCard />
+          <ChangePasswordCard email={me.email} />
           <RemovePasswordCard me={me} />
         </>
       )}

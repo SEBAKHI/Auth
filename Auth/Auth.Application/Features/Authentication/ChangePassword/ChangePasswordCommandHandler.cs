@@ -1,6 +1,7 @@
 using Auth.Application.Common;
 using Auth.Application.Interfaces;
 using Auth.Application.Configuration;
+using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Features.Passkeys.Common;
 using Auth.Application.Validators;
 using Auth.Domain.Constants;
@@ -18,6 +19,11 @@ namespace Auth.Application.Features.Authentication.ChangePassword;
 /// <summary>
 /// Handler for the change password command.
 /// </summary>
+/// <remarks>
+/// The current password goes through the sign-in's own door (<see cref="PasswordDoor"/>): a wrong
+/// one is counted in the same count, and the same locks and per-address limit refuse the change
+/// before anything is hashed.
+/// </remarks>
 public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordCommand, ErrorOr<Success>>
 {
     private const string EndReason = "Password changed";
@@ -25,6 +31,7 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHistoryRepository _passwordHistoryRepository;
     private readonly ICredentialRevocationService _credentialRevocation;
+    private readonly PasswordDoor _passwordDoor;
     private readonly IPasswordHasher _passwordHasher;
     private readonly ICredentialHasher _credentialHasher;
     private readonly PasswordValidator _passwordValidator;
@@ -40,6 +47,7 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         IUserRepository userRepository,
         IPasswordHistoryRepository passwordHistoryRepository,
         ICredentialRevocationService credentialRevocation,
+        PasswordDoor passwordDoor,
         IPasswordHasher passwordHasher,
         ICredentialHasher credentialHasher,
         PasswordValidator passwordValidator,
@@ -55,6 +63,7 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         _userRepository = userRepository;
         _passwordHistoryRepository = passwordHistoryRepository;
         _credentialRevocation = credentialRevocation;
+        _passwordDoor = passwordDoor;
         _passwordHasher = passwordHasher;
         _credentialHasher = credentialHasher;
         _passwordValidator = passwordValidator;
@@ -76,21 +85,30 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
             return UserErrors.NotFound(request.UserId);
         }
 
-        // External-only accounts have no password to change.
+        // External-only accounts have no password to change: nothing to guess, nothing to count.
         if (user.PasswordHash is null)
         {
             return UserErrors.InvalidCurrentPassword;
         }
 
-        // Verify current password
-        if (!_passwordHasher.VerifyPassword(request.CurrentPassword, user.PasswordHash))
+        // The current password, through the door
+        var accepted = await _passwordDoor.CheckCurrentPasswordAsync(
+            user,
+            new PasswordAttempt(
+                user.Email.Value, request.CurrentPassword, request.IpAddress, request.UserAgent, request.DeviceId),
+            cancellationToken);
+        if (accepted.IsError)
         {
             _logger.LogWarning(
-                "Failed password change attempt for user {UserId}: invalid current password",
-                request.UserId);
+                "Password change refused for user {UserId}: {ErrorCode}",
+                request.UserId,
+                accepted.FirstError.Code);
 
-            return UserErrors.InvalidCurrentPassword;
+            return accepted.Errors;
         }
+
+        // The account as it is after the door: a lapsed lock was repaired and the row read again.
+        user = accepted.Value.User;
 
         // Validate password strength
         var passwordValidation = _passwordValidator.Validate(request.NewPassword, nameof(request.NewPassword));
@@ -125,7 +143,7 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         }
 
         // Also check against current password
-        if (_passwordHasher.VerifyPassword(request.NewPassword, user.PasswordHash))
+        if (_passwordHasher.VerifyPassword(request.NewPassword, accepted.Value.VerifiedHash))
         {
             return UserErrors.PasswordRecentlyUsed;
         }
