@@ -7,9 +7,10 @@ import { useLocation, useNavigate } from "react-router-dom"
  *
  * The link carries it after `#`, the part of an address a browser sends to no
  * server and in no Referer; `?token=` is the form of the links already in
- * mailboxes. Every script on the page can read the address, so the token moves
- * to the state of this history entry: a refresh and Back still find it, and
- * nothing outside this tab does.
+ * mailboxes. The address is what people copy, what the browser's history keeps
+ * and what scripts on a page report as a matter of course, so the token moves to
+ * the state of this history entry, where a refresh and Back still find it. That
+ * is no barrier against a script on the page that looks for the token.
  *
  * It follows the router's location, not the first render: two links to the same
  * page differ only after `#`, and for that a browser does not load the page

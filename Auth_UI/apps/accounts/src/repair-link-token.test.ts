@@ -20,6 +20,8 @@ describe("repair-link-token", () => {
   it.each([
     ["/accept-invitation%23token=a-b_1", "/accept-invitation#token=a-b_1"],
     ["/reset-password%23token=a%2Bb", "/reset-password#token=a%2Bb"],
+    ["/accept-invitation%23token%3Da-b_1", "/accept-invitation#token=a-b_1"],
+    ["/reset-password%23token%3da-b_1", "/reset-password#token=a-b_1"],
     [
       "/reset-password%23token=a-b_1?added=1",
       "/reset-password?added=1#token=a-b_1",
@@ -35,6 +37,7 @@ describe("repair-link-token", () => {
     "/reset-password",
     "/reset-password%23",
     "/reset-password%23other=1",
+    "/reset-password%23token%3D",
     "/login%23token=a-b_1",
     "/organizations/accept-invitation%23token=a-b_1",
     "/login?returnTo=%2Freset-password%23token=a",

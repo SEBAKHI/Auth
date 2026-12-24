@@ -11,7 +11,7 @@ namespace Auth_API.Tests.Configuration;
 public sealed class SecretsInAddressesGuardTests(RateLimitPolicyCoverageTests.BuiltApiEndpoints api)
     : IClassFixture<RateLimitPolicyCoverageTests.BuiltApiEndpoints>
 {
-    private static readonly string[] SecretNames = ["token", "code", "secret", "password", "ticket", "otp"];
+    private static readonly string[] SecretNameEndings = ["token", "secret", "password", "ticket", "otp"];
 
     /// <summary>Over the endpoints the API really builds: a secret travels in the body, never as a route parameter.</summary>
     [Fact]
@@ -23,7 +23,7 @@ public sealed class SecretsInAddressesGuardTests(RateLimitPolicyCoverageTests.Bu
             .ToList();
 
         parameters.Should().NotBeEmpty("the API has routes with parameters");
-        parameters.Where(parameter => SecretNames.Contains(parameter.Name, StringComparer.OrdinalIgnoreCase))
+        parameters.Where(parameter => IsNamedAfterASecret(parameter.Name))
             .Should().BeEmpty("a secret in a path is written by the log of every server on its way");
     }
 
@@ -44,4 +44,12 @@ public sealed class SecretsInAddressesGuardTests(RateLimitPolicyCoverageTests.Bu
             .Select(source => source.File)
             .Should().BeEmpty("a query reaches the web server, its log and the Referer of the page's own files");
     }
+
+    /// <summary>
+    /// By the ending, so that <c>invitationToken</c> counts too. <c>code</c> alone by the whole name: a language
+    /// code or an application code is no secret.
+    /// </summary>
+    private static bool IsNamedAfterASecret(string name) =>
+        name.Equals("code", StringComparison.OrdinalIgnoreCase)
+        || SecretNameEndings.Any(ending => name.EndsWith(ending, StringComparison.OrdinalIgnoreCase));
 }

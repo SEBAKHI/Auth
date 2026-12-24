@@ -10,7 +10,7 @@ import { HOSTS, ORIGINS, expect, test } from "./fixtures"
  * every request, and the page it names as its Referer.
  *
  * And a link whose `#` arrives as `%23`, as some mail filters rewrite it, still
- * opens its page.
+ * opens its page, with its `=` escaped or not.
  *
  * And the app's own reload, after a deployment, finds the token again as a refresh does.
  */
@@ -48,8 +48,8 @@ const PAGES: LinkPage[] = [
 ]
 
 for (const { path, api: apiPath, act } of PAGES) {
-  for (const mark of ["#", "%23"]) {
-    test(`oi-330: ${path}${mark}token= opens the page and sends its token in the body`, async ({
+  for (const mark of ["#token=", "%23token=", "%23token%3D"]) {
+    test(`oi-330: ${path}${mark} opens the page and sends its token in the body`, async ({
       page,
       api,
       requests,
@@ -58,7 +58,7 @@ for (const { path, api: apiPath, act } of PAGES) {
       const seen: SeenRequest[] = []
       await api.useAnonymous(undefined, { seen })
 
-      await page.goto(`${ORIGINS.accounts}${path}${mark}token=${TOKEN}`)
+      await page.goto(`${ORIGINS.accounts}${path}${mark}${TOKEN}`)
       await act(page)
 
       await expect
@@ -73,7 +73,7 @@ for (const { path, api: apiPath, act } of PAGES) {
         )
       expect(requests.to(HOSTS.accounts).length).toBeGreaterThan(1)
       expect(requests.to(HOSTS.api).length).toBeGreaterThan(0)
-      if (mark === "#") expect(held).toEqual([])
+      if (mark.startsWith("#")) expect(held).toEqual([])
       // Rewritten, the token was sent with the link itself, before any code of the page ran;
       // the API still never sees it in an address.
       else
