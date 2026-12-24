@@ -42,7 +42,7 @@ import {
  * string. Normalizing here is what lets one rule serve both.
  */
 interface CompletionState {
-  from?: { pathname?: string; search?: string } | string | null
+  from?: { pathname?: string; search?: string; hash?: string } | string | null
   returnTo?: string | null
   /** Why the pending request's sign-in was asked for (S23); validated on read. */
   reason?: unknown
@@ -56,7 +56,7 @@ function resolveFrom(
     typeof raw === "string" && raw
       ? raw
       : raw && typeof raw === "object" && raw.pathname
-        ? raw.pathname + (raw.search ?? "")
+        ? raw.pathname + (raw.search ?? "") + (raw.hash ?? "")
         : null
   // The offer to add a passkey stands between a sign-in and where it goes, and is never where
   // one goes (OI-280 PR B): a session that ended on it (signed out from its window, or expired

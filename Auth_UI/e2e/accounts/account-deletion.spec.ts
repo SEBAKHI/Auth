@@ -109,7 +109,7 @@ async function waitForLogMatch(
 /** The reset link "forgot password" logs while email is disabled; captures its token. */
 function resetLinkPattern(email: string): RegExp {
   return new RegExp(
-    `Password reset link for "?${escapeRegExp(maskEmail(email))}"?: "?\\S*?[?&]token=([^&\\s"]+)`
+    `Password reset link for "?${escapeRegExp(maskEmail(email))}"?: "?\\S*?[?&#]token=([^&\\s"]+)`
   )
 }
 

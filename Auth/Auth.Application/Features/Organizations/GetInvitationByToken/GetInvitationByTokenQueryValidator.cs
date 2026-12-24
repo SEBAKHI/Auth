@@ -1,3 +1,4 @@
+using Auth.Application.Validators.Rules;
 using Auth.Domain.Errors;
 using FluentValidation;
 
@@ -10,6 +11,6 @@ public class GetInvitationByTokenQueryValidator : AbstractValidator<GetInvitatio
 {
     public GetInvitationByTokenQueryValidator()
     {
-        RuleFor(x => x.Token).NotEmpty().WithErrorCode(OrganizationErrors.InvitationTokenRequired.Code);
+        RuleFor(x => x.Token).IsRequiredToken(OrganizationErrors.InvitationTokenRequired);
     }
 }

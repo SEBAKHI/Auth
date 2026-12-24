@@ -615,6 +615,8 @@ export const ur: TranslationResources = {
     invitationInvitedBy: "دعوت دینے والا",
     invitationExpires: "میعاد ختم",
     invitationInvalid: "یہ دعوتی لنک درست نہیں ہے۔",
+    invitationNotInAddress:
+      "اس پتے میں کوئی دعوت نہیں ہے۔ اپنی دعوتی ای میل میں موجود لنک دوبارہ کھولیں۔",
     invitationExpired:
       "اس دعوت کی میعاد ختم ہو گئی ہے۔ اپنے منتظم سے نئی دعوت بھیجنے کو کہیں۔",
     invitationUnavailable: "یہ دعوت اب دستیاب نہیں ہے۔",

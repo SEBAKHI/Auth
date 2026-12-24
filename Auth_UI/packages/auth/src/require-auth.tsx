@@ -87,13 +87,15 @@ export function RequireAnonymous() {
     }
     // Honor the post-login return target; this guard races the login page's
     // own navigate(from) once the session flips to authenticated, so both
-    // must agree on the destination (including the query string).
+    // must agree on the destination (including the query string and the fragment).
     const state = location.state as {
-      from?: { pathname?: string; search?: string }
+      from?: { pathname?: string; search?: string; hash?: string }
     } | null
     const from = state?.from?.pathname
     const to =
-      from && !isPasskeyOfferPath(from) ? from + (state?.from?.search ?? "") : "/"
+      from && !isPasskeyOfferPath(from)
+        ? from + (state?.from?.search ?? "") + (state?.from?.hash ?? "")
+        : "/"
     return <Navigate to={to} replace />
   }
 

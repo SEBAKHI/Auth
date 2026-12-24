@@ -617,6 +617,8 @@ export const tr: TranslationResources = {
     invitationInvitedBy: "Davet eden",
     invitationExpires: "Sona erme",
     invitationInvalid: "Bu davet bağlantısı geçersiz.",
+    invitationNotInAddress:
+      "Bu adreste bir davet yok. Davet e-postanızdaki bağlantıyı yeniden açın.",
     invitationExpired:
       "Bu davetin süresi doldu. Yöneticinizden yeni bir davet göndermesini isteyin.",
     invitationUnavailable: "Bu davet artık kullanılamıyor.",

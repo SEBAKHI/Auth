@@ -232,12 +232,22 @@ test("s13: accounts /register and /register/verify send each code start with a t
 
 test("s13: accounts /accept-invitation sends its code start with a token", async ({ page, api, attacker, csp }) => {
   const seen: SeenRequest[] = []
-  const token = "harness-invitation-token"
   await serveTurnstile(attacker)
+  // The address at the moment the page asks for Cloudflare's script, which can read it (OI-330).
+  await page.addInitScript(() => {
+    new MutationObserver((changes) => {
+      for (const node of changes.flatMap((change) => [...change.addedNodes])) {
+        if (node instanceof HTMLScriptElement && node.src.startsWith("https://challenges.cloudflare.com/")) {
+          console.log("harness-turnstile:asked for at " + location.href)
+        }
+      }
+    }).observe(document, { childList: true, subtree: true })
+  })
+  const said = turnstileLog(page)
   await api.useAnonymous(
     async (route, url, body) => {
       const path = url.pathname.toLowerCase()
-      if (path === `/api/v1/invitations/${token}`) {
+      if (path === "/api/v1/invitations/preview") {
         await route.fulfill({
           json: {
             id: "44444444-4444-4444-4444-444444444444",
@@ -258,7 +268,7 @@ test("s13: accounts /accept-invitation sends its code start with a token", async
         })
         return true
       }
-      if (path === `/api/v1/invitations/${token}/register`) {
+      if (path === "/api/v1/invitations/register") {
         await route.fulfill({
           json: {
             userId: "66666666-6666-6666-6666-666666666666",
@@ -294,12 +304,15 @@ test("s13: accounts /accept-invitation sends its code start with a token", async
     }
   )
 
-  await page.goto(`${ORIGINS.accounts}/accept-invitation?token=${token}`)
+  await page.goto(`${ORIGINS.accounts}/accept-invitation#token=harness-invitation-token`)
   await page.getByRole("button", { name: "Create account & join" }).click()
 
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible(FIRST_LOAD)
   const [start] = sent(seen, "/api/v1/auth/email-code/start")
   expect(start.body).toMatchObject({ email: "rep@example.com", botToken: expect.stringMatching(/-email-code$/) })
+  expect(said.filter((line) => line.startsWith("asked for"))).toEqual([
+    `asked for at ${ORIGINS.accounts}/accept-invitation`,
+  ])
   expect(csp.violations()).toEqual([])
 })
 

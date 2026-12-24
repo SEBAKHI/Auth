@@ -68,7 +68,7 @@ const CONSOLE_RECOVERY_URL = `${ACCOUNTS_URL}/account-recovery`
 function AcceptInvitationRedirect() {
   React.useEffect(() => {
     window.location.replace(
-      `${ACCOUNTS_URL}/accept-invitation${window.location.search}`
+      `${ACCOUNTS_URL}/accept-invitation${window.location.search}${window.location.hash}`
     )
   }, [])
   return null
@@ -82,7 +82,7 @@ function AcceptInvitationRedirect() {
 function ResetPasswordRedirect() {
   React.useEffect(() => {
     window.location.replace(
-      `${ACCOUNTS_URL}/reset-password${window.location.search}`
+      `${ACCOUNTS_URL}/reset-password${window.location.search}${window.location.hash}`
     )
   }, [])
   return null

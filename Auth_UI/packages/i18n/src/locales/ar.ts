@@ -613,6 +613,8 @@ export const ar: TranslationResources = {
     invitationInvitedBy: "دعوة من",
     invitationExpires: "تنتهي في",
     invitationInvalid: "رابط الدعوة هذا غير صالح.",
+    invitationNotInAddress:
+      "لا توجد دعوة في هذا العنوان. افتح الرابط من رسالة الدعوة في بريدك مرة أخرى.",
     invitationExpired:
       "انتهت صلاحية هذه الدعوة. اطلب من المسؤول إرسال دعوة جديدة.",
     invitationUnavailable: "هذه الدعوة لم تعد متاحة.",

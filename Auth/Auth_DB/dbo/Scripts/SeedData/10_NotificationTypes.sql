@@ -31,8 +31,8 @@ BEGIN
         N'Password Reset',
         N'Link-only password reset email',
         1,
-        N'[{"name":"UserName","description":"Recipient display name","example":"Jane Doe","required":true},{"name":"ResetLink","description":"Absolute URL of the reset-password page including the token","example":"https://example.com/reset-password?token=SAMPLE","required":true},{"name":"ExpirationMinutes","description":"Minutes until the link expires","example":"60","required":true}]',
-        N'{"UserName":"Jane Doe","ResetLink":"https://example.com/reset-password?token=SAMPLE","ExpirationMinutes":60}',
+        N'[{"name":"UserName","description":"Recipient display name","example":"Jane Doe","required":true},{"name":"ResetLink","description":"Absolute URL of the reset-password page including the token","example":"https://example.com/reset-password#token=SAMPLE","required":true},{"name":"ExpirationMinutes","description":"Minutes until the link expires","example":"60","required":true}]',
+        N'{"UserName":"Jane Doe","ResetLink":"https://example.com/reset-password#token=SAMPLE","ExpirationMinutes":60}',
         1, GETUTCDATE(), @SystemUserId);
     PRINT 'Created password-reset notification type';
 END
@@ -47,8 +47,8 @@ BEGIN
         N'Organization Invitation',
         N'Invitation to join an organization, sent to the invitee''s email',
         1,
-        N'[{"name":"OrganizationName","description":"Name of the inviting organization","example":"Acme Inc","required":true},{"name":"InviterName","description":"Display name of the user who sent the invitation","example":"John Smith","required":true},{"name":"InvitationLink","description":"Absolute URL of the accept-invitation page including the token","example":"https://example.com/accept-invitation?token=SAMPLE","required":true},{"name":"InvitationToken","description":"Plaintext invitation token for manual entry","example":"SAMPLE-INVITE-TOKEN","required":true},{"name":"ExpiresAt","description":"UTC timestamp when the invitation expires","example":"2026-12-31T23:59:00Z","required":true}]',
-        N'{"OrganizationName":"Acme Inc","InviterName":"John Smith","InvitationLink":"https://example.com/accept-invitation?token=SAMPLE","InvitationToken":"SAMPLE-INVITE-TOKEN","ExpiresAt":"2026-12-31T23:59:00Z"}',
+        N'[{"name":"OrganizationName","description":"Name of the inviting organization","example":"Acme Inc","required":true},{"name":"InviterName","description":"Display name of the user who sent the invitation","example":"John Smith","required":true},{"name":"InvitationLink","description":"Absolute URL of the accept-invitation page including the token","example":"https://example.com/accept-invitation#token=SAMPLE","required":true},{"name":"InvitationToken","description":"Plaintext invitation token for manual entry","example":"SAMPLE-INVITE-TOKEN","required":true},{"name":"ExpiresAt","description":"UTC timestamp when the invitation expires","example":"2026-12-31T23:59:00Z","required":true}]',
+        N'{"OrganizationName":"Acme Inc","InviterName":"John Smith","InvitationLink":"https://example.com/accept-invitation#token=SAMPLE","InvitationToken":"SAMPLE-INVITE-TOKEN","ExpiresAt":"2026-12-31T23:59:00Z"}',
         1, GETUTCDATE(), @SystemUserId);
     PRINT 'Created organization-invitation notification type';
 END

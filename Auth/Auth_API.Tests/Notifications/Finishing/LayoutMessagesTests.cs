@@ -75,7 +75,7 @@ public class LayoutMessagesTests
 
         var sent = await kit.SendAsync("""<p>{{ OtpCode }}</p><p><a href="{{ ResetLink }}">Reset</a></p>""", language: language);
 
-        sent.BodyHtml.Should().Contain($"<p>{MessageKit.Code}</p>").And.Contain("https://accounts.example.com/reset?token=Vq3xK9dLw2");
+        sent.BodyHtml.Should().Contain($"<p>{MessageKit.Code}</p>").And.Contain(MessageKit.ResetLink);
         sent.BodyHtml.Split(MessageKit.Code).Should().HaveCount(2);
         sent.BodyHtml.Split("Vq3xK9dLw2").Should().HaveCount(2);
         sent.BodyHtml.Should().NotContain("other.example");

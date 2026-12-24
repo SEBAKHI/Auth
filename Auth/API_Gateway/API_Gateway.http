@@ -180,9 +180,13 @@ Authorization: Bearer your-access-token-here
 ### ==========================================
 
 ### Accept Organization Invitation
-POST {{API_Gateway_HostAddress}}/api/v1/invitations/your-invitation-token-here/accept
+POST {{API_Gateway_HostAddress}}/api/v1/invitations/accept
 Content-Type: application/json
 Authorization: Bearer your-access-token-here
+
+{
+  "token": "your-invitation-token-here"
+}
 
 ###
 

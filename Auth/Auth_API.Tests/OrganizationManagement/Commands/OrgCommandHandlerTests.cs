@@ -658,7 +658,8 @@ public class ResendInvitationCommandHandlerTests
                 r.RecipientAddress == "invited@example.com" &&
                 Equals(r.Variables["OrganizationName"], "Test Org") &&
                 Equals(r.Variables["InviterName"], "John Doe") &&
-                Equals(r.Variables["InvitationToken"], NewToken)),
+                Equals(r.Variables["InvitationToken"], NewToken) &&
+                Equals(r.Variables["InvitationLink"], new Auth.Application.Configuration.EmailSettings { FrontendBaseUrl = "https://accounts.example.com" }.BuildInvitationUrl(NewToken))),
             It.IsAny<CancellationToken>()), Times.Once());
     }
 

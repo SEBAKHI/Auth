@@ -53,6 +53,7 @@ public sealed class BrowserRequestBarrierEndpointTests
     private const string Token = "/api/v1/Auth/token";
     private const string Authorize = "/api/v1/Auth/authorize";
     private const string EndSession = "/api/v1/Auth/end-session";
+    private const string InvitationPreview = "/api/v1/Invitations/preview";
 
     /// <summary>The office's network: every count here is on it.</summary>
     private const string Office = "203.0.113.7";
@@ -251,33 +252,33 @@ public sealed class BrowserRequestBarrierEndpointTests
     }
 
     [Fact]
-    public async Task TheRefusalsLine_NamesTheRoutesTemplate_NeverATokenThePathCarries()
+    public async Task TheRefusalsLine_NamesTheRoutesTemplate_NeverAValueThePathCarries()
     {
         await using var host = await StartAsync();
 
-        await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Get, "/api/v1/Invitations/AN-INVITATION-TOKEN",
+        await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Get, "/privacy/A-VALUE-OF-THE-PATH",
             new Headers("no-cors", "cross-site", "image", null)));
 
         var line = host.Warnings.Should().ContainSingle(entry => entry.StartsWith("Browser request refused", StringComparison.Ordinal)).Subject;
-        line.Should().Contain("GET api/v{version:apiVersion}/Invitations/{token}: rule 6 (mode-not-allowed)")
-            .And.NotContain("AN-INVITATION-TOKEN");
+        line.Should().Contain("GET privacy/{language}: rule 6 (mode-not-allowed)")
+            .And.NotContain("A-VALUE-OF-THE-PATH");
     }
 
     [Fact]
-    public async Task TheLimitersLine_NamesTheRoutesTemplate_NeverATokenThePathCarries()
+    public async Task TheLimitersLine_NamesTheRoutesTemplate_NeverAValueThePathCarries()
     {
         await using var host = await StartAsync();
-        const string invitation = "/api/v1/Invitations/AN-INVITATION-TOKEN";
+        const string passkey = "6f9619ff-8b86-d011-b42d-00c04fc964ff";
         for (var i = 0; i < 20; i++)
         {
-            (await SendAsync(host, HttpMethod.Get, invitation, FromTheAccountsApp)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await SendAsync(host, HttpMethod.Delete, $"/api/v1/auth/passkeys/{passkey}", FromTheAccountsApp)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
 
-        (await SendAsync(host, HttpMethod.Get, invitation, FromTheAccountsApp)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await SendAsync(host, HttpMethod.Delete, $"/api/v1/auth/passkeys/{passkey}", FromTheAccountsApp)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
 
         var line = host.Warnings.Should().ContainSingle(entry => entry.StartsWith("Rate limit refused", StringComparison.Ordinal)).Subject;
-        line.Should().StartWith("Rate limit refused GET api/v{version:apiVersion}/Invitations/{token}: limiter login,")
-            .And.NotContain("AN-INVITATION-TOKEN");
+        line.Should().StartWith("Rate limit refused DELETE api/v{version:apiVersion}/auth/passkeys/{id:guid}: limiter login,")
+            .And.NotContain(passkey);
     }
 
     #endregion
@@ -386,16 +387,16 @@ public sealed class BrowserRequestBarrierEndpointTests
     }
 
     [Fact]
-    public async Task Invitation_ANavigationFromAnotherSite_IsRefused_AndTheSignInAllowanceStaysWhole()
+    public async Task InvitationPreview_AFormPostedFromAnotherSite_IsRefused_AndTheSignInAllowanceStaysWhole()
     {
         await using var host = await StartAsync();
         for (var i = 0; i < 30; i++)
         {
-            await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Get, "/api/v1/Invitations/AN-INVITATION-TOKEN",
-                new Headers("navigate", "cross-site", "document", null)));
+            await ShouldBeRefusedAsync(await SendAsync(host, HttpMethod.Post, InvitationPreview,
+                new Headers("navigate", "cross-site", "document", Elsewhere), new FormUrlEncodedContent([new("token", "a-token")])));
         }
 
-        host.Warnings.Count(line => line.Contains("rule 2 (navigation-from-another-site)", StringComparison.Ordinal)).Should().Be(30);
+        host.Warnings.Count(line => line.Contains("rule 2 (form-from-an-origin-not-allowed)", StringComparison.Ordinal)).Should().Be(30);
         for (var i = 0; i < 20; i++)
         {
             (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode

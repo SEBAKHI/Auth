@@ -112,8 +112,7 @@ public class ResendInvitationCommandHandler : IRequestHandler<ResendInvitationCo
                 {
                     ["OrganizationName"] = organization?.Name ?? string.Empty,
                     ["InviterName"] = inviterName,
-                    ["InvitationLink"] = _emailSettings.BuildFrontendUrl(
-                        $"/accept-invitation?token={Uri.EscapeDataString(newToken)}"),
+                    ["InvitationLink"] = _emailSettings.BuildInvitationUrl(newToken),
                     ["InvitationToken"] = newToken,
                     ["ExpiresAt"] = invitation.ExpiresAt
                 }

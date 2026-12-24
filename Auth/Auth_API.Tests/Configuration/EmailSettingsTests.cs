@@ -3,51 +3,55 @@ using Auth.Application.Configuration;
 namespace Auth_API.Tests.Configuration;
 
 /// <summary>
-/// Unit tests for EmailSettings URL construction. The password reset link is the
-/// only way a user can reach the reset page, so its shape is worth pinning down.
+/// Unit tests for EmailSettings URL construction. The emailed links are the only way
+/// to the reset page and to an invitation, and each carries its whole credential, so
+/// their shape is worth pinning down: the token stands after <c>#</c>, which a browser
+/// sends to no server, and nowhere else (OI-330).
 /// </summary>
 public class EmailSettingsTests
 {
     private static EmailSettings WithBaseUrl(string baseUrl) => new() { FrontendBaseUrl = baseUrl };
 
-    [Fact]
-    public void BuildPasswordResetUrl_ProducesAbsoluteUrlCarryingTheToken()
+    /// <summary>The two links that carry a token: the page each opens, and what builds it.</summary>
+    private static readonly Dictionary<string, Func<EmailSettings, string, string>> TokenLinks = new()
     {
-        var settings = WithBaseUrl("https://accounts.example.com");
+        ["/reset-password"] = (settings, token) => settings.BuildPasswordResetUrl(token),
+        ["/accept-invitation"] = (settings, token) => settings.BuildInvitationUrl(token),
+    };
 
-        var url = settings.BuildPasswordResetUrl("plain-token");
+    public static TheoryData<string> TokenPages => new(TokenLinks.Keys);
 
-        url.Should().Be("https://accounts.example.com/reset-password?token=plain-token");
+    [Theory]
+    [MemberData(nameof(TokenPages))]
+    public void ATokenLink_CarriesItsTokenAfterTheHash_AndNowhereElse(string page)
+    {
+        var url = new Uri(TokenLinks[page](WithBaseUrl("https://accounts.example.com"), "plain-token"));
+
+        url.GetLeftPart(UriPartial.Path).Should().Be($"https://accounts.example.com{page}");
+        url.Query.Should().BeEmpty("a query is sent to the server");
+        url.Fragment.Should().Be("#token=plain-token");
     }
 
-    [Fact]
-    public void BuildPasswordResetUrl_DoesNotDoubleUpSlashes()
-    {
-        var settings = WithBaseUrl("https://accounts.example.com/");
+    [Theory]
+    [MemberData(nameof(TokenPages))]
+    public void ATokenLink_DoesNotDoubleUpSlashes(string page) =>
+        TokenLinks[page](WithBaseUrl("https://accounts.example.com/"), "plain-token")
+            .Should().Be($"https://accounts.example.com{page}#token=plain-token");
 
-        var url = settings.BuildPasswordResetUrl("plain-token");
-
-        url.Should().Be("https://accounts.example.com/reset-password?token=plain-token");
-    }
-
-    [Fact]
-    public void BuildPasswordResetUrl_EscapesTokenCharactersThatWouldBreakTheQueryString()
-    {
+    [Theory]
+    [MemberData(nameof(TokenPages))]
+    public void ATokenLink_EscapesTheCharactersThatWouldBreakItsToken(string page) =>
         // Generated tokens are URL-safe base64, but escaping must not be dropped:
         // an unescaped '+' or '&' would silently truncate or corrupt the token.
-        var settings = WithBaseUrl("https://accounts.example.com");
-
-        var url = settings.BuildPasswordResetUrl("a+b/c=d&e");
-
-        url.Should().Be("https://accounts.example.com/reset-password?token=a%2Bb%2Fc%3Dd%26e");
-    }
+        TokenLinks[page](WithBaseUrl("https://accounts.example.com"), "a+b/c=d&e")
+            .Should().Be($"https://accounts.example.com{page}#token=a%2Bb%2Fc%3Dd%26e");
 
     [Fact]
     public void BuildFrontendUrl_AppendsPathToConfiguredBase()
     {
         var settings = WithBaseUrl("https://accounts.example.com");
 
-        settings.BuildFrontendUrl("/accept-invitation?token=abc")
-            .Should().Be("https://accounts.example.com/accept-invitation?token=abc");
+        settings.BuildFrontendUrl("/organizations?tab=members")
+            .Should().Be("https://accounts.example.com/organizations?tab=members");
     }
 }

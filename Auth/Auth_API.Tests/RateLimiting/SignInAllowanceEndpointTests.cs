@@ -60,7 +60,7 @@ public sealed class SignInAllowanceEndpointTests
     private const string PassedToken = "a token the check passes";
     private const string RefusedToken = "a token the provider refuses";
     private const string LeavingToken = "a token whose caller leaves while the provider answers";
-    private const string InvitationPreview = "/api/v1/Invitations/";
+    private const string InvitationPreview = "/api/v1/Invitations/preview";
 
     private static readonly BotDefenseSettings CheckOff = new();
 
@@ -657,7 +657,7 @@ public sealed class SignInAllowanceEndpointTests
     {
         ["the invitation preview"] = new(
             host => new InvitationPreviews().Arrange(host),
-            (host, invitationToken) => GetAsync(host, InvitationPreview + invitationToken),
+            PreviewAsync,
             HttpStatusCode.OK),
         ["the emailed code, a refusal of its address"] = new(
             host => EmailCodeStandIn(host, () => UserErrors.SelfRegistrationClosed),
@@ -718,7 +718,7 @@ public sealed class SignInAllowanceEndpointTests
 
         for (var i = 1; i <= 25; i++)
         {
-            (await GetAsync(host, $"{InvitationPreview}invitation-{i}")).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await PreviewAsync(host, $"invitation-{i}")).StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
         await ShouldStillHaveItsWholeAllowanceAsync(host);
@@ -1195,13 +1195,8 @@ public sealed class SignInAllowanceEndpointTests
         return host.Client.SendAsync(request, cancellation);
     }
 
-    private static Task<HttpResponseMessage> GetAsync(FirstPartyHost host, string path, string address = "203.0.113.7")
-    {
-        var request = new HttpRequestMessage(HttpMethod.Get, path);
-        request.Headers.TryAddWithoutValidation("Origin", FirstPartyHost.ConsoleApp);
-        request.ForwardedFor(address);
-        return host.Client.SendAsync(request);
-    }
+    private static Task<HttpResponseMessage> PreviewAsync(FirstPartyHost host, string invitationToken) =>
+        PostAsync(host, InvitationPreview, System.Text.Json.JsonSerializer.Serialize(new { token = invitationToken }));
 
     /// <summary>What the error contract answers for <paramref name="error"/>.</summary>
     private static HttpStatusCode StatusOf(Error error) => (HttpStatusCode)ErrorStatusMap.ToStatusCode(error);

@@ -5223,23 +5223,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/Invitations/{token}": {
+    "/api/v1/Invitations/preview": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: {
+        get?: never;
+        put?: never;
+        post: {
             parameters: {
                 query?: never;
                 header?: never;
-                path: {
-                    token: string;
-                };
+                path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InvitationTokenRequest"];
+                    "text/json": components["schemas"]["InvitationTokenRequest"];
+                    "application/*+json": components["schemas"]["InvitationTokenRequest"];
+                };
+            };
             responses: {
                 /** @description OK */
                 200: {
@@ -5250,6 +5256,17 @@ export interface paths {
                         "text/plain": components["schemas"]["InvitationPreviewDto"];
                         "application/json": components["schemas"]["InvitationPreviewDto"];
                         "text/json": components["schemas"]["InvitationPreviewDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
                     };
                 };
                 /** @description Not Found */
@@ -5276,15 +5293,13 @@ export interface paths {
                 };
             };
         };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/Invitations/{token}/register": {
+    "/api/v1/Invitations/register": {
         parameters: {
             query?: never;
             header?: never;
@@ -5297,9 +5312,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: never;
-                path: {
-                    token: string;
-                };
+                path?: never;
                 cookie?: never;
             };
             requestBody: {
@@ -5373,7 +5386,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/Invitations/{token}/accept": {
+    "/api/v1/Invitations/accept": {
         parameters: {
             query?: never;
             header?: never;
@@ -5386,12 +5399,16 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: never;
-                path: {
-                    token: string;
-                };
+                path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InvitationTokenRequest"];
+                    "text/json": components["schemas"]["InvitationTokenRequest"];
+                    "application/*+json": components["schemas"]["InvitationTokenRequest"];
+                };
+            };
             responses: {
                 /** @description OK */
                 200: {
@@ -22523,6 +22540,9 @@ export interface components {
             applicationRoleName?: null | string;
         };
         InvitationStatus: number;
+        InvitationTokenRequest: {
+            token?: string;
+        };
         InviteApplicationRoleRequest: {
             /** Format: uuid */
             applicationId: string;
@@ -23735,6 +23755,7 @@ export interface components {
             lastName?: null | string;
             preferredLanguage?: null | string;
             timeZone?: null | string;
+            token?: string;
         };
         RegisterWithInvitationResponse: {
             /** Format: uuid */

@@ -328,7 +328,7 @@ async function resetTokenAfter(mark) {
     const file = logMark().file ?? mark.file;
     if (file) {
       const appended = readFileSync(file, "utf8").slice(file === mark.file ? mark.length : 0);
-      const matches = [...appended.matchAll(/Password reset link for [^\s:]+:\s*\S*?[?&]token=([^&\s"]+)/g)];
+      const matches = [...appended.matchAll(/Password reset link for [^\s:]+:\s*\S*?[?&#]token=([^&\s"]+)/g)];
       if (matches.length > 0) return decodeURIComponent(matches[matches.length - 1][1]);
     }
     await sleep(150);

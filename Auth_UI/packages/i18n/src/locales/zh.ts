@@ -608,6 +608,7 @@ export const zh: TranslationResources = {
     invitationInvitedBy: "邀请人",
     invitationExpires: "过期时间",
     invitationInvalid: "此邀请链接无效。",
+    invitationNotInAddress: "此地址中没有邀请。请重新打开邀请邮件中的链接。",
     invitationExpired: "此邀请已过期。请让管理员重新发送。",
     invitationUnavailable: "此邀请已不可用。",
     invitationAlreadyAccepted: "此邀请已被接受。",

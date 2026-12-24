@@ -3,10 +3,11 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import * as React from "react"
 import { useForm } from "react-hook-form"
 import { useTranslation } from "react-i18next"
-import { Link, useNavigate, useSearchParams } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 
+import { Alert, AlertDescription } from "@authsystem/ui/alert"
 import { Button } from "@authsystem/ui/button"
 import { EntityAvatar } from "@authsystem/ui/common/entity-avatar"
 import { Spinner } from "@authsystem/ui/spinner"
@@ -25,7 +26,7 @@ import { unwrap } from "@authsystem/api/helpers"
 import { usePasswordPolicy } from "@authsystem/api/password-policy"
 import type { Schemas } from "@authsystem/api/types"
 import { useAuth } from "@authsystem/auth/auth-context"
-import { getErrorMessage } from "@authsystem/api/errors"
+import { getErrorMessage, getErrorStatus } from "@authsystem/api/errors"
 import { formatDateTime } from "@authsystem/ui/format"
 import { AuthLayout } from "@authsystem/ui/auth-layout"
 import { routePath } from "@authsystem/ui/route-path"
@@ -40,6 +41,7 @@ import { launchApplication } from "../launch-application"
 import { useLoginCompletion } from "../login-completion"
 import { PasswordField } from "../password-field"
 import { applyPasswordServerErrors, passwordSchema } from "../password-rules"
+import { useLinkToken } from "../use-link-token"
 
 type InvitationPreview = Schemas["InvitationPreviewDto"]
 type AcceptResult = Schemas["InvitationAcceptResultDto"]
@@ -175,8 +177,17 @@ function InvitationSummary({ preview }: { preview: InvitationPreview }) {
   )
 }
 
-/** Message-only state (invalid, expired, already accepted, …). */
-function InvitationNotice({ message }: { message: string }) {
+/**
+ * Message-only state (invalid, expired, already accepted, …). With `onRetry`, a
+ * failure that says nothing about the invitation, and the button that asks again.
+ */
+function InvitationNotice({
+  message,
+  onRetry,
+}: {
+  message: string
+  onRetry?: () => void
+}) {
   const { t } = useTranslation()
   return (
     <AuthLayout
@@ -187,7 +198,18 @@ function InvitationNotice({ message }: { message: string }) {
         </Link>
       }
     >
-      <p className="text-sm text-muted-foreground">{message}</p>
+      {onRetry ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            <p>{message}</p>
+            <Button variant="secondary" size="sm" onClick={onRetry}>
+              {t("common.retry")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <p className="text-sm text-muted-foreground">{message}</p>
+      )}
     </AuthLayout>
   )
 }
@@ -246,11 +268,7 @@ function AcceptExisting({
 
   const { mutate, isPending, isSuccess } = useMutation({
     mutationFn: () =>
-      unwrap(
-        api.POST("/api/v1/Invitations/{token}/accept", {
-          params: { path: { token } },
-        })
-      ),
+      unwrap(api.POST("/api/v1/Invitations/accept", { body: { token } })),
     onSuccess: (result) => {
       toast.success(t("auth.invitationAccepted"))
       // Into the application, when the invitee now holds its role and it has
@@ -299,7 +317,7 @@ function AcceptExisting({
       state: {
         from: {
           pathname: "/accept-invitation",
-          search: `?token=${encodeURIComponent(token)}`,
+          hash: `#token=${encodeURIComponent(token)}`,
         },
         email: preview.email,
       },
@@ -429,9 +447,9 @@ function RegisterAndJoin({
     let registered: Schemas["RegisterWithInvitationResponse"]
     try {
       registered = await unwrap(
-        api.POST("/api/v1/Invitations/{token}/register", {
-          params: { path: { token } },
+        api.POST("/api/v1/Invitations/register", {
           body: {
+            token,
             password: askPassword ? values.password : null,
             firstName: askName ? values.firstName : null,
             lastName: askName ? values.lastName : null,
@@ -628,8 +646,7 @@ function RegisterAndJoin({
 
 export function AcceptInvitationPage() {
   const { t } = useTranslation()
-  const [searchParams] = useSearchParams()
-  const token = searchParams.get("token") ?? ""
+  const token = useLinkToken()
   const { status } = useAuth()
   // What a new account must set (OI-215). Unknown options ask for everything,
   // which the server can only narrow.
@@ -648,17 +665,27 @@ export function AcceptInvitationPage() {
   const query = useQuery({
     queryKey: ["invitation-preview", token],
     queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/Invitations/{token}", {
-          params: { path: { token } },
-        })
-      ),
+      unwrap(api.POST("/api/v1/Invitations/preview", { body: { token } })),
     enabled: token.length > 0,
     retry: false,
   })
 
-  if (!token || query.isError) {
-    return <InvitationNotice message={t("auth.invitationInvalid")} />
+  // Copied out of a page that had already moved its token, or opened in another browser.
+  if (!token) {
+    return <InvitationNotice message={t("auth.invitationNotInAddress")} />
+  }
+
+  // Only a 404 is about the link. Any other failure can be asked again. An invitation
+  // already shown stays when a later look fails: the server judges it when it is sent.
+  if (query.isLoadingError) {
+    return getErrorStatus(query.error) === 404 ? (
+      <InvitationNotice message={t("auth.invitationInvalid")} />
+    ) : (
+      <InvitationNotice
+        message={getErrorMessage(query.error)}
+        onRetry={() => void query.refetch()}
+      />
+    )
   }
 
   if (query.isPending) {
@@ -683,11 +710,12 @@ export function AcceptInvitationPage() {
     return <InvitationNotice message={t("auth.invitationUnavailable")} />
   }
 
+  // Keyed on the token: a second link opened in this tab starts from the beginning.
   return preview.userExists ? (
-    <AcceptExisting token={token} preview={preview} />
+    <AcceptExisting key={token} token={token} preview={preview} />
   ) : (
     <RegisterAndJoin
-      key={`${askPassword}-${askName}`}
+      key={`${token}-${askPassword}-${askName}`}
       token={token}
       preview={preview}
       askPassword={askPassword}

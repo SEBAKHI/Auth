@@ -804,7 +804,8 @@ public class InviteMemberCommandHandlerTests
                 r.RecipientAddress == "newmember@example.com" &&
                 Equals(r.Variables["OrganizationName"], "Test Org") &&
                 Equals(r.Variables["InviterName"], "John Doe") &&
-                !string.IsNullOrEmpty((string?)r.Variables["InvitationToken"])),
+                !string.IsNullOrEmpty((string?)r.Variables["InvitationToken"]) &&
+                Equals(r.Variables["InvitationLink"], new EmailSettings { FrontendBaseUrl = "https://accounts.example.com" }.BuildInvitationUrl((string)r.Variables["InvitationToken"]!))),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

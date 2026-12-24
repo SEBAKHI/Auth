@@ -13,7 +13,8 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Auth_API.Modules.OrganizationManagement.Controllers;
 
 /// <summary>
-/// Controller for invitation acceptance operations.
+/// Controller for invitation acceptance operations. The token stands in the request body, never in
+/// the address: an address is written by every log a request passes.
 /// </summary>
 [ApiController]
 [ApiVersion("1.0")]
@@ -31,15 +32,18 @@ public class InvitationsController : ApiController
     /// Preview an organization invitation by its token.
     /// Anonymous: possession of the emailed single-use token is the authorization.
     /// </summary>
-    [HttpGet("{token}")]
+    [HttpPost("preview")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]
     [ProducesResponseType(typeof(InvitationPreviewDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
-    public async Task<IActionResult> GetInvitationByToken(string token, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetInvitationByToken(
+        [FromBody] InvitationTokenRequest request,
+        CancellationToken cancellationToken)
     {
-        var query = new GetInvitationByTokenQuery(token);
+        var query = new GetInvitationByTokenQuery(request.Token);
         var result = await _sender.Send(query, cancellationToken);
 
         return result.Match(
@@ -52,7 +56,7 @@ public class InvitationsController : ApiController
     /// The email comes from the invitation; the account is created with a
     /// confirmed email (token possession proves mailbox ownership).
     /// </summary>
-    [HttpPost("{token}/register")]
+    [HttpPost("register")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]
     [ProducesResponseType(typeof(RegisterWithInvitationResponse), StatusCodes.Status200OK)]
@@ -61,12 +65,11 @@ public class InvitationsController : ApiController
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> RegisterWithInvitation(
-        string token,
         [FromBody] RegisterWithInvitationRequest request,
         CancellationToken cancellationToken)
     {
         var command = new RegisterWithInvitationCommand(
-            token,
+            request.Token,
             request.Password,
             request.FirstName,
             request.LastName,
@@ -82,7 +85,7 @@ public class InvitationsController : ApiController
     /// <summary>
     /// Accept an organization invitation.
     /// </summary>
-    [HttpPost("{token}/accept")]
+    [HttpPost("accept")]
     [Authorize]
     [ProducesResponseType(typeof(InvitationAcceptResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -90,10 +93,12 @@ public class InvitationsController : ApiController
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> AcceptInvitation(string token, CancellationToken cancellationToken)
+    public async Task<IActionResult> AcceptInvitation(
+        [FromBody] InvitationTokenRequest request,
+        CancellationToken cancellationToken)
     {
         var userId = GetCurrentUserId();
-        var command = new AcceptInvitationCommand(token) { AcceptedBy = userId };
+        var command = new AcceptInvitationCommand(request.Token) { AcceptedBy = userId };
         var result = await _sender.Send(command, cancellationToken);
 
         return result.Match(

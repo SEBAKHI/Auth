@@ -94,7 +94,7 @@ for (const language of ["en", "ar"] as const) {
     await useLanguage(page, language)
 
     await page.goto(
-      `${ORIGINS.accounts}/reset-password?token=harness-reset-token`
+      `${ORIGINS.accounts}/reset-password#token=harness-reset-token`
     )
     await expect(page.locator("html")).toHaveAttribute(
       "dir",

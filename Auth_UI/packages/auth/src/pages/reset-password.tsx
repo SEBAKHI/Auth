@@ -1,8 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
-import * as React from "react"
 import { useForm } from "react-hook-form"
 import { useTranslation } from "react-i18next"
-import { Link, useNavigate, useSearchParams } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -25,26 +24,18 @@ import { Spinner } from "@authsystem/ui/spinner"
 
 import { PasswordField } from "../password-field"
 import { applyPasswordServerErrors, passwordSchema } from "../password-rules"
+import { useLinkToken } from "../use-link-token"
 
 /**
- * Sets a new password from a reset link. The token in the query string is the
+ * Sets a new password from a reset link. The token the link carries is the
  * whole credential - it identifies the user server-side, so nothing else is
- * asked for. It is captured once on mount and then stripped from the URL, which
- * means a refresh drops it and lands on the invalid-link state by design.
+ * asked for.
  */
 export function ResetPasswordPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const token = useLinkToken()
   const { policy } = usePasswordPolicy()
-
-  const [token] = React.useState(() => searchParams.get("token") ?? "")
-
-  React.useEffect(() => {
-    if (!token) return
-    // Keep the token out of the address bar, browser history and any Referer.
-    window.history.replaceState(window.history.state, "", window.location.pathname)
-  }, [token])
 
   const schema = z
     .object({

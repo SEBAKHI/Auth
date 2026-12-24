@@ -1,6 +1,6 @@
 import type * as React from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -25,6 +25,8 @@ import i18n from "@authsystem/i18n"
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
+  /** The preview, a read sent as a POST so that its token stands in the body (OI-330). */
+  preview: vi.fn(),
   post: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
@@ -79,7 +81,10 @@ vi.mock("@authsystem/api/env", () => ({
 vi.mock("@authsystem/api/client", () => ({
   api: {
     GET: (...args: unknown[]) => mocks.get(...args),
-    POST: (...args: unknown[]) => mocks.post(...args),
+    POST: (...args: unknown[]) =>
+      args[0] === "/api/v1/Invitations/preview"
+        ? mocks.preview(args[1])
+        : mocks.post(...args),
   },
 }))
 
@@ -108,13 +113,16 @@ vi.mock("@authsystem/ui/auth-layout", () => ({
   AuthLayout: ({
     title,
     children,
+    footer,
   }: {
     title: string
     children: React.ReactNode
+    footer?: React.ReactNode
   }) => (
     <div>
       <h1>{title}</h1>
       {children}
+      {footer}
     </div>
   ),
 }))
@@ -186,24 +194,29 @@ function Landing() {
   )
 }
 
-function renderPage(invitation = preview()) {
-  mocks.get.mockImplementation((path: string) =>
-    path === "/api/v1/Platform/password-policy"
-      ? ok({
-          minimumLength: 8,
-          requireUppercase: true,
-          requireLowercase: true,
-          requireDigit: true,
-          requireSpecialCharacter: true,
-        })
-      : ok(invitation)
+function renderPage(
+  invitation = preview(),
+  {
+    hash = `#token=${TOKEN}`,
+    answer = () => ok(invitation) as Promise<unknown>,
+  } = {}
+) {
+  mocks.preview.mockImplementation(answer)
+  mocks.get.mockImplementation(() =>
+    ok({
+      minimumLength: 8,
+      requireUppercase: true,
+      requireLowercase: true,
+      requireDigit: true,
+      requireSpecialCharacter: true,
+    })
   )
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/accept-invitation?token=${TOKEN}`]}>
+      <MemoryRouter initialEntries={[`/accept-invitation${hash}`]}>
         <Routes>
           <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
           <Route path="*" element={<Landing />} />
@@ -215,7 +228,7 @@ function renderPage(invitation = preview()) {
 
 function acceptCalls() {
   return mocks.post.mock.calls.filter(
-    ([path]) => path === "/api/v1/Invitations/{token}/accept"
+    ([path]) => path === "/api/v1/Invitations/accept"
   )
 }
 
@@ -263,6 +276,99 @@ describe("the summary", () => {
   })
 })
 
+describe("an invitation that cannot be shown", () => {
+  const LINK_INVALID = "This invitation link is invalid."
+  const refused = (status: number, code: string) => () =>
+    Promise.resolve({
+      error: { status, code },
+      response: new Response(null, { status }),
+    })
+  const noAnswer = () => Promise.reject(new TypeError("Failed to fetch"))
+
+  /** Whatever is wrong, the page keeps its title and the way back to the sign-in. */
+  function expectTheFrame() {
+    expect(
+      screen.getByRole("heading", { name: "You're invited" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Back to sign in" })
+    ).toHaveAttribute("href", "/login")
+  }
+
+  it("without a token in the address, sends the person back to the email's link", async () => {
+    renderPage(preview(), { hash: "" })
+
+    expect(
+      await screen.findByText(
+        "There is no invitation in this address. Open the link in your invitation email again."
+      )
+    ).toBeInTheDocument()
+    expect(mocks.preview).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button")).toBeNull()
+    expectTheFrame()
+  })
+
+  it("says that the link is invalid where the server knows no such invitation", async () => {
+    renderPage(preview(), {
+      answer: refused(404, "Organization.InvitationNotFoundByToken"),
+    })
+
+    expect(await screen.findByText(LINK_INVALID)).toBeInTheDocument()
+    expect(screen.queryByRole("button")).toBeNull()
+    expectTheFrame()
+  })
+
+  it.each([
+    ["429", refused(429, "Http.RateLimited"), /Too many requests were sent/],
+    ["503", refused(503, "Http.Unavailable"), /couldn’t complete the action/],
+    ["no answer", noAnswer, /server couldn’t be reached/],
+    // What an API one version behind this page answers, while a deployment is under way.
+    ["405", refused(405, "Http.MethodNotAllowed"), /action wasn’t completed/],
+  ])(
+    "on %s, says what happened, never that the link is invalid, and asks again",
+    async (_, answer, sentence) => {
+      const user = userEvent.setup()
+      renderPage(preview(), { answer })
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(sentence)
+      expect(screen.queryByText(LINK_INVALID)).toBeNull()
+      expectTheFrame()
+
+      // While it asks there is nothing to press twice.
+      let settle: (answer: unknown) => void = () => {}
+      mocks.preview.mockImplementation(
+        () => new Promise((resolve) => (settle = resolve))
+      )
+      await user.click(screen.getByRole("button", { name: "Retry" }))
+      await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+
+      settle(await ok(preview()))
+      expect(await screen.findByText("Northwind")).toBeInTheDocument()
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(mocks.preview).toHaveBeenLastCalledWith({ body: { token: TOKEN } })
+    }
+  )
+
+  it("keeps the form, and what is typed in it, when a second look fails", async () => {
+    const user = userEvent.setup()
+    renderPage(preview({ userExists: false }))
+    await user.type(await screen.findByLabelText("First name"), "Mia")
+
+    // The network goes and comes back, and the page looks again by itself.
+    mocks.preview.mockImplementation(refused(503, "Http.Unavailable"))
+    act(() => {
+      window.dispatchEvent(new Event("offline"))
+      window.dispatchEvent(new Event("online"))
+    })
+    await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByLabelText("First name")).toHaveValue("Mia")
+  })
+})
+
 describe("(a) accepting while signed in", () => {
   beforeEach(() => signedInAs(EMAIL))
 
@@ -276,6 +382,11 @@ describe("(a) accepting while signed in", () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith(LAUNCH))
     expect(screen.queryByTestId("landing")).toBeNull()
+    // The token stands in the body of both calls, never in an address (OI-330).
+    expect(mocks.preview).toHaveBeenCalledWith({ body: { token: TOKEN } })
+    expect(acceptCalls()).toEqual([
+      ["/api/v1/Invitations/accept", { body: { token: TOKEN } }],
+    ])
   })
 
   it.each([
@@ -443,13 +554,13 @@ describe("(b2) the note belongs to the return from the sign-in (OI-195)", () => 
 
   /** The page in one router, re-rendered in place as the session settles. */
   function renderInPlace() {
-    mocks.get.mockImplementation(() => ok(preview()))
+    mocks.preview.mockImplementation(() => ok(preview()))
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     const ui = (
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[`/accept-invitation?token=${TOKEN}`]}>
+        <MemoryRouter initialEntries={[`/accept-invitation#token=${TOKEN}`]}>
           <Routes>
             <Route
               path="/accept-invitation"
@@ -545,9 +656,7 @@ describe("(c) a new account", () => {
 
   beforeEach(() => {
     mocks.post.mockImplementation((path: string) =>
-      path === "/api/v1/Invitations/{token}/register"
-        ? ok(registered)
-        : ok(accepted())
+      path === "/api/v1/Invitations/register" ? ok(registered) : ok(accepted())
     )
   })
 
@@ -568,7 +677,7 @@ describe("(c) a new account", () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith(LAUNCH))
     expect(order).toEqual([
-      "/api/v1/Invitations/{token}/register",
+      "/api/v1/Invitations/register",
       `login:${EMAIL}:${PASSWORD}`,
     ])
   })
@@ -729,7 +838,7 @@ describe("(d) a new account under the sign-up switches (OI-215)", () => {
 
   beforeEach(() => {
     mocks.post.mockImplementation((path: string) =>
-      path === "/api/v1/Invitations/{token}/register"
+      path === "/api/v1/Invitations/register"
         ? ok(registered)
         : path === "/api/v1/Auth/email-code/start"
           ? ok({
@@ -761,8 +870,8 @@ describe("(d) a new account under the sign-up switches (OI-215)", () => {
     ])
     expect(calls).toEqual([
       [
-        "/api/v1/Invitations/{token}/register",
-        { password: null, firstName: "Rae", lastName: "Rep" },
+        "/api/v1/Invitations/register",
+        { token: TOKEN, password: null, firstName: "Rae", lastName: "Rep" },
       ],
       [
         "/api/v1/Auth/email-code/start",
@@ -783,9 +892,14 @@ describe("(d) a new account under the sign-up switches (OI-215)", () => {
 
     await waitFor(() =>
       expect(mocks.post).toHaveBeenCalledWith(
-        "/api/v1/Invitations/{token}/register",
+        "/api/v1/Invitations/register",
         expect.objectContaining({
-          body: { password: null, firstName: null, lastName: null },
+          body: {
+            token: TOKEN,
+            password: null,
+            firstName: null,
+            lastName: null,
+          },
         })
       )
     )

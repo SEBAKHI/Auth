@@ -624,6 +624,8 @@ export const fr: TranslationResources = {
     invitationInvitedBy: "Invité par",
     invitationExpires: "Expire le",
     invitationInvalid: "Ce lien d'invitation n'est pas valide.",
+    invitationNotInAddress:
+      "Cette adresse ne contient aucune invitation. Ouvrez à nouveau le lien reçu dans votre e-mail d'invitation.",
     invitationExpired:
       "Cette invitation a expiré. Demandez à votre administrateur d'en envoyer une nouvelle.",
     invitationUnavailable: "Cette invitation n'est plus disponible.",
