@@ -150,14 +150,14 @@ public sealed class BrowserRequestBarrierTests
     public async Task ANavigationFromAnotherSite_IsJudgedByWhatTheHostMarks_AskedOnceAndOnlyForIt()
     {
         var unmarked = new Run();
-        await unmarked.Middleware(isNavigable: false).InvokeAsync(Request("GET", "/api/v1/invitations/t", mode: "navigate", site: "cross-site", dest: "document"));
+        await unmarked.Middleware(isNavigable: false).InvokeAsync(Request("GET", "/api/v1/Auth/external-providers", mode: "navigate", site: "cross-site", dest: "document"));
         unmarked.Refused.Should().Be(1, "the host marks no such endpoint (row 475 (d))");
         unmarked.NavigableAsked.Should().Be(1);
         unmarked.Logger.Entries.Should().ContainSingle().Subject.Message.Should().Contain("rule 2 (navigation-from-another-site)");
 
         var marked = new Run();
-        await marked.Middleware(isNavigable: true).InvokeAsync(Request("GET", "/api/v1/invitations/t", mode: "navigate", site: "same-site", dest: "document"));
-        await marked.Middleware(isNavigable: true).InvokeAsync(Request("GET", "/api/v1/invitations/t", mode: "navigate", site: "none", dest: "document"));
+        await marked.Middleware(isNavigable: true).InvokeAsync(Request("GET", "/api/v1/Auth/external-providers", mode: "navigate", site: "same-site", dest: "document"));
+        await marked.Middleware(isNavigable: true).InvokeAsync(Request("GET", "/api/v1/Auth/external-providers", mode: "navigate", site: "none", dest: "document"));
         await marked.Middleware(isNavigable: true).InvokeAsync(Request("POST", "/api/v1/Auth/login", mode: "cors", site: "cross-site", dest: "empty", origin: Console));
         marked.NavigableAsked.Should().Be(0, "only a navigation from another site asks");
         marked.Refused.Should().Be(0);

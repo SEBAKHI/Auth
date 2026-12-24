@@ -94,6 +94,21 @@ async function routeApplicationHost(page: Page, arrived: string[]) {
   })
 }
 
+/** What the walk did, in order. The preview is a read: the page may ask for it again. */
+const acts = (seen: SeenRequest[]) =>
+  seen
+    .map((request) => request.path)
+    .filter((path) => path !== "/api/v1/invitations/preview")
+
+/** The tokens the invitation's requests carried in their bodies, each named once (OI-330). */
+const invitationTokens = (seen: SeenRequest[]) => [
+  ...new Set(
+    seen
+      .filter((request) => request.path.startsWith("/api/v1/invitations/"))
+      .map((request) => (request.body as { token?: string }).token)
+  ),
+]
+
 async function installInvitationApi(
   page: Page,
   options: { userExists: boolean; seen: SeenRequest[] }
@@ -102,15 +117,15 @@ async function installInvitationApi(
     page,
     async (route, url) => {
       const path = url.pathname.toLowerCase()
-      if (path === `/api/v1/invitations/${TOKEN.toLowerCase()}`) {
+      if (path === "/api/v1/invitations/preview") {
         await fulfillJson(route, preview(options.userExists))
         return true
       }
-      if (path === `/api/v1/invitations/${TOKEN.toLowerCase()}/accept`) {
+      if (path === "/api/v1/invitations/accept") {
         await fulfillJson(route, acceptance)
         return true
       }
-      if (path === `/api/v1/invitations/${TOKEN.toLowerCase()}/register`) {
+      if (path === "/api/v1/invitations/register") {
         await fulfillJson(route, {
           userId: USER.id,
           email: EMAIL,
@@ -149,7 +164,7 @@ test("an existing account signs in once and lands in the application, without a 
   await installInvitationApi(page, { userExists: true, seen })
   await routeApplicationHost(page, arrived)
 
-  await page.goto(`/accept-invitation?token=${TOKEN}`)
+  await page.goto(`/accept-invitation#token=${TOKEN}`)
   await expect(page.getByText("Customer Desk")).toBeVisible()
   await page.getByRole("button", { name: "Sign in to accept" }).click()
 
@@ -160,10 +175,11 @@ test("an existing account signs in once and lands in the application, without a 
 
   await page.waitForURL(`${APPLICATION_HOST}/**`)
   expect(arrived).toEqual([LAUNCH])
-  expect(seen.map((request) => request.path)).toEqual([
+  expect(acts(seen)).toEqual([
     "/api/v1/auth/login",
-    `/api/v1/invitations/${TOKEN.toLowerCase()}/accept`,
+    "/api/v1/invitations/accept",
   ])
+  expect(invitationTokens(seen)).toEqual([TOKEN])
 })
 
 test("a new account registers and lands in the application, typing the password once", async ({
@@ -178,7 +194,7 @@ test("a new account registers and lands in the application, typing the password 
   await installInvitationApi(page, { userExists: false, seen })
   await routeApplicationHost(page, arrived)
 
-  await page.goto(`/accept-invitation?token=${TOKEN}`)
+  await page.goto(`/accept-invitation#token=${TOKEN}`)
   await page.getByLabel("First name").fill("Rae")
   await page.getByLabel("Last name").fill("Rep")
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD)
@@ -187,10 +203,11 @@ test("a new account registers and lands in the application, typing the password 
 
   await page.waitForURL(`${APPLICATION_HOST}/**`)
   expect(arrived).toEqual([LAUNCH])
-  expect(seen.map((request) => request.path)).toEqual([
-    `/api/v1/invitations/${TOKEN.toLowerCase()}/register`,
+  expect(acts(seen)).toEqual([
+    "/api/v1/invitations/register",
     "/api/v1/auth/login",
   ])
+  expect(invitationTokens(seen)).toEqual([TOKEN])
   const login = seen.find((request) => request.path === "/api/v1/auth/login")
   expect(login?.body).toMatchObject({ email: EMAIL, password: PASSWORD })
   expect(visited).not.toContain("/login")

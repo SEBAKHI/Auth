@@ -186,7 +186,7 @@ async function fromLogAfter(mark, pattern, what) {
 }
 
 const resetTokenAfter = (mark) =>
-  fromLogAfter(mark, /Password reset link for [^\s:]+:\s*\S*?[?&]token=([^&\s"]+)/g, "reset link").then(decodeURIComponent);
+  fromLogAfter(mark, /Password reset link for [^\s:]+:\s*\S*?[?&#]token=([^&\s"]+)/g, "reset link").then(decodeURIComponent);
 
 // ── sqlcmd (-b: a T-SQL error is a non-zero exit) ───────────────────────────
 const sqlEnv = { ...process.env };

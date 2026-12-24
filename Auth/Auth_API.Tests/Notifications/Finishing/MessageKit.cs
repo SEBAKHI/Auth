@@ -28,7 +28,7 @@ internal sealed class MessageKit
     public const string PlainLayout = "<html><body>{{ content | raw }}</body></html>";
     public const string Images = "https://auth.example.com/uploads/images";
     public const string Code = "482915";
-    public const string ResetLink = "https://accounts.example.com/reset?token=Vq3xK9dLw2";
+    public const string ResetLink = "https://accounts.example.com/reset#token=Vq3xK9dLw2";
 
     private static readonly Guid Admin = Guid.NewGuid();
 

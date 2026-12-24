@@ -46,7 +46,7 @@ public sealed class BrowserRequestRuleTests
     [Theory]
     [InlineData("/api/v1/Auth/authorize/resume", "same-site")]
     [InlineData("/api/v1/Auth/end-session", "same-site")]
-    [InlineData("/api/v1/invitations/token-from-a-mail", "none")]
+    [InlineData("/api/v1/Auth/external-providers", "none")]
     [InlineData("/privacy", "none")]
     public void ANavigationOfTheWholePage_FromTheSameSiteOrTheAddressBar_PassesAsBefore(string path, string site) =>
         Judge(Request("GET", path, mode: "navigate", site: site, dest: "document"))
@@ -71,7 +71,7 @@ public sealed class BrowserRequestRuleTests
                 "a linked app on another site sends people there (row 475 (d)), counted apart ((b))");
 
     [Theory]
-    [InlineData("/api/v1/invitations/token-from-a-mail")]
+    [InlineData("/api/v1/Auth/external-providers")]
     [InlineData("/api/v1/Auth/login")]
     [InlineData("/api/v1/Auth/account-bar")]
     [InlineData("/api/v1/Auth/end-session/server")]

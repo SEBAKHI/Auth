@@ -113,5 +113,18 @@ public class EmailSettings
     /// Builds the absolute password reset URL for the given plaintext token.
     /// </summary>
     public string BuildPasswordResetUrl(string resetToken) =>
-        BuildFrontendUrl($"/reset-password?token={Uri.EscapeDataString(resetToken)}");
+        BuildTokenUrl("/reset-password", resetToken);
+
+    /// <summary>
+    /// Builds the absolute URL that opens an organization invitation, for the given plaintext token.
+    /// </summary>
+    public string BuildInvitationUrl(string invitationToken) =>
+        BuildTokenUrl("/accept-invitation", invitationToken);
+
+    /// <summary>
+    /// A link whose token is the whole credential: the token stands after <c>#</c>, the part of an
+    /// address that a browser sends to no server and in no Referer.
+    /// </summary>
+    private string BuildTokenUrl(string path, string token) =>
+        BuildFrontendUrl($"{path}#token={Uri.EscapeDataString(token)}");
 }

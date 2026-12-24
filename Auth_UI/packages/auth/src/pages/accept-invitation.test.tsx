@@ -25,6 +25,8 @@ import i18n from "@authsystem/i18n"
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
+  /** The preview, a read sent as a POST so that its token stands in the body (OI-330). */
+  preview: vi.fn(),
   post: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
@@ -79,7 +81,10 @@ vi.mock("@authsystem/api/env", () => ({
 vi.mock("@authsystem/api/client", () => ({
   api: {
     GET: (...args: unknown[]) => mocks.get(...args),
-    POST: (...args: unknown[]) => mocks.post(...args),
+    POST: (...args: unknown[]) =>
+      args[0] === "/api/v1/Invitations/preview"
+        ? mocks.preview(args[1])
+        : mocks.post(...args),
   },
 }))
 
@@ -187,23 +192,22 @@ function Landing() {
 }
 
 function renderPage(invitation = preview()) {
-  mocks.get.mockImplementation((path: string) =>
-    path === "/api/v1/Platform/password-policy"
-      ? ok({
-          minimumLength: 8,
-          requireUppercase: true,
-          requireLowercase: true,
-          requireDigit: true,
-          requireSpecialCharacter: true,
-        })
-      : ok(invitation)
+  mocks.preview.mockImplementation(() => ok(invitation))
+  mocks.get.mockImplementation(() =>
+    ok({
+      minimumLength: 8,
+      requireUppercase: true,
+      requireLowercase: true,
+      requireDigit: true,
+      requireSpecialCharacter: true,
+    })
   )
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/accept-invitation?token=${TOKEN}`]}>
+      <MemoryRouter initialEntries={[`/accept-invitation#token=${TOKEN}`]}>
         <Routes>
           <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
           <Route path="*" element={<Landing />} />
@@ -215,7 +219,7 @@ function renderPage(invitation = preview()) {
 
 function acceptCalls() {
   return mocks.post.mock.calls.filter(
-    ([path]) => path === "/api/v1/Invitations/{token}/accept"
+    ([path]) => path === "/api/v1/Invitations/accept"
   )
 }
 
@@ -276,6 +280,11 @@ describe("(a) accepting while signed in", () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith(LAUNCH))
     expect(screen.queryByTestId("landing")).toBeNull()
+    // The token stands in the body of both calls, never in an address (OI-330).
+    expect(mocks.preview).toHaveBeenCalledWith({ body: { token: TOKEN } })
+    expect(acceptCalls()).toEqual([
+      ["/api/v1/Invitations/accept", { body: { token: TOKEN } }],
+    ])
   })
 
   it.each([
@@ -443,13 +452,13 @@ describe("(b2) the note belongs to the return from the sign-in (OI-195)", () => 
 
   /** The page in one router, re-rendered in place as the session settles. */
   function renderInPlace() {
-    mocks.get.mockImplementation(() => ok(preview()))
+    mocks.preview.mockImplementation(() => ok(preview()))
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     const ui = (
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[`/accept-invitation?token=${TOKEN}`]}>
+        <MemoryRouter initialEntries={[`/accept-invitation#token=${TOKEN}`]}>
           <Routes>
             <Route
               path="/accept-invitation"
@@ -545,9 +554,7 @@ describe("(c) a new account", () => {
 
   beforeEach(() => {
     mocks.post.mockImplementation((path: string) =>
-      path === "/api/v1/Invitations/{token}/register"
-        ? ok(registered)
-        : ok(accepted())
+      path === "/api/v1/Invitations/register" ? ok(registered) : ok(accepted())
     )
   })
 
@@ -568,7 +575,7 @@ describe("(c) a new account", () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith(LAUNCH))
     expect(order).toEqual([
-      "/api/v1/Invitations/{token}/register",
+      "/api/v1/Invitations/register",
       `login:${EMAIL}:${PASSWORD}`,
     ])
   })
@@ -729,7 +736,7 @@ describe("(d) a new account under the sign-up switches (OI-215)", () => {
 
   beforeEach(() => {
     mocks.post.mockImplementation((path: string) =>
-      path === "/api/v1/Invitations/{token}/register"
+      path === "/api/v1/Invitations/register"
         ? ok(registered)
         : path === "/api/v1/Auth/email-code/start"
           ? ok({
@@ -761,8 +768,8 @@ describe("(d) a new account under the sign-up switches (OI-215)", () => {
     ])
     expect(calls).toEqual([
       [
-        "/api/v1/Invitations/{token}/register",
-        { password: null, firstName: "Rae", lastName: "Rep" },
+        "/api/v1/Invitations/register",
+        { token: TOKEN, password: null, firstName: "Rae", lastName: "Rep" },
       ],
       [
         "/api/v1/Auth/email-code/start",
@@ -783,9 +790,14 @@ describe("(d) a new account under the sign-up switches (OI-215)", () => {
 
     await waitFor(() =>
       expect(mocks.post).toHaveBeenCalledWith(
-        "/api/v1/Invitations/{token}/register",
+        "/api/v1/Invitations/register",
         expect.objectContaining({
-          body: { password: null, firstName: null, lastName: null },
+          body: {
+            token: TOKEN,
+            password: null,
+            firstName: null,
+            lastName: null,
+          },
         })
       )
     )

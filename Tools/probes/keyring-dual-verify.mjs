@@ -246,12 +246,12 @@ async function fromLogAfter(mark, pattern, what, waitMs = 6_000) {
 
 const otpAfter = (mark) => fromLogAfter(mark, /OTP for "?[^\s":]+"?:\s*"?(\d{6})"?/g, "one-time code");
 const resetTokenAfter = (mark) =>
-  fromLogAfter(mark, /Password reset link for [^\s:]+:\s*\S*?[?&]token=([^&\s"]+)/g, "reset link").then(decodeURIComponent);
+  fromLogAfter(mark, /Password reset link for [^\s:]+:\s*\S*?[?&#]token=([^&\s"]+)/g, "reset link").then(decodeURIComponent);
 // The rendered body is logged at Debug, in Development only, with Email off, when
 // the outbox dispatcher sends it: on its signal, or at the latest on its next poll
 // (Notifications:PollIntervalSeconds, 30 by default).
 const invitationTokenAfter = (mark) =>
-  fromLogAfter(mark, /accept-invitation\?token=([^&\s"<]+)/g, "invitation link (is the Notifications namespace at Debug?)", 45_000)
+  fromLogAfter(mark, /accept-invitation[?#]token=([^&\s"<]+)/g, "invitation link (is the Notifications namespace at Debug?)", 45_000)
     .then(decodeURIComponent);
 const secretCodeAfter = (mark) =>
   fromLogAfter(mark, /Secret operation confirmation code for \S+ \(admin [^)]*\):\s*"?(\d{6})"?/g, "confirmation code");
@@ -504,7 +504,7 @@ async function present(set, ctx) {
   });
   outcome["password-reset link"] = accepted(reset.status >= 200 && reset.status < 300, `${reset.status} ${reset.code ?? ""}`);
 
-  const invitation = await call(`/api/v1/Invitations/${encodeURIComponent(set.invitationToken)}`);
+  const invitation = await call("/api/v1/Invitations/preview", { method: "POST", body: { token: set.invitationToken } });
   outcome["organization invitation"] = accepted(invitation.status === 200, `${invitation.status} ${invitation.code ?? ""}`);
 
   const verify = await call("/api/v1/auth/2fa/verify", {

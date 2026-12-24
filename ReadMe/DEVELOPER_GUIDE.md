@@ -2321,9 +2321,9 @@ All three are on the `app-read` rate-limit policy: per application and per addre
 
 | Method | Path | What it does | Auth |
 |---|---|---|---|
-| GET | `/api/v1/Invitations/{token}` | Show what an invitation is for, before accepting it | Anonymous · `login` |
-| POST | `/api/v1/Invitations/{token}/register` | Create an account through the invitation. The email arrives already confirmed | Anonymous · `login` |
-| POST | `/api/v1/Invitations/{token}/accept` | Accept it as someone who already has an account | Authenticated |
+| POST | `/api/v1/Invitations/preview` | Show what an invitation is for, before accepting it | Anonymous · `login` |
+| POST | `/api/v1/Invitations/register` | Create an account through the invitation. The email arrives already confirmed | Anonymous · `login` |
+| POST | `/api/v1/Invitations/accept` | Accept it as someone who already has an account | Authenticated |
 
 #### API Keys — 5 endpoints
 
@@ -2754,7 +2754,7 @@ Self-registration is three requests, and this is the first. It takes an email ad
 
 **Asking again rotates the code.** A second call for the same address while a code is live issues a new code and voids the old one; the handle stays the same. Each address may be mailed at most three times a minute, and a code stays valid until `expiresAt`.
 
-**This door can be shut.** `Registration:AllowSelfRegistration` (System settings → Who may create an account) decides whether this endpoint and the completion below do anything. Closed, both answer `403 User.SelfRegistrationClosed` before touching anything. Invitation redemption (`POST /api/v1/invitations/{token}/register`) and administrator-created users are not affected.
+**This door can be shut.** `Registration:AllowSelfRegistration` (System settings → Who may create an account) decides whether this endpoint and the completion below do anything. Closed, both answer `403 User.SelfRegistrationClosed` before touching anything. Invitation redemption (`POST /api/v1/invitations/register`) and administrator-created users are not affected.
 
 **The provider door is separate.** A first sign-in through Google or Apple that matches no local account also creates one, so closing this switch alone leaves self-registration open by another route. `Registration:AllowExternalProvisioning` closes that one; see the external-login endpoint below.
 
@@ -2952,7 +2952,7 @@ Binding the emailed code as a second factor (`POST /api/v1/auth/2fa/email/enable
 
 #### Sign-up options: `Registration:PasswordAtSignUp` and `Registration:NameAtSignUp`
 
-Both `true` as shipped, so a deployment that changes nothing keeps today's sign-up. They apply to both doors that create accounts — `registration/complete` and `invitations/{token}/register` — and never to the administrator's create-user form.
+Both `true` as shipped, so a deployment that changes nothing keeps today's sign-up. They apply to both doors that create accounts — `registration/complete` and `invitations/register` — and never to the administrator's create-user form.
 
 - **`PasswordAtSignUp` off:** a new account has no password and signs in by emailed code; the sign-in page puts the code first (`primaryMethod: "code"` in the branding answer). **Honoured only while `Email:Enabled` is on** — with email off, sign-up asks for a password whatever the switch says — and a save that would leave it off with email off is refused from either section (`400 SystemSettings.PasswordlessSignUpRequiresEmail`). Switching email off while accounts without a password exist asks for a confirmation that shows how many (`GET /api/v1/admin/system-settings/email/two-factor-accounts` answers `passwordlessCount` beside `count`).
 - **`NameAtSignUp` off:** the names are optional. An account without a name shows its address wherever a name is shown or mailed, its access token carries no `name`, `given_name` or `family_name` claim, and the profile and the administrator's edit accept empty names.
@@ -6323,18 +6323,22 @@ Grant a member one permission directly, without a role. Use this for an exceptio
 
 This is the invitee's side of the flow that [5.8](#58-organizations) starts. Three endpoints, and which two you use depends on one thing: **whether the invited person already has an account.**
 
-- **They have one:** they sign in, then call `POST /{token}/accept`.
-- **They do not:** they call `POST /{token}/register`, which creates the account and accepts the invitation in a single step. They do not register through the ordinary registration endpoint first.
+- **They have one:** they sign in, then call `POST /accept`.
+- **They do not:** they call `POST /register`, which creates the account and accepts the invitation in a single step. They do not register through the ordinary registration endpoint first.
 
-Either way, start with `GET /{token}` to show them what they are being invited to — and to find out which of the two paths applies, from the `userExists` field.
+Either way, start with `POST /preview` to show them what they are being invited to — and to find out which of the two paths applies, from the `userExists` field.
+
+**The token always travels in the request body, never in the address.** An address is written down by every server and proxy it passes; a body is not. The emailed link follows the same rule: it carries the token after `#`, the part of an address that a browser keeps to itself. A call without a token answers 400 with `Organization.InvitationTokenRequired`.
 
 **The first two endpoints are anonymous, because possession of the emailed token is the credential.** Both carry the `login` rate-limit policy — 20 requests per 60 seconds per client IP address — so that the token space cannot be searched by brute force.
 
-#### GET `/api/v1/invitations/{token}`
+#### POST `/api/v1/invitations/preview`
 
 Show what an invitation is for, before anyone accepts it.
 
 **Auth:** Anonymous. Rate limit: `login`.
+
+**Request:** `{ "token": "the-token-from-the-link" }`.
 
 **Response (200).** Deliberately limited — it names the organization and the role, and nothing else about either:
 
@@ -6361,7 +6365,7 @@ Show what an invitation is for, before anyone accepts it.
 
 An unknown or already-used token returns the error code `Organization.InvitationNotFoundByToken`.
 
-#### POST `/api/v1/invitations/{token}/register`
+#### POST `/api/v1/invitations/register`
 
 Create an account through the invitation and join the organization in one call. This is the path for somebody who has never used the platform.
 
@@ -6371,6 +6375,7 @@ Create an account through the invitation and join the organization in one call. 
 
 ```json
 {
+  "token": "the-token-from-the-link",
   "password": "SecureP@ssw0rd!",
   "firstName": "Jane",
   "lastName": "Doe",
@@ -6379,7 +6384,7 @@ Create an account through the invitation and join the organization in one call. 
 }
 ```
 
-`password`, `firstName` and `lastName` are required. `preferredLanguage` defaults to `en` and `timeZone` to `UTC`.
+`token`, `password`, `firstName` and `lastName` are required. `preferredLanguage` defaults to `en` and `timeZone` to `UTC`.
 
 **Response (200).** Note this is 200, not 201:
 
@@ -6394,15 +6399,15 @@ Create an account through the invitation and join the organization in one call. 
 ```
 
 **The new account's email address is already confirmed, and no verification email is sent** — receiving the token at that address is what proves the mailbox belongs to them. **No tokens are returned here**, which is what the message means: the person must now sign in normally.
-*In code:* `Auth/Auth_API/Modules/OrganizationManagement/Controllers/InvitationsController.cs:50-80`.
+*In code:* `Auth/Auth_API/Modules/OrganizationManagement/Controllers/InvitationsController.cs:54-83`.
 
-#### POST `/api/v1/invitations/{token}/accept`
+#### POST `/api/v1/invitations/accept`
 
 Accept an invitation as somebody who is already signed in.
 
-**Auth:** Authenticated. The token identifies the invitation; the bearer token identifies who is accepting it.
+**Auth:** Authenticated. The token in the body identifies the invitation; the bearer token identifies who is accepting it.
 
-**Request:** no body.
+**Request:** `{ "token": "the-token-from-the-link" }`.
 
 **Response (200):**
 
@@ -8538,7 +8543,7 @@ Full request and response shapes are in [5.3](#53-two-factor-authentication).
 
 **Step 1 — Start the reset.** `POST /api/v1/auth/forgot-password`, anonymous, with `{ "email": "user@example.com" }`. Returns 200 with a deliberately vague message: **the answer is the same whether or not that address has an account**, so the endpoint cannot be used to discover which addresses exist.
 
-**Step 2 — The person receives an email containing a link.** The link's origin comes from the configuration key `Email:FrontendBaseUrl`, and it lands on `/reset-password` in the accounts application. **When email is enabled, that key must be an absolute address or the API refuses to start** — deliberately, because a relative value would produce reset links that go nowhere and fail silently ([3.4](#34-configuration-reference)).
+**Step 2 — The person receives an email containing a link.** The link's origin comes from the configuration key `Email:FrontendBaseUrl`, and it lands on `/reset-password` in the accounts application, with the token after `#` so that no server receives it in an address. **When email is enabled, that key must be an absolute address or the API refuses to start** — deliberately, because a relative value would produce reset links that go nowhere and fail silently ([3.4](#34-configuration-reference)).
 
 **Step 3 — Set the new password.** `POST /api/v1/auth/reset-password`, anonymous:
 
@@ -8595,11 +8600,11 @@ Full request and response shapes are in [5.3](#53-two-factor-authentication).
 
 In the console this is **Organizations**, then the organization, then **Invite member** on its members list.
 
-**Step 2 — Find out which path applies.** `GET /api/v1/invitations/{token}`, anonymous, shows what the invitation is for and, critically, **`userExists`**: `true` means the invited address already has an account, `false` means it does not. `isExpired` tells you whether the seven days have run out.
+**Step 2 — Find out which path applies.** `POST /api/v1/invitations/preview`, anonymous, takes `{ "token": "…" }` and shows what the invitation is for and, critically, **`userExists`**: `true` means the invited address already has an account, `false` means it does not. `isExpired` tells you whether the seven days have run out.
 
 **Do not branch on `isAlreadyMember`.** The field is on the object and no code path ever sets it, so it is always `false` and tells you nothing.
 
-**Step 3a — They already have an account (`userExists: true`).** They sign in first, then call `POST /api/v1/invitations/{token}/accept` with their bearer token and **no body**. Success is 200:
+**Step 3a — They already have an account (`userExists: true`).** They sign in first, then call `POST /api/v1/invitations/accept` with their bearer token and the body `{ "token": "…" }`. Success is 200:
 
 ```json
 {
@@ -8614,10 +8619,11 @@ In the console this is **Organizations**, then the organization, then **Invite m
 
 **The field is `roleName`; there is no `role` field.** Accepting an invitation that was already accepted is a **success**, not an error — the same 200 comes back with `messageCode: "Invitation.AlreadyMember"` — so a client retrying after a dropped connection does not have to treat the second attempt as a failure.
 
-**Step 3b — They do not have an account (`userExists: false`).** They call `POST /api/v1/invitations/{token}/register`, which is **anonymous** and creates the account and joins the organization in one step. They do **not** register through the ordinary registration endpoint first.
+**Step 3b — They do not have an account (`userExists: false`).** They call `POST /api/v1/invitations/register`, which is **anonymous** and creates the account and joins the organization in one step. They do **not** register through the ordinary registration endpoint first.
 
 ```json
 {
+  "token": "the-token-from-the-link",
   "password": "SecureP@ssw0rd!",
   "firstName": "Jane",
   "lastName": "Doe"

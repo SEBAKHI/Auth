@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import * as React from "react"
 import { useForm } from "react-hook-form"
 import { useTranslation } from "react-i18next"
-import { Link, useNavigate, useSearchParams } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -40,6 +40,7 @@ import { launchApplication } from "../launch-application"
 import { useLoginCompletion } from "../login-completion"
 import { PasswordField } from "../password-field"
 import { applyPasswordServerErrors, passwordSchema } from "../password-rules"
+import { useLinkToken } from "../use-link-token"
 
 type InvitationPreview = Schemas["InvitationPreviewDto"]
 type AcceptResult = Schemas["InvitationAcceptResultDto"]
@@ -246,11 +247,7 @@ function AcceptExisting({
 
   const { mutate, isPending, isSuccess } = useMutation({
     mutationFn: () =>
-      unwrap(
-        api.POST("/api/v1/Invitations/{token}/accept", {
-          params: { path: { token } },
-        })
-      ),
+      unwrap(api.POST("/api/v1/Invitations/accept", { body: { token } })),
     onSuccess: (result) => {
       toast.success(t("auth.invitationAccepted"))
       // Into the application, when the invitee now holds its role and it has
@@ -299,7 +296,7 @@ function AcceptExisting({
       state: {
         from: {
           pathname: "/accept-invitation",
-          search: `?token=${encodeURIComponent(token)}`,
+          hash: `#token=${encodeURIComponent(token)}`,
         },
         email: preview.email,
       },
@@ -429,9 +426,9 @@ function RegisterAndJoin({
     let registered: Schemas["RegisterWithInvitationResponse"]
     try {
       registered = await unwrap(
-        api.POST("/api/v1/Invitations/{token}/register", {
-          params: { path: { token } },
+        api.POST("/api/v1/Invitations/register", {
           body: {
+            token,
             password: askPassword ? values.password : null,
             firstName: askName ? values.firstName : null,
             lastName: askName ? values.lastName : null,
@@ -628,8 +625,7 @@ function RegisterAndJoin({
 
 export function AcceptInvitationPage() {
   const { t } = useTranslation()
-  const [searchParams] = useSearchParams()
-  const token = searchParams.get("token") ?? ""
+  const token = useLinkToken()
   const { status } = useAuth()
   // What a new account must set (OI-215). Unknown options ask for everything,
   // which the server can only narrow.
@@ -648,11 +644,7 @@ export function AcceptInvitationPage() {
   const query = useQuery({
     queryKey: ["invitation-preview", token],
     queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/Invitations/{token}", {
-          params: { path: { token } },
-        })
-      ),
+      unwrap(api.POST("/api/v1/Invitations/preview", { body: { token } })),
     enabled: token.length > 0,
     retry: false,
   })
@@ -683,11 +675,12 @@ export function AcceptInvitationPage() {
     return <InvitationNotice message={t("auth.invitationUnavailable")} />
   }
 
+  // Keyed on the token: a second link opened in this tab starts from the beginning.
   return preview.userExists ? (
-    <AcceptExisting token={token} preview={preview} />
+    <AcceptExisting key={token} token={token} preview={preview} />
   ) : (
     <RegisterAndJoin
-      key={`${askPassword}-${askName}`}
+      key={`${token}-${askPassword}-${askName}`}
       token={token}
       preview={preview}
       askPassword={askPassword}

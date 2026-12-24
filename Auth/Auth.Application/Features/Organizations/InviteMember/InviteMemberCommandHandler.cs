@@ -220,8 +220,7 @@ public class InviteMemberCommandHandler : IRequestHandler<InviteMemberCommand, E
                 {
                     ["OrganizationName"] = organization.Name,
                     ["InviterName"] = inviterName,
-                    ["InvitationLink"] = _emailSettings.BuildFrontendUrl(
-                        $"/accept-invitation?token={Uri.EscapeDataString(token)}"),
+                    ["InvitationLink"] = _emailSettings.BuildInvitationUrl(token),
                     ["InvitationToken"] = token,
                     ["ExpiresAt"] = invitation.ExpiresAt
                 }

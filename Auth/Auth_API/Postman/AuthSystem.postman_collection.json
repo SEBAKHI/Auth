@@ -2447,10 +2447,15 @@
 					"name": "Accept Invitation",
 					"request": {
 						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"token\": \"{{invitationToken}}\"\n}"
+						},
 						"url": {
-							"raw": "{{baseUrl}}/api/v1/invitations/{{invitationToken}}/accept",
+							"raw": "{{baseUrl}}/api/v1/invitations/accept",
 							"host": ["{{baseUrl}}"],
-							"path": ["api", "v1", "invitations", "{{invitationToken}}", "accept"]
+							"path": ["api", "v1", "invitations", "accept"]
 						},
 						"description": "Accepts an organization membership invitation using the token from the invitation email."
 					}

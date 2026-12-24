@@ -241,7 +241,7 @@ async function fromLogAfter(mark, pattern, what, waitMs = 6_000) {
 }
 
 const resetTokenAfter = (mark) =>
-  fromLogAfter(mark, /Password reset link for [^\s:]+:\s*\S*?[?&]token=([^&\s"]+)/g, "reset link").then(decodeURIComponent);
+  fromLogAfter(mark, /Password reset link for [^\s:]+:\s*\S*?[?&#]token=([^&\s"]+)/g, "reset link").then(decodeURIComponent);
 const secretCodeAfter = (mark) =>
   fromLogAfter(mark, /Secret operation confirmation code for \S+ \(admin [^)]*\):\s*"?(\d{6})"?/g, "confirmation code");
 

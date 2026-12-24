@@ -63,7 +63,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Auth_Localization.Extensions;
 using Serilog;
-using Serilog.Events;
 using Auth.Application.Security.Keyring;
 
 // Prevent JWT claim type mapping (e.g., "sub" -> ClaimTypes.NameIdentifier)
@@ -1983,21 +1982,7 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 // Security headers middleware (OWASP A02: Security Misconfiguration)
 app.UseMiddleware<SecurityHeadersMiddleware>();
 
-// RequestPath is rebuilt rather than taken verbatim: the invitation endpoints
-// carry a bearer token as a path segment, and the default logger would write it
-// into a file production keeps for ninety rolls. See SensitiveRoutePathRedactor
-// for why the substitution is narrow rather than wholesale.
-app.UseSerilogRequestLogging(options =>
-{
-    options.GetMessageTemplateProperties = (httpContext, requestPath, elapsedMs, statusCode) =>
-    [
-        new LogEventProperty("RequestMethod", new ScalarValue(httpContext.Request.Method)),
-        new LogEventProperty("RequestPath", new ScalarValue(
-            SensitiveRoutePathRedactor.Redact(httpContext, requestPath))),
-        new LogEventProperty("StatusCode", new ScalarValue(statusCode)),
-        new LogEventProperty("Elapsed", new ScalarValue(elapsedMs)),
-    ];
-});
+app.UseSerilogRequestLogging();
 
 // Localization middleware (must be before exception handling to set culture)
 app.UseAuthLocalization();

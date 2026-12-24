@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest"
+import { cleanup, render } from "@testing-library/react"
+import { createElement, type ReactElement } from "react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { ACCOUNTS_URL } from "@authsystem/api/env"
 
 import { router } from "./routes"
 
 type RouteNode = {
   path?: string
   index?: boolean
+  element?: ReactElement
   lazy?: () => Promise<{ Component: unknown }>
   children?: RouteNode[]
 }
@@ -42,6 +47,40 @@ const lazyRoutes = walk(router.routes as RouteNode[])
  * and the build stays green while the route renders undefined. Loading each one
  * here turns that into a test failure.
  */
+/**
+ * An invitation's or a reset's link that points at this host is sent on to the
+ * accounts site as it came. A redirect that names a new address drops what stands
+ * after `#` unless it is passed on, and there the token stands (OI-330).
+ */
+describe("the console's redirects of emailed links", () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const elements = new Map(
+    walk(router.routes as RouteNode[]).map(([path, route]) => [
+      path,
+      route.element,
+    ])
+  )
+
+  it.each(
+    ["/accept-invitation", "/reset-password"].flatMap((path) => [
+      [path, "#token=a-b_1"],
+      [path, "?token=a-b_1"],
+    ])
+  )("%s passes on %s", (path, rest) => {
+    const replace = vi.fn()
+    const { search, hash } = new URL(path + rest, "https://console.example.com")
+    vi.stubGlobal("location", { search, hash, replace })
+
+    render(createElement(() => elements.get(path)))
+
+    expect(replace.mock.calls).toEqual([[ACCOUNTS_URL + path + rest]])
+  })
+})
+
 describe("console routes", () => {
   it("has lazy routes to check", () => {
     expect(lazyRoutes.length).toBeGreaterThan(20)

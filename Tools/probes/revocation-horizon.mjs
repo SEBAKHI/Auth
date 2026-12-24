@@ -209,7 +209,7 @@ function logMark() {
 }
 
 async function resetTokenAfter(mark) {
-  const pattern = /Password reset link for [^\s:]+:\s*\S*?[?&]token=([^&\s"]+)/g;
+  const pattern = /Password reset link for [^\s:]+:\s*\S*?[?&#]token=([^&\s"]+)/g;
   for (let attempt = 0; attempt * 150 < 6_000; attempt++) {
     const file = logMark().file ?? mark.file;
     if (file) {

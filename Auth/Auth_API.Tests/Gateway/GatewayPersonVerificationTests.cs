@@ -142,7 +142,7 @@ public sealed class GatewayPersonVerificationTests : IAsyncLifetime, IDisposable
 
     [Theory]
     [InlineData("POST", "/api/v1/Auth/login")]
-    [InlineData("GET", "/api/v1/Invitations/AN-INVITATION-TOKEN")]
+    [InlineData("POST", "/api/v1/Invitations/preview")]
     [InlineData("GET", "/api/v1/Applications/shop/login-design")]
     [InlineData("POST", "/api/v1/Users/6f9619ff-8b86-d011-b42d-00c04fc964ff/password-reset")]
     [InlineData("GET", "/API/V1/AUTH/AUTHORIZE/")]
@@ -153,7 +153,7 @@ public sealed class GatewayPersonVerificationTests : IAsyncLifetime, IDisposable
 
     [Theory]
     [InlineData("POST", "/api/v1/Auth/logout")]
-    [InlineData("POST", "/api/v1/Invitations/AN-INVITATION-TOKEN/accept")]
+    [InlineData("POST", "/api/v1/Invitations/accept")]
     [InlineData("GET", "/api/v1/applications/6f9619ff-8b86-d011-b42d-00c04fc964ff/login-designs")]
     [InlineData("GET", Me)]
     [InlineData("POST", "/api/v1/Users/not-a-guid/password-reset")]

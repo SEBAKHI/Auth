@@ -133,6 +133,15 @@ describe("complete", () => {
     expect(screen.getByTestId("landing")).toHaveTextContent("/sessions?tab=all")
   })
 
+  it("keeps the fragment of the recorded location, where an invitation's token stands (OI-330)", () => {
+    renderCompletion(
+      loginEntry(undefined, { from: { pathname: "/accept-invitation", hash: "#token=abc" } }),
+      () => {}
+    )
+
+    expect(screen.getByTestId("from")).toHaveTextContent("/accept-invitation#token=abc")
+  })
+
   it("honors a caller's default landing page", () => {
     renderCompletion(loginEntry(), () => {}, { defaultFrom: "/profile" })
 
