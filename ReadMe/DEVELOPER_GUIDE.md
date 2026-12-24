@@ -187,7 +187,7 @@ Ten of those `Auth/` entries are C# projects; `Auth_DB` is a SQL Server database
 | **.NET 10** (`net10.0`) | Runtime & framework | Latest version, with OpenAPI document generation built into the framework rather than added by a third-party package |
 | **Dapper 2.1.89** | Database access (micro-ORM) | Full SQL control, stored procedure support, superior performance vs Entity Framework for read-heavy auth workloads. It is the **only** data-access library here; every query is hand-written SQL |
 | **Microsoft.Data.SqlClient 7.1.0** | SQL Server driver | The connection layer Dapper runs on |
-| **MediatR 14.2.0** | CQRS pattern | Decoupled command/query handlers, pipeline behaviors for cross-cutting concerns, excellent testability |
+| **MediatR 12.5.0** | CQRS pattern | Decoupled command/query handlers, pipeline behaviors for cross-cutting concerns, excellent testability |
 | **ErrorOr 2.1.1** | Error handling | Discriminated union pattern avoids exception-driven flow control; cleaner than Result pattern libraries |
 | **FluentValidation 12.1.1** | Input validation | Declarative validation rules separated from domain logic; richer than Data Annotations |
 | **RS256 JWT** (`Microsoft.IdentityModel.Tokens` / `System.IdentityModel.Tokens.Jwt` 8.23.0) | Token signing | Asymmetric keys allow external services to validate tokens using the public key without sharing the private key (unlike HS256) |

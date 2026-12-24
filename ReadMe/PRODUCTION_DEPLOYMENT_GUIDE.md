@@ -891,6 +891,11 @@ Run this from the repository root:
 dotnet publish "Auth/Auth_API/Auth_API.csproj" -c Release -o ./publish/auth-api
 ```
 
+**Publish into an empty folder every time, here and for the Gateway:** delete the output folder on
+your own machine first, never the folder on the server, which may hold your keys. The command replaces
+a library's file only with a newer one, so a library that went back to an earlier version keeps its old
+file, without a warning, and the application may not start.
+
 **What success looks like:** the command ends with a line naming the output folder, and
 `./publish/auth-api` now contains `Auth_API.dll`, the `appsettings*.json` files, a `web.config`
 carrying your environment variables, and language subfolders such as `ar/` and `tr/` holding the

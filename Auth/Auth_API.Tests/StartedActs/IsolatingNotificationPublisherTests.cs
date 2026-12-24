@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Auth.Application.Features.Secrets.Common;
 using Auth.Application.Features.Users.AssignRole;
 using Auth.Application.Features.Users.Common;
@@ -279,5 +280,25 @@ public sealed class IsolatingNotificationPublisherTests
 
         registration.Should().MatchRegex(@"(?m)^\s*cfg\.NotificationPublisherType = typeof\(Auth\.Infrastructure\.IsolatingNotificationPublisher\);");
         registration.Should().NotContain("cfg.NotificationPublisher =", "the type decides alone");
+    }
+
+    /// <summary>
+    /// MediatR 12.5.0 calls an event handler as often as it is registered: twice is two audit rows, or two emails.
+    /// One scan registers each handler once, however often it names an assembly. A second scan, or a handler
+    /// registered by hand beside it, is what would register one twice.
+    /// </summary>
+    /// <remarks>
+    /// Deliberate breaks, verified red: a second AddMediatR call in Program.cs; a handler registered there by hand.
+    /// </remarks>
+    [Fact]
+    public void TheApi_RegistersEachEventHandlerOnce()
+    {
+        var sources = ApiSourceScan.ProductionSources().ToList();
+
+        sources.SelectMany(source => Regex.Matches(source.Source, @"\.AddMediatR\(").Select(_ => Path.GetFileName(source.File)))
+            .Should().Equal("Program.cs");
+        sources.Where(source => Regex.IsMatch(source.Source, @"[<(]\s*(MediatR\.)?INotificationHandler<"))
+            .Select(source => source.File)
+            .Should().BeEmpty("the scan registers every event handler");
     }
 }
