@@ -9240,7 +9240,7 @@ A Postman collection ships with the repository at `Auth/Auth_API/Postman/AuthSys
 
 ## 10. Troubleshooting
 
-**Before anything else, find the log.** The API writes to a daily file named `auth-api-<date>.log`, at the path `Logs/auth-api-.log` **relative to wherever the process is running from** — in development that is `Auth/Auth_API/Logs/`. On a server it sits next to the deployed application files. The same message is usually on the console too, but the file is the one that survives.
+**Before anything else, find the log.** The API writes to a daily file named `auth-api-<date>.log`, at the path `Logs/auth-api-.log` **relative to wherever the process is running from** — in development that is `Auth/Auth_API/Logs/`. On a server it sits next to the deployed application files. On a busy day there are several files, and the newest lines are in the one with the highest number (`auth-api-<date>_002.log`). The same message is usually on the console too, but the file is the one that survives.
 
 ### 10.1 The API Refuses to Start
 

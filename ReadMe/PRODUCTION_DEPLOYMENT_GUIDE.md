@@ -4900,8 +4900,8 @@ the secret for §U.3. Rollback: delete the widget.
    secrets are refused.
 3. **Recycle the API's application pool once.** The secrets file is read when the process starts
    (`DpapiSecretConfigurationProvider`), so the new secret is used only after it. Check: the status
-   lists `TurnstileSecretKey` as `Configured`, and once the API has started again, its log of the
-   day (`Logs/auth-api-YYYYMMDD.log` in the API's folder) carries:
+   lists `TurnstileSecretKey` as `Configured`, and once the API has started again, its newest
+   log file (`Logs/auth-api-*.log` in the API's folder) carries:
 
    ```text
    Bot defense posture bot.siteverify-reachability: Cloudflare answered in 212 ms
@@ -4931,7 +4931,7 @@ Rollback: stay on Off. Removing the secret later is **Remove** on the same row, 
 2. Check that the API reaches Cloudflare: §U.3's `bot.siteverify-reachability` line (the server calls
    `https://challenges.cloudflare.com/turnstile/v0/siteverify` over HTTPS; a host that blocks outbound
    traffic blocks the check). Keep `Serilog:MinimumLevel:Default` at `Information` from here until
-   §U.5 is done: the gates are read from `Logs/bot-verdicts-YYYYMMDD.log`, beside the API's log, one
+   §U.5 is done: the gates are read from `Logs/bot-verdicts-*.log`, beside the API's log, one
    line per verdict:
 
    ```text
@@ -5012,7 +5012,7 @@ request without a token counts as the outage, not the visitor, and the fail mode
 The posture judges `bot.token-missing-spike` and `bot.local-rejection-spike` every minute, over
 the last ten minutes, so either alarm is written within about eleven minutes of its cause. Both count
 the listed applications only. A `Missing` burst can still be robots sending a listed `Origin`
-(anyone can): read the verdict lines' origin and action (`Logs/bot-verdicts-YYYYMMDD.log`), and the
+(anyone can): read the verdict lines' origin and action (the newest `Logs/bot-verdicts-*.log`), and the
 hourly rows of §U.5, before rolling back.
 When it is real and happens to many people at once, go back to Monitor, or to Off through §U.8 if no
 administrator can sign in: pages already open read the setting again, past the browser's cache,
