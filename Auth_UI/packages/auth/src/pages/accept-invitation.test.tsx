@@ -341,11 +341,7 @@ describe("an invitation that cannot be shown", () => {
       )
       await user.click(screen.getByRole("button", { name: "Retry" }))
       await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
-      expect(
-        screen
-          .queryAllByRole("button", { name: "Retry" })
-          .filter((button) => !button.hasAttribute("disabled"))
-      ).toEqual([])
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
 
       settle(await ok(preview()))
       expect(await screen.findByText("Northwind")).toBeInTheDocument()

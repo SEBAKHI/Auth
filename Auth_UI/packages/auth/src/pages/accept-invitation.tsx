@@ -184,11 +184,9 @@ function InvitationSummary({ preview }: { preview: InvitationPreview }) {
 function InvitationNotice({
   message,
   onRetry,
-  retrying,
 }: {
   message: string
   onRetry?: () => void
-  retrying?: boolean
 }) {
   const { t } = useTranslation()
   return (
@@ -204,12 +202,7 @@ function InvitationNotice({
         <Alert variant="destructive">
           <AlertDescription>
             <p>{message}</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={retrying}
-              onClick={onRetry}
-            >
+            <Button variant="secondary" size="sm" onClick={onRetry}>
               {t("common.retry")}
             </Button>
           </AlertDescription>
@@ -690,7 +683,6 @@ export function AcceptInvitationPage() {
       <InvitationNotice
         message={getErrorMessage(query.error)}
         onRetry={() => void query.refetch()}
-        retrying={query.isFetching}
       />
     )
   }
