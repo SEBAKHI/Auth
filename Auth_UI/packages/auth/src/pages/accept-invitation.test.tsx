@@ -113,13 +113,16 @@ vi.mock("@authsystem/ui/auth-layout", () => ({
   AuthLayout: ({
     title,
     children,
+    footer,
   }: {
     title: string
     children: React.ReactNode
+    footer?: React.ReactNode
   }) => (
     <div>
       <h1>{title}</h1>
       {children}
+      {footer}
     </div>
   ),
 }))
@@ -191,8 +194,14 @@ function Landing() {
   )
 }
 
-function renderPage(invitation = preview()) {
-  mocks.preview.mockImplementation(() => ok(invitation))
+function renderPage(
+  invitation = preview(),
+  {
+    hash = `#token=${TOKEN}`,
+    answer = () => ok(invitation) as Promise<unknown>,
+  } = {}
+) {
+  mocks.preview.mockImplementation(answer)
   mocks.get.mockImplementation(() =>
     ok({
       minimumLength: 8,
@@ -207,7 +216,7 @@ function renderPage(invitation = preview()) {
   })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/accept-invitation#token=${TOKEN}`]}>
+      <MemoryRouter initialEntries={[`/accept-invitation${hash}`]}>
         <Routes>
           <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
           <Route path="*" element={<Landing />} />
@@ -265,6 +274,85 @@ describe("the summary", () => {
     expect(screen.queryByText("Application")).toBeNull()
     expect(screen.queryByText("Application role")).toBeNull()
   })
+})
+
+describe("an invitation that cannot be shown", () => {
+  const LINK_INVALID = "This invitation link is invalid."
+  const refused = (status: number, code: string) => () =>
+    Promise.resolve({
+      error: { status, code },
+      response: new Response(null, { status }),
+    })
+  const noAnswer = () => Promise.reject(new TypeError("Failed to fetch"))
+
+  /** Whatever is wrong, the page keeps its title and the way back to the sign-in. */
+  function expectTheFrame() {
+    expect(
+      screen.getByRole("heading", { name: "You're invited" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Back to sign in" })
+    ).toHaveAttribute("href", "/login")
+  }
+
+  it("without a token in the address, sends the person back to the email's link", async () => {
+    renderPage(preview(), { hash: "" })
+
+    expect(
+      await screen.findByText(
+        "There is no invitation in this address. Open the link in your invitation email again."
+      )
+    ).toBeInTheDocument()
+    expect(mocks.preview).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button")).toBeNull()
+    expectTheFrame()
+  })
+
+  it("says that the link is invalid where the server knows no such invitation", async () => {
+    renderPage(preview(), {
+      answer: refused(404, "Organization.InvitationNotFoundByToken"),
+    })
+
+    expect(await screen.findByText(LINK_INVALID)).toBeInTheDocument()
+    expect(screen.queryByRole("button")).toBeNull()
+    expectTheFrame()
+  })
+
+  it.each([
+    ["429", refused(429, "Http.RateLimited"), /Too many requests were sent/],
+    ["503", refused(503, "Http.Unavailable"), /couldn’t complete the action/],
+    ["no answer", noAnswer, /server couldn’t be reached/],
+    // What an API one version behind this page answers, while a deployment is under way.
+    ["405", refused(405, "Http.MethodNotAllowed"), /action wasn’t completed/],
+  ])(
+    "on %s, says what happened, never that the link is invalid, and asks again",
+    async (_, answer, sentence) => {
+      const user = userEvent.setup()
+      renderPage(preview(), { answer })
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(sentence)
+      expect(screen.queryByText(LINK_INVALID)).toBeNull()
+      expectTheFrame()
+
+      // While it asks there is nothing to press twice.
+      let settle: (answer: unknown) => void = () => {}
+      mocks.preview.mockImplementation(
+        () => new Promise((resolve) => (settle = resolve))
+      )
+      await user.click(screen.getByRole("button", { name: "Retry" }))
+      await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
+      expect(
+        screen
+          .queryAllByRole("button", { name: "Retry" })
+          .filter((button) => !button.hasAttribute("disabled"))
+      ).toEqual([])
+
+      settle(await ok(preview()))
+      expect(await screen.findByText("Northwind")).toBeInTheDocument()
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(mocks.preview).toHaveBeenLastCalledWith({ body: { token: TOKEN } })
+    }
+  )
 })
 
 describe("(a) accepting while signed in", () => {

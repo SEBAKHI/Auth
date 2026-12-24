@@ -614,6 +614,8 @@ export const fa: TranslationResources = {
     invitationInvitedBy: "دعوت‌کننده",
     invitationExpires: "انقضا",
     invitationInvalid: "این پیوند دعوت معتبر نیست.",
+    invitationNotInAddress:
+      "در این نشانی دعوت‌نامه‌ای نیست. پیوند داخل ایمیل دعوت خود را دوباره باز کنید.",
     invitationExpired:
       "این دعوت‌نامه منقضی شده است. از مدیر خود بخواهید دعوت‌نامه جدیدی ارسال کند.",
     invitationUnavailable: "این دعوت‌نامه دیگر در دسترس نیست.",

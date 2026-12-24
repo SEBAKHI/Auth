@@ -624,6 +624,8 @@ export const en = {
     invitationInvitedBy: "Invited by",
     invitationExpires: "Expires",
     invitationInvalid: "This invitation link is invalid.",
+    invitationNotInAddress:
+      "There is no invitation in this address. Open the link in your invitation email again.",
     invitationExpired:
       "This invitation has expired. Ask your administrator to send a new one.",
     invitationUnavailable: "This invitation is no longer available.",

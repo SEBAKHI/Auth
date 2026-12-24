@@ -7,6 +7,7 @@ import { Link, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 
+import { Alert, AlertDescription } from "@authsystem/ui/alert"
 import { Button } from "@authsystem/ui/button"
 import { EntityAvatar } from "@authsystem/ui/common/entity-avatar"
 import { Spinner } from "@authsystem/ui/spinner"
@@ -25,7 +26,7 @@ import { unwrap } from "@authsystem/api/helpers"
 import { usePasswordPolicy } from "@authsystem/api/password-policy"
 import type { Schemas } from "@authsystem/api/types"
 import { useAuth } from "@authsystem/auth/auth-context"
-import { getErrorMessage } from "@authsystem/api/errors"
+import { getErrorMessage, getErrorStatus } from "@authsystem/api/errors"
 import { formatDateTime } from "@authsystem/ui/format"
 import { AuthLayout } from "@authsystem/ui/auth-layout"
 import { routePath } from "@authsystem/ui/route-path"
@@ -176,8 +177,19 @@ function InvitationSummary({ preview }: { preview: InvitationPreview }) {
   )
 }
 
-/** Message-only state (invalid, expired, already accepted, …). */
-function InvitationNotice({ message }: { message: string }) {
+/**
+ * Message-only state (invalid, expired, already accepted, …). With `onRetry`, a
+ * failure that says nothing about the invitation, and the button that asks again.
+ */
+function InvitationNotice({
+  message,
+  onRetry,
+  retrying,
+}: {
+  message: string
+  onRetry?: () => void
+  retrying?: boolean
+}) {
   const { t } = useTranslation()
   return (
     <AuthLayout
@@ -188,7 +200,23 @@ function InvitationNotice({ message }: { message: string }) {
         </Link>
       }
     >
-      <p className="text-sm text-muted-foreground">{message}</p>
+      {onRetry ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            <p>{message}</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={retrying}
+              onClick={onRetry}
+            >
+              {t("common.retry")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <p className="text-sm text-muted-foreground">{message}</p>
+      )}
     </AuthLayout>
   )
 }
@@ -649,8 +677,22 @@ export function AcceptInvitationPage() {
     retry: false,
   })
 
-  if (!token || query.isError) {
-    return <InvitationNotice message={t("auth.invitationInvalid")} />
+  // Copied out of a page that had already moved its token, or opened in another browser.
+  if (!token) {
+    return <InvitationNotice message={t("auth.invitationNotInAddress")} />
+  }
+
+  // Only a 404 is about the link. Any other failure can be asked again.
+  if (query.isError) {
+    return getErrorStatus(query.error) === 404 ? (
+      <InvitationNotice message={t("auth.invitationInvalid")} />
+    ) : (
+      <InvitationNotice
+        message={getErrorMessage(query.error)}
+        onRetry={() => void query.refetch()}
+        retrying={query.isFetching}
+      />
+    )
   }
 
   if (query.isPending) {
