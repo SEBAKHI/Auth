@@ -1,6 +1,6 @@
 import type * as React from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -349,6 +349,24 @@ describe("an invitation that cannot be shown", () => {
       expect(mocks.preview).toHaveBeenLastCalledWith({ body: { token: TOKEN } })
     }
   )
+
+  it("keeps the form, and what is typed in it, when a second look fails", async () => {
+    const user = userEvent.setup()
+    renderPage(preview({ userExists: false }))
+    await user.type(await screen.findByLabelText("First name"), "Mia")
+
+    // The network goes and comes back, and the page looks again by itself.
+    mocks.preview.mockImplementation(refused(503, "Http.Unavailable"))
+    act(() => {
+      window.dispatchEvent(new Event("offline"))
+      window.dispatchEvent(new Event("online"))
+    })
+    await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByLabelText("First name")).toHaveValue("Mia")
+  })
 })
 
 describe("(a) accepting while signed in", () => {

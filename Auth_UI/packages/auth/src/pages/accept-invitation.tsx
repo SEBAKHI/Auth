@@ -675,8 +675,9 @@ export function AcceptInvitationPage() {
     return <InvitationNotice message={t("auth.invitationNotInAddress")} />
   }
 
-  // Only a 404 is about the link. Any other failure can be asked again.
-  if (query.isError) {
+  // Only a 404 is about the link. Any other failure can be asked again. An invitation
+  // already shown stays when a later look fails: the server judges it when it is sent.
+  if (query.isLoadingError) {
     return getErrorStatus(query.error) === 404 ? (
       <InvitationNotice message={t("auth.invitationInvalid")} />
     ) : (
