@@ -1550,7 +1550,7 @@ be swapped in, but nothing in this repository does so.
 | **Output format** | Plain text via output template | Plain text via output template |
 | **Sinks** | Console + rolling file | Console + rolling file |
 | **Rolling interval** | Daily | Daily |
-| **Retention** | `retainedFileCountLimit: 30` — the last **30 files** | `retainedFileCountLimit: 30` — the last **30 files** |
+| **Retention** | `retainedFileCountLimit: 30` — the last **30 files**, about 100 MB each at most, so a busy day takes several | `retainedFileCountLimit: 30` — the last **30 files**, about 100 MB each at most, so a busy day takes several |
 | **Enrichment** | `FromLogContext`, `WithMachineName`, `WithThreadId` | `FromLogContext`, `WithMachineName`, `WithThreadId` |
 | **Configured log path** | `Logs/auth-api-.log` | `logs/gateway-.log` |
 

@@ -1048,6 +1048,8 @@ Set Cors:AllowedOrigins in appsettings.json
         "Args": {
           "path": "Logs/auth-api-.log",
           "rollingInterval": "Day",
+          "rollOnFileSizeLimit": true,
+          "fileSizeLimitBytes": 104857600,
           "retainedFileCountLimit": 30
         }
       }
@@ -1061,6 +1063,8 @@ Set Cors:AllowedOrigins in appsettings.json
 
 
 **‏المفتاح `path` نسبيّ، وهذا الدليل لا يستطيع أن يخبرك أين ينتهي به المطاف على خادم.** ‏فملفات السجل تُكتب نسبةً إلى المجلد الذي تعمل منه العملية. وعلى جهازك أنت هو مجلد المشروع، فابحث في `Auth/Auth_API/Logs/`. وعلى خادم يستضيفه IIS هو الجذر المحتوي للتطبيق المنشور — ولتجده، ابحث بجوار الملف `Auth_API.dll` المنشور.
+
+**‏واليوم المزدحم يأخذ أكثر من ملف.** ‏فالملف الذي يبلغ 100 ميغابايت يكمل السجل بعده في ملف جديد (`auth-api-20260815_001.log`)، فقد تغطّي الملفات الثلاثون أقلّ من ثلاثين يوماً. ولتحتفظ بأكثر، ارفع `fileSizeLimitBytes` أو `retainedFileCountLimit`.
 
 #### ‏القسم Risk (مقارنة الدخول) والقسم GeoIp
 

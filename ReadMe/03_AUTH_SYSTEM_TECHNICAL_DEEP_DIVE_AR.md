@@ -1017,7 +1017,7 @@ Handler    -> Dapper directly (bypassing the repository)
 | ‏نص عادي عبر قالب إخراج | ‏نص عادي عبر قالب إخراج | ‏**تنسيق المخرجات** |
 | ‏الطرفية (Console) وملف متدرّج | ‏الطرفية (Console) وملف متدرّج | ‏**المخارج** |
 | ‏يومياً | ‏يومياً | ‏**فترة التدوير** |
-| ‏`retainedFileCountLimit: 30` — آخر **30 ملفاً** | ‏`retainedFileCountLimit: 30` — آخر **30 ملفاً** | ‏**الاحتفاظ** |
+| ‏`retainedFileCountLimit: 30` — آخر **30 ملفاً**، أقصى كلٍّ منها نحو 100 ميغابايت، فاليوم المزدحم يأخذ أكثر من ملف | ‏`retainedFileCountLimit: 30` — آخر **30 ملفاً**، أقصى كلٍّ منها نحو 100 ميغابايت، فاليوم المزدحم يأخذ أكثر من ملف | ‏**الاحتفاظ** |
 | ‏`FromLogContext` و`WithMachineName` و`WithThreadId` | ‏`FromLogContext` و`WithMachineName` و`WithThreadId` | ‏**الإثراء** |
 | ‏`logs/gateway-.log` | ‏`Logs/auth-api-.log` | ‏**مسار السجل المضبوط** |
 

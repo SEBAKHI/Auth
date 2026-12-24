@@ -907,6 +907,8 @@ The gateway applies four buckets: a global one across everything, then tighter o
         "Args": {
           "path": "Logs/auth-api-.log",
           "rollingInterval": "Day",
+          "rollOnFileSizeLimit": true,
+          "fileSizeLimitBytes": 104857600,
           "retainedFileCountLimit": 30
         }
       }
@@ -917,6 +919,8 @@ The gateway applies four buckets: a global one across everything, then tighter o
 ```
 
 **`path` is relative, and this guide cannot tell you where it lands on a server.** Log files are written relative to wherever the process is running from. On your own machine that is the project folder, so look in `Auth/Auth_API/Logs/`. On a server hosted by IIS it is the content root of the deployed application — to find it, look next to the deployed `Auth_API.dll`.
+
+**A busy day takes several files.** A file that reaches 100 MB goes on in a new one (`auth-api-20260815_001.log`), so the 30 files may cover fewer than 30 days. To keep more, raise `fileSizeLimitBytes` or `retainedFileCountLimit`.
 
 #### Risk (the sign-in comparison) and GeoIp
 

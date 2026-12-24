@@ -141,7 +141,8 @@ describe("a cookie session across tabs", () => {
   it("writing the sentinel in one tab does not end the session in another", async () => {
     storage.set(REFRESH_KEY, SENTINEL)
     const other = await openTab()
-    other.tokenStore.setAccessToken(accessToken(0))
+    const token = accessToken(0)
+    other.tokenStore.setAccessToken(token)
     const expired = vi.fn()
     window.addEventListener(other.tabSync.SESSION_EXPIRED_EVENT, expired)
 
@@ -149,7 +150,7 @@ describe("a cookie session across tabs", () => {
 
     window.removeEventListener(other.tabSync.SESSION_EXPIRED_EVENT, expired)
     expect(expired).not.toHaveBeenCalled()
-    expect(other.tokenStore.getAccessToken()).toBe(accessToken(0))
+    expect(other.tokenStore.getAccessToken()).toBe(token)
   })
 
   it("removing the key ends the session in the other tab", async () => {

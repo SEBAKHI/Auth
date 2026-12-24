@@ -85,7 +85,7 @@ Alongside those, an auditor can be handed the activity log described above, with
 | Account portal (for your users) | A second browser application on the same technology, built and deployed separately from the console, at its own web address. |
 | Gateway | YARP (Yet Another Reverse Proxy), Microsoft's open-source reverse proxy, carrying 24 routes and most of the rate limiting. |
 | Security | Argon2id password hashing; access tokens issued as JSON Web Tokens signed with RS256, a public-key signature so other systems can verify a token without holding a secret. |
-| Logging | Serilog, writing plain-text lines to rolling daily files, one new file per day, the last 30 files kept. Nothing in the product ships a machine-readable log format or a connection to a log-search server; adding one is your work. |
+| Logging | Serilog, writing plain-text lines to rolling files, a new one each day and whenever one reaches 100 MB, the last 30 files kept. Nothing in the product ships a machine-readable log format or a connection to a log-search server; adding one is your work. |
 | Hosting | Windows Server with IIS. |
 
 ---

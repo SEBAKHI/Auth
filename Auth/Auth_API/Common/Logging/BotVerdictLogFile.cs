@@ -6,9 +6,9 @@ using Serilog.Filters;
 namespace Auth_API.Common.Logging;
 
 /// <summary>
-/// The bot check's verdict file (S13, REVIEW-FIXES 167 F11): <c>Logs/bot-verdicts-.log</c>, daily,
-/// 30 files, written by <see cref="BotDefenseVerdictRecorder"/> and by nothing else. The owner's
-/// gate counter (<c>Tools/probes/verdict-window.mjs</c>) reads this file.
+/// The bot check's verdict file (S13, REVIEW-FIXES 167 F11): <c>Logs/bot-verdicts-.log</c>, a new
+/// one each day and at 100 MB, 30 files, written by <see cref="BotDefenseVerdictRecorder"/> and by
+/// nothing else. The owner's gate counter (<c>Tools/probes/verdict-window.mjs</c>) reads this file.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,11 +26,17 @@ namespace Auth_API.Common.Logging;
 /// </remarks>
 public static class BotVerdictLogFile
 {
-    /// <summary>The file's path pattern; the sink adds the day (<c>bot-verdicts-YYYYMMDD.log</c>).</summary>
+    /// <summary>
+    /// The file's path pattern; the sink adds the day (<c>bot-verdicts-YYYYMMDD.log</c>), and a number
+    /// for each further file of that day (<c>bot-verdicts-YYYYMMDD_001.log</c>).
+    /// </summary>
     public const string PathFormat = "Logs/bot-verdicts-.log";
 
-    /// <summary>How many daily files are kept: as the main log.</summary>
+    /// <summary>How many files are kept: as the main log.</summary>
     public const int RetainedFiles = 30;
+
+    /// <summary>The size at which the log goes on in a new file: as the main log.</summary>
+    public const long FileSizeLimitBytes = 104_857_600;
 
     /// <summary>
     /// Adds the verdict file to <paramref name="configuration"/>. <paramref name="sink"/> replaces
@@ -44,11 +50,20 @@ public static class BotVerdictLogFile
             verdicts.Filter.ByIncludingOnly(Matching.FromSource<BotDefenseVerdictRecorder>());
             if (sink is null)
             {
-                verdicts.WriteTo.File(PathFormat, rollingInterval: RollingInterval.Day, retainedFileCountLimit: RetainedFiles);
+                ToFile(verdicts.WriteTo, PathFormat, FileSizeLimitBytes);
             }
             else
             {
                 sink(verdicts.WriteTo);
             }
         });
+
+    /// <summary>The file itself. A test names its own folder and a small size.</summary>
+    public static LoggerConfiguration ToFile(LoggerSinkConfiguration sink, string path, long fileSizeLimitBytes) =>
+        sink.File(
+            path,
+            rollingInterval: RollingInterval.Day,
+            fileSizeLimitBytes: fileSizeLimitBytes,
+            rollOnFileSizeLimit: true,
+            retainedFileCountLimit: RetainedFiles);
 }
