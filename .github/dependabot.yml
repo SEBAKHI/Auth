@@ -19,6 +19,10 @@ updates:
     groups:
       nuget-minor-and-patch: { applies-to: version-updates, patterns: ["*"], update-types: ["minor", "patch"] }
       nuget-security:        { applies-to: security-updates, patterns: ["*"] }
+    ignore:
+      # ignore MediatR 2026-12-24 12.5.0 is the last release under Apache-2.0 (docs/adr/0009-mediatr-stays-on-12-5.md)
+      - dependency-name: "MediatR"
+        versions: [">= 13.0.0"]
     commit-message: { prefix: "chore(deps)" }
   - package-ecosystem: "npm"        # pnpm uses the npm value
     # Workspace root: Dependabot collects pnpm-lock.yaml, pnpm-workspace.yaml and

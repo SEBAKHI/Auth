@@ -1637,10 +1637,10 @@ describe("G-S03a dependabot.yml shape", () => {
     ["nuget with directory \"/\"", (t) => mutate(t, 'directories: ["/Auth/*"]', 'directory: "/"'), /nuget block: directories must be/],
     ["no security-updates group", (t) => mutate(t, '      nuget-security:        { applies-to: security-updates, patterns: ["*"] }\n', ""), /nuget block: needs a group with applies-to: security-updates/],
     ["open-pull-requests-limit 10", (t) => mutate(t, "open-pull-requests-limit: 5     #", "open-pull-requests-limit: 10    #"), /open-pull-requests-limit must be between 0 and 5/],
-    ["ignore with dependency-name \"*\"", (t) => mutate(t, '    commit-message: { prefix: "chore(deps)" }\n  - package-ecosystem: "npm"', '    commit-message: { prefix: "chore(deps)" }\n    ignore:\n      # ignore * 2026-09-29 too many updates\n      - dependency-name: "*"\n  - package-ecosystem: "npm"'), /dependency-name "\*"/],
-    ["ignore without its dated comment", (t) => mutate(t, '    commit-message: { prefix: "chore(deps)" }\n  - package-ecosystem: "npm"', '    commit-message: { prefix: "chore(deps)" }\n    ignore:\n      - dependency-name: "Serilog"\n  - package-ecosystem: "npm"'), /ignore entry "Serilog" needs "# ignore Serilog YYYY-MM-DD <reason>"/],
+    ["ignore with dependency-name \"*\"", (t) => mutate(t, '    directory: "/Auth_UI"', '    directory: "/Auth_UI"\n    ignore:\n      # ignore * 2026-09-29 too many updates\n      - dependency-name: "*"'), /dependency-name "\*"/],
+    ["ignore without its dated comment", (t) => mutate(t, '    directory: "/Auth_UI"', '    directory: "/Auth_UI"\n    ignore:\n      - dependency-name: "Serilog"'), /ignore entry "Serilog" needs "# ignore Serilog YYYY-MM-DD <reason>"/],
     ["target-branch", (t) => mutate(t, '    directory: "/Auth_UI"', '    directory: "/Auth_UI"\n    target-branch: "develop"'), /"target-branch"/],
-    ["ignore with dependency-name \"*.*\"", (t) => mutate(t, '    commit-message: { prefix: "chore(deps)" }\n  - package-ecosystem: "npm"', '    commit-message: { prefix: "chore(deps)" }\n    ignore:\n      # ignore *.* 2026-09-29 too many updates\n      - dependency-name: "*.*"\n  - package-ecosystem: "npm"'), /dependency-name "\*\.\*"/],
+    ["ignore with dependency-name \"*.*\"", (t) => mutate(t, '    directory: "/Auth_UI"', '    directory: "/Auth_UI"\n    ignore:\n      # ignore *.* 2026-09-29 too many updates\n      - dependency-name: "*.*"'), /dependency-name "\*\.\*"/],
     ["an allow list", (t) => mutate(t, '    directory: "/Auth_UI"', '    directory: "/Auth_UI"\n    allow:\n      - dependency-name: "none"'), /"allow" narrows which dependencies/],
     ["schedule monthly", (t) => mutate(t, '    directories: ["/Auth/*"]\n    schedule: { interval: "weekly"', '    directories: ["/Auth/*"]\n    schedule: { interval: "monthly"'), /nuget block: schedule\.interval must be weekly/],
   ];
@@ -1649,7 +1649,7 @@ describe("G-S03a dependabot.yml shape", () => {
   }
 
   test("an ignore entry with its dated comment passes", () => {
-    const fixture = mutate(real(), '    commit-message: { prefix: "chore(deps)" }\n  - package-ecosystem: "npm"', '    commit-message: { prefix: "chore(deps)" }\n    ignore:\n      # ignore Serilog 2026-09-29 major upgrade needs its own review\n      - dependency-name: "Serilog"\n  - package-ecosystem: "npm"');
+    const fixture = mutate(real(), '    directory: "/Auth_UI"', '    directory: "/Auth_UI"\n    ignore:\n      # ignore Serilog 2026-09-29 major upgrade needs its own review\n      - dependency-name: "Serilog"');
     assert.deepEqual(guardDependabot(fixture), []);
   });
 });

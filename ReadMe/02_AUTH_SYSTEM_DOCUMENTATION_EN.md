@@ -138,7 +138,7 @@ Backend versions are exact, taken from the project files. Front-end versions are
 | Admin console | **React 19 + Vite 8 + TypeScript, styled with Tailwind CSS 4 and shadcn/ui** | The interface your administrators use |
 | Accounts application | The same React 19 + Vite 8 stack | The interface your end users use |
 | API gateway | YARP 2.3.0 | Reverse proxy, edge rate limiting, shared-secret stamping |
-| Request dispatch | MediatR 14.2.0 | Routes each request to exactly one handler |
+| Request dispatch | MediatR 12.5.0 | Routes each request to exactly one handler |
 | Result type | ErrorOr 2.1.1 | Every handler returns either a value or a typed error, instead of throwing |
 | Validation | FluentValidation 12.1.1 | Rejects malformed requests before a handler runs |
 | Password hashing | `Konscious.Security.Cryptography.Argon2` 1.3.1 | Argon2id hashing |

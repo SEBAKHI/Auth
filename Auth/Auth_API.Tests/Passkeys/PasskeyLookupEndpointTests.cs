@@ -214,15 +214,12 @@ public sealed class PasskeyLookupEndpointTests
     /// «Request finished».
     /// </summary>
     /// <summary>
-    /// A request's lines as the comparisons read them: level and template. Two lines are left out,
-    /// each written for either answer alike: the pipeline's warning of a request slower than 500 ms
-    /// (about the machine's load), and the MediatR library's notice about its own license key, which
-    /// it writes once, in whichever request happens to reach it first (the REVIEW 159 round's two
-    /// failures were this line).
+    /// A request's lines as the comparisons read them: level and template. One line is left out,
+    /// written for either answer alike: the pipeline's warning of a request slower than 500 ms
+    /// (about the machine's load).
     /// </summary>
     private static IEnumerable<(LogLevel, string)> Shape(IEnumerable<LoggedLine> lines) =>
-        lines.Where(line => !line.Template.StartsWith("Long-running request", StringComparison.Ordinal)
-                && line.Category != MediatRLicenseCategory)
+        lines.Where(line => !line.Template.StartsWith("Long-running request", StringComparison.Ordinal))
             .Select(line => (line.Level, line.Template));
 
     private static List<List<LoggedLine>> ByRequest(List<LoggedLine> lines)
@@ -421,9 +418,6 @@ public sealed class PasskeyLookupEndpointTests
 
     /// <summary>The category of the host's «Request starting» and «Request finished».</summary>
     private const string HostingCategory = "Microsoft.AspNetCore.Hosting.Diagnostics";
-
-    /// <summary>The category MediatR writes its license-key notice under.</summary>
-    private const string MediatRLicenseCategory = "LuckyPennySoftware.MediatR.License";
 
     /// <param name="RequestId">The request whose logging scope the line was written in; null outside any.</param>
     internal sealed record LoggedLine(LogLevel Level, string Category, string Template, string Rendered, string? RequestId);
