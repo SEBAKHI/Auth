@@ -7,17 +7,17 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.13" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <!-- Same pin as Auth_API: overrides the vulnerable 2.0.0 that Microsoft.AspNetCore.OpenApi
          still resolves transitively. Must stay on 2.x - v3 breaks its source generator. -->
-    <PackageReference Include="Microsoft.OpenApi" Version="2.12.2" />
+    <PackageReference Include="Microsoft.OpenApi" Version="2.13.1" />
     <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
-    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageReference Include="AspNetCore.HealthChecks.Uris" Version="9.0.0" />
     <!-- OI-326 PR C: verifies a platform access token as the API's Bearer scheme does, to count its
          holder on their own buckets. The solution's version (Auth.Application, Auth.Infrastructure). -->
-    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
     <!-- Transitive pin for GHSA-jhxf-6qff-p2jg, as in Auth.Application: Microsoft.IdentityModel.Tokens, through
          Microsoft.IdentityModel.JsonWebTokens, requires only Microsoft.Bcl.Cryptography >= 10.0.2, and this graph
          is restored and audited on its own (dependency-audit.yml), so without this pin it resolves 10.0.2 and the
