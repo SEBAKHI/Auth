@@ -1,7 +1,11 @@
 import { render, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { detectAvailableAppUpdate, moduleEntryFromHtml } from "./app-version"
+import {
+  detectAvailableAppUpdate,
+  moduleEntryFromHtml,
+  reloadWithCacheBust,
+} from "./app-version"
 import { AppVersionMonitor } from "./app-version-monitor"
 
 const ORIGIN = "http://localhost:3000"
@@ -63,6 +67,36 @@ describe("application version detection", () => {
     await expect(
       detectAvailableAppUpdate(CURRENT_ENTRY, ORIGIN, fetcher)
     ).resolves.toBeNull()
+  })
+})
+
+describe("the app's own reload", () => {
+  const opened = window.location.href
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    window.history.replaceState(null, "", opened)
+  })
+
+  it("loads the page again in the same history entry, with the entry's state", () => {
+    const state = { usr: { linkToken: "a-b_1" }, key: "k1" }
+    window.history.replaceState(state, "", "/accept-invitation?lang=ar#part")
+    const entries = window.history.length
+    const atReload: unknown[] = []
+    const reload = vi.fn(() =>
+      atReload.push(document.URL, window.history.state)
+    )
+    vi.stubGlobal("location", { href: document.URL, reload })
+
+    reloadWithCacheBust()
+
+    expect(reload).toHaveBeenCalledOnce()
+    const [address, kept] = atReload
+    expect(address).toMatch(
+      /\/accept-invitation\?lang=ar&__app_update=\d+#part$/
+    )
+    expect(kept).toEqual(state)
+    expect(window.history.length).toBe(entries)
   })
 })
 

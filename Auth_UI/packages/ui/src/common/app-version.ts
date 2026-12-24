@@ -17,13 +17,19 @@ export function currentModuleEntry(origin: string): string | null {
 }
 
 /**
- * Same-page navigation carrying a cache-busting parameter, so an intermediary
- * holding the old shell cannot answer the reload with the same stale document.
+ * Same-page reload carrying a cache-busting parameter, so an intermediary
+ * holding the old shell cannot answer it with the same stale document.
+ *
+ * The history entry is kept and only its address changes: what a page keeps in
+ * the entry's state (an emailed link's token, the way back from a sign-in)
+ * survives, as it does an ordinary refresh. `location.replace` would open a new
+ * entry without it.
  */
 export function reloadWithCacheBust(): void {
   const url = new URL(window.location.href)
   url.searchParams.set("__app_update", Date.now().toString())
-  window.location.replace(url.href)
+  window.history.replaceState(window.history.state, "", url.href)
+  window.location.reload()
 }
 
 /** Removes the cache-busting parameter once the reload has landed. */

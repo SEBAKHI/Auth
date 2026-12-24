@@ -7816,7 +7816,7 @@ The call the template editor makes first, because the variable catalogue tells a
     "description": "Sent when a user asks to reset their password",
     "isSystem": true,
     "variablesJson": "[{\"name\":\"UserName\"},{\"name\":\"ResetUrl\"},{\"name\":\"ExpirationMinutes\"}]",
-    "sampleDataJson": "{\"UserName\":\"John Doe\",\"ResetUrl\":\"https://example.com/reset?token=…\",\"ExpirationMinutes\":30}",
+    "sampleDataJson": "{\"UserName\":\"John Doe\",\"ResetUrl\":\"https://example.com/reset#token=…\",\"ExpirationMinutes\":30}",
     "isActive": true
   }
 ]
@@ -8578,12 +8578,11 @@ Full request and response shapes are in [5.3](#53-two-factor-authentication).
 
 `email` and `roleId` are required; `roleId` is the organization membership role they will hold. `languageCode` is optional and decides which of the seven languages the email is written in — left out, the system uses the invitee's own profile language if they already have an account, and otherwise the language of your request.
 
-**Success is 201** with an `OrganizationInvitationDto`. **The identifier field is `id`, not `invitationId`**, and the body includes the one-time `token`:
+**Success is 201** with an `OrganizationInvitationDto`. **The identifier field is `id`, not `invitationId`.** The token is not in the body: it goes to the invited mailbox and nowhere else.
 
 ```json
 {
   "id": "d1e2f3a4-0000-0000-0000-000000000001",
-  "token": "y1Zq...redacted...",
   "organizationId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "organizationName": "Acme Corporation",
   "email": "invitee@example.com",
@@ -8596,7 +8595,7 @@ Full request and response shapes are in [5.3](#53-two-factor-authentication).
 }
 ```
 
-**An invitation lasts 7 days**, which is a constant in the handler rather than a configurable setting. **If the invitation email fails to send the call still succeeds**, because the token is right there in the response and can be passed on by hand.
+**An invitation lasts 7 days**, which is a constant in the handler rather than a configurable setting. **If the invitation email fails to send the call still succeeds**, because the invitation stands without it. Resending the invitation sends a new email.
 
 In the console this is **Organizations**, then the organization, then **Invite member** on its members list.
 

@@ -8860,7 +8860,7 @@ grant_type=client_credentials
     "description": "Sent when a user asks to reset their password",
     "isSystem": true,
     "variablesJson": "[{\"name\":\"UserName\"},{\"name\":\"ResetUrl\"},{\"name\":\"ExpirationMinutes\"}]",
-    "sampleDataJson": "{\"UserName\":\"John Doe\",\"ResetUrl\":\"https://example.com/reset?token=…\",\"ExpirationMinutes\":30}",
+    "sampleDataJson": "{\"UserName\":\"John Doe\",\"ResetUrl\":\"https://example.com/reset#token=…\",\"ExpirationMinutes\":30}",
     "isActive": true
   }
 ]
@@ -9720,14 +9720,13 @@ curl -X POST "https://localhost:5101/api/v1/Images" \
 
 ‏والحقلان `email` ‏و`roleId` ‏مطلوبان؛ و`roleId` ‏هو دور العضوية في المؤسسة الذي سيحمله. والحقل `languageCode` ‏اختياري ويقرّر بأي لغة من اللغات السبع يُكتب البريد — ‏وإن تُرك، استعمل النظام لغة ملف المدعوّ الشخصي إن كان له حساب أصلاً، وإلا لغةَ طلبك أنت.
 
-**‏والنجاح هو 201** ‏مع كائن `OrganizationInvitationDto`. **‏وحقل المعرّف اسمه `id` ‏لا `invitationId`**، ‏والجسم يحوي الرمز `token` ‏ذا الاستعمال الواحد:
+**‏والنجاح هو 201** ‏مع كائن `OrganizationInvitationDto`. **‏وحقل المعرّف اسمه `id` ‏لا `invitationId`.** ‏والرمز ليس في الجسم، بل يصل إلى البريد المدعوّ وحده.
 
 <div dir="ltr">
 
 ```json
 {
   "id": "d1e2f3a4-0000-0000-0000-000000000001",
-  "token": "y1Zq...redacted...",
   "organizationId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "organizationName": "Acme Corporation",
   "email": "invitee@example.com",
@@ -9743,7 +9742,7 @@ curl -X POST "https://localhost:5101/api/v1/Images" \
 </div>
 
 
-**‏والدعوة تدوم سبعة أيام**، ‏وهي ثابت في المعالج لا إعداد قابل للتهيئة. **‏وإن أخفق إرسال بريد الدعوة نجح النداء رغم ذلك**، ‏لأن الرمز موجود في الاستجابة نفسها ويمكن تمريره باليد.
+**‏والدعوة تدوم سبعة أيام**، ‏وهي ثابت في المعالج لا إعداد قابل للتهيئة. **‏وإن أخفق إرسال بريد الدعوة نجح النداء رغم ذلك**، ‏لأن الدعوة قائمة من دونه. وإعادة إرسال الدعوة ترسل بريداً جديداً.
 
 ‏وفي لوحة التحكم هذه صفحة **Organizations**، ‏ثم المؤسسة، ثم **Invite member** ‏على قائمة أعضائها.
 

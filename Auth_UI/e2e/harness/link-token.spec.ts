@@ -11,6 +11,8 @@ import { HOSTS, ORIGINS, expect, test } from "./fixtures"
  *
  * And a link whose `#` arrives as `%23`, as some mail filters rewrite it, still
  * opens its page.
+ *
+ * And the app's own reload, after a deployment, finds the token again as a refresh does.
  */
 const TOKEN = "harness-link-token_-1"
 
@@ -21,6 +23,10 @@ interface LinkPage {
   /** What a person does before that request; nothing where the page sends it by itself. */
   act: (page: Page) => Promise<void>
 }
+
+/** The bodies the API received at one path. */
+const bodiesAt = (seen: SeenRequest[], path: string) =>
+  seen.filter((request) => request.path === path).map((request) => request.body)
 
 const PAGES: LinkPage[] = [
   {
@@ -56,11 +62,7 @@ for (const { path, api: apiPath, act } of PAGES) {
       await act(page)
 
       await expect
-        .poll(() =>
-          seen
-            .filter((request) => request.path === apiPath)
-            .map((request) => request.body)
-        )
+        .poll(() => bodiesAt(seen, apiPath))
         .toContainEqual(expect.objectContaining({ token: TOKEN }))
       await expect(page).toHaveURL(ORIGINS.accounts + path)
 
@@ -81,4 +83,39 @@ for (const { path, api: apiPath, act } of PAGES) {
       expect(csp.violations()).toEqual([])
     })
   }
+
+  test(`oi-330: ${path} still holds its token after the app reloads itself`, async ({
+    page,
+    api,
+    requests,
+  }) => {
+    const seen: SeenRequest[] = []
+    await api.useAnonymous(undefined, { seen })
+    await page.goto(`${ORIGINS.accounts}${path}#token=${TOKEN}`)
+    await expect(page).toHaveURL(ORIGINS.accounts + path)
+    // What the first load sends by itself has been sent, so what follows is the second one's.
+    await page.waitForLoadState("networkidle")
+    seen.length = 0
+
+    // What Vite reports when a deployment has taken away a file of the running build.
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("vite:preloadError"))
+    )
+    await expect
+      .poll(
+        () =>
+          requests.to(HOSTS.accounts).filter((entry) => entry.path === path)
+            .length
+      )
+      .toBe(2)
+    await act(page)
+
+    await expect
+      .poll(() => bodiesAt(seen, apiPath))
+      .toContainEqual(expect.objectContaining({ token: TOKEN }))
+    await expect(page).toHaveURL(ORIGINS.accounts + path)
+    expect(requests.all().filter((entry) => entry.url.includes(TOKEN))).toEqual(
+      []
+    )
+  })
 }
