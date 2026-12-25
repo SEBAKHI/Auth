@@ -3009,9 +3009,15 @@ guide cannot tell you an absolute path — it can only tell you how to find it.
 
 | Application | Configured path | Rolling | Retention in the base configuration |
 |---|---|---|---|
-| Auth API | `Logs/auth-api-.log` | Daily | 30 files |
-| Auth API, the bot check's verdicts only (S13) | `Logs/bot-verdicts-.log` | Daily | 30 files |
-| API Gateway | `logs/gateway-.log` | Daily | 30 files |
+| Auth API | `Logs/auth-api-.log` | Daily, and at 100 MB | 30 files |
+| Auth API, the bot check's verdicts only (S13) | `Logs/bot-verdicts-.log` | Daily, and at 100 MB | 30 files |
+| API Gateway | `logs/gateway-.log` | Daily, and at 100 MB | 30 files |
+
+**A busy day takes several files.** A file that reaches 100 MB goes on in a new one
+(`auth-api-20260815_001.log`), so the 30 files may cover fewer than 30 days. A flood of requests is
+such a busy day: the oldest files leave sooner, while the audit log in the database is not touched by
+it. As shipped, the three logs together stay under 10 GB. To keep more, raise `fileSizeLimitBytes` or
+`retainedFileCountLimit` beside the log's `path` in your own settings file.
 
 The verdict file is set in code, not in the Serilog section: only the bot check's verdict recorder
 writes it, beside the API's own log, and the bot check's gates are read from it (§U.5). The main log
@@ -4894,8 +4900,8 @@ the secret for §U.3. Rollback: delete the widget.
    secrets are refused.
 3. **Recycle the API's application pool once.** The secrets file is read when the process starts
    (`DpapiSecretConfigurationProvider`), so the new secret is used only after it. Check: the status
-   lists `TurnstileSecretKey` as `Configured`, and once the API has started again, its log of the
-   day (`Logs/auth-api-YYYYMMDD.log` in the API's folder) carries:
+   lists `TurnstileSecretKey` as `Configured`, and once the API has started again, its newest
+   log file (`Logs/auth-api-*.log` in the API's folder) carries:
 
    ```text
    Bot defense posture bot.siteverify-reachability: Cloudflare answered in 212 ms
@@ -4925,7 +4931,7 @@ Rollback: stay on Off. Removing the secret later is **Remove** on the same row, 
 2. Check that the API reaches Cloudflare: §U.3's `bot.siteverify-reachability` line (the server calls
    `https://challenges.cloudflare.com/turnstile/v0/siteverify` over HTTPS; a host that blocks outbound
    traffic blocks the check). Keep `Serilog:MinimumLevel:Default` at `Information` from here until
-   §U.5 is done: the gates are read from `Logs/bot-verdicts-YYYYMMDD.log`, beside the API's log, one
+   §U.5 is done: the gates are read from `Logs/bot-verdicts-*.log`, beside the API's log, one
    line per verdict:
 
    ```text
@@ -4946,7 +4952,7 @@ Read the first gate from the verdict files of the seven days (copy them off the 
 node Tools/probes/verdict-window.mjs --gate monitor <folder with bot-verdicts-*.log>
 ```
 
-Give it the verdict files, `Logs/bot-verdicts-YYYYMMDD.log`, and nothing else: only the bot check's
+Give it the verdict files, `Logs/bot-verdicts-*.log`, and nothing else: only the bot check's
 recorder writes there. Not the API's main log: the request log writes every path into it decoded, so
 a request whose path carries an encoded line break can write a whole verdict line of its sender's
 making there (seen with Kestrel). The tool counts a line only when its whole message is the verdict,
@@ -5006,7 +5012,7 @@ request without a token counts as the outage, not the visitor, and the fail mode
 The posture judges `bot.token-missing-spike` and `bot.local-rejection-spike` every minute, over
 the last ten minutes, so either alarm is written within about eleven minutes of its cause. Both count
 the listed applications only. A `Missing` burst can still be robots sending a listed `Origin`
-(anyone can): read the verdict lines' origin and action (`Logs/bot-verdicts-YYYYMMDD.log`), and the
+(anyone can): read the verdict lines' origin and action (the newest `Logs/bot-verdicts-*.log`), and the
 hourly rows of §U.5, before rolling back.
 When it is real and happens to many people at once, go back to Monitor, or to Off through §U.8 if no
 administrator can sign in: pages already open read the setting again, past the browser's cache,

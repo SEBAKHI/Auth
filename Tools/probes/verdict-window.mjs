@@ -51,7 +51,8 @@
  * NODATA is never a pass: too few submissions, or too short a period, decides nothing.
  * INVALID is never a pass either.
  *
- * Input: log files, or folders whose *.log files are read (Logs/bot-verdicts-YYYYMMDD.log).
+ * Input: log files, or folders whose *.log files are read (Logs/bot-verdicts-YYYYMMDD.log, and a busy
+ * day's further files, bot-verdicts-YYYYMMDD_001.log).
  * A line is read with its own time and offset (the file sink's default
  * "yyyy-MM-dd HH:mm:ss.fff zzz"); a line without an offset is read as this machine's
  * local time. The count holds no token, secret or address: the lines carry none.
