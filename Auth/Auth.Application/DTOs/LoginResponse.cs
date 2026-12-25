@@ -6,7 +6,9 @@ namespace Auth.Application.DTOs;
 /// <summary>
 /// Response DTO for login operations. When two-factor verification is pending,
 /// <see cref="Token"/> and <see cref="User"/> are null and
-/// <see cref="TwoFactorChallengeToken"/> carries the challenge to complete.
+/// <see cref="TwoFactorChallengeToken"/> carries the challenge to complete. When the
+/// account owes a new password, they are null too and <see cref="PasswordChangeTicket"/>
+/// carries what completes the sign-in (OI-318).
 /// </summary>
 public record LoginResponse : ISessionIssuingResponse
 {
@@ -26,19 +28,27 @@ public record LoginResponse : ISessionIssuingResponse
         Token is null ? this : this with { Token = Token with { RefreshToken = refreshToken } };
 
     /// <summary>
-    /// Gets the token information (null while two-factor verification is pending).
+    /// Gets the token information (null while two-factor verification or a new password is pending).
     /// </summary>
     public TokenResponse? Token { get; init; }
 
     /// <summary>
-    /// Gets the authenticated user information (null while two-factor verification is pending).
+    /// Gets the authenticated user information (null while two-factor verification or a new password is pending).
     /// </summary>
     public UserInfo? User { get; init; }
 
     /// <summary>
-    /// Gets whether the user must change their password.
+    /// Gets whether the person must choose a new password before this sign-in gets a session: an
+    /// administrator chose the one the account has. Never true beside a <see cref="Token"/>.
     /// </summary>
     public bool RequiresPasswordChange { get; init; }
+
+    /// <summary>
+    /// Gets the opaque ticket to present with the new password to
+    /// <c>change-password/sign-in</c>, which completes this sign-in. Null — and then not
+    /// written — unless <see cref="RequiresPasswordChange"/> is true.
+    /// </summary>
+    public string? PasswordChangeTicket { get; init; }
 
     /// <summary>
     /// Gets whether two-factor verification is required to complete the login.

@@ -41,6 +41,7 @@ public static class NetworkCountedEndpoints
         new("GET", "/api/v{version}/Auth/authorize/resume"),
         new("GET", "/api/v{version}/Auth/delegation-consent"),
         new("POST", "/api/v{version}/Auth/delegation-consent"),
+        new("POST", "/api/v{version}/Auth/change-password/sign-in"),
         new("POST", "/api/v{version}/Auth/deletion/confirm"),
         new("POST", "/api/v{version}/Auth/deletion/recover"),
         new("POST", "/api/v{version}/Auth/deletion/recover-external"),

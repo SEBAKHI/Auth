@@ -9,6 +9,7 @@ using Auth.Application.Features.Authentication.ExternalLogin;
 using Auth.Application.Features.Authentication.Login;
 using Auth.Application.Features.Authentication.RefreshToken;
 using Auth.Application.Features.Authentication.SignInWithEmailCode;
+using Auth.Application.Features.Authentication.SignInWithNewPassword;
 using Auth.Application.Features.Authentication.VerifyEmail;
 using Auth.Application.Features.Authentication.VerifyTwoFactorLogin;
 using Auth.Application.Features.Passkeys.VerifyPasskeyAssertion;
@@ -60,6 +61,8 @@ public class FirstPartySignInExitCoverageTests
         // S20 PR B (FA5 (5-1), D-S20-6 (a)): the passkey sign-in and its recovery entry.
         [typeof(VerifyPasskeyAssertionCommand)] = (typeof(PasskeysController), nameof(PasskeysController.VerifyAssertion)),
         [typeof(RecoverAccountWithPasskeyCommand)] = (typeof(PasskeysController), nameof(PasskeysController.RecoverWithAssertion)),
+        // OI-318: a sign-in held for a new password, completed by it.
+        [typeof(SignInWithNewPasswordCommand)] = (typeof(AuthController), nameof(AuthController.SignInWithNewPassword)),
     };
 
     private static IEnumerable<MethodInfo> Actions() =>

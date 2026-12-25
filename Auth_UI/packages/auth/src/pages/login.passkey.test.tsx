@@ -109,7 +109,7 @@ const LOOKUP_PATH = "/api/v1/auth/passkeys/lookup"
 const CODE_START_PATH = "/api/v1/Auth/email-code/start"
 const PASSKEY = "auth.passkey.signIn"
 const CREDENTIAL = { id: "cred-1", rawId: "cred-1", type: "public-key" }
-const SIGNED_IN = { status: "authenticated", requiresPasswordChange: false }
+const SIGNED_IN = { status: "authenticated" }
 const PASSKEY_REQUIRED = {
   status: 403,
   code: "Auth.PasskeyRequired",

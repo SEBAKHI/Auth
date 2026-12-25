@@ -27,7 +27,6 @@ import { Spinner } from "@authsystem/ui/spinner"
 import { useBotCheck } from "../bot-defense/bot-check"
 import { type FlowBranding, useFlowBranding } from "../flow-branding"
 import { getValidReturnTo } from "../return-to"
-import { clearSignOutToPasswordReset } from "../sign-out-to-reset"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -46,16 +45,9 @@ export function ForgotPasswordPage() {
   // A pending authorize request arrives from the sign-in link and goes back
   // with the person. The mail this page sends never carries it: the reset page
   // the link opens shows the platform, whoever asked.
-  // The forced password change sends its address here in router state.
-  const { search, state } = useLocation()
-  const stateEmail =
-    typeof (state as { email?: unknown } | null)?.email === "string"
-      ? (state as { email: string }).email
-      : ""
+  const { search } = useLocation()
   const { layout: appHeader } = useFlowBranding({ returnTo: getValidReturnTo(search) })
   const [sent, setSent] = React.useState<SentState | null>(null)
-  // Arrived: the guard has nothing left to follow.
-  React.useEffect(() => clearSignOutToPasswordReset(), [])
   // S13: the anonymous reset request carries the bot check's token.
   const botCheck = useBotCheck("forgot-password")
 
@@ -68,7 +60,7 @@ export function ForgotPasswordPage() {
 
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
-    defaultValues: { email: stateEmail },
+    defaultValues: { email: "" },
   })
 
   const onSubmit = async (values: z.infer<typeof schema>) => {

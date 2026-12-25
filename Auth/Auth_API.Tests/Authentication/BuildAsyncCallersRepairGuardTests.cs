@@ -16,14 +16,15 @@ namespace Auth_API.Tests.Authentication;
 /// True: the password form (the familiar-source door included), and the
 /// second-factor step when the password opened its challenge (an Unknown or
 /// provider primary does not count; VerifyTwoFactorLoginCommandHandlerTests holds the
-/// cases), and the password entry of a pending-deletion recovery. A completed
-/// change-password lifts the lock through its own statement (ClearAutomaticLockAsync),
+/// cases), the password entry of a pending-deletion recovery, and the sign-in a new
+/// password completes (OI-318) when the sign-in it was held from had proved the password.
+/// A change of password lifts the lock through its own statement (ClearAutomaticLockAsync),
 /// not through the builder.
 /// </para>
 /// <para>
 /// False: a provider, an emailed code, a completed registration, the code exchange,
 /// a provider recovery, and the passkey sign-in (S20 PR B, FA5 (5-1)): a passkey proves
-/// who the person is, never the password, so it lifts no lock. Nine callers today. The
+/// who the person is, never the password, so it lifts no lock. Ten callers today. The
 /// passkey recovery adds none: it signs in through the recoverer, whose argument is false
 /// for a passkey.
 /// </para>
@@ -51,6 +52,8 @@ public class BuildAsyncCallersRepairGuardTests
         // S20 PR B (FA5 (5-1), ARR-1043): admitted under a lock raised by wrong passwords,
         // and lifting nothing.
         ["VerifyPasskeyAssertionCommandHandler.cs"] = "false",
+        // OI-318: as the sign-in it was held from; the change itself has lifted the lock by then.
+        ["SignInWithNewPasswordCommandHandler.cs"] = "ticket.Methods.ProvesPassword",
     };
 
     private static List<(string Name, string Argument)> Callers()
@@ -104,7 +107,7 @@ public class BuildAsyncCallersRepairGuardTests
     {
         var callers = Callers();
 
-        callers.Should().HaveCount(9, "nine sign-in exits today; a new one is listed here with its reason");
+        callers.Should().HaveCount(10, "ten sign-in exits today; a new one is listed here with its reason");
         callers.Select(c => c.Name).Should().BeEquivalentTo(Expected.Keys);
         foreach (var (name, argument) in callers)
         {
@@ -113,13 +116,13 @@ public class BuildAsyncCallersRepairGuardTests
     }
 
     [Fact]
-    public void ChangePassword_LiftsTheLockThroughItsOwnStatement()
+    public void AChangeOfPassword_LiftsTheLockThroughItsOwnStatement()
     {
         var source = ApiSourceScan.ProductionSources()
-            .Single(file => file.File.EndsWith("ChangePasswordCommandHandler.cs", StringComparison.Ordinal)).Source;
+            .Single(file => Path.GetFileName(file.File) == "PasswordChange.cs").Source;
 
         // From the write on no step takes the request's token (REVIEW-FIXES 150 F14).
-        source.Should().Contain("_accountLockout.ClearAutomaticLockAsync(request.UserId, CancellationToken.None)");
+        source.Should().Contain("_accountLockout.ClearAutomaticLockAsync(user.Id, CancellationToken.None)");
         var write = source.IndexOf("_userRepository.ChangePasswordAsync(", StringComparison.Ordinal);
         write.Should().BeGreaterThanOrEqualTo(0, "the order below is compared with the write, so a renamed write fails here");
         write.Should().BeLessThan(

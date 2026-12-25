@@ -60,7 +60,7 @@ const { useLoginCompletion } = await import("../login-completion")
 function SignIn() {
   const { complete } = useLoginCompletion()
   return (
-    <button onClick={() => complete({ requiresPasswordChange: false })}>
+    <button onClick={() => complete({ status: "authenticated" })}>
       signed in
     </button>
   )

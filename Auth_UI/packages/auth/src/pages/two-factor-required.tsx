@@ -18,7 +18,7 @@ import { OneTimeCodeField } from "@authsystem/ui/common/one-time-code-field"
 import { FieldDescription, FieldGroup, FieldSeparator } from "@authsystem/ui/field"
 import { Spinner } from "@authsystem/ui/spinner"
 
-import { useAuth } from "../auth-context"
+import { type SignInOutcome, useAuth } from "../auth-context"
 import { useFlowBranding } from "../flow-branding"
 import { useLoginCompletion } from "../login-completion"
 import { usePasskeyAddition } from "../passkey/add-passkey"
@@ -224,7 +224,7 @@ function PlatformTwoFactorRequired() {
   // complete a second time over it.
   const leaving = React.useRef(false)
   const completeOnce = React.useCallback(
-    (result: { requiresPasswordChange?: boolean }) => {
+    (result: SignInOutcome | { status?: undefined }) => {
       if (leaving.current) return
       leaving.current = true
       complete(result)
@@ -310,7 +310,7 @@ function TwoFactorRequiredStep({
   account: { id?: string | null; email?: string | null }
   onDone: () => Promise<void>
   /** A sign-in that replaced this session (the passkey step): completed once. */
-  onSignedIn: (result: { requiresPasswordChange?: boolean }) => void
+  onSignedIn: (result: SignInOutcome) => void
 }) {
   switch (requirement) {
     case "enroll":
@@ -611,7 +611,7 @@ function StepUpStep({
 function PasskeyStep({
   onSignedIn,
 }: {
-  onSignedIn: (result: { requiresPasswordChange?: boolean }) => void
+  onSignedIn: (result: SignInOutcome) => void
 }) {
   const { t } = useTranslation()
   const { loginWithPasskey } = useAuth()
@@ -619,7 +619,7 @@ function PasskeyStep({
   const signIn = async (credential: AuthenticationResponseJSON): Promise<PasskeyOutcome> => {
     try {
       const result = await loginWithPasskey(credential, false)
-      if (result.status !== "authenticated") {
+      if (result.status === "twoFactorRequired") {
         return { message: t("auth.mfaRequiredCheckFailed") }
       }
       passkeySignInEnded()

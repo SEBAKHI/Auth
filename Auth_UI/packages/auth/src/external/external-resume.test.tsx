@@ -117,7 +117,6 @@ beforeEach(() => {
   loginExternal.mockReset()
   loginExternal.mockResolvedValue({
     status: "authenticated",
-    requiresPasswordChange: false,
   })
   vi.stubGlobal("location", { assign, href: "https://accounts.example.com/login" })
   vi.stubGlobal("crypto", webcrypto)

@@ -107,8 +107,10 @@ public interface ILoginResponseBuilder
     /// request's. Null, for every other caller: the request names its own device.
     /// </param>
     /// <returns>
-    /// The login response with tokens and user info, or
-    /// <c>Session.MaxSessionsReached</c> when the account is at its concurrent
+    /// The login response with tokens and user info. For a platform sign-in of an account that owes a new
+    /// password (<see cref="User.OwesNewPassword"/>), a response with the ticket to choose one and nothing
+    /// else: no session was written, and nothing is left pending on <paramref name="user"/> to publish
+    /// (OI-318). Or <c>Session.MaxSessionsReached</c> when the account is at its concurrent
     /// session limit and the limit is configured to refuse rather than evict:
     /// it has to be decided before a single token is minted, which no caller can
     /// do on its own without duplicating the check six times. Or, with nothing

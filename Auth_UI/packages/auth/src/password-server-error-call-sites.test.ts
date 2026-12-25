@@ -19,14 +19,14 @@ const sources = import.meta.glob(
 ) as Record<string, string>
 
 // The six forms that set a new password when S09 was written (the sign-up's
-// moved into the shared code flow with OI-215).
+// moved into the shared code flow with OI-215; the reset page and the page of an
+// account that owes a new password share one since OI-318).
 const KNOWN_FORMS = [
   "packages/auth/src/pages/email-code-flow.tsx",
   "apps/console/src/pages/users/user-form-dialog.tsx",
   "packages/account/src/pages/profile/profile-security.tsx",
   "packages/auth/src/pages/accept-invitation.tsx",
-  "packages/auth/src/pages/force-password-change.tsx",
-  "packages/auth/src/pages/reset-password.tsx",
+  "packages/auth/src/new-password-form.tsx",
 ]
 
 // Glob keys are relative to this file; name each form from the workspace root.

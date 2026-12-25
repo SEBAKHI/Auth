@@ -197,8 +197,9 @@ BEGIN
         N'admin',
         N'admin@company.com',
         N'ADMIN@COMPANY.COM',
-        -- No password. See the BOOTSTRAP note above. MustChangePassword stays 1 so the console still
-        -- prompts, but the real gate is the null hash, which the server enforces rather than the client.
+        -- No password. See the BOOTSTRAP note above. MustChangePassword stays 1: it means nothing while
+        -- the hash is null, and a password written here by hand is a temporary one, which the server
+        -- gives no session for until it is replaced.
         NULL,
         N'System',
         N'Administrator',

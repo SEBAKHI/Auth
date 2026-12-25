@@ -61,6 +61,9 @@ const EMAIL_CODE_START_PATH = "/api/v1/Auth/email-code/start"
 const EMAIL_CODE_VERIFY_PATH = "/api/v1/Auth/email-code/verify"
 const EMAIL_CODE_SIGN_IN_PATH = "/api/v1/Auth/email-code/sign-in"
 const EMAIL_CODE_RECOVER_PATH = "/api/v1/Auth/email-code/recover"
+// The new password an account owes before its sign-in ends (OI-318). The ticket
+// that sign-in left is the credential, and whoever holds it has no session yet.
+const NEW_PASSWORD_SIGN_IN_PATH = "/api/v1/Auth/change-password/sign-in"
 // An application's organization-creation step. Authenticated by the single
 // sign-on cookie ALONE, so it acts for the user the authorize endpoint sees: the
 // SPA's bearer would be ignored, and a 401 there means "no SSO session", not
@@ -605,6 +608,7 @@ const ANONYMOUS_PATHS = new Set(
     EMAIL_CODE_VERIFY_PATH,
     EMAIL_CODE_SIGN_IN_PATH,
     EMAIL_CODE_RECOVER_PATH,
+    NEW_PASSWORD_SIGN_IN_PATH,
     ORGANIZATION_SETUP_PATH,
     DELEGATION_CONSENT_PATH,
     ACCOUNT_BAR_PATH,

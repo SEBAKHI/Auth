@@ -40,6 +40,8 @@ public class PasskeyOnlyAdministratorDoorGuardTests
         ["CompleteRegistrationCommandHandler.cs"] = "a new account holds no passkey",
         ["ExchangeAuthorizationCodeCommandHandler.cs"] =
             "the code's IdP session was opened through a door that asked; the platform policy withholds the rest (D-S20-4 (ii))",
+        ["SignInWithNewPasswordCommandHandler.cs"] =
+            "its ticket is what a door above handed over instead of a session, after it had asked (OI-318)",
     };
 
     /// <summary>

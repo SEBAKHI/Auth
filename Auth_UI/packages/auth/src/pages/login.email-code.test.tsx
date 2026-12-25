@@ -236,7 +236,7 @@ describe("LoginPage: the code and the password", () => {
       },
       response: new Response(null, { status: 200 }),
     })
-    mocks.login.mockResolvedValue({ status: "authenticated", requiresPasswordChange: false })
+    mocks.login.mockResolvedValue({ status: "authenticated" })
     renderPage()
     const user = userEvent.setup()
     await user.type(screen.getByLabelText("auth.email"), "jane@one.example")

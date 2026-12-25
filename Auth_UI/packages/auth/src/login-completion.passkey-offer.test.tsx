@@ -247,7 +247,7 @@ describe("the offer to add a passkey after a sign-in (T-B9)", () => {
 
   it("never opens before a forced password change, which comes first", async () => {
     const { act } = renderCompletion({ pathname: "/login" }, (c) =>
-      c.complete({ requiresPasswordChange: true }, { proof: "password" })
+      c.complete({ status: "passwordChangeRequired", ticket: "ticket-1" }, { proof: "password" })
     )
 
     await act()

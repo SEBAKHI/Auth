@@ -87,7 +87,7 @@ export function requestKey(request: string): string {
   return `${hash(0)}.${hash(1)}`
 }
 
-function isProof(value: unknown): value is SignInProof {
+export function isProof(value: unknown): value is SignInProof {
   return value === "password" || value === "code" || value === "external"
 }
 

@@ -40,7 +40,8 @@ public static class TestHelpers
         DateTime? lockoutEnd = null,
         DateTime? passwordChangedAt = null,
         bool passwordEverChanged = true,
-        AccountType accountType = AccountType.User)
+        AccountType accountType = AccountType.User,
+        bool mustChangePassword = false)
     {
         var userId = id ?? Guid.NewGuid();
         var userEmail = email ?? $"user-{userId:N}@test.com";
@@ -62,7 +63,7 @@ public static class TestHelpers
             lockoutEnd: lockoutEnd,
             lastLoginAt: null,
             passwordChangedAt: passwordEverChanged ? passwordChangedAt ?? DateTime.UtcNow : null,
-            mustChangePassword: false,
+            mustChangePassword: mustChangePassword,
             preferredLanguage: preferredLanguage,
             timeZone: "UTC",
             metadata: null,

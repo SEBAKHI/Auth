@@ -1,5 +1,6 @@
 using Auth.Application.Configuration;
 using Auth.Application.Features.Authentication.ChangePassword;
+using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Features.Authentication.ResetPassword;
 using Auth.Application.Interfaces;
 using Auth.Application.Validators;
@@ -49,12 +50,14 @@ public class LockExitResetTests
     }
 
     private ChangePasswordCommandHandler Change() => new(
-        _users.Object, _history.Object, new Mock<ICredentialRevocationService>().Object,
-        TestHelpers.CreatePasswordDoor(_users.Object, _attempts.Object, _hasher.Object, _settings), _hasher.Object, new FakeCredentialHasher(),
-        new PasswordValidator(TestHelpers.CreateOptions(_settings)), TestHelpers.CreatePassingBreachEvaluator(),
-        new Mock<IDomainEventDispatcher>().Object, TestHelpers.CreateAccountLockout(_users.Object, _settings),
-        TestHelpers.CreateOptions(_settings), TestHelpers.CreateOptions(TestHelpers.CreateSessionSettings()),
-        PasskeyTestDoubles.Revocation(), NullLogger<ChangePasswordCommandHandler>.Instance);
+        _users.Object, TestHelpers.CreatePasswordDoor(_users.Object, _attempts.Object, _hasher.Object, _settings),
+        new PasswordChange(
+            _users.Object, _history.Object, new Mock<ICredentialRevocationService>().Object, _hasher.Object, new FakeCredentialHasher(),
+            new PasswordValidator(TestHelpers.CreateOptions(_settings)), TestHelpers.CreatePassingBreachEvaluator(),
+            new Mock<IDomainEventDispatcher>().Object, TestHelpers.CreateAccountLockout(_users.Object, _settings),
+            TestHelpers.CreateOptions(_settings), TestHelpers.CreateOptions(TestHelpers.CreateSessionSettings()),
+            PasskeyTestDoubles.Revocation()),
+        NullLogger<ChangePasswordCommandHandler>.Instance);
 
     private User Given(int count, int? minutes)
     {

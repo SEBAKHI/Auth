@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Auth.Application.Features.Authentication.Common;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 
@@ -74,6 +75,8 @@ public static class CredentialPurposePolicy
             // A WebAuthn challenge's fixed lifetime (WebAuthnChallenge.Lifetime, S20): its handle
             // is looked up only while the challenge can still be answered.
             [CredentialPurpose.WebAuthnChallenge] = Bounded("AuthSystem/credential-hash/WebAuthnChallenge/v1", WebAuthnChallenge.Lifetime),
+            // The ticket's own fixed lifetime (OI-318).
+            [CredentialPurpose.PasswordChangeTicket] = Bounded("AuthSystem/credential-hash/PasswordChangeTicket/v1", PasswordChangeTicket.Lifetime),
         }.ToFrozenDictionary();
 
     /// <summary>Every purpose the table covers.</summary>

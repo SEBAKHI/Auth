@@ -60,5 +60,8 @@ public enum CredentialPurpose
     AppMfaTicket = 15,
 
     /// <summary>The handle of a WebAuthn ceremony's challenge (WebAuthnChallenges.HandleHash, S20).</summary>
-    WebAuthnChallenge = 16
+    WebAuthnChallenge = 16,
+
+    /// <summary>The signature of the ticket a sign-in held for a new password answers with (OI-318).</summary>
+    PasswordChangeTicket = 17
 }

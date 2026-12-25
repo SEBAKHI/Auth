@@ -125,6 +125,13 @@ public class User : AggregateRoot
     public bool MustChangePassword { get; private set; }
 
     /// <summary>
+    /// Whether the account's password was chosen by an administrator and the person has not replaced it
+    /// yet: no sign-in gets a session before they do (OI-318). Without a password the flag means nothing,
+    /// because there is nothing to replace.
+    /// </summary>
+    public bool OwesNewPassword => MustChangePassword && PasswordHash is not null;
+
+    /// <summary>
     /// Whose account it is, for the console's lists. Written by the insert and by
     /// <see cref="ChangeAccountType"/>'s own statement, never by a save of the whole row.
     /// </summary>

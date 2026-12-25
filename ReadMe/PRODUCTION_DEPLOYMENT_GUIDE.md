@@ -480,10 +480,10 @@ no database connection and changes nothing on its own — you run the statement 
 *In code:* `Auth/Auth_Setup/Program.cs` (parsing, prompting, printing),
 `Auth/Auth_Setup/SeededAdministratorBootstrap.cs` (the script).
 
-> **Why this is a step and not a convenience.** `MustChangePassword` is carried in the sign-in
-> response and acted on by the browser; no server path reads it. A seeded password is therefore a
-> live credential until a human changes it, not a temporary one the system retires. The null hash is
-> the server-side gate that the flag never was.
+> **Why this is a step and not a convenience.** While `MustChangePassword` is set, the server gives
+> an account no session until its password is replaced, but whoever knows that password can be the
+> one who replaces it. A password in the seed would be known to everybody who can read the script.
+> The null hash is what keeps the account closed until you set a password only you know.
 
 ## Phase 3 — Configure the Auth API
 

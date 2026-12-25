@@ -6,8 +6,8 @@ import { fulfillJson, installAuthenticatedApi } from "./mock-authenticated-api"
  * The generated password, end to end in the built console: it meets the live
  * policy (the mock enables all five rules), it reaches the API as shown, and
  * the administrator who must hand it over sees it once after the form closes.
- * On the page that forces a change, one press fills both new-password fields,
- * so nobody retypes twenty random characters into the confirmation.
+ * The page where that person then chooses a password of their own, generator
+ * included, is tested in accounts/new-password-first.spec.ts.
  */
 test("an administrator creates a user with a generated password and is shown it once", async ({
   page,
@@ -97,102 +97,3 @@ test("an administrator creates a user with a generated password and is shown it 
   await reveal.getByRole("button", { name: "Close" }).first().click()
   await expect(reveal).toBeHidden()
 })
-
-test("the forced change page fills both new-password fields from one press", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  let sent: Record<string, unknown> | undefined
-  await installAuthenticatedApi(page, [], async (route, url) => {
-    const path = url.pathname.toLowerCase()
-    if (path === "/api/v1/users/me") {
-      await fulfillJson(route, {
-        id: "99999999-9999-9999-9999-999999999999",
-        email: "isolated@example.test",
-        firstName: "Isolated",
-        lastName: "Operator",
-        hasPassword: true,
-        mustChangePassword: true,
-      })
-      return true
-    }
-    if (path === "/api/v1/auth/change-password") {
-      sent = route.request().postDataJSON() as Record<string, unknown>
-      await route.fulfill({ status: 204 })
-      return true
-    }
-    return false
-  })
-
-  await page.goto("/force-password-change")
-  await page.getByLabel("Current password").fill("Given-by-the-admin-7!")
-  await page.getByRole("button", { name: "Generate a password" }).click()
-
-  const fresh = page.getByLabel("New password", { exact: true })
-  await expect(fresh).toHaveAttribute("type", "text")
-  const generated = await fresh.inputValue()
-  expect(generated).toHaveLength(20)
-  await expect(page.getByLabel("Confirm password")).toHaveValue(generated)
-
-  await page.getByRole("button", { name: "Change password" }).click()
-  await expect
-    .poll(() => sent)
-    .toMatchObject({
-      currentPassword: "Given-by-the-admin-7!",
-      newPassword: generated,
-      confirmNewPassword: generated,
-    })
-})
-
-/**
- * The forced change asks for the current password, which a person who signed
- * in with Google, Apple, a passkey or an emailed code may never have had. The
- * page therefore offers two ways out: signing out, and resetting the password
- * (which ends the session first, then opens the reset form with the address
- * filled in, carried in router state, not in the URL).
- */
-for (const way of ["forgot", "sign-out"] as const) {
-  test(`the forced change page lets the person leave: ${way}`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1440, height: 900 })
-    let signedOut = false
-    await installAuthenticatedApi(page, [], async (route, url) => {
-      const path = url.pathname.toLowerCase()
-      if (path === "/api/v1/users/me") {
-        await fulfillJson(route, {
-          id: "99999999-9999-9999-9999-999999999999",
-          email: "isolated@example.test",
-          firstName: "Isolated",
-          lastName: "Operator",
-          hasPassword: true,
-          mustChangePassword: true,
-        })
-        return true
-      }
-      if (path === "/api/v1/auth/logout") {
-        signedOut = true
-        await route.fulfill({ status: 204 })
-        return true
-      }
-      return false
-    })
-
-    await page.goto("/force-password-change")
-    await expect(page.getByLabel("Current password")).toBeVisible()
-
-    if (way === "forgot") {
-      await page
-        .getByRole("button", { name: "Forgot your current password?" })
-        .click()
-      await expect(page).toHaveURL(/\/forgot-password$/)
-      await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue(
-        "isolated@example.test"
-      )
-    } else {
-      await page.getByRole("button", { name: "Sign out" }).click()
-      await expect(page).toHaveURL(/\/login(\?|$)/)
-    }
-    expect(signedOut).toBe(true)
-  })
-}

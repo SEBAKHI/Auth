@@ -668,7 +668,7 @@ describe("(c) a new account", () => {
     })
     mocks.login.mockImplementation(async (...args: unknown[]) => {
       order.push(`login:${args[0]}:${args[1]}`)
-      return { status: "authenticated", requiresPasswordChange: false }
+      return { status: "authenticated" }
     })
     const user = userEvent.setup()
     renderPage(preview({ userExists: false }))
@@ -686,7 +686,6 @@ describe("(c) a new account", () => {
     mocks.post.mockImplementation(() => ok({ ...registered, launchUrl: null }))
     mocks.login.mockResolvedValue({
       status: "authenticated",
-      requiresPasswordChange: false,
     })
     const user = userEvent.setup()
     renderPage(preview({ userExists: false }))
@@ -738,7 +737,6 @@ describe("(c) a new account", () => {
     )
     mocks.login.mockResolvedValue({
       status: "authenticated",
-      requiresPasswordChange: false,
     })
     const user = userEvent.setup()
     renderPage(preview({ userExists: false }))
@@ -760,7 +758,6 @@ describe("(c) a new account", () => {
   it("is not warned when the role was applied", async () => {
     mocks.login.mockResolvedValue({
       status: "authenticated",
-      requiresPasswordChange: false,
     })
     const user = userEvent.setup()
     renderPage(preview({ userExists: false }))
@@ -773,7 +770,7 @@ describe("(c) a new account", () => {
 
   it("signs in with the token made for a sign-in (S13)", async () => {
     bot.token = "bot-token"
-    mocks.login.mockResolvedValue({ status: "authenticated", requiresPasswordChange: false })
+    mocks.login.mockResolvedValue({ status: "authenticated" })
     const user = userEvent.setup()
     renderPage(preview({ userExists: false }))
 

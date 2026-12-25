@@ -125,7 +125,7 @@ describe("AuthProvider.completeRegistration", () => {
       timeZone: "Europe/Istanbul",
     })
 
-    expect(result).toEqual({ status: "authenticated", requiresPasswordChange: false })
+    expect(result).toEqual({ status: "authenticated" })
     expect(screen.getByTestId("status")).toHaveTextContent("authenticated")
     expect(getRefreshToken()).toBe("R1")
     expect(getAccessToken()).toBeTruthy()

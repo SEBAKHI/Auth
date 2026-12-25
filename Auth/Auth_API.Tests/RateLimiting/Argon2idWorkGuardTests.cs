@@ -111,7 +111,7 @@ public sealed class Argon2idWorkGuardTests
         var reaching = graph.RequestsReaching(typeof(IBreachedPasswordChecker));
         var marked = Marked(typeof(ICandidatePasswordRequest));
 
-        reaching.Should().HaveCount(6, "the five password-setting commands and the manual entry's hashing request, which carries one per person, are the breach evaluator's callers");
+        reaching.Should().HaveCount(7, "the six password-setting commands and the manual entry's hashing request, which carries one per person, are the breach evaluator's callers");
         marked.Should().BeEquivalentTo(reaching);
     }
 

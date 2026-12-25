@@ -205,7 +205,6 @@ describe("RegisterVerifyPage", () => {
     answerVerify({ step: "signIn" })
     mocks.signInWithEmailCode.mockResolvedValue({
       status: "authenticated",
-      requiresPasswordChange: false,
     })
     renderAt("/register/verify")
 
@@ -226,7 +225,6 @@ describe("RegisterVerifyPage", () => {
     answerVerify({ step: "completeAccount", passwordRequired: false, nameRequired: false })
     mocks.completeRegistration.mockResolvedValue({
       status: "authenticated",
-      requiresPasswordChange: false,
     })
     renderAt("/register/verify")
 

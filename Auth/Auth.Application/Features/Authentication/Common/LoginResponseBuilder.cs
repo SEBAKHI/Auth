@@ -114,6 +114,16 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         bool requiresClientAuthentication = false,
         SignInDevice? device = null)
     {
+        // An account whose password an administrator chose gets no session before the person has
+        // replaced it, whichever way they signed in (OI-318): every platform sign-in comes through
+        // here, and this comes before anything is counted or written. An application's code exchange
+        // is not held: it renews a sign-in that already has its session.
+        if (applicationId is null && user.OwesNewPassword)
+        {
+            return await HoldForNewPasswordAsync(
+                user, ipAddress, userAgent, authenticationMethods, persistent, twoFactorChallengeId, cancellationToken);
+        }
+
         // The one place the administrator's StaySignedInMode applies (OI-165):
         // every exit that mints a session comes through here. Read only now, at
         // minting, so a change of the setting touches no existing session.
@@ -462,7 +472,6 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         {
             Token = tokenResponse,
             User = userInfo,
-            RequiresPasswordChange = user.MustChangePassword,
             // Tokens are only issued once 2FA is satisfied (or not enabled),
             // so a built response never requires further verification.
             RequiresTwoFactor = false,
@@ -476,6 +485,38 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             // browser; a failed minting is a browser session.
             IdpSessionIsPersistent = persistentInForce && idpSessionToken is not null,
             SessionId = sessionId
+        };
+    }
+
+    /// <summary>
+    /// The answer to a sign-in that proved everything asked of it, on an account that owes a new password:
+    /// the ticket that lets the person choose one and completes this sign-in, and one line in their history.
+    /// Nobody is signed in, so what the caller left pending on the account to say so is dropped.
+    /// </summary>
+    private async Task<LoginResponse> HoldForNewPasswordAsync(
+        User user,
+        string? ipAddress,
+        string? userAgent,
+        AuthenticationMethods authenticationMethods,
+        bool persistent,
+        Guid? twoFactorChallengeId,
+        CancellationToken cancellationToken)
+    {
+        await RecordOutcomeAsync(
+            user, ipAddress, userAgent, applicationId: null, twoFactorChallengeId,
+            succeeded: false,
+            failureReason: "Password change required",
+            cancellationToken);
+        user.ClearDomainEvents();
+
+        _logger.LogInformation("Sign-in of user {UserId} waits for a new password", user.Id);
+
+        return new LoginResponse
+        {
+            RequiresPasswordChange = true,
+            PasswordChangeTicket = PasswordChangeTicket
+                .For(user, authenticationMethods, persistent, _timeProvider.GetUtcNow().UtcDateTime)
+                .Sign(_credentialHasher)
         };
     }
 

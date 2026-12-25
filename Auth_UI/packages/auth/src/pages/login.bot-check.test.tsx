@@ -173,7 +173,7 @@ describe("LoginPage: one bot check for the page (S13, D4)", () => {
 
   it("serves the code start from the address step, then the password step, one widget at a time", async () => {
     mocks.post.mockResolvedValue(CODE_STARTED)
-    mocks.login.mockResolvedValue({ status: "authenticated", requiresPasswordChange: false })
+    mocks.login.mockResolvedValue({ status: "authenticated" })
     renderPage()
     const user = userEvent.setup()
 

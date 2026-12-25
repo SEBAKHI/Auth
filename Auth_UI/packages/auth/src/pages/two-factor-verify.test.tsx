@@ -243,7 +243,7 @@ describe("TwoFactorVerifyPage with the methods the server named", () => {
 
     it("asks for the code at once, says where it went, and sends nothing itself", async () => {
       sentWithChallenge(Date.now())
-      mocks.completeTwoFactor.mockResolvedValue({ requiresPasswordChange: false })
+      mocks.completeTwoFactor.mockResolvedValue({ status: "authenticated" })
       const user = userEvent.setup()
       renderWith(["email", "recovery"])
 
@@ -293,7 +293,7 @@ describe("TwoFactorVerifyPage with the methods the server named", () => {
 
   it("sends on request, then asks for the code and completes the sign-in with the email method", async () => {
     mocks.apiPost.mockResolvedValue(sent(2))
-    mocks.completeTwoFactor.mockResolvedValue({ requiresPasswordChange: false })
+    mocks.completeTwoFactor.mockResolvedValue({ status: "authenticated" })
     const user = userEvent.setup()
     renderWith(["email", "recovery"])
 
@@ -492,7 +492,7 @@ describe("TwoFactorVerifyPage and the proof of the first step (OI-275)", () => {
   beforeEach(() => {
     mocks.completeTwoFactor.mockReset()
     mocks.complete.mockReset()
-    mocks.completeTwoFactor.mockResolvedValue({ requiresPasswordChange: false })
+    mocks.completeTwoFactor.mockResolvedValue({ status: "authenticated" })
     clearPendingTwoFactorChallenge()
   })
 
@@ -504,7 +504,7 @@ describe("TwoFactorVerifyPage and the proof of the first step (OI-275)", () => {
     await submitRecoveryCode()
 
     expect(mocks.complete).toHaveBeenCalledWith(
-      { requiresPasswordChange: false },
+      { status: "authenticated" },
       { proof: "password" }
     )
   })
@@ -517,7 +517,7 @@ describe("TwoFactorVerifyPage and the proof of the first step (OI-275)", () => {
     await submitRecoveryCode()
 
     expect(mocks.complete).toHaveBeenCalledWith(
-      { requiresPasswordChange: false },
+      { status: "authenticated" },
       { proof: undefined }
     )
   })

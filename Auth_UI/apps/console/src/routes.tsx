@@ -172,16 +172,8 @@ export const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [
       {
-        path: "/force-password-change",
-        lazy: lazyRoute(
-          () => import("@authsystem/auth/pages/force-password-change"),
-          (m) => m.ForcePasswordChangePage
-        ),
-      },
-      {
         // A platform administrator whose session has not proved a second factor
-        // (S08). A sibling of the password change, outside the guard below: it is
-        // where that guard sends them.
+        // (S08). Outside the guard below: it is where that guard sends them.
         path: "/two-factor/required",
         lazy: lazyRoute(
           () => import("@authsystem/auth/pages/two-factor-required"),
@@ -737,6 +729,16 @@ export const router = createBrowserRouter([
     lazy: lazyRoute(
       () => import("@authsystem/auth/pages/two-factor-verify"),
       (m) => m.TwoFactorVerifyPage
+    ),
+  },
+  // Top-level on purpose: a sign-in whose account owes a new password has no
+  // session until it is chosen here (OI-318), so the page belongs under neither
+  // RequireAnonymous nor RequireAuth.
+  {
+    path: "/force-password-change",
+    lazy: lazyRoute(
+      () => import("@authsystem/auth/pages/force-password-change"),
+      (m) => m.ForcePasswordChangePage
     ),
   },
   // Top-level on purpose: shared with accounts; an unconfirmed-email sign-in

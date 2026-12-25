@@ -221,7 +221,7 @@ describe("AccountRecoveryPage: the passkey choice", () => {
 
   it("cancels the deletion with the passkey, and resumes like the other entries", async () => {
     passkeysRun()
-    const signedIn = { status: "authenticated", requiresPasswordChange: false }
+    const signedIn = { status: "authenticated" }
     mocks.recoverWithPasskey.mockResolvedValue(signedIn)
     renderPage()
 

@@ -144,7 +144,7 @@ describe("the passkey sign-in and recovery, on the wire (S20 PR C)", () => {
     expect(post).toHaveBeenCalledWith("/api/v1/auth/passkeys/assertion/verify", {
       body: { credential: CREDENTIAL, deviceId: null, staySignedIn: true },
     })
-    expect(result).toEqual({ status: "authenticated", requiresPasswordChange: false })
+    expect(result).toEqual({ status: "authenticated" })
     expect(getAccessToken()).toBe(accessToken)
   })
 
