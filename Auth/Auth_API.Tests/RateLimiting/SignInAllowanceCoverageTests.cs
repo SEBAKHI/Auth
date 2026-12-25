@@ -15,6 +15,7 @@ using Auth.Application.Features.Authentication.Login;
 using Auth.Application.Features.Authentication.ResendEmailVerification;
 using Auth.Application.Features.Authentication.SendSignInEmailCode;
 using Auth.Application.Features.Authentication.SignInWithEmailCode;
+using Auth.Application.Features.Authentication.SignInWithNewPassword;
 using Auth.Application.Features.Authentication.VerifyEmail;
 using Auth.Application.Features.Authentication.VerifyTwoFactorLogin;
 using Auth.Application.Features.Organizations.GetInvitationByToken;
@@ -71,6 +72,7 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
         ["InvitationsController.RegisterWithInvitation"] = [typeof(RegisterWithInvitationCommandHandler)],
         ["AuthController.GrantDelegationConsent"] = [typeof(GrantDelegationConsentCommandHandler)],
         ["AuthController.SetUpOrganization"] = [typeof(SetUpOrganizationCommandHandler)],
+        ["AuthController.SignInWithNewPassword"] = [typeof(SignInWithNewPasswordCommandHandler)],
     };
 
     /// <summary>The endpoints that never give their place back: each mails, or answers the same for everyone.</summary>
@@ -152,11 +154,11 @@ public sealed class SignInAllowanceCoverageTests : IAsyncLifetime
             .Any(parameter => ReachesTheMarker(parameter, depth - 1)));
 
     [Fact]
-    public void TheAnonymousEndpointsOfTheLoginPolicy_AreTheNineteenOfTheTable()
+    public void TheAnonymousEndpointsOfTheLoginPolicy_AreTheTwentyOfTheTable()
     {
         var anonymous = Endpoints().Where(SignInAllowanceMiddleware.IsAnonymousSignIn).Select(NameOf).ToList();
 
-        anonymous.Should().HaveCount(19, "twenty until OI-326 PR D moved POST end-session to the token policy");
+        anonymous.Should().HaveCount(20, "nineteen until a sign-in held for a new password was completed by one (OI-318)");
         anonymous.Should().BeEquivalentTo(GiveTheirPlaceBack.Keys.Concat(NeverGiveItBack.Keys),
             "each decides when it gives its place back, or that it never does");
     }

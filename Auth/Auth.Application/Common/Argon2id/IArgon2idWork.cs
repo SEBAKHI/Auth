@@ -18,9 +18,11 @@ namespace Auth.Application.Common.Argon2id;
 /// uses more than one core at a time, and the permit is taken before anything of the request is spent.
 /// </para>
 /// <para>
-/// A marked request is built in a controller, with one exception: the manual entry of several people sends
-/// <see cref="Features.Users.CreateUsers.HashNewAccountPasswordsCommand"/> from its handler, which holds no
-/// permit and has saved nothing yet, and passes its refusal on (OI-341).
+/// A marked request is built in a controller, with two exceptions, each sent from a handler that holds no
+/// permit and has written nothing yet, and that passes its refusal on: the manual entry of several people
+/// sends <see cref="Features.Users.CreateUsers.HashNewAccountPasswordsCommand"/> (OI-341), and the sign-in
+/// with a new password sends
+/// <see cref="Features.Authentication.SignInWithNewPassword.ReplaceOwedPasswordCommand"/> (OI-318).
 /// </para>
 /// </remarks>
 public interface IArgon2idWork;

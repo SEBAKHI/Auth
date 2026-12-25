@@ -55,6 +55,7 @@ public class PurposeSubkeyDerivationTests
     [InlineData(CredentialPurpose.TwoFactorEmailCode, "AuthSystem/credential-hash/TwoFactorEmailCode/v1")]
     [InlineData(CredentialPurpose.AppMfaTicket, "AuthSystem/credential-hash/AppMfaTicket/v1")]
     [InlineData(CredentialPurpose.WebAuthnChallenge, "AuthSystem/credential-hash/WebAuthnChallenge/v1")]
+    [InlineData(CredentialPurpose.PasswordChangeTicket, "AuthSystem/credential-hash/PasswordChangeTicket/v1")]
     public void TheLabel_IsPinned(CredentialPurpose purpose, string label)
     {
         // Literals, not the member name: renaming a member must not change a subkey, and

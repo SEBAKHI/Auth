@@ -11525,6 +11525,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Auth/change-password/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SignInWithNewPasswordRequest"];
+                    "text/json": components["schemas"]["SignInWithNewPasswordRequest"];
+                    "application/*+json": components["schemas"]["SignInWithNewPasswordRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LoginResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Auth/remove-password": {
         parameters: {
             query?: never;
@@ -22668,6 +22745,7 @@ export interface components {
             token?: null | components["schemas"]["TokenResponse"];
             user?: null | components["schemas"]["UserInfo"];
             requiresPasswordChange?: boolean;
+            passwordChangeTicket?: null | string;
             requiresTwoFactor?: boolean;
             twoFactorChallengeToken?: null | string;
             twoFactorMethods?: null | string[];
@@ -24088,6 +24166,11 @@ export interface components {
             requireFullProof?: boolean;
             deviceId?: null | string;
             staySignedIn?: boolean;
+        };
+        SignInWithNewPasswordRequest: {
+            ticket?: string;
+            newPassword?: string;
+            confirmNewPassword?: string;
         };
         SortDirection: number;
         StartEmailCodeSignInRequest: {

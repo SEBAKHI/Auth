@@ -112,8 +112,19 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         bool persistent = false,
         Guid? linkedIdpSessionId = null,
         bool requiresClientAuthentication = false,
-        SignInDevice? device = null)
+        SignInDevice? device = null,
+        Guid? heldAttemptId = null)
     {
+        // An account whose password an administrator chose gets no session before the person has
+        // replaced it, whichever way they signed in (OI-318): every platform sign-in comes through
+        // here, and this comes before anything is counted or written. An application's code exchange
+        // is not held: it renews a sign-in that already has its session.
+        if (applicationId is null && user.OwesNewPassword)
+        {
+            return await HoldForNewPasswordAsync(
+                user, ipAddress, userAgent, authenticationMethods, persistent, twoFactorChallengeId, heldAttemptId, cancellationToken);
+        }
+
         // The one place the administrator's StaySignedInMode applies (OI-165):
         // every exit that mints a session comes through here. Read only now, at
         // minting, so a change of the setting touches no existing session.
@@ -139,7 +150,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                 // settles the row that ceremony already opened — appending here
                 // would leave one sign-in showing as both pending and refused.
                 await RecordOutcomeAsync(
-                    user, ipAddress, userAgent, applicationId, twoFactorChallengeId,
+                    user, ipAddress, userAgent, applicationId, twoFactorChallengeId, heldAttemptId,
                     succeeded: false,
                     failureReason: "Maximum concurrent sessions reached",
                     cancellationToken);
@@ -314,7 +325,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                 // In the account's own history like any refused attempt, and never counted on its
                 // lock. After a two-factor ceremony it settles the row that ceremony opened.
                 await RecordOutcomeAsync(
-                    user, ipAddress, userAgent, applicationId, twoFactorChallengeId,
+                    user, ipAddress, userAgent, applicationId, twoFactorChallengeId, heldAttemptId,
                     succeeded: false,
                     failureReason: premise.FailureReason(admitted.FirstError),
                     cancellationToken);
@@ -384,7 +395,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // in that history describing nothing. Its id is this sign-in's own row, which
         // the comparison below must never count as the account's history.
         var currentAttemptId = await RecordOutcomeAsync(
-            user, ipAddress, userAgent, applicationId, twoFactorChallengeId,
+            user, ipAddress, userAgent, applicationId, twoFactorChallengeId, heldAttemptId,
             succeeded: true,
             failureReason: null,
             cancellationToken);
@@ -462,7 +473,6 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         {
             Token = tokenResponse,
             User = userInfo,
-            RequiresPasswordChange = user.MustChangePassword,
             // Tokens are only issued once 2FA is satisfied (or not enabled),
             // so a built response never requires further verification.
             RequiresTwoFactor = false,
@@ -476,6 +486,39 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             // browser; a failed minting is a browser session.
             IdpSessionIsPersistent = persistentInForce && idpSessionToken is not null,
             SessionId = sessionId
+        };
+    }
+
+    /// <summary>
+    /// The answer to a sign-in that proved everything asked of it, on an account that owes a new password:
+    /// the ticket that lets the person choose one and completes this sign-in, and one line in their history.
+    /// Nobody is signed in, so what the caller left pending on the account to say so is dropped.
+    /// </summary>
+    private async Task<LoginResponse> HoldForNewPasswordAsync(
+        User user,
+        string? ipAddress,
+        string? userAgent,
+        AuthenticationMethods authenticationMethods,
+        bool persistent,
+        Guid? twoFactorChallengeId,
+        Guid? heldAttemptId,
+        CancellationToken cancellationToken)
+    {
+        var attemptId = await RecordOutcomeAsync(
+            user, ipAddress, userAgent, applicationId: null, twoFactorChallengeId, heldAttemptId,
+            succeeded: false,
+            failureReason: LoginFailureReasons.PasswordChangeRequired,
+            cancellationToken);
+        user.ClearDomainEvents();
+
+        _logger.LogInformation("Sign-in of user {UserId} waits for a new password", user.Id);
+
+        return new LoginResponse
+        {
+            RequiresPasswordChange = true,
+            PasswordChangeTicket = PasswordChangeTicket
+                .For(user, authenticationMethods, persistent, attemptId, _timeProvider.GetUtcNow().UtcDateTime)
+                .Sign(_credentialHasher)
         };
     }
 
@@ -542,13 +585,14 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     ///
     /// A sign-in that went through a second factor already has a row — opened by
     /// the challenge service in the earlier request — so its outcome settles that
-    /// row. Everything else has no row yet and inserts one. Both callers here go
-    /// through this method so the two branches cannot drift into disagreeing
+    /// row. One that was held for a new password has a row too, and its end settles
+    /// it (OI-318). Everything else has no row yet and inserts one. Every caller here
+    /// goes through this method so the branches cannot drift into disagreeing
     /// about how many rows a single sign-in produces.
     /// </summary>
     /// <returns>
-    /// The row's id (S25, AD6): the new row's own, or the settled ceremony's; null when
-    /// no open ceremony row was found to settle.
+    /// The row's id (S25, AD6): the new row's own, or the settled one's; null when
+    /// no row was found waiting to be settled.
     /// </returns>
     private async Task<Guid?> RecordOutcomeAsync(
         User user,
@@ -556,10 +600,17 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         string? userAgent,
         Guid? applicationId,
         Guid? twoFactorChallengeId,
+        Guid? heldAttemptId,
         bool succeeded,
         string? failureReason,
         CancellationToken cancellationToken)
     {
+        if (heldAttemptId.HasValue)
+        {
+            return await _loginAttemptRepository.SettleHeldSignInAsync(
+                heldAttemptId.Value, succeeded, failureReason, ipAddress, userAgent, cancellationToken);
+        }
+
         if (twoFactorChallengeId.HasValue)
         {
             return await _loginAttemptRepository.ResolveTwoFactorCeremonyAsync(

@@ -870,9 +870,10 @@ describe("deciding which requests carry a token", () => {
     "/api/v1/Auth/email-code/verify",
     "/api/v1/Auth/email-code/sign-in",
     "/api/v1/Auth/email-code/recover",
+    "/api/v1/Auth/change-password/sign-in",
   ])("sends %s anonymously, whatever session the tab holds", async (path) => {
-    // The three steps of a verify-first sign-up, and the four of a sign-in by
-    // emailed code (OI-215). A signed-in visitor can reach
+    // The three steps of a verify-first sign-up, the four of a sign-in by
+    // emailed code (OI-215), and the new password an account owes (OI-318). A signed-in visitor can reach
     // the last one legitimately (a pending authorize request keeps the page
     // open), and a bearer token on it would sign the new account's request
     // with someone else's session.

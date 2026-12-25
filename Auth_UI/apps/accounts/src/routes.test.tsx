@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { MyApplicationsPage } from "@authsystem/account/pages/home/my-applications-page"
-import { RequireAnonymous } from "@authsystem/auth/require-auth"
+import { RequireAnonymous, RequireAuth } from "@authsystem/auth/require-auth"
 import { RequireMfaSatisfied } from "@authsystem/auth/require-mfa-satisfied"
 
 import { router } from "./routes"
@@ -89,6 +89,30 @@ describe("accounts routes", () => {
     expect(root.children?.map((route) => route.path)).toContain(
       "/register/complete"
     )
+  })
+
+  /**
+   * A sign-in whose account owes a new password has no session until the page
+   * ends it (OI-318). A guard for the signed-in would send its person back to
+   * the sign-in page, and one for visitors would race the session it creates.
+   * Deliberate break, verified red: the route put back under RequireAuth.
+   */
+  it("keeps the new-password page outside both guards", () => {
+    const all = walk(router.routes as RouteNode[])
+    for (const guard of [RequireAuth, RequireAnonymous]) {
+      const guarded = all.filter(([, route]) => route.element?.type === guard)
+      expect(guarded.length, guard.name).toBeGreaterThan(0)
+      for (const [, route] of guarded) {
+        expect(walk(route.children ?? []).map(([path]) => path)).not.toContain(
+          "/force-password-change"
+        )
+      }
+    }
+
+    const root = (router.routes as RouteNode[])[0]
+    const top = root.children?.map((route) => route.path)
+    expect(top).toContain("/two-factor")
+    expect(top).toContain("/force-password-change")
   })
 
   /**

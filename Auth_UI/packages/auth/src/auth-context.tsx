@@ -137,8 +137,16 @@ export function toTwoFactorMethods(
   return known.length > 0 ? known : null
 }
 
+/**
+ * A sign-in with no second step left: a session, or the ticket to choose the
+ * new password the account owes before it gets one (OI-318).
+ */
+export type SignInOutcome =
+  | { status: "authenticated" }
+  | { status: "passwordChangeRequired"; ticket: string }
+
 export type LoginResult =
-  | { status: "authenticated"; requiresPasswordChange: boolean }
+  | SignInOutcome
   | {
       status: "twoFactorRequired"
       challengeToken: string
@@ -198,7 +206,16 @@ interface AuthContextValue {
     challengeToken: string,
     code: string,
     method: TwoFactorMethod
-  ) => Promise<{ requiresPasswordChange: boolean }>
+  ) => Promise<SignInOutcome>
+  /**
+   * Chooses the new password an account owes and ends the sign-in it was asked
+   * at (OI-318): the ticket stands for that sign-in's proof.
+   */
+  signInWithNewPassword: (
+    ticket: string,
+    newPassword: string,
+    confirmNewPassword: string
+  ) => Promise<SignInOutcome>
   completeEmailVerification: (email: string, otp: string) => Promise<LoginResult>
   completeRegistration: (input: CompleteRegistrationInput) => Promise<LoginResult>
   /** Spends a matched emailed code to sign in (OI-215). */
@@ -405,8 +422,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(MFA_REQUIRED_EVENT, handler)
   }, [rereadUser])
 
-  // Shared tail of every login variant: either a 2FA challenge (no tokens
-  // yet, the verify step completes the session) or a full token response.
+  // Shared tail of every login variant: a 2FA challenge (no tokens yet, the
+  // verify step completes the session), a new password to choose first (no
+  // tokens either), or a full token response.
   // `staySignedIn` rides with a challenge to the second factor, in memory only;
   // only the password, provider and emailed-code sign-ins have one to give
   // (OI-154, OI-215).
@@ -415,7 +433,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       data: {
         token?: { accessToken: string; refreshToken: string } | null
         user?: UserInfo | null
-        requiresPasswordChange?: boolean
+        passwordChangeTicket?: string | null
         twoFactorChallengeToken?: string | null
         twoFactorMethods?: string[] | null
         twoFactorEmailCode?: {
@@ -451,6 +469,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           methods,
         }
       }
+      // The account owes a new password (OI-318). Nobody is signed in, so this
+      // browser keeps what it had: only the second step, if there was one, is
+      // over. An answer with a token is a session, whatever else it says.
+      if (!data.token && data.passwordChangeTicket) {
+        clearPendingTwoFactorChallenge()
+        return {
+          status: "passwordChangeRequired",
+          ticket: data.passwordChangeTicket,
+        }
+      }
       if (!data.token || !data.user) {
         throw new Error("Login failed")
       }
@@ -482,10 +510,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStatus("authenticated")
       applyProfilePreferences(data.user)
 
-      return {
-        status: "authenticated",
-        requiresPasswordChange: data.requiresPasswordChange ?? false,
-      }
+      return { status: "authenticated" }
     },
     [applyProfilePreferences, queryClient]
   )
@@ -594,7 +619,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       challengeToken: string,
       code: string,
       method: TwoFactorMethod
-    ): Promise<{ requiresPasswordChange: boolean }> => {
+    ): Promise<SignInOutcome> => {
       // The sign-in page's choice when it opened this very challenge in this
       // document; false after a reload or on a direct load of the page (OI-154).
       const staySignedIn = getPendingStaySignedIn(challengeToken)
@@ -609,16 +634,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const result = adoptLoginResponse(data)
-      if (result.status !== "authenticated") {
+      if (result.status === "twoFactorRequired") {
         throw new Error("Two-factor verification failed")
       }
-      // The sign-in page's method, remembered now that it ended in a session
+      // The sign-in page's method, remembered now that the challenge is over
       // (D-215-4); nothing when the challenge did not start there.
       challengeEnded(challengeToken)
       // A recovery code is single-use: the security page says so once, with the
       // way to a new set (AM-S08-1).
       if (useRecoveryCode) markRecoveryCodeSignIn(data.user?.id)
-      return { requiresPasswordChange: result.requiresPasswordChange }
+      return result
+    },
+    [adoptLoginResponse]
+  )
+
+  const signInWithNewPassword = React.useCallback(
+    async (
+      ticket: string,
+      newPassword: string,
+      confirmNewPassword: string
+    ): Promise<SignInOutcome> => {
+      const { data, error } = await api.POST(
+        "/api/v1/Auth/change-password/sign-in",
+        { body: { ticket, newPassword, confirmNewPassword } }
+      )
+      if (error || !data) {
+        throw error ?? new Error("Password change failed")
+      }
+
+      const result = adoptLoginResponse(data)
+      if (result.status === "twoFactorRequired") {
+        throw new Error("Password change failed")
+      }
+      return result
     },
     [adoptLoginResponse]
   )
@@ -827,6 +875,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       recoverAccount,
       recoverAccountExternal,
       completeTwoFactor,
+      signInWithNewPassword,
       completeEmailVerification,
       completeRegistration,
       signInWithEmailCode,
@@ -850,6 +899,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       recoverAccount,
       recoverAccountExternal,
       completeTwoFactor,
+      signInWithNewPassword,
       completeEmailVerification,
       completeRegistration,
       signInWithEmailCode,

@@ -1145,8 +1145,8 @@ Type the password when it asks, then run the statement it prints against your da
 
 Until you do this, sign-in is refused: `LoginCommandHandler` rejects a null hash before it reaches the password verifier, so the account exists and holds `super-admin` but cannot authenticate.
 
-**Do not rely on the "must change password" flag to protect a shared password.** The seed still sets `MustChangePassword = 1`, and the console still redirects to `/force-password-change` on it, but that decision is made in the browser — the flag is carried in the sign-in response and no server path reads it. A password that is known to more than one person is live until someone changes it, which is why the seed no longer sets one at all.
-*In code:* the seed is in `Auth/Auth_DB/dbo/PostDeployment/Script.PostDeployment.sql`; the null-hash refusal is `Auth/Auth.Application/Features/Authentication/Login/LoginCommandHandler.cs`; the redirect is `Auth_UI/packages/auth/src/pages/login.tsx`.
+**A password an administrator chose gives no session until it is replaced.** While an account has a password and `MustChangePassword = 1`, every way of signing in to it is held: the answer carries a ticket instead of tokens ([the third case](#post-apiv1authlogin)), and the page `/force-password-change` asks for the new password. The server holds the account, not the browser. Whoever knows the temporary password can still be the one who replaces it, so hand it over in private, to one person. That is also why the seed sets no password at all, although it sets the flag.
+*In code:* the seed is in `Auth/Auth_DB/dbo/PostDeployment/Script.PostDeployment.sql`; the null-hash refusal is `Auth/Auth.Application/Features/Authentication/Login/LoginCommandHandler.cs`; the hold is `Auth/Auth.Application/Features/Authentication/Common/LoginResponseBuilder.cs`; the page is `Auth_UI/packages/auth/src/pages/force-password-change.tsx`.
 
 **You should see, after the password change:** the console dashboard, with navigation to the administration areas — `/users`, `/roles`, `/permissions`, `/applications`, `/organizations`, `/api-keys`, `/webhook-keys`, `/audit-logs`, `/notifications` and the `/admin/*` settings screens.
 *In code:* the full route list is `Auth_UI/apps/console/src/routes.tsx`.
@@ -2104,6 +2104,7 @@ These three carry no `/api/v1/` segment. They are the fixed addresses another sy
 | POST | `/api/v1/Auth/token` | The OAuth 2.0 token endpoint. Trades that one-time code for tokens. Takes form-encoded fields, not JSON | Anonymous · `token` |
 | POST | `/api/v1/Auth/logout` | End this session, revoke its tokens and clear the sign-in cookie | Authenticated |
 | POST | `/api/v1/Auth/change-password` | Change one's own password, knowing the current one | Authenticated |
+| POST | `/api/v1/Auth/change-password/sign-in` | Choose the new password an account owes, with the ticket its sign-in answered, and complete that sign-in | Anonymous · `login` |
 | POST | `/api/v1/Auth/forgot-password` | Start a password reset; emails a reset link | Anonymous · `login` |
 | POST | `/api/v1/Auth/reset-password` | Finish a password reset using the token from that link | Anonymous · `password-reset` |
 | GET | `/api/v1/Auth/sessions` | List one's own signed-in sessions | Authenticated |
@@ -2713,6 +2714,19 @@ Authenticate a user with email and password.
 }
 ```
 
+**Response (200) — the third case, where the account owes a new password.** An administrator chose the account's password and asked for another at the first sign-in. This too is a 200 without `token`, `user` or a sign-in cookie. `requiresPasswordChange` is `true`, and `passwordChangeTicket` carries the ticket you hand, with the new password, to `POST /api/v1/auth/change-password/sign-in`; the answer to that call is the first case, with its cookie, and «Stay signed in» as this sign-in asked for it. Every way of signing in answers so, and an account with two-factor authentication gives its second step first.
+
+```json
+{
+  "requiresPasswordChange": true,
+  "requiresTwoFactor": false,
+  "passwordChangeTicket": "opaque-ticket-string"
+}
+```
+
+**The ticket lasts 15 minutes and signs in once.** A new password the policy refuses is a 400 with the same codes as a change of password, and the ticket still works. A ticket that has ended, was used, or whose account got another password meanwhile is **400 `Auth.SessionExpired`**: the person signs in again.
+*In code:* `Auth/Auth.Application/Features/Authentication/Common/PasswordChangeTicket.cs` and `Auth/Auth.Application/Features/Authentication/SignInWithNewPassword/`.
+
 **A successful sign-in also sets a cookie that never appears in the body.** The response carries `Set-Cookie: auth_idp=…`, marked HttpOnly, Secure, SameSite=Lax. Its lifetime follows the «Stay signed in» box on the sign-in page, which the request body carries as `staySignedIn` (optional, false when absent): ticked, seven days that survive closing the browser; unticked, a browser-session cookie with no expiry, whose session also ends after 30 minutes without use and 10 hours at most (`IdentityProvider:IdpBrowserSession*`). A deployment's administrator may decide instead (`IdentityProvider:StaySignedInMode`): the page then shows no box, and the server ignores the field. That cookie is the browser's identity-provider session — it is what lets `GET /api/v1/auth/authorize` recognise the user later without asking for the password again. It is deliberately kept out of the JSON so that no client can copy it into storage a script can read. Because it is marked Secure, a browser will not store it if you are running the API over plain HTTP; that is the root of the sign-in loop described in [Section 10](#10-troubleshooting).
 *In code:* `Auth/Auth_API/Common/IdpSessionCookie.cs`; the cookie name comes from `IdentityProvider:IdpSessionCookieName`.
 
@@ -2896,7 +2910,7 @@ Spends the code and signs in. A sign-in exit like `login`: it mints the browser 
 
 **The order is the contract.** The code's shape, then the code under the row's lock (a wrong one is charged first); the account by the row's address (none, or waiting for deletion: `nextStep` names the step, nothing spent); the lock by the provider sign-in's rule — an emailed code proves the mailbox, never the password, so it **lifts no lock**: a lapsed one is repaired, a timed one admits only the owner's own device, the hard lock and an administrator's lock refuse; then the code is spent atomically, so it signs in **once**.
 
-**The first confirmation touches nothing but the address.** An address proven here for the first time is confirmed, once the code is spent. A password the account already has stays, with the change an administrator may have asked for at the first sign-in: the answer then carries `requiresPasswordChange: true`, as after a password sign-in. The two other proofs of the mailbox confirm it the same way: a password set through the emailed reset link, and a Google or Apple sign-in whose verified address is the account's own.
+**The first confirmation touches nothing but the address.** An address proven here for the first time is confirmed, once the code is spent. A password the account already has stays, with the change an administrator may have asked for at the first sign-in: the answer is then a `passwordChangeTicket` and no session, as after a password sign-in. The two other proofs of the mailbox confirm it the same way: a password set through the emailed reset link, and a Google or Apple sign-in whose verified address is the account's own.
 
 **Then the decision:**
 
@@ -3887,7 +3901,7 @@ Finish a sign-in that stopped for two-factor verification, using the challenge t
 | `method` | No | The factor `code` is presented as: `totp`, `recovery` or `email` — one of the login response's `twoFactorMethods`. Absent, `useRecoveryCode` decides, as it always has. Any other value is **400 `TwoFactor.MethodInvalid`** |
 | `deviceId` | No | A stable client identifier, used only to decide whether a sign-in from an unfamiliar device is worth emailing the owner about. It is never trusted for authorization |
 
-**Response (200):** the full login response — `token`, `user`, `requiresPasswordChange` — with the same shape as `POST /api/v1/auth/login`. This response also sets the identity-provider sign-in cookie.
+**Response (200):** the full login response — `token`, `user`, `requiresPasswordChange` — with the same shape as `POST /api/v1/auth/login`. This response also sets the identity-provider sign-in cookie. For an account that owes a new password it is the third case of that response instead: a `passwordChangeTicket`, with no session and no cookie.
 
 **Every attempt is counted before its code is checked.** The server first reserves one failure on the account and one attempt on the challenge, each with a single conditional statement, and only then checks the code. Five failures lock the second factor for 15 minutes (`TwoFactor.LockedOut`) however many requests arrive at once; at `Password:ConsecutiveFailureLimit` (100) consecutive failures it accepts no code at all, from the app or a recovery code, until it is reset (`TwoFactor.LockedAdminResetRequired`: the owner resets the password by email, then an administrator resets the factor); and a challenge takes at most five attempts (then `TwoFactor.ChallengeInvalid`). A correct code consumes the challenge and clears the failure count in one transaction. If another request has already used the challenge, or spent the same recovery code, the answer is `TwoFactor.ChallengeInvalid` and nothing is issued. Requests sent one at a time get the same answers as before.
 *In code:* `Auth/Auth.Application/Features/Authentication/Common/SecondFactorVerifier.cs` and `Auth/Auth.Infrastructure/Persistence/TwoFactorStateStore.cs`; the email-verification and ownership-transfer codes reserve the same way through `Auth/Auth.Infrastructure/Persistence/SingleUseCodeStatements.cs`.

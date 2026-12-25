@@ -1283,6 +1283,8 @@ builder.Services.AddScoped<ICurrentAccessToken, RequestAccessToken>();
 // what the account must prove, and the password door it shares with the password sign-in.
 builder.Services.AddScoped<ReauthenticationPolicy>();
 builder.Services.AddScoped<PasswordDoor>();
+// The change of a password itself: a signed-in person's, and a sign-in held for a new one (OI-318).
+builder.Services.AddScoped<PasswordChange>();
 // The code an account with no second factor enters before it binds its first one:
 // required while Email:Enabled is on, read per call.
 builder.Services.AddSingleton<FirstFactorEmailProofPolicy>();

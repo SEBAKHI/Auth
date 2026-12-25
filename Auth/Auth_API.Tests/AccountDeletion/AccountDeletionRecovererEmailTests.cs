@@ -50,8 +50,7 @@ public class AccountDeletionRecovererEmailTests
                 It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
                 It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>(), It.IsAny<bool>(),
                 It.IsAny<SignInDevice?>()))
-            .Callback<User, string?, string?, string?, AuthenticationMethods, bool, CancellationToken, bool, string?, Guid?, string?, Guid?, bool, Guid?, bool, SignInDevice?>(
-                (_, _, _, _, methods, _, _, _, _, _, _, _, _, _, _, _) => _signedInWith = methods)
+            .Callback(new InvocationAction(call => _signedInWith = call.Arguments.OfType<AuthenticationMethods>().Single()))
             .ReturnsAsync(new LoginResponse());
         _totp.Setup(t => t.VerifyRecoveryCode(RecoveryCode, "h1")).Returns(true);
     }

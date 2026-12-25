@@ -17,6 +17,7 @@ using Auth.Application.Features.AccountDeletion.RecoverAccountWithEmailCode;
 using Auth.Application.Features.Authentication.RemovePassword;
 using Auth.Application.Features.Authentication.RequestPasswordSetupLink;
 using Auth.Application.Features.Authentication.SignInWithEmailCode;
+using Auth.Application.Features.Authentication.SignInWithNewPassword;
 using Auth.Application.Features.Authentication.StartEmailCodeSignIn;
 using Auth.Application.Features.Authentication.VerifyEmailCodeSignIn;
 using Auth.Application.Features.Authentication.ForgetKnownDevice;
@@ -1404,6 +1405,47 @@ public class AuthController : ApiController
 
         return result.Match<IActionResult>(
             _ => NoContent(),
+            errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Chooses the new password a sign-in was held for, and completes that sign-in (OI-318). An
+    /// account whose password an administrator chose answers a correct sign-in with
+    /// <c>requiresPasswordChange</c> and a <c>passwordChangeTicket</c>, and no session.
+    /// </summary>
+    /// <remarks>
+    /// 400 <c>Auth.SessionExpired</c> when the ticket has ended, was used, or its account's password was
+    /// replaced meanwhile: the person signs in again. A password the policy refuses is a 400 with the same
+    /// codes as a change of password, and the ticket still works.
+    /// </remarks>
+    /// <param name="request">The ticket and the new password.</param>
+    /// <returns>The same session a sign-in issues.</returns>
+    [HttpPost("change-password/sign-in")]
+    [AllowAnonymous]
+    // One sign-in, one permit, like the password sign-in.
+    [EnableRateLimiting("login")]
+    [RequireFirstPartyOrigin]
+    [IssuesFirstPartySession]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> SignInWithNewPassword(
+        [FromBody] SignInWithNewPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var command = new SignInWithNewPasswordCommand(
+            request.Ticket,
+            request.NewPassword,
+            request.ConfirmNewPassword,
+            GetDeviceId(),
+            GetClientIpAddress(),
+            GetUserAgent());
+
+        var result = await _sender.Send(command, cancellationToken);
+
+        return result.Match<IActionResult>(
+            response => Ok(response),
             errors => Problem(errors));
     }
 

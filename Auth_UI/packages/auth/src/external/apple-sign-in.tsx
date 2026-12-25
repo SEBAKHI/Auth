@@ -194,8 +194,7 @@ export function AppleSignIn({
         challenge(result.challengeToken, result.methods)
         return
       }
-      toast.success(t("auth.welcomeBack"))
-      complete(result, { proof: "external" })
+      complete(result, { proof: "external", welcome: t("auth.welcomeBack") })
     } catch (error) {
       if (isUserCancelled(error)) return
       // Pending deletion (the ID token itself was valid): carry the still-

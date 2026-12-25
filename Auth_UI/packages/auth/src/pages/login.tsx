@@ -420,9 +420,11 @@ export function LoginPage({
         return { leaving: true }
       }
       passkeySignInEnded()
-      toast.success(t("auth.welcomeBack"))
       // The person holds a passkey: no offer to add one follows (OI-280 PR B).
-      complete(result, { signedInWithPasskey: true })
+      complete(result, {
+        signedInWithPasskey: true,
+        welcome: t("auth.welcomeBack"),
+      })
       return { leaving: true }
     } catch (error) {
       if (toRecovery(error)) return { leaving: true }
@@ -636,8 +638,7 @@ export function LoginPage({
         return
       }
       signInEnded("password")
-      toast.success(t("auth.welcomeBack"))
-      complete(result, { proof: "password" })
+      complete(result, { proof: "password", welcome: t("auth.welcomeBack") })
     } catch (error) {
       // Unconfirmed email: send the user to enter the verification code, which
       // confirms the address and signs them in — no dead-end and no second

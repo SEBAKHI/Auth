@@ -274,9 +274,13 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
 
         await _eventDispatcher.DispatchEventsAsync(user, cancellationToken);
 
-        _logger.LogInformation(
-            "Auto sign-in completed after email verification for user {UserId}",
-            user.Id);
+        // One held for a new password is not complete yet (OI-318): the builder logged that it waits.
+        if (!loginResponse.Value.RequiresPasswordChange)
+        {
+            _logger.LogInformation(
+                "Auto sign-in completed after email verification for user {UserId}",
+                user.Id);
+        }
 
         return new VerifyEmailResult(loginResponse.Value);
     }

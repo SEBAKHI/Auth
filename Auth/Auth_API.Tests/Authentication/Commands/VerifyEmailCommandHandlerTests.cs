@@ -190,6 +190,28 @@ public class VerifyEmailCommandHandlerTests
         result.FirstError.Code.Should().Be(EmailVerificationErrors.UserNotFound.Code);
     }
 
+    /// <summary>OI-318. Deliberate break, verified red: the line written whatever the answer.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheLogSaysCompleted_OnlyWhenThereIsASession(bool heldForANewPassword)
+    {
+        var user = TestHelpers.CreateUser(emailConfirmed: false);
+        ArrangeValidCode(user);
+        if (heldForANewPassword)
+        {
+            SetupTokenBuilder(new LoginResponse { RequiresPasswordChange = true, PasswordChangeTicket = "a-ticket" });
+        }
+
+        var result = await _handler.Handle(
+            new VerifyEmailCommand(null, "123456", user.Email, "127.0.0.1", "TestAgent/1.0"), CancellationToken.None);
+
+        result.Value.Login!.RequiresPasswordChange.Should().Be(heldForANewPassword);
+        _loggerMock.Invocations.Any(call => call.Arguments.Any(argument =>
+                argument?.ToString()?.Contains("Auto sign-in completed", StringComparison.Ordinal) == true))
+            .Should().Be(!heldForANewPassword);
+    }
+
     private void ArrangeValidCode(User user)
     {
         var token = TestHelpers.CreateEmailVerificationToken(userId: user.Id);
@@ -251,7 +273,7 @@ public class VerifyEmailCommandHandlerTests
         }
     };
 
-    private void SetupTokenBuilder()
+    private void SetupTokenBuilder(LoginResponse? answer = null)
     {
         _loginResponseBuilderMock
             .Setup(b => b.BuildAsync(
@@ -262,7 +284,7 @@ public class VerifyEmailCommandHandlerTests
                 It.IsAny<AuthenticationMethods>(),
                 It.IsAny<bool>(),
                 It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
-            .ReturnsAsync(CreateLoginResponse());
+            .ReturnsAsync(answer ?? CreateLoginResponse());
     }
 
     // The reservation and the consumption each answer whether THIS request won.

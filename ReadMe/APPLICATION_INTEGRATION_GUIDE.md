@@ -102,11 +102,12 @@ if at all.
 When a user has two-factor authentication switched on, the server answers the login call with HTTP 200, no
 token, `requiresTwoFactor: true`, and a challenge token to present next. The SDK sees a missing token and
 returns `false` with no explanation, and its internal model does not even carry the challenge field, so
-there is nothing to continue with.
+there is nothing to continue with. An account that owes a new password is answered the same way, with
+`requiresPasswordChange: true` and a ticket in the place of the challenge, and ends the same way in the SDK.
 *In code:* `Auth/Auth.Sdk/AuthSystemClient.cs:227-231`; `Auth/Auth.Sdk/Models/LoginResult.cs`;
-the real shape is `Auth/Auth.Application/DTOs/LoginResponse.cs:15,30,36`.
+the real shape is `Auth/Auth.Application/DTOs/LoginResponse.cs:33,44,51,56,62`.
 **What to do today:** same answer as limitation 5 — send people through the browser flow, which handles
-two-factor properly in the accounts application.
+both properly in the accounts application.
 
 **7. When a token refresh fails, the SDK sends the request with no `Authorization` header at all.**
 The refresh code comments that it will "send with current (possibly expired) token", but it returns before
@@ -2247,8 +2248,9 @@ brackets.
    **What success looks like:** a JSON body containing a `token` object. Your access token is
    `token.accessToken` — note the nesting; the token is not at the top level. If `requiresTwoFactor` is
    `true` and `token` is `null`, this account has two-factor enabled and you must complete the challenge
-   before you get a token.
-   *In code:* `Auth/Auth.Application/DTOs/LoginResponse.cs:10-36`;
+   before you get a token. If it is `requiresPasswordChange` that is `true`, the account owes a new password:
+   sign in once on the accounts pages, choose it there, and run the command again with it.
+   *In code:* `Auth/Auth.Application/DTOs/LoginResponse.cs:33-62`;
    `Auth/Auth.Application/DTOs/TokenResponse.cs:8-31`.
 2. Find the id of the application the key belongs to. `GET /api/v1/applications` with that token, and read
    the `id` of the row whose `code` matches yours.

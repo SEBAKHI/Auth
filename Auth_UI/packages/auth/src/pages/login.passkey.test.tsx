@@ -109,7 +109,9 @@ const LOOKUP_PATH = "/api/v1/auth/passkeys/lookup"
 const CODE_START_PATH = "/api/v1/Auth/email-code/start"
 const PASSKEY = "auth.passkey.signIn"
 const CREDENTIAL = { id: "cred-1", rawId: "cred-1", type: "public-key" }
-const SIGNED_IN = { status: "authenticated", requiresPasswordChange: false }
+const SIGNED_IN = { status: "authenticated" }
+/** What the page hands the completion with a passkey sign-in, for it to say and to pass on. */
+const BY_PASSKEY = { signedInWithPasskey: true, welcome: "auth.welcomeBack" }
 const PASSKEY_REQUIRED = {
   status: 403,
   code: "Auth.PasskeyRequired",
@@ -392,6 +394,7 @@ describe("the sign-in page while passkeys do not run", () => {
     await waitFor(() =>
       expect(mocks.complete).toHaveBeenCalledWith(SIGNED_IN, {
         proof: "password",
+        welcome: "auth.welcomeBack",
       })
     )
     expect(posted()).toEqual([])
@@ -677,6 +680,7 @@ describe("the first screen while passkeys may run (OI-280, D-S20-11)", () => {
     await waitFor(() =>
       expect(mocks.complete).toHaveBeenCalledWith(SIGNED_IN, {
         proof: "password",
+        welcome: "auth.welcomeBack",
       })
     )
     expect(mocks.login).toHaveBeenCalledWith("someone@example.com", "pw", false, undefined)
@@ -838,9 +842,9 @@ describe("the passkey screen (OI-280, T-A7)", () => {
     await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
     expect(mocks.loginWithPasskey).toHaveBeenCalledWith(CREDENTIAL, false)
     // No offer to add a passkey follows a passkey sign-in (T-B9 a).
-    expect(mocks.complete.mock.calls[0]).toEqual([SIGNED_IN, { signedInWithPasskey: true }])
+    expect(mocks.complete.mock.calls[0]).toEqual([SIGNED_IN, BY_PASSKEY])
     expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBeNull()
-    expect(mocks.toastSuccess).toHaveBeenCalledWith("auth.welcomeBack")
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 
   it("carries the stay-signed-in box as it stands at the click", async () => {
@@ -1000,7 +1004,7 @@ describe("the passkey screen opens the browser's window by itself (T-B14)", () =
     expect(mocks.startAuthentication).toHaveBeenCalledWith({
       optionsJSON: { challenge: "c1", rpId: "localhost", allowCredentials: [] },
     })
-    expect(mocks.complete).toHaveBeenCalledWith(SIGNED_IN, { signedInWithPasskey: true })
+    expect(mocks.complete).toHaveBeenCalledWith(SIGNED_IN, BY_PASSKEY)
   })
 
   it("carries the stay-signed-in box as it stood when the window opened, not as it stands at the answer", async () => {
@@ -1685,7 +1689,7 @@ describe("the three passkey-first entries keep the leading button (T-A6)", () =>
 
     // OI-280 PR B: and says it was a passkey, so no offer to add one follows.
     await waitFor(() =>
-      expect(mocks.complete).toHaveBeenCalledWith(SIGNED_IN, { signedInWithPasskey: true })
+      expect(mocks.complete).toHaveBeenCalledWith(SIGNED_IN, BY_PASSKEY)
     )
     expect(window.sessionStorage.getItem(FULL_PROOF_KEY)).toBeNull()
   })
@@ -1703,7 +1707,10 @@ describe("the three passkey-first entries keep the leading button (T-A6)", () =>
     await signInWithPassword()
 
     await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
-    expect(mocks.complete).toHaveBeenCalledWith(SIGNED_IN, { proof: "password" })
+    expect(mocks.complete).toHaveBeenCalledWith(SIGNED_IN, {
+      proof: "password",
+      welcome: "auth.welcomeBack",
+    })
     expect(window.sessionStorage.getItem(FULL_PROOF_KEY)).toBeNull()
     expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBe("password")
   })

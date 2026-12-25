@@ -5,6 +5,7 @@ using Auth.Application.Behaviors;
 using Auth.Application.DTOs;
 using Auth.Application.Features.Authentication.ChangePassword;
 using Auth.Application.Features.Authentication.Login;
+using Auth.Application.Features.Authentication.SignInWithNewPassword;
 using Auth.Application.Features.Authentication.VerifyTwoFactorLogin;
 using Auth.Application.Configuration;
 using Auth.Domain.Errors;
@@ -41,6 +42,7 @@ public sealed class Argon2idGateEndpointTests
     private const string Login = "/api/v1/Auth/login";
     private const string TwoFactorVerify = "/api/v1/auth/2fa/verify";
     private const string ChangePassword = "/api/v1/Auth/change-password";
+    private const string SignInWithNewPassword = "/api/v1/Auth/change-password/sign-in";
     private const string Network = "203.0.113.7";
 
     /// <summary>What a wrong password answers.</summary>
@@ -177,6 +179,28 @@ public sealed class Argon2idGateEndpointTests
         var response = await PostAsync(host, ChangePassword,
             """{"currentPassword":"the current one","newPassword":"a new long password","confirmNewPassword":"a new long password"}""",
             asUser: Guid.NewGuid());
+
+        await ShouldBeTheGatesRefusalAsync(response);
+        _handled.Should().Be(0);
+    }
+
+    /// <summary>OI-318: its handler sends the marked request, and passes the refusal on.</summary>
+    [Fact]
+    public async Task SignInWithNewPassword_TheGateFull_IsTheLimitersRefusal()
+    {
+        await using var gate = await FullArgon2idGate.CreateAsync();
+        await using var host = await StartAsync(gate.Gate);
+        host.Sender.Setup(s => s.Send(It.IsAny<SignInWithNewPasswordCommand>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IRequest<ErrorOr<LoginResponse>> request, CancellationToken cancellationToken) =>
+            {
+                var changed = await Gated<ReplaceOwedPasswordCommand, Success>(
+                    host, new ReplaceOwedPasswordCommand(TestHelpers.CreateUser(), ((SignInWithNewPasswordCommand)request).NewPassword),
+                    () => Result.Success, cancellationToken);
+                return (ErrorOr<LoginResponse>)changed.Errors;
+            });
+
+        var response = await PostAsync(host, SignInWithNewPassword,
+            """{"ticket":"a-ticket","newPassword":"a new long password","confirmNewPassword":"a new long password"}""");
 
         await ShouldBeTheGatesRefusalAsync(response);
         _handled.Should().Be(0);

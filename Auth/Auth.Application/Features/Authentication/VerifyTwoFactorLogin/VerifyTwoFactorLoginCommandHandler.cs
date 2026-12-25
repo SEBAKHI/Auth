@@ -250,9 +250,13 @@ public class VerifyTwoFactorLoginCommandHandler : IRequestHandler<VerifyTwoFacto
         // The sign-in is saved: its event is handled whether or not the caller still waits (OI-341).
         await _eventDispatcher.DispatchEventsAsync(user, CancellationToken.None);
 
-        _logger.LogInformation(
-            "Two-factor login completed for user {UserId} from {IpAddress}",
-            user.Id, request.IpAddress);
+        // One held for a new password is not complete yet (OI-318): the builder logged that it waits.
+        if (!loginResponse.Value.RequiresPasswordChange)
+        {
+            _logger.LogInformation(
+                "Two-factor login completed for user {UserId} from {IpAddress}",
+                user.Id, request.IpAddress);
+        }
 
         return loginResponse;
     }

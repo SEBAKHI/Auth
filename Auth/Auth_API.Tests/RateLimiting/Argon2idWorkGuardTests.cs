@@ -111,7 +111,7 @@ public sealed class Argon2idWorkGuardTests
         var reaching = graph.RequestsReaching(typeof(IBreachedPasswordChecker));
         var marked = Marked(typeof(ICandidatePasswordRequest));
 
-        reaching.Should().HaveCount(6, "the five password-setting commands and the manual entry's hashing request, which carries one per person, are the breach evaluator's callers");
+        reaching.Should().HaveCount(7, "the six password-setting requests, the change a held sign-in sends among them, and the manual entry's hashing request, which carries one per person, are the breach evaluator's callers");
         marked.Should().BeEquivalentTo(reaching);
     }
 
@@ -169,10 +169,12 @@ public sealed class Argon2idWorkGuardTests
     }
 
     /// <summary>
-    /// F4: a marked request is built only in an MVC action, so its refusal always reaches the result filter. One
-    /// exception (OI-341): the manual entry of several people hashes their passwords in a request of its own, so no
-    /// permit is held while it saves them. Its handler holds no permit, has saved nobody when it asks, and returns the
-    /// refusal as its own (<c>TheManualEntry_HoldsNoPermitWhileItSaves_AndABusyServerAddsNobody</c>).
+    /// F4: a marked request is built only in an MVC action, so its refusal always reaches the result filter. Two
+    /// exceptions, whose handlers hold no permit, have written nothing when they ask, and return the refusal as their
+    /// own. The manual entry of several people hashes their passwords in a request of its own, so no permit is held
+    /// while it saves them (OI-341, <c>TheManualEntry_HoldsNoPermitWhileItSaves_AndABusyServerAddsNobody</c>). The
+    /// sign-in with a new password makes the change in one, so none is held while it waits for the next second
+    /// (OI-318, <c>OnlyTheChangeTakesAPermit_NeverTheWait_AndABusyServerLeavesTheTicketGood</c>).
     /// </summary>
     [Fact]
     public void EveryMarkedRequest_IsBuiltOnlyInAController()
@@ -183,8 +185,11 @@ public sealed class Argon2idWorkGuardTests
         var built = sources.Constructions(Marked(typeof(IArgon2idWork)).Select(type => type.Name)).ToList();
 
         built.Should().Contain(site => site.TypeName == "LoginCommand", "the scan must find the sign-in, or it proves nothing");
-        built.Where(site => !controllerFiles.Contains(site.File)).Select(site => (site.TypeName, Path.GetFileName(site.File))).Should().Equal(
-            [("HashNewAccountPasswordsCommand", "CreateUsersCommandHandler.cs")],
+        built.Where(site => !controllerFiles.Contains(site.File)).Select(site => (site.TypeName, Path.GetFileName(site.File))).Should().BeEquivalentTo(
+            [
+                ("HashNewAccountPasswordsCommand", "CreateUsersCommandHandler.cs"),
+                ("ReplaceOwedPasswordCommand", "SignInWithNewPasswordCommandHandler.cs"),
+            ],
             "built anywhere else, a refusal would reach a caller that reads the placeholder as an answer");
     }
 

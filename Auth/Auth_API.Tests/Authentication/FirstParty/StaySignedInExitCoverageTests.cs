@@ -8,6 +8,7 @@ using Auth.Application.Features.Authentication.CompleteRegistration;
 using Auth.Application.Features.Authentication.ExternalLogin;
 using Auth.Application.Features.Authentication.Login;
 using Auth.Application.Features.Authentication.SignInWithEmailCode;
+using Auth.Application.Features.Authentication.SignInWithNewPassword;
 using Auth.Application.Features.Authentication.VerifyEmail;
 using Auth.Application.Features.Authentication.VerifyTwoFactorLogin;
 using Auth.Application.Features.Passkeys.VerifyPasskeyAssertion;
@@ -41,6 +42,12 @@ public class StaySignedInExitCoverageTests
 
         /// <summary>The refresh: the presented IdP session decides (FirstPartySessionResultFilter).</summary>
         PresentedSession,
+
+        /// <summary>
+        /// The person's choice as the sign-in held for a new password signed it into its ticket
+        /// (OI-318): neither the body nor the command can name another.
+        /// </summary>
+        TicketsChoice,
     }
 
     private static readonly Dictionary<string, (Lifetime Lifetime, Type? Command)> Exits = new()
@@ -61,6 +68,7 @@ public class StaySignedInExitCoverageTests
         // entry signs in for a browser session, like the other three.
         [$"{nameof(PasskeysController)}.{nameof(PasskeysController.VerifyAssertion)}"] = (Lifetime.PersonsChoice, typeof(VerifyPasskeyAssertionCommand)),
         [$"{nameof(PasskeysController)}.{nameof(PasskeysController.RecoverWithAssertion)}"] = (Lifetime.BrowserSession, typeof(RecoverAccountWithPasskeyCommand)),
+        [$"{nameof(AuthController)}.{nameof(AuthController.SignInWithNewPassword)}"] = (Lifetime.TicketsChoice, typeof(SignInWithNewPasswordCommand)),
     };
 
     private static List<MethodInfo> SessionActions() =>
@@ -125,6 +133,7 @@ public class StaySignedInExitCoverageTests
         ["AccountDeletionRecoverer.cs"] = "<none>",
         ["ExchangeAuthorizationCodeCommandHandler.cs"] = "<none>",
         ["VerifyPasskeyAssertionCommandHandler.cs"] = "request.StaySignedIn",
+        ["SignInWithNewPasswordCommandHandler.cs"] = "ticket.StaySignedIn",
     };
 
     [Theory]
@@ -160,7 +169,7 @@ public class StaySignedInExitCoverageTests
             }
         }
 
-        callers.Should().HaveCount(9, "nine sign-in exits today; a new one is listed here with its choice");
+        callers.Should().HaveCount(10, "ten sign-in exits today; a new one is listed here with its choice");
         callers.Select(c => c.Name).Should().BeEquivalentTo(PersistentArgument.Keys);
         foreach (var (name, argument) in callers)
         {

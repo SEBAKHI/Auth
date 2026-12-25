@@ -150,11 +150,10 @@ export function EmailCodeFlow({
       challenge(result.challengeToken, result.methods)
       return
     }
-    if (result.status === "authenticated") {
+    if (result.status !== "nextStep") {
       onEnded?.()
       signInEnded("code")
-      toast.success(welcome)
-      complete(result, { ...completionOptions, proof: "code" })
+      complete(result, { ...completionOptions, proof: "code", welcome })
       return
     }
     await follow(otp, result.nextStep)

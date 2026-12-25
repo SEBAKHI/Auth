@@ -3,7 +3,6 @@ import { KeyRound } from "lucide-react"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { Link, Navigate, useLocation } from "react-router-dom"
-import { toast } from "sonner"
 
 import { api } from "@authsystem/api/client"
 import { getErrorMessage } from "@authsystem/api/errors"
@@ -120,8 +119,7 @@ export function VerifyEmailPage() {
           challenge(result.challengeToken, result.methods)
           return
         }
-        toast.success(t("auth.welcomeBack"))
-        complete(result)
+        complete(result, { welcome: t("auth.welcomeBack") })
       } catch (error) {
         // The address is confirmed, and the account signs in with its passkey
         // alone (S20, D-S20-4 (ii-s)): the sign-in page has the passkey button.

@@ -8,7 +8,9 @@ import {
   useLocation,
   type InitialEntry,
 } from "react-router-dom"
+import { toast } from "sonner"
 
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@authsystem/api/env", () => ({
   API_BASE_URL: "https://api.example.com",
 }))
@@ -18,6 +20,7 @@ import {
   useLoginCompletion,
   type LoginCompletion,
 } from "./login-completion"
+import type { SignInOutcome } from "./auth-context"
 import type { TurnstileApi } from "./bot-defense/turnstile-script"
 import {
   clearPendingTwoFactorChallenge,
@@ -38,6 +41,7 @@ const replace = vi.fn()
 beforeEach(() => {
   assign.mockClear()
   replace.mockClear()
+  vi.mocked(toast.success).mockClear()
   clearPendingTwoFactorChallenge()
   vi.stubGlobal("location", {
     assign,
@@ -103,7 +107,7 @@ describe("complete", () => {
     // Not a router transition: the IdP session cookie is SameSite=Lax and
     // rides along with nothing else, so authorize would not see the session.
     const { act } = renderCompletion(loginEntry(AUTHORIZE), (c) =>
-      c.complete({ requiresPasswordChange: false })
+      c.complete({ status: "authenticated" })
     )
 
     await act()
@@ -113,7 +117,7 @@ describe("complete", () => {
 
   it("lands on the default page when nothing is pending", async () => {
     const { act } = renderCompletion(loginEntry(), (c) =>
-      c.complete({ requiresPasswordChange: false })
+      c.complete({ status: "authenticated" })
     )
 
     await act()
@@ -125,7 +129,7 @@ describe("complete", () => {
   it("returns to the attempted location recorded by the route guard", async () => {
     const { act } = renderCompletion(
       loginEntry(undefined, { from: { pathname: "/sessions", search: "?tab=all" } }),
-      (c) => c.complete({ requiresPasswordChange: false })
+      (c) => c.complete({ status: "authenticated" })
     )
 
     await act()
@@ -148,11 +152,67 @@ describe("complete", () => {
     expect(screen.getByTestId("from")).toHaveTextContent("/profile")
   })
 
+  it("opens the new-password page first, with all the sign-in had to pass on (OI-318)", async () => {
+    // Nobody is signed in yet. The token in hand is whoever was signed in here
+    // before: the account list and the marker must not take it for this sign-in.
+    // Deliberate break, verified red: this case handled after the account list.
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+    setAccessToken(
+      tokenWith({ sub: "user-0", sid: "session-0", email: "before@example.com", mfa_req: "enroll" })
+    )
+    const { act } = renderCompletion(loginEntry(AUTHORIZE), (c) =>
+      c.complete(
+        { status: "passwordChangeRequired", ticket: "ticket-1" },
+        { proof: "password", signedInWithPasskey: true, from: "/profile" }
+      )
+    )
+
+    await act()
+
+    expect(screen.getByTestId("landing").textContent).toBe(
+      "/force-password-change|" +
+        JSON.stringify({
+          from: "/profile",
+          returnTo: AUTHORIZE,
+          reason: null,
+          heldSignIn: { ticket: "ticket-1", proof: "password", signedInWithPasskey: true },
+        })
+    )
+    expect(assign).not.toHaveBeenCalled()
+    expect(readRememberedAccounts()).toEqual([])
+    expect(window.sessionStorage.getItem(SIGN_IN_MARKER_KEY)).toBeNull()
+    setAccessToken(null)
+  })
+
+  // OI-318. Deliberate break, verified red: the greeting said before the held sign-in is known.
+  it.each<[string, SignInOutcome, string[][]]>([
+    [
+      "greets the person once there is a session",
+      { status: "authenticated" },
+      [["Welcome back"]],
+    ],
+    [
+      "greets nobody on a sign-in held for a new password",
+      { status: "passwordChangeRequired", ticket: "ticket-1" },
+      [],
+    ],
+  ])("%s", async (_, outcome, said) => {
+    const { act } = renderCompletion(loginEntry(), (c) =>
+      c.complete(outcome, { welcome: "Welcome back" })
+    )
+
+    await act()
+
+    expect(screen.getByTestId("landing")).toBeInTheDocument()
+    expect(vi.mocked(toast.success).mock.calls).toEqual(said)
+  })
+
   it("carries the pending request through a forced password change", async () => {
     // The screen is an interstitial, not a destination. Dropping returnTo here
     // was one of the seven silent losses this rule exists to prevent.
     const { act } = renderCompletion(loginEntry(AUTHORIZE), (c) =>
-      c.complete({ requiresPasswordChange: true })
+      c.complete({ status: "passwordChangeRequired", ticket: "ticket-1" })
     )
 
     await act()
@@ -223,7 +283,7 @@ describe("where the pending request is read from", () => {
   it("re-validates a value threaded through router state", async () => {
     const { act } = renderCompletion(
       { pathname: "/two-factor", state: { returnTo: AUTHORIZE } } as InitialEntry,
-      (c) => c.complete({ requiresPasswordChange: false })
+      (c) => c.complete({ status: "authenticated" })
     )
 
     await act()
@@ -239,7 +299,7 @@ describe("where the pending request is read from", () => {
         pathname: "/two-factor",
         state: { returnTo: "https://evil.example.com/steal" },
       } as InitialEntry,
-      (c) => c.complete({ requiresPasswordChange: false })
+      (c) => c.complete({ status: "authenticated" })
     )
 
     await act()
@@ -285,7 +345,7 @@ describe("complete, with an accepted invitation's launch address (OI-192)", () =
 
   it("enters the application when nothing else claims the sign-in", async () => {
     const { act } = renderCompletion(loginEntry(), (c) =>
-      c.complete({ requiresPasswordChange: false }, { launchUrl: LAUNCH, from: ORGANIZATION })
+      c.complete({ status: "authenticated" }, { launchUrl: LAUNCH, from: ORGANIZATION })
     )
 
     await act()
@@ -296,7 +356,7 @@ describe("complete, with an accepted invitation's launch address (OI-192)", () =
 
   it("lets a pending authorize request win over the launch", async () => {
     const { act } = renderCompletion(loginEntry(AUTHORIZE), (c) =>
-      c.complete({ requiresPasswordChange: false }, { launchUrl: LAUNCH })
+      c.complete({ status: "authenticated" }, { launchUrl: LAUNCH })
     )
 
     await act()
@@ -308,7 +368,7 @@ describe("complete, with an accepted invitation's launch address (OI-192)", () =
   it("lets the second-factor requirement win over the launch", async () => {
     setAccessToken(tokenWith({ sub: "u", mfa_req: "enroll" }))
     const { act } = renderCompletion(loginEntry(), (c) =>
-      c.complete({ requiresPasswordChange: false }, { launchUrl: LAUNCH, from: ORGANIZATION })
+      c.complete({ status: "authenticated" }, { launchUrl: LAUNCH, from: ORGANIZATION })
     )
 
     await act()
@@ -321,14 +381,14 @@ describe("complete, with an accepted invitation's launch address (OI-192)", () =
 
   it("lets the forced password change win, carrying the caller's landing page", async () => {
     const { act } = renderCompletion(loginEntry(), (c) =>
-      c.complete({ requiresPasswordChange: true }, { launchUrl: LAUNCH, from: ORGANIZATION })
+      c.complete({ status: "passwordChangeRequired", ticket: "ticket-1" }, { launchUrl: LAUNCH, from: ORGANIZATION })
     )
 
     await act()
 
     expect(assign).not.toHaveBeenCalled()
     expect(screen.getByTestId("landing")).toHaveTextContent(
-      `/force-password-change|{"from":"${ORGANIZATION}","returnTo":null,"reason":null}`
+      `/force-password-change|{"from":"${ORGANIZATION}","returnTo":null,"reason":null,`
     )
   })
 
@@ -340,7 +400,7 @@ describe("complete, with an accepted invitation's launch address (OI-192)", () =
     "https://user:pw@crm.example.com/signin/start",
   ])("ignores %s and lands on the caller's page", async (launchUrl) => {
     const { act } = renderCompletion(loginEntry(), (c) =>
-      c.complete({ requiresPasswordChange: false }, { launchUrl, from: ORGANIZATION })
+      c.complete({ status: "authenticated" }, { launchUrl, from: ORGANIZATION })
     )
 
     await act()
@@ -352,7 +412,7 @@ describe("complete, with an accepted invitation's launch address (OI-192)", () =
   it("lands on the recorded origin when the caller names no page and no launch", async () => {
     const { act } = renderCompletion(
       loginEntry(undefined, { from: { pathname: "/sessions", search: "" } }),
-      (c) => c.complete({ requiresPasswordChange: false }, { launchUrl: null })
+      (c) => c.complete({ status: "authenticated" }, { launchUrl: null })
     )
 
     await act()
@@ -378,7 +438,7 @@ describe("complete, for a platform administrator still owing a second factor (S0
     setAccessToken(tokenWith({ sub: "u", mfa_req: "step_up" }))
     const { act } = renderCompletion(
       loginEntry(undefined, { from: { pathname: "/users", search: "" } }),
-      (c) => c.complete({ requiresPasswordChange: false })
+      (c) => c.complete({ status: "authenticated" })
     )
 
     await act()
@@ -391,7 +451,7 @@ describe("complete, for a platform administrator still owing a second factor (S0
   it("asks only after a pending authorize request, which the withholding never touches", async () => {
     setAccessToken(tokenWith({ sub: "u", mfa_req: "enroll" }))
     const { act } = renderCompletion(loginEntry(AUTHORIZE), (c) =>
-      c.complete({ requiresPasswordChange: false })
+      c.complete({ status: "authenticated" })
     )
 
     await act()
@@ -402,7 +462,7 @@ describe("complete, for a platform administrator still owing a second factor (S0
   it("asks only after the forced password change", async () => {
     setAccessToken(tokenWith({ sub: "u", mfa_req: "enroll" }))
     const { act } = renderCompletion(loginEntry(), (c) =>
-      c.complete({ requiresPasswordChange: true })
+      c.complete({ status: "passwordChangeRequired", ticket: "ticket-1" })
     )
 
     await act()
@@ -414,7 +474,7 @@ describe("complete, for a platform administrator still owing a second factor (S0
     setAccessToken(tokenWith({ sub: "u", permissions: "users:read" }))
     const { act } = renderCompletion(
       loginEntry(undefined, { from: { pathname: "/users", search: "" } }),
-      (c) => c.complete({ requiresPasswordChange: false })
+      (c) => c.complete({ status: "authenticated" })
     )
 
     await act()
@@ -524,7 +584,7 @@ describe("the sign-in reason (S23)", () => {
   it("rides through a forced password change", async () => {
     const { act } = renderCompletion(
       reasonEntry(`?client_id=app&auth_request=${HANDLE}&reason=mfa_enroll&method=code`),
-      (c) => c.complete({ requiresPasswordChange: true })
+      (c) => c.complete({ status: "passwordChangeRequired", ticket: "ticket-1" })
     )
 
     await act()
@@ -553,7 +613,7 @@ describe("the sign-in reason (S23)", () => {
     async (word) => {
       const { act } = renderCompletion(
         reasonEntry(`?client_id=app&auth_request=${HANDLE}&reason=${word}&method=password`),
-        (c) => c.complete({ requiresPasswordChange: false })
+        (c) => c.complete({ status: "authenticated" })
       )
 
       await act()
@@ -689,7 +749,7 @@ describe("the sign-in marker (OI-275)", () => {
 
   it("is not written before a forced password change", async () => {
     const { act } = renderCompletion(entry(PENDING), (c) =>
-      c.complete({ requiresPasswordChange: true }, { proof: "password" })
+      c.complete({ status: "passwordChangeRequired", ticket: "ticket-1" }, { proof: "password" })
     )
 
     await act()

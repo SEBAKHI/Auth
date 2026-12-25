@@ -106,9 +106,17 @@ public interface ILoginResponseBuilder
     /// address, user agent, identifier and label, and the sign-in history, keep the
     /// request's. Null, for every other caller: the request names its own device.
     /// </param>
+    /// <param name="heldAttemptId">
+    /// The history row of a sign-in that was held for a new password and that this call completes
+    /// (OI-318), as its ticket carries it. When set, the outcome settles that row rather than
+    /// inserting a new one, as <paramref name="twoFactorChallengeId"/> does for a ceremony. Null for
+    /// every other sign-in.
+    /// </param>
     /// <returns>
-    /// The login response with tokens and user info, or
-    /// <c>Session.MaxSessionsReached</c> when the account is at its concurrent
+    /// The login response with tokens and user info. For a platform sign-in of an account that owes a new
+    /// password (<see cref="User.OwesNewPassword"/>), a response with the ticket to choose one and nothing
+    /// else: no session was written, and nothing is left pending on <paramref name="user"/> to publish
+    /// (OI-318). Or <c>Session.MaxSessionsReached</c> when the account is at its concurrent
     /// session limit and the limit is configured to refuse rather than evict:
     /// it has to be decided before a single token is minted, which no caller can
     /// do on its own without duplicating the check six times. Or, with nothing
@@ -131,5 +139,6 @@ public interface ILoginResponseBuilder
         bool persistent = false,
         Guid? linkedIdpSessionId = null,
         bool requiresClientAuthentication = false,
-        SignInDevice? device = null);
+        SignInDevice? device = null,
+        Guid? heldAttemptId = null);
 }

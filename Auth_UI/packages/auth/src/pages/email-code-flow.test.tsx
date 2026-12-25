@@ -229,7 +229,6 @@ describe("EmailCodeFlow", () => {
     answerVerify({ step: "signIn" })
     mocks.signInWithEmailCode.mockResolvedValue({
       status: "authenticated",
-      requiresPasswordChange: false,
     })
     renderFlow({ staySignedIn: true })
 
@@ -238,8 +237,8 @@ describe("EmailCodeFlow", () => {
     await waitFor(() => expect(mocks.complete).toHaveBeenCalled())
     // The code proved the first step (OI-275: kept with the resume marker).
     expect(mocks.complete).toHaveBeenCalledWith(
-      { status: "authenticated", requiresPasswordChange: false },
-      { proof: "code" }
+      { status: "authenticated" },
+      { proof: "code", welcome: "Welcome back" }
     )
     expect(mocks.signInWithEmailCode).toHaveBeenCalledWith({
       pendingId: "handle-1",
@@ -317,11 +316,29 @@ describe("EmailCodeFlow", () => {
     }
   )
 
+  it("hands a sign-in whose account owes a new password to the completion (OI-318)", async () => {
+    answerVerify({ step: "signIn" })
+    const held = { status: "passwordChangeRequired", ticket: "ticket-1" }
+    mocks.signInWithEmailCode.mockResolvedValue(held)
+    const onEnded = vi.fn()
+    renderFlow({ onEnded })
+
+    await typeCode()
+
+    // The words go with it, for the completion to say or not.
+    await waitFor(() =>
+      expect(mocks.complete).toHaveBeenCalledWith(held, {
+        proof: "code",
+        welcome: "Welcome back",
+      })
+    )
+    expect(onEnded).toHaveBeenCalledTimes(1)
+  })
+
   it("creates the account at once when nothing is asked", async () => {
     answerVerify({ step: "completeAccount", passwordRequired: false, nameRequired: false })
     mocks.completeRegistration.mockResolvedValue({
       status: "authenticated",
-      requiresPasswordChange: false,
     })
     renderFlow()
 
@@ -339,7 +356,6 @@ describe("EmailCodeFlow", () => {
     answerVerify({ step: "completeAccount", passwordRequired: false, nameRequired: true })
     mocks.completeRegistration.mockResolvedValue({
       status: "authenticated",
-      requiresPasswordChange: false,
     })
     renderFlow()
     await typeCode()
@@ -365,7 +381,7 @@ describe("EmailCodeFlow", () => {
         code: "User.TwoFactorRequired",
         detail: "Enter your code",
       })
-      .mockResolvedValueOnce({ status: "authenticated", requiresPasswordChange: false })
+      .mockResolvedValueOnce({ status: "authenticated" })
     renderFlow({ requireFullProof: true })
     await typeCode()
     const user = userEvent.setup()

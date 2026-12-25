@@ -27,7 +27,9 @@ namespace Auth_API.Common.RateLimiting;
 /// An attempt the server's Argon2id gate refused before its handler ran, or whose caller left while it
 /// waited at the gate, gives its place back uncounted, within the allowance or above it (OI-329, Q4;
 /// deviation 494 (a)): the allowance counts guesses, and nothing was guessed. Its handler never ran, so
-/// it marked nothing, and nothing was taken from any window.
+/// it marked nothing, and nothing was taken from any window. The sign-in with a new password (OI-318) is
+/// the one whose handler asks the gate itself, for the change alone: it has judged its ticket and marked
+/// its success by then, and a refusal gives its place back all the same.
 /// </para>
 /// <para>
 /// The same first mark answers the sign-in page's passkey lookups (OI-326 B2): when it proves an

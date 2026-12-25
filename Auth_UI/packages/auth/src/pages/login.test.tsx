@@ -99,7 +99,7 @@ async function signIn(user: ReturnType<typeof userEvent.setup>) {
 describe("LoginPage: Stay signed in", () => {
   beforeEach(() => {
     mocks.login.mockReset()
-    mocks.login.mockResolvedValue({ status: "authenticated", requiresPasswordChange: false })
+    mocks.login.mockResolvedValue({ status: "authenticated" })
     mocks.branding.staySignedInOffered = true
     window.localStorage.clear()
     window.sessionStorage.clear()
@@ -128,8 +128,8 @@ describe("LoginPage: Stay signed in", () => {
     // The password proved the first step (OI-275: kept with the resume marker).
     await waitFor(() =>
       expect(mocks.complete).toHaveBeenCalledWith(
-        { status: "authenticated", requiresPasswordChange: false },
-        { proof: "password" }
+        { status: "authenticated" },
+        { proof: "password", welcome: "auth.welcomeBack" }
       )
     )
   })
@@ -197,7 +197,7 @@ describe("LoginPage: Stay signed in", () => {
 describe("LoginPage: Stay signed in, when the administrator decides", () => {
   beforeEach(() => {
     mocks.login.mockReset()
-    mocks.login.mockResolvedValue({ status: "authenticated", requiresPasswordChange: false })
+    mocks.login.mockResolvedValue({ status: "authenticated" })
     mocks.branding.staySignedInOffered = false
   })
 

@@ -42,6 +42,8 @@ public class BuildAsyncCallerGuardTests
         // S20 PR B: the passkey sign-in: a passkey the device verified the person for
         // (Passkey | PasskeyUserVerified), two factors on its own (M3).
         ["VerifyPasskeyAssertionCommandHandler.cs"] = "methods",
+        // OI-318: what the sign-in held for a new password had proved, as its signed ticket says.
+        ["SignInWithNewPasswordCommandHandler.cs"] = "ticket.Methods",
     };
 
     /// <summary>

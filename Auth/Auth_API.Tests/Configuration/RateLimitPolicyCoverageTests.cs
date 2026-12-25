@@ -60,7 +60,7 @@ public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverag
         var seen = _built.Endpoints.Select(Seen).ToList();
 
         CoverageViolations(seen, AnonymousEndpointExemptions.Reasons).Should().BeEmpty();
-        seen.Count(endpoint => endpoint.Anonymous).Should().Be(58, "the 56 controller actions anyone may call, and the two health probes");
+        seen.Count(endpoint => endpoint.Anonymous).Should().Be(59, "the 57 controller actions anyone may call, and the two health probes");
         AnonymousEndpointExemptions.Reasons.Values.Should().OnlyContain(reason => reason.Length > 0, "each exemption says why");
     }
 

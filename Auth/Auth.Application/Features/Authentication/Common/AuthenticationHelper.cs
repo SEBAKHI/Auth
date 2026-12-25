@@ -70,9 +70,9 @@ internal static class AuthenticationHelper
     /// It confirms and touches nothing else. The password stays, whoever set it (owner, 2026-12-21,
     /// reversing D-215-5): a sign-up proves its address before it sets a password, so a password on
     /// an unproven address is one an administrator chose. Only the change they may ask for at the
-    /// first sign-in replaces it, and that is one redirect no request enforces (OI-318). What stays
-    /// open, known and accepted: an account that signed up before verify-first, never confirmed,
-    /// with someone else's address.
+    /// first sign-in replaces it, and no sign-in gets a session before that change
+    /// (<see cref="User.OwesNewPassword"/>, OI-318). What stays open, known and accepted: an
+    /// account that signed up before verify-first, never confirmed, with someone else's address.
     /// </remarks>
     /// <param name="provenBy">What proved the mailbox, for the log line.</param>
     internal static async Task ConfirmAddressAsync(

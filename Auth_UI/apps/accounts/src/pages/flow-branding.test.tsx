@@ -165,8 +165,6 @@ interface FlowPage {
   carries: "query" | "state" | "client_id"
   state?: Record<string, unknown>
   setup?: () => void
-  /** What `GET /Users/me` answers; "pending" never answers. */
-  me?: Record<string, unknown> | "pending"
   /** What other `GET`s of the screen answer, by path; anything else never answers. */
   answers?: Record<string, unknown>
   /**
@@ -241,22 +239,7 @@ const PAGES: FlowPage[] = [
     element: <ForcePasswordChangePage />,
     heading: "Update your password",
     carries: "state",
-  },
-  {
-    name: "forced password change, while the account loads",
-    path: "/force-password-change",
-    element: <ForcePasswordChangePage />,
-    heading: "Update your password",
-    carries: "state",
-    me: "pending",
-  },
-  {
-    name: "forced password change, for an account with no password",
-    path: "/force-password-change",
-    element: <ForcePasswordChangePage />,
-    heading: "Set a password",
-    carries: "state",
-    me: { hasPassword: false, email: "jane@one.example" },
+    state: { heldSignIn: { ticket: "ticket-1" } },
   },
   {
     // The last step of the flow, open: a signed-in person who may create one.
@@ -316,13 +299,10 @@ function Elsewhere() {
 
 function renderPage(page: FlowPage, returnTo: string | null) {
   page.setup?.()
-  const me = page.me ?? { hasPassword: true, email: "jane@one.example" }
   get.mockImplementation((path: string) =>
-    path === "/api/v1/Users/me" && me !== "pending"
-      ? Promise.resolve({ data: me })
-      : page.answers && path in page.answers
-        ? Promise.resolve({ data: page.answers[path] })
-        : new Promise(() => {})
+    page.answers && path in page.answers
+      ? Promise.resolve({ data: page.answers[path] })
+      : new Promise(() => {})
   )
   const entry =
     page.carries === "client_id"
@@ -406,8 +386,6 @@ describe("the application header on every screen of the flow", () => {
       "/forgot-password",
       "/two-factor",
       "/verify-email",
-      "/force-password-change",
-      "/force-password-change",
       "/force-password-change",
       "/create-organization",
       "/logout",

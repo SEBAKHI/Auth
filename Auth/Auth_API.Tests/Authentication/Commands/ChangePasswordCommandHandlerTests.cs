@@ -66,21 +66,7 @@ public class ChangePasswordCommandHandlerTests
         _passwordValidator = new PasswordValidator(
             TestHelpers.CreateOptions(_passwordSettings));
 
-        _handler = new ChangePasswordCommandHandler(
-            _userRepositoryMock.Object,
-            _passwordHistoryRepositoryMock.Object,
-            _credentialRevocationMock.Object,
-            _passwordDoor,
-            _passwordHasherMock.Object,
-            _credentialHasher,
-            _passwordValidator,
-            TestHelpers.CreatePassingBreachEvaluator(),
-            _eventDispatcherMock.Object,
-            TestHelpers.CreateAccountLockout(_userRepositoryMock.Object, _passwordSettings),
-            TestHelpers.CreateOptions(_passwordSettings),
-            TestHelpers.CreateOptions(_sessionSettings),
-            PasskeyTestDoubles.Revocation(_passkeysMock, _passkeyPublisherMock.Object, new FixedTimeProvider(PasskeyNow)),
-            _loggerMock.Object);
+        _handler = Handler();
     }
 
     [Fact]
@@ -722,18 +708,20 @@ public class ChangePasswordCommandHandlerTests
         Microsoft.Extensions.Logging.ILogger<ChangePasswordCommandHandler>? own = null) =>
         new(
             _userRepositoryMock.Object,
-            _passwordHistoryRepositoryMock.Object,
-            _credentialRevocationMock.Object,
             _passwordDoor,
-            _passwordHasherMock.Object,
-            _credentialHasher,
-            _passwordValidator,
-            TestHelpers.CreatePassingBreachEvaluator(),
-            _eventDispatcherMock.Object,
-            TestHelpers.CreateAccountLockout(_userRepositoryMock.Object, _passwordSettings),
-            TestHelpers.CreateOptions(_passwordSettings),
-            TestHelpers.CreateOptions(_sessionSettings),
-            PasskeyTestDoubles.Revocation(_passkeysMock, _passkeyPublisherMock.Object, new FixedTimeProvider(PasskeyNow), log),
+            new PasswordChange(
+                _userRepositoryMock.Object,
+                _passwordHistoryRepositoryMock.Object,
+                _credentialRevocationMock.Object,
+                _passwordHasherMock.Object,
+                _credentialHasher,
+                _passwordValidator,
+                TestHelpers.CreatePassingBreachEvaluator(),
+                _eventDispatcherMock.Object,
+                TestHelpers.CreateAccountLockout(_userRepositoryMock.Object, _passwordSettings),
+                TestHelpers.CreateOptions(_passwordSettings),
+                TestHelpers.CreateOptions(_sessionSettings),
+                PasskeyTestDoubles.Revocation(_passkeysMock, _passkeyPublisherMock.Object, new FixedTimeProvider(PasskeyNow), log)),
             own ?? _loggerMock.Object);
 
     /// <summary>

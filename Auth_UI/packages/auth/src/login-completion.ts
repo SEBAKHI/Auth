@@ -1,9 +1,11 @@
 import * as React from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { toast } from "sonner"
 
 import { currentMfaRequirement } from "@authsystem/api/mfa-requirement"
 import { useSignInOptions } from "@authsystem/ui/branding"
 
+import type { SignInOutcome } from "./auth-context"
 import { turnstileLoaded } from "./bot-defense/turnstile-script"
 import { launchApplication } from "./launch-application"
 import {
@@ -98,6 +100,22 @@ export interface CompletionOptions {
    * storage: a passkey sign-in writes no method and leaves no proof (T-C6).
    */
   signedInWithPasskey?: boolean
+  /**
+   * What greets the person ("Welcome back"). Said here and not by the screen,
+   * because it is said only once there is a session: a sign-in held for a new
+   * password (OI-318) has none yet.
+   */
+  welcome?: string
+}
+
+/** Where a sign-in whose account owes a new password goes before it has a session (OI-318). */
+export const NEW_PASSWORD_PATH = "/force-password-change"
+
+/** What that page carries, to end the sign-in as it would have ended without it. */
+export interface HeldSignIn {
+  ticket: string
+  proof: SignInProof | null
+  signedInWithPasskey: boolean
 }
 
 /** What the offer's page carries, to end the sign-in as it would have ended without it. */
@@ -116,9 +134,12 @@ export interface LoginCompletion {
   reason: SignInReason | null
   /** Where a plain first-party sign-in should land. */
   from: string
-  /** Every successful authentication ends here. */
+  /**
+   * Every successful authentication ends here, with how it ended; an empty
+   * result is a completion that ends none.
+   */
   complete: (
-    result: { requiresPasswordChange?: boolean },
+    result: SignInOutcome | { status?: undefined },
     options?: CompletionOptions
   ) => void
   /**
@@ -219,10 +240,30 @@ export function useLoginCompletion(
 
   const complete = React.useCallback(
     (
-      result: { requiresPasswordChange?: boolean },
+      result: SignInOutcome | { status?: undefined },
       options?: CompletionOptions
     ) => {
       const destination = options?.from ?? from
+
+      // The account owes a new password (OI-318): nobody is signed in yet, so
+      // nothing below is due. That page ends the sign-in here again, with what
+      // this one knew. The ticket stands in the history entry: a refresh keeps
+      // it, and the address never holds it. A launch does not survive the page:
+      // the person lands on `destination` once the password is chosen.
+      if (result.status === "passwordChangeRequired") {
+        const heldSignIn: HeldSignIn = {
+          ticket: result.ticket,
+          proof: options?.proof ?? null,
+          signedInWithPasskey: options?.signedInWithPasskey === true,
+        }
+        navigate(NEW_PASSWORD_PATH, {
+          replace: true,
+          state: { from: destination, returnTo, reason, heldSignIn },
+        })
+        return
+      }
+
+      if (options?.welcome) toast.success(options.welcome)
 
       // The sign-in page's account list (owner, 2026-11-22, reversing D-215-4):
       // a sign-in whose first step was the address keeps its account there, as
@@ -242,7 +283,7 @@ export function useLoginCompletion(
 
       // The offer to add a passkey (OI-280 PR B: D-S20-12, Q1 (a)), after any
       // sign-in, whatever its destination, once nothing below claims it first
-      // (the forced password change, an application's set-up, the platform's):
+      // (an application's set-up, the platform's):
       // the set-up page has precedence, and no offer follows it or itself.
       // Asked here only what this page knows: a sign-in that ended here and not
       // with a passkey; the deployment's hint, with no passkey request on this
@@ -271,17 +312,6 @@ export function useLoginCompletion(
         notePasskeyOfferNavigation(offerState)
         navigate(PASSKEY_OFFER_PATH, { replace: true, state: offerState })
         return true
-      }
-
-      if (result.requiresPasswordChange) {
-        // An interstitial, not a destination: the pending request has to
-        // survive it, which is why it carries the state forward. A launch does
-        // not: the person lands on `destination` once the password is changed.
-        navigate("/force-password-change", {
-          replace: true,
-          state: { from: destination, returnTo, reason },
-        })
-        return
       }
 
       if (returnTo) {
@@ -316,7 +346,12 @@ export function useLoginCompletion(
         // that ends no sign-in leaves none.
         if (options?.endsSignIn === false) clearSignInMarker()
         else writeSignInMarker(returnTo, options?.proof)
-        window.location.assign(returnTo)
+        // The new-password page is not one step back (OI-318): its ticket is spent.
+        if (pathnameRef.current === NEW_PASSWORD_PATH) {
+          window.location.replace(returnTo)
+        } else {
+          window.location.assign(returnTo)
+        }
         return
       }
 

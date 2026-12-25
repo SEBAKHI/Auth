@@ -16,14 +16,14 @@ namespace Auth_API.Tests.Authentication;
 /// S25 (AD1, AD3, AD10, TS1): every completed sign-in records its device, and every platform
 /// sign-in, and only a platform sign-in, is handed over for its comparison with the account's
 /// history. Both happen inside <c>LoginResponseBuilder.BuildAsync</c>, after the sign-in's
-/// rows. This pins who reaches it, read from each caller's source: the eight first-party exits
+/// rows. This pins who reaches it, read from each caller's source: the nine first-party exits
 /// as platform sign-ins (no <c>applicationId</c>), and the code exchange as an application's.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The eight first-party exits: password, second-factor completion, provider, email
-/// verification, completed registration, account recovery, passkey, and sign-in by an emailed
-/// code (OI-215, after the card). Renamed from <c>DeviceTrackingExitCoverageTests</c> when the
+/// The nine first-party exits: password, second-factor completion, provider, email
+/// verification, completed registration, account recovery, passkey, sign-in by an emailed
+/// code (OI-215, after the card), and the sign-in a new password completes (OI-318). Renamed from <c>DeviceTrackingExitCoverageTests</c> when the
 /// comparison joined (PR B).
 /// </para>
 /// <para>
@@ -54,7 +54,10 @@ public class RiskEvaluatorExitCoverageTests
         ["AccountDeletionRecoverer.cs"] = PlatformSignIn,
         ["VerifyPasskeyAssertionCommandHandler.cs"] = PlatformSignIn,
         ["SignInWithEmailCodeCommandHandler.cs"] = PlatformSignIn,
-        // An application's sign-in: the ninth caller, outside the first-party set (AD1).
+        // OI-318: the sign-in held for a new password records nothing; this one, which gets the
+        // session, is the one that is compared.
+        ["SignInWithNewPasswordCommandHandler.cs"] = PlatformSignIn,
+        // An application's sign-in: the tenth caller, outside the first-party set (AD1).
         ["ExchangeAuthorizationCodeCommandHandler.cs"] = "application.Id",
     };
 
@@ -96,14 +99,14 @@ public class RiskEvaluatorExitCoverageTests
     {
         var callers = Callers();
 
-        callers.Should().HaveCount(9, "eight first-party exits and the code exchange; a new exit is listed here");
+        callers.Should().HaveCount(10, "nine first-party exits and the code exchange; a new exit is listed here");
         callers.Select(c => c.Name).Should().BeEquivalentTo(Expected.Keys);
         foreach (var (name, applicationId) in callers)
         {
             applicationId.Should().Be(Expected[name], $"{name} decides whether its sign-in is the platform's or an application's");
         }
 
-        callers.Count(c => c.ApplicationId == PlatformSignIn).Should().Be(8);
+        callers.Count(c => c.ApplicationId == PlatformSignIn).Should().Be(9);
     }
 
     [Fact]

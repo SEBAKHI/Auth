@@ -199,7 +199,7 @@ function row(text: string) {
 beforeEach(() => {
   vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {})
   mocks.post.mockReset()
-  mocks.login.mockReset().mockResolvedValue({ status: "authenticated", requiresPasswordChange: false })
+  mocks.login.mockReset().mockResolvedValue({ status: "authenticated" })
   mocks.complete.mockReset()
   mocks.loadWebAuthn.mockReset().mockResolvedValue({
     startAuthentication: mocks.startAuthentication,

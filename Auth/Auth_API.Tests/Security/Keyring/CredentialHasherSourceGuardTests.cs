@@ -42,8 +42,11 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Common/AccountEmailCodeChallenge.cs:46 Hash TwoFactorChallenge",
         App + "Authentication/Common/ExternalNonceGuard.cs:111 Verify ExternalNonce",
         App + "Authentication/Common/IdpSessionReader.cs:58 Candidates IdpSession",
-        App + "Authentication/Common/LoginResponseBuilder.cs:227 Hash RefreshToken",
-        App + "Authentication/Common/LoginResponseBuilder.cs:501 Hash IdpSession",
+        App + "Authentication/Common/LoginResponseBuilder.cs:238 Hash RefreshToken",
+        App + "Authentication/Common/LoginResponseBuilder.cs:544 Hash IdpSession",
+        // OI-318: the ticket of a sign-in held for a new password, signed and checked under its own purpose.
+        App + "Authentication/Common/PasswordChangeTicket.cs:75 Hash PasswordChangeTicket",
+        App + "Authentication/Common/PasswordChangeTicket.cs:87 Verify PasswordChangeTicket",
         App + "Authentication/Common/TwoFactorChallengeService.cs:80 Hash TwoFactorChallenge",
         App + "Authentication/EnableTwoFactor/EnableTwoFactorCommandHandler.cs:283 Candidates IdpSession",
         App + "Authentication/ExternalLogin/IssueExternalNonceCommandHandler.cs:34 Hash ExternalNonce",
@@ -106,6 +109,7 @@ public class CredentialHasherSourceGuardTests
         "Auth.Infrastructure/Authentication/StepUpTicketService.cs",
         "Auth.Infrastructure/Authentication/HmacOtpHasher.cs",
         "Auth.Infrastructure/Authentication/AppMfaTicketService.cs",
+        "Auth.Application/Features/Authentication/Common/PasswordChangeTicket.cs",
     ];
 
     /// <summary>

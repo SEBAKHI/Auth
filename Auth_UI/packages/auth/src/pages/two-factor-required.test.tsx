@@ -447,7 +447,7 @@ describe("TwoFactorRequiredPage: the passkey step (S20 PR C)", () => {
   it("signs in with the passkey, adopts that session and leaves through the completion, once", async () => {
     passkeysRun()
     mocks.auth.mfaRequirement = "passkey"
-    const signedIn = { status: "authenticated", requiresPasswordChange: true }
+    const signedIn = { status: "passwordChangeRequired", ticket: "ticket-1" }
     mocks.auth.loginWithPasskey.mockResolvedValue(signedIn)
     requestPasskeySignIn()
     renderPage()

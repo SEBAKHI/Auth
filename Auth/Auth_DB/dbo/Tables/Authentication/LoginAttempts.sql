@@ -34,9 +34,11 @@ GO
 -- two source keys and the UserAgent of the request that completed it, in place of the opening request's, so
 -- the row names where the sign-in was completed; a value that request lacks keeps the
 -- opening one. A refused ceremony keeps the opening request's: where the password was
--- proven. The opening address also stays on the TwoFactorChallenges row. The three
--- states are encoded in columns that already existed, which is why there is no
--- separate status column:
+-- proven. The opening address also stays on the TwoFactorChallenges row. A sign-in held
+-- for a new password (OI-318) is one row too: written, or its open ceremony settled, with
+-- 'Password change required', and settled again by its Id, by the same rules, when the
+-- person has chosen one. The states are encoded in columns that already existed, which is
+-- why there is no separate status column:
 --
 --   IsSuccessful | FailureReason | TwoFactorChallengeId | meaning
 --   -------------+---------------+----------------------+------------------------------
@@ -47,6 +49,10 @@ GO
 --        0       |    '...'      |        <id>          | ceremony settled as a failure
 --        1       |     NULL      |        NULL          | sign-in with no second factor
 --        0       |    '...'      |        NULL          | rejected before any challenge
+--        0       | 'Password     |     <id> or NULL     | held for a new password: a
+--                |  change       |                      | failure that counts while it
+--                |  required'    |                      | stands, a success once the
+--                |               |                      | sign-in is completed
 --
 -- IsSuccessful = 0 AND FailureReason IS NULL is otherwise unreachable (the failure
 -- factory demands a reason), which is what makes it a safe marker for "open". The
@@ -63,10 +69,12 @@ GO
 -- client address had spent its own allowance of wrong passwords against the
 -- account), 'No password set', 'Invalid password', 'Email not confirmed',
 -- 'Too many incorrect verification codes', 'Maximum concurrent sessions reached',
+-- 'Password change required' (the account owes a new password),
 -- and the localized description of a failed account-status check.
 -- WARNING: DashboardStatsRepository hardcodes N'Account locked', and the per-source
 -- lockout ceiling (LoginAttemptRepository.HasReachedSourceFailureCeilingAsync)
--- counts only N'Invalid password' rows. The sign-in handlers write those two from
+-- counts only N'Invalid password' rows. LoginAttemptRepository.SettleHeldSignInAsync
+-- settles only a 'Password change required' row. The sign-in handlers write the three from
 -- Auth.Domain.Constants.LoginFailureReasons; changing a literal in one place
 -- silently zeroes a control rather than failing.
 

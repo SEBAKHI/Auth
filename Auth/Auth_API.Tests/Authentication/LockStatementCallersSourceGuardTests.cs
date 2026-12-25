@@ -33,7 +33,7 @@ public class LockStatementCallersSourceGuardTests
         // themself again, and a change of password.
         ["IAccountLockout.RecordPasswordFailureAsync"] = ["PasswordDoor.cs"],
         ["IAccountLockout.RecordSignInAsync"] = ["LoginResponseBuilder.cs"],
-        ["IAccountLockout.ClearAutomaticLockAsync"] = ["ResetPasswordCommandHandler.cs", "ChangePasswordCommandHandler.cs"],
+        ["IAccountLockout.ClearAutomaticLockAsync"] = ["ResetPasswordCommandHandler.cs", "PasswordChange.cs"],
         // OI-215: the sign-in by emailed code repairs a lapsed lock as the provider
         // sign-in does, and lifts none.
         ["IAccountLockout.RepairLapsedLockAsync"] =
