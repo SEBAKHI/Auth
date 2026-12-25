@@ -33,20 +33,18 @@ public class LoginAttemptPersistenceSqlTests
     }
 
     [Fact]
-    public void TheResolveUpdateTouchesOnlyAnOpenCeremony()
+    public async Task TheResolveUpdateTouchesOnlyAnOpenCeremony()
     {
         // This predicate is the whole concurrency and idempotency story. Without
         // it a retry, a duplicate verify, or a late session-limit refusal would
         // overwrite an outcome that was already recorded.
-        var resolve = MethodBody(
-            ReadLoginAttemptRepository(),
-            "public async Task<Guid?> ResolveTwoFactorCeremonyAsync",
-            "public async Task<IReadOnlyList<SignInHistoryEntry>> GetSignInHistoryAsync");
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, scalarFor: _ => Guid.NewGuid());
+        await new LoginAttemptRepository(db).ResolveTwoFactorCeremonyAsync(
+            Guid.NewGuid(), true, null, "198.51.100.7", "Firefox/121.0", CancellationToken.None);
 
-        resolve.Should().Contain("UPDATE [dbo].[LoginAttempts]");
-        resolve.Should().Contain("WHERE [TwoFactorChallengeId] = @ChallengeId");
-        resolve.Should().Contain("AND [IsSuccessful] = 0");
-        resolve.Should().Contain("AND [FailureReason] IS NULL");
+        var resolve = LockSql.Normalize(db.Commands.Should().ContainSingle().Subject.CommandText);
+        resolve.Should().StartWith("UPDATE dbo.LoginAttempts SET");
+        resolve.Should().EndWith("WHERE TwoFactorChallengeId = @ChallengeId AND IsSuccessful = 0 AND FailureReason IS NULL");
     }
 
     /// <summary>
@@ -110,6 +108,39 @@ public class LoginAttemptPersistenceSqlTests
         command.Parameters["UserAgent"].Should().Be("Firefox/121.0");
         command.Parameters["ChallengeId"].Should().Be(challengeId);
         command.Parameters["FailureReason"].Should().Be(reason);
+    }
+
+    /// <summary>
+    /// OI-318: the end of a sign-in held for a new password is the ceremony's settlement, on the row with its
+    /// id and only while that row still waits for the password: one already settled is not touched again.
+    /// Deliberate break: drop the reason from the predicate; red.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "Maximum concurrent sessions reached")]
+    public async Task AHeldSignInsSettlement_IsTheCeremonys_OnARowThatStillWaitsForThePassword(bool succeeded, string? reason)
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1, scalarFor: _ => Guid.NewGuid());
+        var repository = new LoginAttemptRepository(db);
+        var attemptId = Guid.NewGuid();
+
+        await repository.ResolveTwoFactorCeremonyAsync(
+            Guid.NewGuid(), succeeded, reason, "2001:db8:1:2::9", "Firefox/121.0", CancellationToken.None);
+        await repository.SettleHeldSignInAsync(
+            attemptId, succeeded, reason, "2001:db8:1:2::9", "Firefox/121.0", CancellationToken.None);
+
+        static string[] Parts(string sql) => LockSql.Normalize(sql).Split(" WHERE ");
+        db.Commands.Should().HaveCount(2);
+        var ceremony = db.Commands[0];
+        var held = db.Commands[1];
+        Parts(held.CommandText)[0].Should().Be(Parts(ceremony.CommandText)[0], "both write the same outcome");
+        Parts(held.CommandText)[1].Should().Be("Id = @AttemptId AND IsSuccessful = 0 AND FailureReason = @Waiting");
+        held.Parameters["AttemptId"].Should().Be(attemptId);
+        held.Parameters["Waiting"].Should().Be("Password change required");
+        foreach (var written in new[] { "Succeeded", "FailureReason", "IpAddress", "UserAgent", "SourceKey", "SourceWideKey" })
+        {
+            held.Parameters[written].Should().Be(ceremony.Parameters[written], written);
+        }
     }
 
     /// <summary>
@@ -315,6 +346,7 @@ public class LoginAttemptPersistenceSqlTests
         // exact text the table comment documents.
         Auth.Domain.Constants.LoginFailureReasons.AccountLocked.Should().Be("Account locked");
         Auth.Domain.Constants.LoginFailureReasons.InvalidPassword.Should().Be("Invalid password");
+        Auth.Domain.Constants.LoginFailureReasons.PasswordChangeRequired.Should().Be("Password change required");
     }
 
     [Fact]

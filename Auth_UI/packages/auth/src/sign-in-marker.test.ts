@@ -222,7 +222,8 @@ describe("the provider buttons name their proof", () => {
   for (const [file, source] of Object.entries(sources)) {
     it(`${file} completes with the external proof every time`, () => {
       const completions = source.match(/\bcomplete\(/g) ?? []
-      const withProof = source.match(/\bcomplete\(result, \{ proof: "external" \}\)/g) ?? []
+      const withProof =
+        source.match(/\bcomplete\(result, \{ proof: "external", welcome: t\("auth\.welcomeBack"\) \}\)/g) ?? []
       // A floor: a button that no longer completes cannot pass as compliant.
       expect(completions.length).toBeGreaterThan(0)
       expect(withProof.length).toBe(completions.length)

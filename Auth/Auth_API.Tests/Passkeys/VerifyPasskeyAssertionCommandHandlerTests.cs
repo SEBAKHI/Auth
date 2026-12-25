@@ -67,6 +67,27 @@ public class VerifyPasskeyAssertionCommandHandlerTests
             .Which.Methods.Should().Be(AuthenticationMethods.Passkey.With(AuthenticationMethods.PasskeyUserVerified));
     }
 
+    /// <summary>OI-318. Deliberate break, verified red: the line written whatever the answer.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheLogSaysSignedIn_OnlyWhenThereIsASession(bool heldForANewPassword)
+    {
+        using var fixture = new PasskeySignInFixture();
+        if (heldForANewPassword)
+        {
+            fixture.Builder.Setup(b => b.BuildAsync(
+                    It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(),
+                    It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LoginResponse { RequiresPasswordChange = true, PasswordChangeTicket = "a-ticket" });
+        }
+
+        (await fixture.SignInAsync()).Value.RequiresPasswordChange.Should().Be(heldForANewPassword);
+
+        fixture.VerifyLog.Entries.Any(entry => entry.Message.Contains("signed in with passkey", StringComparison.Ordinal))
+            .Should().Be(!heldForANewPassword);
+    }
+
     [Fact]
     public void NoSecondStep_AndNoSignInRow_CanBeOpenedByThisHandler()
     {

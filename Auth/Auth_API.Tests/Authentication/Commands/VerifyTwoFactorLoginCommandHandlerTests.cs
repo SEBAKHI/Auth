@@ -217,6 +217,26 @@ public class VerifyTwoFactorLoginCommandHandlerTests
             Times.Once);
     }
 
+    /// <summary>OI-318. Deliberate break, verified red: the line written whatever the answer.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheLogSaysCompleted_OnlyWhenThereIsASession(bool heldForANewPassword)
+    {
+        SetupHappyPath(Guid.NewGuid(), out var user, out _);
+        _totpServiceMock.Setup(s => s.ValidateCode(PlainSecret, "123456")).Returns(MatchedStep);
+        SetupBuild(user, heldForANewPassword
+            ? new LoginResponse { RequiresPasswordChange = true, PasswordChangeTicket = "a-ticket" }
+            : CreateLoginResponse());
+
+        var result = await _handler.Handle(CreateCommand(), CancellationToken.None);
+
+        result.Value.RequiresPasswordChange.Should().Be(heldForANewPassword);
+        _loggerMock.Invocations.Any(call => call.Arguments.Any(argument =>
+                argument?.ToString()?.Contains("Two-factor login completed", StringComparison.Ordinal) == true))
+            .Should().Be(!heldForANewPassword);
+    }
+
     private void VerifyNoAttemptReserved()
     {
         _stateStoreMock.Verify(

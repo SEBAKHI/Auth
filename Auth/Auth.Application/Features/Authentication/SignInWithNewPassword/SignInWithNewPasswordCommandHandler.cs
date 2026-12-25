@@ -17,14 +17,15 @@ namespace Auth.Application.Features.Authentication.SignInWithNewPassword;
 /// <remarks>
 /// A refused password writes nothing, so the ticket still works for the next one. A change moves the time
 /// the ticket holds, and the write compares that time once more under the account's lock, so a ticket
-/// makes one change and one session.
+/// makes one change and one session. This request holds no Argon2id permit: only the change needs one,
+/// and takes it in a request of its own.
 /// </remarks>
 public class SignInWithNewPasswordCommandHandler : IRequestHandler<SignInWithNewPasswordCommand, ErrorOr<LoginResponse>>
 {
     private readonly ICredentialHasher _credentialHasher;
     private readonly IUserRepository _userRepository;
     private readonly ISignInAllowance _signInAllowance;
-    private readonly PasswordChange _passwordChange;
+    private readonly ISender _sender;
     private readonly ILoginResponseBuilder _loginResponseBuilder;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly TimeProvider _timeProvider;
@@ -34,7 +35,7 @@ public class SignInWithNewPasswordCommandHandler : IRequestHandler<SignInWithNew
         ICredentialHasher credentialHasher,
         IUserRepository userRepository,
         ISignInAllowance signInAllowance,
-        PasswordChange passwordChange,
+        ISender sender,
         ILoginResponseBuilder loginResponseBuilder,
         IDomainEventDispatcher eventDispatcher,
         TimeProvider timeProvider,
@@ -43,7 +44,7 @@ public class SignInWithNewPasswordCommandHandler : IRequestHandler<SignInWithNew
         _credentialHasher = credentialHasher;
         _userRepository = userRepository;
         _signInAllowance = signInAllowance;
-        _passwordChange = passwordChange;
+        _sender = sender;
         _loginResponseBuilder = loginResponseBuilder;
         _eventDispatcher = eventDispatcher;
         _timeProvider = timeProvider;
@@ -79,9 +80,8 @@ public class SignInWithNewPasswordCommandHandler : IRequestHandler<SignInWithNew
             return user.LockRefusal(lockKind);
         }
 
-        // 4. The change. No session and no browser is kept: this sign-in has none yet.
-        var changed = await _passwordChange.MakeAsync(
-            user, new RequestedPasswordChange(user.PasswordHash!, request.NewPassword), _logger, cancellationToken);
+        // 4. The change. A busy server refuses it before anything is written, and the ticket is still good.
+        var changed = await _sender.Send(new ReplaceOwedPasswordCommand(user, request.NewPassword), cancellationToken);
         if (changed.IsError)
         {
             // The write found the password replaced since step 1: the ticket is no longer this account's.
@@ -92,10 +92,12 @@ public class SignInWithNewPasswordCommandHandler : IRequestHandler<SignInWithNew
 
         await NextSecondAsync();
 
-        // 5. The sign-in, on the account as the database has it now: the session is written only while the
-        // password is the one this read brings (OI-114).
+        // 5. The sign-in, on the account as the database has it now, if its password is still the one chosen
+        // above: a password replaced since then ended this sign-in with everything else. From this read on,
+        // the session is written only while the password is the one it brings (OI-114).
+        var chosenHash = user.PasswordHash;
         user = await _userRepository.GetByIdAsync(ticket.UserId, CancellationToken.None);
-        if (user is null)
+        if (user is null || user.PasswordHash != chosenHash)
         {
             return AuthErrors.SessionExpired;
         }
@@ -104,7 +106,8 @@ public class SignInWithNewPasswordCommandHandler : IRequestHandler<SignInWithNew
 
         var loginResponse = await _loginResponseBuilder.BuildAsync(
             user, request.IpAddress, request.UserAgent, request.DeviceId, ticket.Methods,
-            passwordProven: ticket.Methods.ProvesPassword, cancellationToken, persistent: ticket.StaySignedIn);
+            passwordProven: ticket.Methods.ProvesPassword, cancellationToken, persistent: ticket.StaySignedIn,
+            heldAttemptId: ticket.AttemptId);
 
         if (loginResponse.IsError)
         {

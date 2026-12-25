@@ -18,17 +18,18 @@ public sealed class PasswordChangeTicketTests
 
     private readonly ICredentialHasher _keys = TestCredentialHashers.SingleKey();
 
-    private static PasswordChangeTicket Ticket(bool staySignedIn = true, bool passwordEverChanged = true) => new(
+    private static PasswordChangeTicket Ticket(bool staySignedIn = true, bool passwordEverChanged = true, bool hasARow = true) => new(
         Guid.NewGuid(), passwordEverChanged ? ChangedAt : null,
-        AuthenticationMethods.EmailCode.With(AuthenticationMethods.Totp), staySignedIn, IssuedAt);
+        AuthenticationMethods.EmailCode.With(AuthenticationMethods.Totp), staySignedIn, hasARow ? Guid.NewGuid() : null, IssuedAt);
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void ItReadsWhatItWasIssuedWith(bool staySignedIn, bool passwordEverChanged)
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void ItReadsWhatItWasIssuedWith(bool staySignedIn, bool passwordEverChanged, bool hasARow)
     {
-        var ticket = Ticket(staySignedIn, passwordEverChanged);
+        var ticket = Ticket(staySignedIn, passwordEverChanged, hasARow);
 
         PasswordChangeTicket.Read(ticket.Sign(_keys), _keys, IssuedAt).Should().Be(ticket);
     }
@@ -52,10 +53,11 @@ public sealed class PasswordChangeTicketTests
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(5)]
+    [InlineData(6)]
     public void ItRefusesAnyFieldChanged(int field)
     {
         var fields = Ticket().Sign(_keys).Split('|');
-        fields.Should().HaveCount(6, "every field is tried below");
+        fields.Should().HaveCount(7, "every field is tried below");
         fields[field] = (fields[field][0] == '1' ? '2' : '1') + fields[field][1..];
 
         PasswordChangeTicket.Read(string.Join('|', fields), _keys, IssuedAt).Should().BeNull();
@@ -80,9 +82,9 @@ public sealed class PasswordChangeTicketTests
 
     [Theory]
     [InlineData("not a ticket")]
-    [InlineData("|||||")]
-    [InlineData("1|2|3|4|5|6")]
-    [InlineData("1|2|3|4|5|6|7|8")]
+    [InlineData("||||||")]
+    [InlineData("1|2|3|4|5|6|7")]
+    [InlineData("1|2|3|4|5|6|7|8|9")]
     public void ItRefusesTextThatIsNoTicket(string text)
     {
         PasswordChangeTicket.Read(text, _keys, IssuedAt).Should().BeNull();

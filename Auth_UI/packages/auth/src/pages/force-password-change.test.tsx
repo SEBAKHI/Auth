@@ -78,6 +78,7 @@ const HELD: SignInOutcome = {
 const SIGNED_IN: SignInOutcome = { status: "authenticated" }
 
 const assign = vi.fn()
+const replace = vi.fn()
 
 function accessToken(): string {
   const payload = Buffer.from(
@@ -201,11 +202,13 @@ beforeEach(() => {
   vi.mocked(toast.error).mockClear()
   vi.mocked(toast.success).mockClear()
   assign.mockReset()
+  replace.mockReset()
   window.localStorage.clear()
   window.sessionStorage.clear()
   setAccessToken(null)
   vi.stubGlobal("location", {
     assign,
+    replace,
     href: "https://accounts.example.com/login",
     origin: "https://accounts.example.com",
   })
@@ -237,6 +240,16 @@ describe("ForcePasswordChangePage", () => {
       ["ticket-1", "NewPass1!", "NewPass1!"],
     ])
     expect(toast.success).toHaveBeenCalledTimes(1)
+  })
+
+  // Deliberate break, verified red: the page left with `assign`, as the others are.
+  it("is not one step back from the application it goes on to: its ticket is spent", async () => {
+    renderFlow(pageEntry({ returnTo: RESUME }))
+
+    await choose()
+
+    await waitFor(() => expect(replace.mock.calls).toEqual([[RESUME]]))
+    expect(assign).not.toHaveBeenCalled()
   })
 
   it("keeps a refused password on the page, under its field, and takes another", async () => {
@@ -291,7 +304,9 @@ describe("ForcePasswordChangePage", () => {
       await waitFor(() =>
         expect(landing()).toEqual({ at: signIn, state: null })
       )
-      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/\S/))
+      expect(vi.mocked(toast.error).mock.calls).toEqual([
+        ["refused: Auth.SessionExpired"],
+      ])
       expect(toast.success).not.toHaveBeenCalled()
     })
 
@@ -346,7 +361,7 @@ describe("the sign-in the page held ends as it would have without it", () => {
     return {
       accounts: readRememberedAccounts(),
       marker: marker && { ...marker, at: "any" },
-      resumed: assign.mock.calls,
+      resumed: [...assign.mock.calls, ...replace.mock.calls],
       landed: screen.queryByTestId("landing") ? landing() : null,
     }
   }
@@ -370,6 +385,7 @@ describe("the sign-in the page held ends as it would have without it", () => {
     window.localStorage.clear()
     window.sessionStorage.clear()
     assign.mockClear()
+    replace.mockClear()
     setAccessToken(null)
     return result
   }

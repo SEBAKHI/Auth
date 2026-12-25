@@ -150,6 +150,24 @@ describe("VerifyEmailPage", () => {
     )
   })
 
+  // OI-318: the words go with the sign-in, for the completion to say or not.
+  it("hands the sign-in to the completion, with its greeting", async () => {
+    const signedIn = { status: "authenticated" }
+    completeEmailVerification.mockResolvedValue(signedIn)
+    renderWith({
+      email: "jane@one.example",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+
+    await userEvent.setup().type(screen.getByRole("textbox"), "123456")
+
+    await waitFor(() =>
+      expect(completion.complete.mock.calls).toEqual([
+        [signedIn, { welcome: "Welcome back" }],
+      ])
+    )
+  })
+
   it("falls back to sign-in without an address to verify", () => {
     renderWith(null)
 

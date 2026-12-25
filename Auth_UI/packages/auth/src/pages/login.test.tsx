@@ -129,7 +129,7 @@ describe("LoginPage: Stay signed in", () => {
     await waitFor(() =>
       expect(mocks.complete).toHaveBeenCalledWith(
         { status: "authenticated" },
-        { proof: "password" }
+        { proof: "password", welcome: "auth.welcomeBack" }
       )
     )
   })

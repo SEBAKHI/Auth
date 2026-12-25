@@ -1,3 +1,4 @@
+using Auth.Domain.Constants;
 using Auth.Domain.Entities;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ReadModels.Authentication;
@@ -56,8 +57,37 @@ public class LoginAttemptRepository : ILoginAttemptRepository
     }
 
     /// <inheritdoc />
-    public async Task<Guid?> ResolveTwoFactorCeremonyAsync(
+    public Task<Guid?> ResolveTwoFactorCeremonyAsync(
         Guid challengeId,
+        bool succeeded,
+        string? failureReason,
+        string? ipAddress,
+        string? userAgent,
+        CancellationToken cancellationToken) =>
+        SettleAsync(
+            "[TwoFactorChallengeId] = @ChallengeId AND [IsSuccessful] = 0 AND [FailureReason] IS NULL",
+            new { ChallengeId = challengeId },
+            succeeded, failureReason, ipAddress, userAgent, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Guid?> SettleHeldSignInAsync(
+        Guid attemptId,
+        bool succeeded,
+        string? failureReason,
+        string? ipAddress,
+        string? userAgent,
+        CancellationToken cancellationToken) =>
+        SettleAsync(
+            "[Id] = @AttemptId AND [IsSuccessful] = 0 AND [FailureReason] = @Waiting",
+            new { AttemptId = attemptId, Waiting = LoginFailureReasons.PasswordChangeRequired },
+            succeeded, failureReason, ipAddress, userAgent, cancellationToken);
+
+    /// <summary>The outcome of a sign-in that spans two requests, written on the row the first one opened.</summary>
+    /// <param name="waitingRow">The predicate that finds the row, and only while it still waits.</param>
+    /// <param name="waitingRowValues">The values that predicate names.</param>
+    private async Task<Guid?> SettleAsync(
+        string waitingRow,
+        object waitingRowValues,
         bool succeeded,
         string? failureReason,
         string? ipAddress,
@@ -86,6 +116,16 @@ public class LoginAttemptRepository : ILoginAttemptRepository
         // compared with the account's history, and must never find its own row there.
         // No row back means no open ceremony matched, and the caller is told so (null).
         var source = LoginAttemptSource.Of(ipAddress);
+        var parameters = new DynamicParameters(waitingRowValues);
+        parameters.AddDynamicParams(new
+        {
+            Succeeded = succeeded,
+            FailureReason = succeeded ? null : failureReason,
+            IpAddress = ipAddress,
+            UserAgent = userAgent,
+            SourceKey = source.Key,
+            SourceWideKey = source.WideKey
+        });
         return await connection.ExecuteScalarAsync<Guid?>(@"
             UPDATE [dbo].[LoginAttempts]
             SET [IsSuccessful] = @Succeeded,
@@ -99,19 +139,8 @@ public class LoginAttemptRepository : ILoginAttemptRepository
                 [UserAgent] = CASE WHEN @Succeeded = 1
                     THEN COALESCE(LEFT(@UserAgent, 500), [UserAgent]) ELSE [UserAgent] END
             OUTPUT inserted.[Id]
-            WHERE [TwoFactorChallengeId] = @ChallengeId
-              AND [IsSuccessful] = 0
-              AND [FailureReason] IS NULL",
-            new
-            {
-                ChallengeId = challengeId,
-                Succeeded = succeeded,
-                FailureReason = succeeded ? null : failureReason,
-                IpAddress = ipAddress,
-                UserAgent = userAgent,
-                SourceKey = source.Key,
-                SourceWideKey = source.WideKey
-            });
+            WHERE " + waitingRow,
+            parameters);
     }
 
     /// <inheritdoc />

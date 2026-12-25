@@ -123,8 +123,12 @@ public sealed class VerifyPasskeyAssertionCommandHandler
 
         await _eventDispatcher.DispatchEventsAsync(owner, cancellationToken);
 
-        _logger.LogInformation(
-            "User {UserId} signed in with passkey {PasskeyId}", owner.Id, passkey.Id);
+        // One held for a new password has not signed in yet (OI-318): the builder logged that it waits.
+        if (!loginResponse.Value.RequiresPasswordChange)
+        {
+            _logger.LogInformation(
+                "User {UserId} signed in with passkey {PasskeyId}", owner.Id, passkey.Id);
+        }
 
         return loginResponse;
     }

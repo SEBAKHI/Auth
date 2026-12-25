@@ -1,6 +1,4 @@
-using Auth.Application.Common.Argon2id;
 using Auth.Application.DTOs;
-using Auth.Application.Security;
 using ErrorOr;
 using MediatR;
 
@@ -24,7 +22,4 @@ public record SignInWithNewPasswordCommand(
     string? ConfirmNewPassword,
     string? DeviceId,
     string? IpAddress,
-    string? UserAgent) : IRequest<ErrorOr<LoginResponse>>, IArgon2idWork, ICandidatePasswordRequest
-{
-    string? ICandidatePasswordRequest.CandidatePassword => NewPassword;
-}
+    string? UserAgent) : IRequest<ErrorOr<LoginResponse>>;

@@ -112,7 +112,8 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         bool persistent = false,
         Guid? linkedIdpSessionId = null,
         bool requiresClientAuthentication = false,
-        SignInDevice? device = null)
+        SignInDevice? device = null,
+        Guid? heldAttemptId = null)
     {
         // An account whose password an administrator chose gets no session before the person has
         // replaced it, whichever way they signed in (OI-318): every platform sign-in comes through
@@ -121,7 +122,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         if (applicationId is null && user.OwesNewPassword)
         {
             return await HoldForNewPasswordAsync(
-                user, ipAddress, userAgent, authenticationMethods, persistent, twoFactorChallengeId, cancellationToken);
+                user, ipAddress, userAgent, authenticationMethods, persistent, twoFactorChallengeId, heldAttemptId, cancellationToken);
         }
 
         // The one place the administrator's StaySignedInMode applies (OI-165):
@@ -149,7 +150,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                 // settles the row that ceremony already opened — appending here
                 // would leave one sign-in showing as both pending and refused.
                 await RecordOutcomeAsync(
-                    user, ipAddress, userAgent, applicationId, twoFactorChallengeId,
+                    user, ipAddress, userAgent, applicationId, twoFactorChallengeId, heldAttemptId,
                     succeeded: false,
                     failureReason: "Maximum concurrent sessions reached",
                     cancellationToken);
@@ -324,7 +325,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
                 // In the account's own history like any refused attempt, and never counted on its
                 // lock. After a two-factor ceremony it settles the row that ceremony opened.
                 await RecordOutcomeAsync(
-                    user, ipAddress, userAgent, applicationId, twoFactorChallengeId,
+                    user, ipAddress, userAgent, applicationId, twoFactorChallengeId, heldAttemptId,
                     succeeded: false,
                     failureReason: premise.FailureReason(admitted.FirstError),
                     cancellationToken);
@@ -394,7 +395,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // in that history describing nothing. Its id is this sign-in's own row, which
         // the comparison below must never count as the account's history.
         var currentAttemptId = await RecordOutcomeAsync(
-            user, ipAddress, userAgent, applicationId, twoFactorChallengeId,
+            user, ipAddress, userAgent, applicationId, twoFactorChallengeId, heldAttemptId,
             succeeded: true,
             failureReason: null,
             cancellationToken);
@@ -500,12 +501,13 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         AuthenticationMethods authenticationMethods,
         bool persistent,
         Guid? twoFactorChallengeId,
+        Guid? heldAttemptId,
         CancellationToken cancellationToken)
     {
-        await RecordOutcomeAsync(
-            user, ipAddress, userAgent, applicationId: null, twoFactorChallengeId,
+        var attemptId = await RecordOutcomeAsync(
+            user, ipAddress, userAgent, applicationId: null, twoFactorChallengeId, heldAttemptId,
             succeeded: false,
-            failureReason: "Password change required",
+            failureReason: LoginFailureReasons.PasswordChangeRequired,
             cancellationToken);
         user.ClearDomainEvents();
 
@@ -515,7 +517,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         {
             RequiresPasswordChange = true,
             PasswordChangeTicket = PasswordChangeTicket
-                .For(user, authenticationMethods, persistent, _timeProvider.GetUtcNow().UtcDateTime)
+                .For(user, authenticationMethods, persistent, attemptId, _timeProvider.GetUtcNow().UtcDateTime)
                 .Sign(_credentialHasher)
         };
     }
@@ -583,13 +585,14 @@ public class LoginResponseBuilder : ILoginResponseBuilder
     ///
     /// A sign-in that went through a second factor already has a row — opened by
     /// the challenge service in the earlier request — so its outcome settles that
-    /// row. Everything else has no row yet and inserts one. Both callers here go
-    /// through this method so the two branches cannot drift into disagreeing
+    /// row. One that was held for a new password has a row too, and its end settles
+    /// it (OI-318). Everything else has no row yet and inserts one. Every caller here
+    /// goes through this method so the branches cannot drift into disagreeing
     /// about how many rows a single sign-in produces.
     /// </summary>
     /// <returns>
-    /// The row's id (S25, AD6): the new row's own, or the settled ceremony's; null when
-    /// no open ceremony row was found to settle.
+    /// The row's id (S25, AD6): the new row's own, or the settled one's; null when
+    /// no row was found waiting to be settled.
     /// </returns>
     private async Task<Guid?> RecordOutcomeAsync(
         User user,
@@ -597,10 +600,17 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         string? userAgent,
         Guid? applicationId,
         Guid? twoFactorChallengeId,
+        Guid? heldAttemptId,
         bool succeeded,
         string? failureReason,
         CancellationToken cancellationToken)
     {
+        if (heldAttemptId.HasValue)
+        {
+            return await _loginAttemptRepository.SettleHeldSignInAsync(
+                heldAttemptId.Value, succeeded, failureReason, ipAddress, userAgent, cancellationToken);
+        }
+
         if (twoFactorChallengeId.HasValue)
         {
             return await _loginAttemptRepository.ResolveTwoFactorCeremonyAsync(

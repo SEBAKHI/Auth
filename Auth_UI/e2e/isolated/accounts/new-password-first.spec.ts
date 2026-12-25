@@ -82,7 +82,10 @@ async function signInAs(page: Page, email: string) {
 const newPassword = (page: Page) =>
   page.getByLabel("New password", { exact: true })
 
-/** Everything the browser keeps for this site, and the address it shows. */
+/**
+ * What the browser stores for this site, and the address it shows. The history entry is not here:
+ * that is where the ticket stands, so that a refresh keeps the page.
+ */
 function kept(page: Page): Promise<string> {
   return page.evaluate(() =>
     JSON.stringify([

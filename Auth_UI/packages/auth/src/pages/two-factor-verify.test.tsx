@@ -505,7 +505,7 @@ describe("TwoFactorVerifyPage and the proof of the first step (OI-275)", () => {
 
     expect(mocks.complete).toHaveBeenCalledWith(
       { status: "authenticated" },
-      { proof: "password" }
+      { proof: "password", welcome: "auth.welcomeBack" }
     )
   })
 
@@ -518,7 +518,7 @@ describe("TwoFactorVerifyPage and the proof of the first step (OI-275)", () => {
 
     expect(mocks.complete).toHaveBeenCalledWith(
       { status: "authenticated" },
-      { proof: undefined }
+      { proof: undefined, welcome: "auth.welcomeBack" }
     )
   })
 })

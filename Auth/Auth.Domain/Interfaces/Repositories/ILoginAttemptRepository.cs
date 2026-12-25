@@ -50,6 +50,27 @@ public interface ILoginAttemptRepository
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Settles the row of a sign-in held for a new password (OI-318), so a sign-in that
+    /// completes once the password is chosen leaves one row, a success. Only a row that still
+    /// waits for the password is touched. What it writes, and when, is
+    /// <see cref="ResolveTwoFactorCeremonyAsync"/>'s own: that settlement, for another wait.
+    /// </summary>
+    /// <param name="attemptId">The held sign-in's row.</param>
+    /// <param name="succeeded">True when the sign-in completed.</param>
+    /// <param name="failureReason">Why it did not; must be null when <paramref name="succeeded"/> is true.</param>
+    /// <param name="ipAddress">The settling request's client address, written only on a success.</param>
+    /// <param name="userAgent">The settling request's user agent, written only on a success.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The settled row's id; null when the row no longer waits.</returns>
+    Task<Guid?> SettleHeldSignInAsync(
+        Guid attemptId,
+        bool succeeded,
+        string? failureReason,
+        string? ipAddress,
+        string? userAgent,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Gets a user's recent sign-in ceremonies, newest first, each carrying the
     /// number of verification codes rejected during it.
     /// </summary>

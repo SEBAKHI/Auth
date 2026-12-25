@@ -12,6 +12,8 @@ using Auth.Domain.Primitives;
 using Auth.Domain.ValueObjects;
 using Auth_API.Tests.Helpers;
 using ErrorOr;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Auth_API.Tests.Authentication.Commands;
@@ -20,6 +22,10 @@ namespace Auth_API.Tests.Authentication.Commands;
 /// OI-318: the ticket of a held sign-in and a new password make one change and one session. Whatever is
 /// refused writes nothing.
 /// </summary>
+/// <remarks>
+/// Deliberate breaks, verified red: the wait inside the request that holds the permit; the account read after
+/// the wait not compared with the password just chosen; the change sent before the ticket is judged.
+/// </remarks>
 public sealed class SignInWithNewPasswordCommandHandlerTests
 {
     private const string Good = "NewPass1!";
@@ -28,6 +34,7 @@ public sealed class SignInWithNewPasswordCommandHandlerTests
     private static readonly DateTime ChangedAt = new DateTime(2026, 12, 20, 8, 3, 11).AddTicks(1234567);
     private static readonly AuthenticationMethods Methods = AuthenticationMethods.Password.With(AuthenticationMethods.Totp);
     private static readonly LoginResponse Session = new() { SessionId = Guid.NewGuid() };
+    private static readonly Guid HistoryLine = Guid.NewGuid();
 
     private readonly Guid _userId = Guid.NewGuid();
     private readonly ICredentialHasher _keys = TestCredentialHashers.SingleKey();
@@ -37,10 +44,11 @@ public sealed class SignInWithNewPasswordCommandHandlerTests
     private readonly Mock<IPasswordHasher> _hasher = new();
     private readonly Mock<IDomainEventDispatcher> _dispatcher = new();
     private readonly Mock<ILoginResponseBuilder> _builder = new();
+    private readonly Mock<ISender> _sender = new();
     private readonly SignInAllowanceSpy _allowance = new();
     private readonly JumpingClock _clock = new(Now);
     private readonly List<IDomainEvent> _events = [];
-    private readonly List<(User User, AuthenticationMethods Methods, bool PasswordProven, bool Persistent, Guid? ApplicationId, DateTimeOffset At)> _signedIn = [];
+    private readonly List<(User User, AuthenticationMethods Methods, bool PasswordProven, bool Persistent, Guid? ApplicationId, Guid? HeldAttemptId, DateTimeOffset At)> _signedIn = [];
 
     /// <summary>The account as the database has it now.</summary>
     private User _stored;
@@ -80,6 +88,7 @@ public sealed class SignInWithNewPasswordCommandHandlerTests
             })
             .Returns(Task.CompletedTask);
         TheBuilderAnswers(Session);
+        TheChangeIsMadeBy((command, cancellationToken) => Change().Handle(command, cancellationToken));
     }
 
     [Theory]
@@ -96,6 +105,7 @@ public sealed class SignInWithNewPasswordCommandHandlerTests
         signIn.PasswordProven.Should().BeTrue();
         signIn.Persistent.Should().Be(staySignedIn);
         signIn.ApplicationId.Should().BeNull();
+        signIn.HeldAttemptId.Should().Be(HistoryLine, "one sign-in, one line in the history");
         ChangedTimes(Times.Once());
         _events.Select(raised => raised.GetType()).Should().Equal(typeof(PasswordChangedEvent), typeof(UserLoggedInEvent));
         _allowance.Proofs.Should().Equal(SignInProof.Account(_userId));
@@ -111,6 +121,72 @@ public sealed class SignInWithNewPasswordCommandHandlerTests
         await SendAsync(Good);
 
         _signedIn.Single().At.ToUnixTimeSeconds().Should().BeGreaterThan(_changedAt!.Value.ToUnixTimeSeconds());
+    }
+
+    /// <summary>
+    /// Through the real gate, with one permit: a busy server refuses the change before anything is written and the
+    /// ticket still works, and the wait for the next second keeps nobody else from the permit.
+    /// </summary>
+    [Fact]
+    public async Task OnlyTheChangeTakesAPermit_NeverTheWait_AndABusyServerLeavesTheTicketGood()
+    {
+        await using var full = await FullArgon2idGate.CreateAsync();
+        var refusal = new RecordingCapacityRefusal();
+        await using var changing = Argon2idGatePipeline.Over(full.Gate, refusal, Change());
+        await using var signingIn = Argon2idGatePipeline.Over(full.Gate, refusal, Handler());
+        TheChangeIsMadeBy((command, cancellationToken) => changing.GetRequiredService<ISender>().Send(command, cancellationToken));
+        var freeAtTheWait = new List<bool>();
+        _clock.WhenItWaits = () =>
+        {
+            var permit = full.Gate.TryEnterAsync(CancellationToken.None);
+            freeAtTheWait.Add(permit.IsCompleted);
+            if (permit.IsCompleted) permit.Result?.Dispose();
+        };
+        var request = Request(Good, Ticket());
+
+        var refused = await signingIn.GetRequiredService<ISender>().Send(request);
+
+        refused.IsError.Should().BeTrue();
+        refusal.Refusals.Should().Be(1, "the API answers it with 429 and Retry-After");
+        NothingWasWritten();
+        _allowance.Proofs.Should().ContainSingle("the sign-in was right, however busy the server is");
+
+        await full.OpenAsync();
+        var signedIn = signingIn.GetRequiredService<ISender>().Send(request);
+        await Task.WhenAny(signedIn, Task.Delay(TimeSpan.FromSeconds(10)));
+        signedIn.IsCompleted.Should().BeTrue("the sign-in holds no permit of its own, so its change never waits for the sign-in itself");
+
+        (await signedIn).Value.Should().BeSameAs(Session);
+        freeAtTheWait.Should().Equal([true], "the only permit is free while it waits");
+    }
+
+    /// <summary>
+    /// Whoever replaces the password during the wait ended everything the account had: the sign-in that was
+    /// waiting ends too, and is never compared with the newer password.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APasswordReplacedDuringTheWait_GivesNoSession(bool owesAnother)
+    {
+        _clock.WhenItWaits = () => _stored = TestHelpers.CreateUser(
+            id: _userId, passwordHash: "hash of a newer one", passwordChangedAt: _clock.GetUtcNow().UtcDateTime, mustChangePassword: owesAnother);
+
+        var result = await SendAsync(Good);
+
+        result.FirstError.Should().Be(AuthErrors.SessionExpired);
+        ChangedTimes(Times.Once());
+        _signedIn.Should().BeEmpty();
+        _events.Should().ContainSingle().Which.Should().BeOfType<PasswordChangedEvent>();
+    }
+
+    /// <summary>A record prints its members: this one has a password in it.</summary>
+    [Fact]
+    public void TheChangesText_HasNoPassword()
+    {
+        var text = new ReplaceOwedPasswordCommand(_stored, Good).ToString();
+
+        text.Should().Contain(_userId.ToString()).And.NotContainAny(Good, "current hash");
     }
 
     [Fact]
@@ -230,13 +306,14 @@ public sealed class SignInWithNewPasswordCommandHandlerTests
         _builder.Setup(b => b.BuildAsync(
                 It.IsAny<User>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
-                It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInDevice?>()))
+                It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInDevice?>(),
+                It.IsAny<Guid?>()))
             .Returns(new InvocationFunc(call =>
             {
                 T Given<T>(string name) => (T)call.Arguments[parameters.IndexOf(name)];
                 _signedIn.Add((
                     Given<User>("user"), Given<AuthenticationMethods>("authenticationMethods"), Given<bool>("passwordProven"),
-                    Given<bool>("persistent"), Given<Guid?>("applicationId"), _clock.GetUtcNow()));
+                    Given<bool>("persistent"), Given<Guid?>("applicationId"), Given<Guid?>("heldAttemptId"), _clock.GetUtcNow()));
                 return Task.FromResult(answer);
             }));
     }
@@ -248,26 +325,40 @@ public sealed class SignInWithNewPasswordCommandHandlerTests
             status: status, failedLoginAttempts: failures, lockoutEnd: lockoutEnd);
 
     private string Ticket(bool staySignedIn = false, DateTime? issuedAt = null) =>
-        new PasswordChangeTicket(_userId, ChangedAt, Methods, staySignedIn, issuedAt ?? Now.UtcDateTime).Sign(_keys);
+        new PasswordChangeTicket(_userId, ChangedAt, Methods, staySignedIn, HistoryLine, issuedAt ?? Now.UtcDateTime).Sign(_keys);
 
-    private Task<ErrorOr<LoginResponse>> SendAsync(string password, string? ticket = null)
+    private static SignInWithNewPasswordCommand Request(string password, string ticket) =>
+        new(ticket, password, password, "device-1", Ip, "agent");
+
+    private Task<ErrorOr<LoginResponse>> SendAsync(string password, string? ticket = null) =>
+        Handler().Handle(Request(password, ticket ?? Ticket()), CancellationToken.None);
+
+    private SignInWithNewPasswordCommandHandler Handler() => new(
+        _keys, _users.Object, _allowance, _sender.Object, _builder.Object, _dispatcher.Object, _clock,
+        NullLogger<SignInWithNewPasswordCommandHandler>.Instance);
+
+    private ReplaceOwedPasswordCommandHandler Change()
     {
         var settings = TestHelpers.CreatePasswordSettings();
-        var change = new PasswordChange(
-            _users.Object, _history.Object, _revocation.Object, _hasher.Object, _keys,
-            new PasswordValidator(TestHelpers.CreateOptions(settings)), TestHelpers.CreatePassingBreachEvaluator(), _dispatcher.Object,
-            TestHelpers.CreateAccountLockout(_users.Object, settings), TestHelpers.CreateOptions(settings),
-            TestHelpers.CreateOptions(TestHelpers.CreateSessionSettings()), PasskeyTestDoubles.Revocation());
-
-        return new SignInWithNewPasswordCommandHandler(
-                _keys, _users.Object, _allowance, change, _builder.Object, _dispatcher.Object, _clock,
-                NullLogger<SignInWithNewPasswordCommandHandler>.Instance)
-            .Handle(new SignInWithNewPasswordCommand(ticket ?? Ticket(), password, password, "device-1", Ip, "agent"), CancellationToken.None);
+        return new ReplaceOwedPasswordCommandHandler(
+            new PasswordChange(
+                _users.Object, _history.Object, _revocation.Object, _hasher.Object, _keys,
+                new PasswordValidator(TestHelpers.CreateOptions(settings)), TestHelpers.CreatePassingBreachEvaluator(), _dispatcher.Object,
+                TestHelpers.CreateAccountLockout(_users.Object, settings), TestHelpers.CreateOptions(settings),
+                TestHelpers.CreateOptions(TestHelpers.CreateSessionSettings()), PasskeyTestDoubles.Revocation()),
+            NullLogger<ReplaceOwedPasswordCommandHandler>.Instance);
     }
 
+    private void TheChangeIsMadeBy(Func<ReplaceOwedPasswordCommand, CancellationToken, Task<ErrorOr<Success>>> change) =>
+        _sender.Setup(s => s.Send(It.IsAny<ReplaceOwedPasswordCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<Success>> command, CancellationToken cancellationToken) =>
+                change((ReplaceOwedPasswordCommand)command, cancellationToken));
+
+    /// <summary>Refused before the change: no permit was asked for, and the breach service was asked nothing.</summary>
     private Task ShouldBeRefusedAsync(Error expected, ErrorOr<LoginResponse> result)
     {
         result.FirstError.Code.Should().Be(expected.Code);
+        _sender.Invocations.Should().BeEmpty("only a sign-in that may change the password sends the change");
         NothingWasWritten();
         return Task.CompletedTask;
     }
@@ -289,11 +380,15 @@ public sealed class SignInWithNewPasswordCommandHandlerTests
     {
         private DateTimeOffset _now = now;
 
+        /// <summary>What happens while something waits on this clock.</summary>
+        public Action? WhenItWaits { get; set; }
+
         public override DateTimeOffset GetUtcNow() => _now;
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             _now += dueTime;
+            WhenItWaits?.Invoke();
             callback(state);
             return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }

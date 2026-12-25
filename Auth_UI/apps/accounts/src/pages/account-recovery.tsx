@@ -138,8 +138,7 @@ export function AccountRecoveryPage() {
         challenge(result.challengeToken, result.methods)
         return
       }
-      toast.success(t("accountDeletion.restored"))
-      complete(result, options)
+      complete(result, { ...options, welcome: t("accountDeletion.restored") })
     },
     [challenge, complete, t]
   )

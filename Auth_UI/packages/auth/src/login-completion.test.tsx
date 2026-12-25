@@ -8,7 +8,9 @@ import {
   useLocation,
   type InitialEntry,
 } from "react-router-dom"
+import { toast } from "sonner"
 
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@authsystem/api/env", () => ({
   API_BASE_URL: "https://api.example.com",
 }))
@@ -18,6 +20,7 @@ import {
   useLoginCompletion,
   type LoginCompletion,
 } from "./login-completion"
+import type { SignInOutcome } from "./auth-context"
 import type { TurnstileApi } from "./bot-defense/turnstile-script"
 import {
   clearPendingTwoFactorChallenge,
@@ -38,6 +41,7 @@ const replace = vi.fn()
 beforeEach(() => {
   assign.mockClear()
   replace.mockClear()
+  vi.mocked(toast.success).mockClear()
   clearPendingTwoFactorChallenge()
   vi.stubGlobal("location", {
     assign,
@@ -179,6 +183,29 @@ describe("complete", () => {
     expect(readRememberedAccounts()).toEqual([])
     expect(window.sessionStorage.getItem(SIGN_IN_MARKER_KEY)).toBeNull()
     setAccessToken(null)
+  })
+
+  // OI-318. Deliberate break, verified red: the greeting said before the held sign-in is known.
+  it.each<[string, SignInOutcome, string[][]]>([
+    [
+      "greets the person once there is a session",
+      { status: "authenticated" },
+      [["Welcome back"]],
+    ],
+    [
+      "greets nobody on a sign-in held for a new password",
+      { status: "passwordChangeRequired", ticket: "ticket-1" },
+      [],
+    ],
+  ])("%s", async (_, outcome, said) => {
+    const { act } = renderCompletion(loginEntry(), (c) =>
+      c.complete(outcome, { welcome: "Welcome back" })
+    )
+
+    await act()
+
+    expect(screen.getByTestId("landing")).toBeInTheDocument()
+    expect(vi.mocked(toast.success).mock.calls).toEqual(said)
   })
 
   it("carries the pending request through a forced password change", async () => {

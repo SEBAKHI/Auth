@@ -238,7 +238,7 @@ describe("EmailCodeFlow", () => {
     // The code proved the first step (OI-275: kept with the resume marker).
     expect(mocks.complete).toHaveBeenCalledWith(
       { status: "authenticated" },
-      { proof: "code" }
+      { proof: "code", welcome: "Welcome back" }
     )
     expect(mocks.signInWithEmailCode).toHaveBeenCalledWith({
       pendingId: "handle-1",
@@ -325,7 +325,13 @@ describe("EmailCodeFlow", () => {
 
     await typeCode()
 
-    await waitFor(() => expect(mocks.complete).toHaveBeenCalledWith(held, { proof: "code" }))
+    // The words go with it, for the completion to say or not.
+    await waitFor(() =>
+      expect(mocks.complete).toHaveBeenCalledWith(held, {
+        proof: "code",
+        welcome: "Welcome back",
+      })
+    )
     expect(onEnded).toHaveBeenCalledTimes(1)
   })
 

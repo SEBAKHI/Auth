@@ -156,8 +156,7 @@ export function GoogleSignIn({
           challenge(result.challengeToken, result.methods)
           return
         }
-        toast.success(t("auth.welcomeBack"))
-        complete(result, { proof: "external" })
+        complete(result, { proof: "external", welcome: t("auth.welcomeBack") })
       } catch (error) {
         // Pending deletion (the ID token itself was valid): carry the still-
         // fresh credential to the recovery screen so restoring is one click.

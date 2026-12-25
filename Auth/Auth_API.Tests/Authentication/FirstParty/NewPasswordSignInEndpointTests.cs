@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Auth.Application.Behaviors;
 using Auth.Application.DTOs;
 using Auth.Application.Features.Authentication.Login;
@@ -34,11 +35,11 @@ public sealed class NewPasswordSignInEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         SetCookies(response).Should().BeEmpty();
         var body = await JsonAsync(response);
-        body.GetProperty("requiresPasswordChange").GetBoolean().Should().BeTrue();
         body.GetProperty("passwordChangeTicket").GetString().Should().Be("a-ticket");
-        Held(body, "token").Should().BeNull();
-        Held(body, "user").Should().BeNull();
-        Held(body, "twoFactorToken").Should().BeNull();
+        body.EnumerateObject()
+            .Where(member => member.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.False))
+            .Select(member => member.Name)
+            .Should().BeEquivalentTo(["requiresPasswordChange", "passwordChangeTicket"], "every other member is empty, whatever its name");
     }
 
     [Fact]
@@ -88,8 +89,4 @@ public sealed class NewPasswordSignInEndpointTests
         (await ProblemCodeAsync(response)).Should().Be("Auth.SessionExpired");
         SetCookies(response).Should().BeEmpty();
     }
-
-    /// <summary>The member's value, or null when it is null or left out of the answer.</summary>
-    private static string? Held(System.Text.Json.JsonElement body, string member) =>
-        body.TryGetProperty(member, out var value) && value.ValueKind != System.Text.Json.JsonValueKind.Null ? value.ToString() : null;
 }

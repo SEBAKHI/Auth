@@ -1,5 +1,6 @@
 import * as React from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { toast } from "sonner"
 
 import { currentMfaRequirement } from "@authsystem/api/mfa-requirement"
 import { useSignInOptions } from "@authsystem/ui/branding"
@@ -99,6 +100,12 @@ export interface CompletionOptions {
    * storage: a passkey sign-in writes no method and leaves no proof (T-C6).
    */
   signedInWithPasskey?: boolean
+  /**
+   * What greets the person ("Welcome back"). Said here and not by the screen,
+   * because it is said only once there is a session: a sign-in held for a new
+   * password (OI-318) has none yet.
+   */
+  welcome?: string
 }
 
 /** Where a sign-in whose account owes a new password goes before it has a session (OI-318). */
@@ -256,6 +263,8 @@ export function useLoginCompletion(
         return
       }
 
+      if (options?.welcome) toast.success(options.welcome)
+
       // The sign-in page's account list (owner, 2026-11-22, reversing D-215-4):
       // a sign-in whose first step was the address keeps its account there, as
       // the token just stored names it, before anything below leaves the page.
@@ -337,7 +346,12 @@ export function useLoginCompletion(
         // that ends no sign-in leaves none.
         if (options?.endsSignIn === false) clearSignInMarker()
         else writeSignInMarker(returnTo, options?.proof)
-        window.location.assign(returnTo)
+        // The new-password page is not one step back (OI-318): its ticket is spent.
+        if (pathnameRef.current === NEW_PASSWORD_PATH) {
+          window.location.replace(returnTo)
+        } else {
+          window.location.assign(returnTo)
+        }
         return
       }
 

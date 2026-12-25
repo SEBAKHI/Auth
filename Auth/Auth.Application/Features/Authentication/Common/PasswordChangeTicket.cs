@@ -12,7 +12,8 @@ namespace Auth.Application.Features.Authentication.Common;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The wire format is <c>{unixSeconds}|{userId}|{changedTicks}|{methods}|{staySignedIn}|{signature}</c>. The
+/// The wire format is
+/// <c>{unixSeconds}|{userId}|{changedTicks}|{methods}|{staySignedIn}|{attemptId}|{signature}</c>. The
 /// signature covers everything before it, under the keyring's own purpose for it, and a label no other
 /// caller writes: until the first rotation of the platform key every purpose signs with the same one, and
 /// the label is what keeps this ticket apart.
@@ -26,12 +27,16 @@ namespace Auth.Application.Features.Authentication.Common;
 /// <param name="PasswordChangedAt">When the account's password was last changed, as that sign-in read it.</param>
 /// <param name="Methods">What that sign-in proved.</param>
 /// <param name="StaySignedIn">The person's "Stay signed in" choice, as they made it.</param>
+/// <param name="AttemptId">
+/// The sign-in's row in the history, which its end settles: one sign-in, one row. Null when it has none.
+/// </param>
 /// <param name="IssuedAt">When it was issued, in UTC, to the second.</param>
 public sealed record PasswordChangeTicket(
     Guid UserId,
     DateTime? PasswordChangedAt,
     AuthenticationMethods Methods,
     bool StaySignedIn,
+    Guid? AttemptId,
     DateTime IssuedAt)
 {
     /// <summary>How long a ticket answers: fixed, long enough to choose a password and save it.</summary>
@@ -39,13 +44,14 @@ public sealed record PasswordChangeTicket(
 
     private const string Label = "password-change-ticket:v1:";
     private const char Separator = '|';
-    private const int SignedFields = 5;
+    private const int SignedFields = 6;
     private const string Yes = "1";
     private const string No = "0";
 
     /// <summary>The ticket of a sign-in to <paramref name="user"/>, as the sign-in read the account.</summary>
-    public static PasswordChangeTicket For(User user, AuthenticationMethods methods, bool staySignedIn, DateTime nowUtc) =>
-        new(user.Id, user.PasswordChangedAt, methods, staySignedIn, nowUtc);
+    public static PasswordChangeTicket For(
+        User user, AuthenticationMethods methods, bool staySignedIn, Guid? attemptId, DateTime nowUtc) =>
+        new(user.Id, user.PasswordChangedAt, methods, staySignedIn, attemptId, nowUtc);
 
     /// <summary>
     /// Whether <paramref name="user"/> is still the account this ticket was issued for: it owes a new
@@ -63,7 +69,8 @@ public sealed record PasswordChangeTicket(
             UserId.ToString("N"),
             PasswordChangedAt?.Ticks.ToString(CultureInfo.InvariantCulture),
             Methods.Value.ToString(CultureInfo.InvariantCulture),
-            StaySignedIn ? Yes : No);
+            StaySignedIn ? Yes : No,
+            AttemptId?.ToString("N"));
 
         return $"{signed}{Separator}{credentialHasher.Hash(CredentialPurpose.PasswordChangeTicket, Label + signed)}";
     }
@@ -88,6 +95,7 @@ public sealed record PasswordChangeTicket(
             fields[2].Length == 0 ? null : new DateTime(long.Parse(fields[2], CultureInfo.InvariantCulture)),
             AuthenticationMethods.FromStored(int.Parse(fields[3], CultureInfo.InvariantCulture)),
             fields[4] == Yes,
+            fields[5].Length == 0 ? null : Guid.ParseExact(fields[5], "N"),
             DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[0], CultureInfo.InvariantCulture)).UtcDateTime);
 
         // One from the future is a clock problem or a forgery with a leaked key.

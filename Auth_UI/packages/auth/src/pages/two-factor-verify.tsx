@@ -254,8 +254,7 @@ export function TwoFactorVerifyPage({
       // ends and spends it (OI-275); nothing when it did not start there.
       const proof = methodForChallenge(challengeToken) ?? undefined
       const result = await completeTwoFactor(challengeToken, value, method)
-      toast.success(t("auth.welcomeBack"))
-      complete(result, { proof })
+      complete(result, { proof, welcome: t("auth.welcomeBack") })
     } catch (error) {
       const codes = getErrorCodes(error)
       if (codes.includes("TwoFactor.ChallengeInvalid")) {
