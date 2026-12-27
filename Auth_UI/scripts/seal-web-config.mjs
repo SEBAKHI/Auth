@@ -33,6 +33,12 @@
 //        bare "*" or a public suffix such as co.uk or github.io would let any site on
 //        the internet frame it - or one that holds neither the API nor the accounts
 //        app.
+//
+// EMAIL IMAGES - the console's email preview (<location path="email-preview.html">)
+//        shows pictures from the API only. An installation whose emails take pictures
+//        from another host of its own names it in VITE_EMAIL_IMAGE_ORIGINS; the seal
+//        adds it to that one policy's img-src, and refuses anything that is not a
+//        plain https origin.
 
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
@@ -48,6 +54,9 @@ const PLACEHOLDER_ORIGIN = "https://auth.example.com"
  *  the site itself, then its subdomains. Matched as the pair only, so no other "example.com"
  *  in the file (the API placeholder above among them) is touched. */
 const FRAME_ANCESTORS_COMMITTED = "https://example.com https://*.example.com"
+
+/** The page with the console's email preview, and the <location path> of its own policy. */
+const EMAIL_PREVIEW = "email-preview.html"
 
 /** The account bar's frame-ancestors for `site`, as the seal writes it and then requires it. */
 const barAncestorsFor = (site) => `https://${site} https://*.${site}`
@@ -187,6 +196,46 @@ if (hasAccountBar) {
   }
   sealed = withOrigin.split(FRAME_ANCESTORS_COMMITTED).join(barAncestorsFor(iamSite))
 }
+
+// -------------------------------------------------------- EMAIL IMAGES
+
+/** An https scheme, a host and perhaps a port, and nothing else. new URL() alone would let
+ *  "*", quotes and ";" through in the host name, and a policy gives each of them a meaning. */
+const isHttpsOrigin = (text) =>
+  /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d+)?$/.test(text) && URL.canParse(text) && new URL(text).origin === text
+
+// Only an app that ships the preview reads the setting: one shell may build both apps.
+const emailImageOrigins = existsSync(join(distDir, EMAIL_PREVIEW))
+  ? (env.VITE_EMAIL_IMAGE_ORIGINS ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean)
+  : []
+if (emailImageOrigins.length > 0) {
+  const wrong = emailImageOrigins.find((entry) => !isHttpsOrigin(entry))
+  if (wrong !== undefined) {
+    refuse(
+      `VITE_EMAIL_IMAGE_ORIGINS must list https origins such as https://images.example.com (no "*", path, query, user name, quote or ";"), found "${wrong}"`,
+      `  Each entry lets the console's email preview show pictures from that one host, so it names
+  the host in full. Separate two with a space or a comma, and leave the setting empty if every
+  picture comes from the API:
+
+    ${join(appDir, ".env.production.local")}
+      VITE_EMAIL_IMAGE_ORIGINS=https://images.yourdomain.com`
+    )
+  }
+  const previewPolicies = cspHeaders(sealed).filter((header) => header.location === EMAIL_PREVIEW)
+  if (previewPolicies.length === 0) {
+    refuse(
+      `<location path="${EMAIL_PREVIEW}"> has no Content-Security-Policy of its own`,
+      "  VITE_EMAIL_IMAGE_ORIGINS is added to that policy and to no other, so it would change nothing."
+    )
+  }
+  // By position, so that no other policy and no comment is touched; the last one first, so
+  // that a change does not move the ones before it.
+  for (const { policy, start } of previewPolicies.reverse()) {
+    const at = sealed.indexOf(policy, start)
+    const widened = policy.replace(/(?:^|;)\s*img-src\s[^;]*/, (images) => `${images.trimEnd()} ${emailImageOrigins.join(" ")}`)
+    sealed = sealed.slice(0, at) + widened + sealed.slice(at + policy.length)
+  }
+}
 writeFileSync(webConfigPath, sealed, "utf8")
 
 // ------------------------------------------------- POST-CONDITIONS
@@ -196,7 +245,8 @@ writeFileSync(webConfigPath, sealed, "utf8")
 // each <location>'s own (console's /email-preview.html). A header inside a
 // <location> applies to that path only.
 
-/** Every CSP and CSP-Report-Only header, with the <location path> it sits in (null: site-wide). */
+/** Every CSP and CSP-Report-Only header, with the <location path> it sits in (null: site-wide)
+ *  and where its element starts in the file. */
 function cspHeaders(xml) {
   // Comments blanked (same length, so positions hold): a commented-out <add> is not a header.
   const text = xml.replace(/<!--[\s\S]*?-->/g, (comment) => " ".repeat(comment.length))
@@ -211,6 +261,7 @@ function cspHeaders(xml) {
     .filter(({ name }) => name === "Content-Security-Policy" || name === "Content-Security-Policy-Report-Only")
     .map(({ match, name, policy }) => ({
       name,
+      start: match.index,
       policy: policy ?? "",
       location: locations.find((range) => match.index > range.start && match.index < range.end)?.path ?? null,
     }))
@@ -447,4 +498,5 @@ if (!pinned || pinned.count !== pinnedTotal || pinned.count !== total) {
 
 const note = allowPlaceholder ? " (placeholder allowed: test build)" : ""
 const framing = iamSite ? `, account bar framed by ${barAncestorsFor(iamSite)}` : ""
-console.log(`seal-web-config [${appName}] CSP sealed to ${origin}${framing}${note}`)
+const pictures = emailImageOrigins.length > 0 ? `, email preview images also from ${emailImageOrigins.join(" ")}` : ""
+console.log(`seal-web-config [${appName}] CSP sealed to ${origin}${framing}${pictures}${note}`)
