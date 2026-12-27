@@ -320,7 +320,10 @@ source via tsconfig paths + Vite aliases (no per-package build step).
     and fed the email by `postMessage`
     (`apps/console/src/pages/notifications/components/email-preview-frame.tsx`).
     The seal recomputes its script hash from the built file; `.gitattributes`
-    keeps the file LF so the hash does not depend on the checkout.
+    keeps the file LF so the hash does not depend on the checkout. It shows
+    pictures from the API only; `VITE_EMAIL_IMAGE_ORIGINS` in the console's
+    `.env.production.local` names other https origins, which the seal adds to
+    that policy's `img-src` and to no other.
 
 ### Internationalization & RTL
 

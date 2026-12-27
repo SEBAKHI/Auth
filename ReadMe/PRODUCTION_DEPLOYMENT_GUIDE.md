@@ -1293,6 +1293,7 @@ fallback in `packages/api/src/env.ts` fires only when a key is *absent*, never w
 ```ini
 VITE_API_BASE_URL=https://auth.<yourdomain>.com
 VITE_ACCOUNTS_URL=https://accounts.<yourdomain>.com
+VITE_EMAIL_IMAGE_ORIGINS=
 ```
 
 **Edit `Auth_UI/apps/accounts/.env.production`:**
@@ -1310,6 +1311,7 @@ VITE_APPLE_SERVICES_ID=
 | `VITE_API_BASE_URL` | The address the browser calls — the **Gateway's** in Layout B, the API's in Layout A | Must match the CSP `connect-src` in step 3 and appear in the API's `Cors:AllowedOrigins` |
 | `VITE_ACCOUNTS_URL` | The accounts application's own public origin | The console redirects password resets here; the accounts application keeps its privacy links on this origin |
 | `VITE_IAM_SITE` | *Accounts only.* The registrable domain the API, the accounts application and the linked applications that show the account bar share, as a bare host name (`<yourdomain>.com`) | Pages on the site itself and on its subdomains, over https, may frame the account bar. The build's seal step writes it into the `frame-ancestors` of `<location path="embed">` in the accounts `web.config`, and refuses a value broader than one registrable domain (a bare `*`, or a public suffix such as `co.uk` or `github.io`) or one that holds neither the API's host nor the accounts application's |
+| `VITE_EMAIL_IMAGE_ORIGINS` | *Console only, optional.* The other hosts your email layouts take pictures from, as plain https origins separated by a space or a comma (`https://images.<yourdomain>.com`), or leave empty | The console's email preview shows pictures from the API only; the build's seal step adds these to the `img-src` of `<location path="email-preview.html">` in the console's `web.config`, and to no other policy. It refuses anything that is not a plain https origin (a wildcard, `http`, a path). The emails themselves are not affected: only the preview refuses the picture |
 | `VITE_GOOGLE_CLIENT_ID` | Your Google client id, or leave empty | Must be the **same** value as the API's `ExternalAuth:Google:ClientId`. Leave both empty and disabled if you are not using Google sign-in. |
 | `VITE_APPLE_SERVICES_ID` | Your Apple Services ID, or leave empty | Only if you completed the Apple prerequisites in Phase 3 |
 
@@ -1369,7 +1371,9 @@ sealed `frame-ancestors` is anything else.
 The console's file has one more policy, in `<location path="email-preview.html">`: the
 notification preview's own document, framed by the console with an opaque origin. It must be
 uploaded with the rest of `dist`; without it the preview shows an alert pointing to the Text tab.
-The seal step recomputes the hash of its script from the built file and refuses a mismatch.
+The seal step recomputes the hash of its script from the built file and refuses a mismatch. If a
+layout shows a picture from a host that is not the API, name that host in `VITE_EMAIL_IMAGE_ORIGINS`
+(step 2) rather than here, then build and upload the console again.
 
 Before you deploy this release to a database that already holds published privacy policies, run
 this read-only query on it and confirm every value is listed in

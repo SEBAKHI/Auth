@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 
@@ -289,6 +289,131 @@ describe("seal-web-config.mjs post-conditions (card S02)", () => {
     expect(run.stderr).toContain(
       "script-src of Content-Security-Policy for email-preview.html must be one or more 'sha256-…' sources only"
     )
+  })
+})
+
+/**
+ * VITE_EMAIL_IMAGE_ORIGINS: the other hosts whose pictures the console's email preview may show.
+ * The seal adds them to the img-src of <location path="email-preview.html"> and nowhere else,
+ * and refuses anything that is not a plain https origin. Not set, nothing changes.
+ */
+describe("seal-web-config.mjs email preview image origins", () => {
+  const IMAGES = "https://images.example.com"
+  const PREVIEW = `default-src 'none'; script-src ${sha(RECEIVER)}; img-src 'self' data: ${PLACEHOLDER}; base-uri 'none'; frame-ancestors 'self'`
+  const FRAME = `default-src 'none'; script-src ${sha(RECEIVER)}; font-src 'self' data: ${PLACEHOLDER}; img-src https: data:`
+  const webConfigOf = (dir: string) => readFileSync(join(dir, "dist", "web.config"), "utf8")
+
+  /** The console's shape, with the setting's line as given (null: the key is absent). */
+  function consoleApp(line: string | null) {
+    const dir = stagedApp(REAL, { preview: PREVIEW, frame: FRAME })
+    if (line !== null) writeFileSync(join(dir, ".env.production.local"), `VITE_EMAIL_IMAGE_ORIGINS=${line}\n`)
+    return dir
+  }
+
+  /** What the seal writes without the setting: the committed file with the API origin in place. */
+  const sealedWithoutIt = () => webConfigOf(consoleApp(null)).split(PLACEHOLDER).join(REAL)
+
+  it.each([
+    ["absent", null],
+    ["empty", ""],
+    ["blank", '"  "'],
+  ])("changes no byte of web.config when it is %s", (_, line) => {
+    const dir = consoleApp(line)
+    const run = seal(dir)
+    expect(run.status, run.stderr).toBe(0)
+    expect(webConfigOf(dir)).toBe(sealedWithoutIt())
+    expect(run.stdout.trim()).toBe(`seal-web-config [${basename(dir)}] CSP sealed to ${REAL}`)
+  })
+
+  it.each([
+    ["one origin", IMAGES, IMAGES],
+    ["a list with spaces", `${IMAGES} https://cdn.example.com:8443`, `${IMAGES} https://cdn.example.com:8443`],
+    ["a list with commas", `${IMAGES},https://cdn.example.com, https://cdn.example.org`, `${IMAGES} https://cdn.example.com https://cdn.example.org`],
+    ["capital letters, as a browser reads them", "https://Images.Example.com", IMAGES],
+  ])("adds %s to the preview's img-src, and changes nothing else in the file", (_, line, added) => {
+    const dir = consoleApp(line)
+    const run = seal(dir)
+    expect(run.status, run.stderr).toBe(0)
+    const before = sealedWithoutIt()
+    const preview = PREVIEW.split(PLACEHOLDER).join(REAL)
+    // Floor: the preview's policy stands once in the file, so the whole-file comparison
+    // below also says that the site's two policies and the design frame's are as they were.
+    expect(before.split(preview)).toHaveLength(2)
+    expect(webConfigOf(dir)).toBe(
+      before.replace(preview, preview.replace(`img-src 'self' data: ${REAL};`, `img-src 'self' data: ${REAL} ${added};`))
+    )
+    expect(run.stdout).toContain(`email preview images also from ${added}`)
+  })
+
+  it("adds them to the policy, not to a comment that quotes it", () => {
+    const dir = consoleApp(IMAGES)
+    const file = join(dir, "dist", "web.config")
+    const quoted = `<!-- <location path="email-preview.html"> <add name="Content-Security-Policy" value="${PREVIEW}" /> -->`
+    writeFileSync(file, readFileSync(file, "utf8").replace("<configuration>", `<configuration>${quoted}`))
+    const run = seal(dir)
+    expect(run.status, run.stderr).toBe(0)
+    const [comment, rest] = webConfigOf(dir).split("-->")
+    expect(comment).not.toContain(IMAGES)
+    expect(rest.split(IMAGES)).toHaveLength(2)
+    expect(directive(rest.slice(rest.indexOf("<location")), "img-src")).toContain(IMAGES)
+  })
+
+  // In backticks, so that the .env file hands the seal the quotes and spaces as written.
+  it.each([
+    ["a wildcard host", "https://*.example.com"],
+    ["a bare wildcard", "*"],
+    ["a scheme alone", "https:"],
+    ["a scheme with no host", "https://"],
+    ["another scheme alone", "data:"],
+    ["http", "http://images.example.com"],
+    ["a host without a scheme", "images.example.com"],
+    ["a path", "https://images.example.com/logo.png"],
+    ["a closing slash", "https://images.example.com/"],
+    ["a query", "https://images.example.com?v=1"],
+    ["a user name", "https://someone@images.example.com"],
+    ["a CSP keyword in quotes", "'unsafe-inline'"],
+    ["a quote", "https://images.example.com'"],
+    ["a double quote", 'https://images.example.com"'],
+    ["a semicolon", "https://images.example.com;"],
+    ["a directive after a semicolon", "https://images.example.com; script-src https://images.example.com"],
+    ["a port that does not exist", "https://images.example.com:99999"],
+    ["an empty label", "https://images..example.com"],
+  ])("refuses %s, and leaves web.config as built", (_, value) => {
+    const dir = consoleApp(`\`${value}\``)
+    const built = webConfigOf(dir)
+    const run = seal(dir)
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain("BUILD REFUSED: VITE_EMAIL_IMAGE_ORIGINS must list https origins such as https://images.example.com")
+    expect(run.stderr).toContain(`found "${value.split(" ")[0]}"`)
+    expect(webConfigOf(dir)).toBe(built)
+  })
+
+  it("refuses the whole list for one wrong entry, and names it", () => {
+    const run = seal(consoleApp(`${IMAGES}, http://cdn.example.com`))
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('found "http://cdn.example.com"')
+  })
+
+  it("refuses when the build ships the preview but web.config lost its policy", () => {
+    const dir = consoleApp(IMAGES)
+    const file = join(dir, "dist", "web.config")
+    writeFileSync(file, readFileSync(file, "utf8").replace(/<location path="email-preview\.html">[\s\S]*?<\/location>/, ""))
+    const run = seal(dir)
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('<location path="email-preview.html"> has no Content-Security-Policy of its own')
+  })
+
+  it("is not read in an app that has no email preview (one shell may build both apps)", () => {
+    const dir = app(REAL)
+    writeFileSync(join(dir, ".env.production.local"), `VITE_EMAIL_IMAGE_ORIGINS=${IMAGES}\n`)
+    const run = seal(dir)
+    expect(run.status, run.stderr).toBe(0)
+    expect(webConfigOf(dir)).toBe(WEB_CONFIG.split(PLACEHOLDER).join(REAL))
+  })
+
+  it("is in the console's tracked .env.production, empty: the harness refuses a key only an untracked file sets", () => {
+    const tracked = readFileSync(join(dirname(SEAL), "..", "apps", "console", ".env.production"), "utf8")
+    expect(tracked).toMatch(/^VITE_EMAIL_IMAGE_ORIGINS=\r?$/m)
   })
 })
 
