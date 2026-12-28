@@ -9,13 +9,11 @@ import { MFA_REQUIRED_EVENT } from "@authsystem/api/mfa-requirement"
 import { retryAfterSeconds } from "@authsystem/api/retry-after"
 import i18n from "@authsystem/i18n"
 import {
-  SESSION_ANSWER_TIMEOUT_MS,
-  cookieSignOuts,
+  answerSignal,
   emitSessionExpired,
   hasFreshAccessToken,
   publishAccessToken,
   startTabSync,
-  timeoutSignal,
   waitForBroadcastAccessToken,
   withRefreshLock,
 } from "@authsystem/api/tab-sync"
@@ -27,6 +25,7 @@ import {
   confirmCookie,
   currentGeneration,
   finishRenewal,
+  generationSignal,
   getAccessToken,
   getLogoutPendingSession,
   getRefreshToken,
@@ -42,6 +41,7 @@ import {
   recordRefusedRefresh,
   renewalId,
   setTokens,
+  signOutSignal,
 } from "@authsystem/api/token-store"
 import type { paths, Schemas } from "./types"
 
@@ -174,6 +174,8 @@ export interface RefreshOptions {
    * succeeds.
    */
   rejected?: string | null
+  /** The generation this is asked for, when the call comes later than it: see {@link sharedRefresh}. */
+  generation?: number
 }
 
 type UnavailableRefresh = Extract<RefreshResult, { status: "unavailable" }>
@@ -243,7 +245,7 @@ async function finalRejectionCode(response: Response): Promise<PublishedErrorCod
  */
 function sendRefresh(
   body: Schemas["RefreshTokenRequest"],
-  signal?: AbortSignal
+  signal: AbortSignal
 ): Promise<Response> {
   return fetch(`${API_BASE_URL}${REFRESH_PATH}`, {
     method: "POST",
@@ -317,17 +319,17 @@ async function announceBotDefenseRefusal(failure: Response): Promise<void> {
  *   - the sentinel, or storage unreadable: name the renewal and let the cookie ride.
  *
  * Its answer is about the session it was asked for. Once a sign-out or a sign-in
- * has begun another generation, it neither stores a token nor clears one.
+ * has begun another generation, it is given up on, and neither stores a token nor
+ * clears one.
  */
 async function performRefresh(forced: boolean): Promise<RefreshResult> {
   const generation = currentGeneration()
   const legacyToken = legacyRefreshToken()
   const viaCookie = legacyToken === null
 
-  const over = (): RefreshResult => (hasSession() ? NO_ANSWER : ENDED)
   const end = (): RefreshResult => {
     if (generation === currentGeneration()) clearTokens()
-    return over()
+    return ENDED
   }
   // Nothing was said about the session, so it stays. A body token does not: the
   // server may have spent it, and it is given no second answer.
@@ -342,7 +344,10 @@ async function performRefresh(forced: boolean): Promise<RefreshResult> {
     // outcome — see reconcilePendingRefresh(). Never re-sent: if this request
     // rotated it, the replay would be reported as theft.
     markRefreshPending(legacyToken)
-    res = await sendRefresh({ refreshToken: legacyToken }).catch(() => null)
+    res = await sendRefresh(
+      { refreshToken: legacyToken },
+      generationSignal()
+    ).catch(() => null)
     // Any settled fetch means this context is alive and has handled the
     // outcome. The marker exists only for the case where no handler ever ran.
     clearRefreshPending()
@@ -353,9 +358,9 @@ async function performRefresh(forced: boolean): Promise<RefreshResult> {
     // the lock, and every tab behind it.
     renewal = renewalId()
     const named = { renewalId: renewal }
-    const limit = timeoutSignal(SESSION_ANSWER_TIMEOUT_MS)
-    res = await sendRefresh(named, limit)
-      .catch(() => sendRefresh(named, limit))
+    const signal = answerSignal(generationSignal())
+    res = await sendRefresh(named, signal)
+      .catch(() => sendRefresh(named, signal))
       .catch(() => null)
   }
 
@@ -393,7 +398,7 @@ async function performRefresh(forced: boolean): Promise<RefreshResult> {
   // The refresh value is stored as delivered: the sentinel (cookie mode,
   // including a migration that just moved a stored token into the cookie) or a
   // real token (legacy).
-  if (!setTokens(data.accessToken, data.refreshToken, generation)) return over()
+  if (!setTokens(data.accessToken, data.refreshToken, generation)) return ENDED
   if (viaCookie && data.refreshToken === REFRESH_SENTINEL) confirmCookie()
 
   if (forced) markForcedRefresh(data.accessToken)
@@ -425,6 +430,11 @@ function holdsReplacementFor(rejected: string | null): boolean {
  * With `rejected` (S12) it refreshes although the access token has not
  * expired: whoever holds the lock first refreshes, and every other caller
  * refused on the same token adopts the result instead. See RefreshOptions.
+ *
+ * What it comes to is about the session it was asked for. When that one was
+ * signed out or replaced before the end of the wait, the caller gets no token,
+ * whatever this browser holds by then: a request that waited must not go out for
+ * the next person.
  */
 export function sharedRefresh(options: RefreshOptions = {}): Promise<RefreshResult> {
   return refreshFor(options, true)
@@ -439,6 +449,13 @@ function refreshFor(options: RefreshOptions, honourRecord: boolean): Promise<Ref
   const forced = options.rejected !== undefined
   const rejected = options.rejected ?? null
 
+  // Noted before the wait: see sharedRefresh.
+  const generation = options.generation ?? currentGeneration()
+  const forItsSession = (result: RefreshResult): RefreshResult => {
+    if (generation === currentGeneration()) return result
+    return hasSession() ? NO_ANSWER : ENDED
+  }
+
   if (refreshPromise) {
     // The refresh under way is shared, except where its outcome says nothing of
     // this caller. A forced one shares only that no refresh is available, and
@@ -449,7 +466,9 @@ function refreshFor(options: RefreshOptions, honourRecord: boolean): Promise<Ref
       const shared = forced
         ? result.status === "unavailable"
         : result.status !== "refused"
-      return shared ? result : refreshFor(options, honourRecord)
+      return shared
+        ? forItsSession(result)
+        : refreshFor({ ...options, generation }, honourRecord)
     })
   }
 
@@ -458,6 +477,10 @@ function refreshFor(options: RefreshOptions, honourRecord: boolean): Promise<Ref
   const observed = getRefreshToken()
 
   refreshPromise = withRefreshLock(async (): Promise<RefreshResult> => {
+    // Nothing is asked for a session that is over, and whoever shares this for
+    // the one that is here now decides again.
+    if (generation !== currentGeneration()) return { status: "refused" }
+
     // A tab that rotated while we queued broadcasts its access token; adopting
     // it is what makes concurrent tabs cost one network refresh, not N.
     if (forced) {
@@ -505,7 +528,7 @@ function refreshFor(options: RefreshOptions, honourRecord: boolean): Promise<Ref
     refreshPromise = null
   })
 
-  return refreshPromise
+  return refreshPromise.then(forItsSession)
 }
 
 /**
@@ -529,11 +552,15 @@ function refreshFor(options: RefreshOptions, honourRecord: boolean): Promise<Ref
  * token it had, and resolves false: the caller may try again.
  */
 export async function refreshSessionNow(): Promise<boolean> {
+  const generation = currentGeneration()
   if (refreshPromise) {
     await refreshPromise.catch(() => NO_ANSWER)
   }
 
-  const result = await refreshFor({ rejected: getAccessToken() }, false)
+  const result = await refreshFor(
+    { rejected: getAccessToken(), generation },
+    false
+  )
   if (result.status === "fresh") return true
 
   if (!hasSession()) emitSessionExpired()
@@ -565,9 +592,9 @@ export async function ensureFreshAccessToken(): Promise<
   return null
 }
 
-/** What a cookie sign-out did (see endCookieSession). */
+/** What a sign-out did on the server (see endCookieSession). */
 export type CookieSignOutOutcome =
-  /** The cookie's session is over: ended now, or already dead. */
+  /** The session is over: ended now, or already dead. */
   | "ended"
   /** The cookie belongs to another session (a newer sign-in); it was left alone. */
   | "kept"
@@ -575,50 +602,53 @@ export type CookieSignOutOutcome =
   | "unknown"
 
 /**
- * Signs this browser out with its HttpOnly refresh cookie alone, no bearer.
+ * Tells the server that a cookie session is signed out, after this browser has let
+ * go of it.
  *
- * The bearer sign-out answers 401 before anything runs once the access token
- * has expired or was refused (an idle tab whose last refresh failed), and the
- * cookie would then outlive a sign-out the screen reports as done. `sessionId`
- * binds it to the session the user meant to end: when the cookie now belongs to
+ * With `accessToken`, the one this tab held until then, while it is valid. Without
+ * one, or when the server does not take it (it answers 401 before anything runs
+ * once the token was refused), with the HttpOnly refresh cookie alone: it would
+ * otherwise outlive a sign-out the screen reports as done. `sessionId` binds the
+ * cookie's to the session the user meant to end: when the cookie now belongs to
  * another session, the server keeps it.
  *
- * A raw fetch: it may run under the refresh lock (completePendingLogout), where
- * the typed client's middleware would re-enter it. Given up on, as "unknown",
- * at its time limit and when a sign-in stores a new session (dropCookieSignOuts).
+ * Raw fetches: they may run under the refresh lock (completePendingLogout), where
+ * the typed client's middleware would re-enter it. One limit for both, and both are
+ * given up on, as "unknown", when somebody signs in.
  */
-export async function endCookieSession(sessionId: string | null): Promise<CookieSignOutOutcome> {
-  const abort = new AbortController()
-  const timer = setTimeout(() => abort.abort(), SESSION_ANSWER_TIMEOUT_MS)
-  cookieSignOuts.add(abort)
-
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE_URL}${COOKIE_LOGOUT_PATH}`, {
+export async function endCookieSession(
+  sessionId: string | null,
+  accessToken: string | null = null
+): Promise<CookieSignOutOutcome> {
+  const signal = answerSignal(signOutSignal())
+  const send = (path: string, body: object, headers?: HeadersInit) =>
+    fetch(`${API_BASE_URL}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Accept-Language": i18n.language,
+        ...headers,
       },
       credentials: "include",
-      body: JSON.stringify(sessionId ? { sessionId } : {}),
-      signal: abort.signal,
-    })
-  } catch {
-    return "unknown"
-  } finally {
-    clearTimeout(timer)
-    cookieSignOuts.delete(abort)
+      body: JSON.stringify(body),
+      signal,
+    }).catch(() => null)
+
+  if (accessToken) {
+    const res = await send(
+      LOGOUT_PATH,
+      { logoutAllDevices: false },
+      { Authorization: `Bearer ${accessToken}` }
+    )
+    if (res?.ok) return "ended"
   }
 
-  if (res.ok) {
-    try {
-      const body = (await res.json()) as { ended?: boolean }
-      return body?.ended === false ? "kept" : "ended"
-    } catch {
-      return "ended"
-    }
-  }
+  const res = await send(COOKIE_LOGOUT_PATH, sessionId ? { sessionId } : {})
+  const answer = (await res?.json().catch(() => null)) as {
+    ended?: boolean
+  } | null
+  if (!res || signal.aborted) return "unknown"
+  if (res.ok) return answer?.ended === false ? "kept" : "ended"
 
   // A refusal that retrying cannot change (no first-party list: legacy mode,
   // where the sign-out already took the token out of storage) settles it too.
@@ -645,24 +675,19 @@ export async function completePendingLogout(): Promise<void> {
     if (!isLogoutPending()) return
 
     const sessionId = getLogoutPendingSession()
+    const held = hasSession()
     // Without a session to bind to, a session in storage may be a newer sign-in.
-    if (!sessionId && hasSession()) {
+    if (!sessionId && held) {
       clearLogoutPending()
       return
     }
 
-    const generation = currentGeneration()
     const outcome = await endCookieSession(sessionId)
     if (outcome === "unknown") return
 
     clearLogoutPending()
-    // A session stored while the answer was on its way is a newer sign-in's.
-    if (
-      outcome === "ended" &&
-      hasSession() &&
-      generation === currentGeneration()
-    )
-      clearTokens()
+    // One stored since is a newer sign-in's.
+    if (outcome === "ended" && held) clearTokens()
   })
 }
 

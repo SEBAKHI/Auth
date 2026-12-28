@@ -2909,7 +2909,7 @@ export const tr: TranslationResources = {
       refreshReplayGraceSeconds:
         "Yenileme tekrar toleransı (saniye)",
       refreshReplayGraceSecondsHint:
-        "Bir oturum yenileme yanıtı tarayıcıya dönerken kaybolursa, aynı yenileme çerezi hırsızlık sayılmak yerine bu süre içinde bir kez daha kabul edilir. Yalnızca uygulamaların HttpOnly çerezine uygulanır, bir betiğin gönderdiği belirtece asla uygulanmaz. Önerilen: 30.",
+        "Uygulamalar her yenilemeye bir ad verir; bu yüzden yanıtı kaybolan bir yenileme her zaman yeniden yanıtlanır. Bu süre, güncellemeden önce açılmış bir sayfadan geldiği gibi, o ad olmadan geri gelen yenileme çerezi içindir: çerez hırsızlık sayılmak yerine bu süre içinde bir kez daha kabul edilir. Bir betiğin gönderdiği belirtece asla uygulanmaz. Önerilen: 30.",
       applicationRefreshReplayGraceSeconds:
         "Uygulama yenileme tekrar toleransı (saniye)",
       applicationRefreshReplayGraceSecondsHint:

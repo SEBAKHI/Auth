@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -83,7 +90,7 @@ let server: Record<
   Answer[]
 >
 /** Each request as it was sent, with whether this browser still held its session then. */
-let sent: { path: string; sessionHeld: boolean }[]
+let sent: { path: string; sessionHeld: boolean; sessionId?: string }[]
 
 const ENDPOINTS: Record<string, keyof typeof server> = {
   "/api/v1/auth/me": "me",
@@ -106,7 +113,7 @@ async function open(address = "/profile?tab=security") {
   vi.resetModules()
   await import("@authsystem/i18n")
   const { AuthProvider, useAuth } = await import("./auth-context")
-  const { RequireAuth } = await import("./require-auth")
+  const { RequireAnonymous, RequireAuth } = await import("./require-auth")
   const seen: { auth: Auth | null } = { auth: null }
   function Probe({ onAuth }: { onAuth: (auth: Auth) => void }) {
     onAuth(useAuth())
@@ -123,7 +130,9 @@ async function open(address = "/profile?tab=security") {
             <Route element={<RequireAuth />}>
               <Route path="/profile" element={<Page />} />
             </Route>
-            <Route path="/login" element={<h1>Sign in</h1>} />
+            <Route element={<RequireAnonymous />}>
+              <Route path="/login" element={<h1>Sign in</h1>} />
+            </Route>
           </Routes>
         </AuthProvider>
       </MemoryRouter>
@@ -177,6 +186,10 @@ beforeEach(() => {
       sent.push({
         path,
         sessionHeld: window.localStorage.getItem(REFRESH_KEY) !== null,
+        // The session that a sign-out by the cookie names.
+        sessionId: (
+          JSON.parse(String(init?.body ?? "{}")) as { sessionId?: string }
+        ).sessionId,
       })
       const answers = server[ENDPOINTS[path]]
       if (!answers) return json(200, {})
@@ -238,24 +251,34 @@ describe("an account that cannot be read now", () => {
   )
 
   it("is given up on after 20 seconds without an answer", async () => {
-    const limit = new AbortController()
-    const timeout = vi
-      .spyOn(AbortSignal, "timeout")
-      .mockReturnValue(limit.signal)
-    server.me = [givenUpOn]
+    server.me = [unavailable, givenUpOn]
     await open()
-    await waitFor(() => expect(count("me")).toBe(1))
-    // The renewal's limit, then the account's read's own.
-    expect(timeout.mock.calls).toEqual([[20_000], [20_000]])
-    expect(screen.queryByRole("heading")).toBeNull()
-
-    act(() => limit.abort(new DOMException("signal timed out", "TimeoutError")))
-
     await theScreen()
+    vi.useFakeTimers()
+
+    fireEvent.click(retry())
+    await act(() => vi.advanceTimersByTimeAsync(19_900))
+    expect(count("me")).toBe(2)
+    expect(retry()).toBeDisabled()
+
+    await act(() => vi.advanceTimersByTimeAsync(200))
+    expect(retry()).toBeEnabled()
     expect(screen.getByRole("alert")).toHaveTextContent(
       /server couldn’t be reached/
     )
     expect(window.localStorage.getItem(REFRESH_KEY)).toBe(SENTINEL)
+  })
+
+  it("keeps nobody from the sign-in page: signing in again is a way on", async () => {
+    // Deliberate break, verified red: the page that says so, in its place there too.
+    server.me = [unavailable]
+    const auth = await open("/login")
+
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" })
+    ).toBeInTheDocument()
+    expect(auth().status).toBe("unavailable")
+    expect(screen.getByTestId("where")).toHaveTextContent("/login")
   })
 
   it("opens the page that was asked for on Try again, and asks for nothing by itself", async () => {
@@ -396,6 +419,82 @@ describe("an account that cannot be read now", () => {
 
     expect(auth().user?.email).toBe(SAM.email)
   })
+
+  it.each([
+    ["a sign-in", SAM.email],
+    ["a sign-out", undefined],
+  ])(
+    "nor does the account read again, answered after %s",
+    async (after, email) => {
+      // Deliberate break, verified red: the answer taken whatever came since.
+      let answer: (response: Response) => void = () => {}
+      server.me = [
+        () => json(200, JANE),
+        () => new Promise((resolve) => (answer = resolve)),
+      ]
+      const auth = await open()
+      await screen.findByRole("heading", { name: /^Profile/ })
+      let asked: Promise<boolean> | undefined
+      act(() => {
+        asked = auth().rereadUser()
+      })
+      await waitFor(() => expect(count("me")).toBe(2))
+
+      await act(async () => {
+        if (after === "a sign-in") await auth().login(SAM.email, "pw")
+        else await auth().logout()
+      })
+      await act(async () => answer(json(200, JANE)))
+
+      expect(await asked).toBe(false)
+      expect(auth().user?.email).toBe(email)
+    }
+  )
+})
+
+/**
+ * S14: whatever becomes of the request, whoever sits down next meets the sign-in
+ * page. The server is told after that.
+ */
+describe("a sign-out takes effect in this browser at the click", () => {
+  const token = async () =>
+    (await import("@authsystem/api/token-store")).getAccessToken()
+
+  it("with a server that never answers, and for whoever opens the site next", async () => {
+    // Deliberate break, verified red: the request before the clearing.
+    server.logout = [givenUpOn]
+    server.cookieLogout = [givenUpOn]
+    const auth = await open()
+    await screen.findByRole("heading", { name: /^Profile/ })
+    expect(await token()).not.toBeNull()
+    sent = []
+
+    act(() => void auth().logout())
+
+    expect(window.localStorage.getItem(REFRESH_KEY)).toBeNull()
+    expect(await token()).toBeNull()
+    expect(screen.getByRole("heading")).toHaveTextContent("Sign in")
+    expect(
+      JSON.parse(window.localStorage.getItem(LOGOUT_PENDING_KEY)!)
+    ).toMatchObject({ sid: `S-${JANE.id}` })
+    expect(sent).toEqual([{ path: "/api/v1/auth/logout", sessionHeld: false }])
+
+    // The site is closed at that moment, and opened again.
+    cleanup()
+    sent = []
+    await open()
+
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" })
+    ).toBeInTheDocument()
+    expect(sent).toEqual([
+      {
+        path: "/api/v1/auth/logout/cookie",
+        sessionHeld: false,
+        sessionId: `S-${JANE.id}`,
+      },
+    ])
+  })
 })
 
 describe("a sign-out while the server does not answer", () => {
@@ -418,9 +517,10 @@ describe("a sign-out while the server does not answer", () => {
     ["503", unavailable],
     ["nothing at all", noAnswer],
   ])(
-    "whose bearer request was answered %s goes on with the cookie, the tokens gone first",
+    "whose bearer request was answered %s goes on with the cookie, bound to its session",
     async (_, answer) => {
-      // Deliberate break, verified red: the cookie's sign-out after a 401 only.
+      // Deliberate breaks, verified red: the cookie's sign-out after a 401 only,
+      // and one that names no session.
       server.logout = [answer]
       const auth = await open()
       await screen.findByRole("heading", { name: /^Profile/ })
@@ -429,8 +529,12 @@ describe("a sign-out while the server does not answer", () => {
       await act(() => auth().logout({ untilAnswered: true }))
 
       expect(sent).toEqual([
-        { path: "/api/v1/auth/logout", sessionHeld: true },
-        { path: "/api/v1/auth/logout/cookie", sessionHeld: false },
+        { path: "/api/v1/auth/logout", sessionHeld: false },
+        {
+          path: "/api/v1/auth/logout/cookie",
+          sessionHeld: false,
+          sessionId: `S-${JANE.id}`,
+        },
       ])
       expect(window.localStorage.getItem(LOGOUT_PENDING_KEY)).toBeNull()
     }

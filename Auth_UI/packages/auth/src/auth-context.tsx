@@ -17,11 +17,9 @@ import {
 } from "@authsystem/api/mfa-requirement"
 import { resetUserScopedCache } from "@authsystem/api/query"
 import {
-  SESSION_ANSWER_TIMEOUT_MS,
-  dropCookieSignOuts,
+  fetchWithinLimit,
   hasFreshAccessToken,
   publishAccountChanged,
-  timeoutSignal,
 } from "@authsystem/api/tab-sync"
 import {
   REFRESH_SENTINEL,
@@ -73,10 +71,6 @@ type AuthStatus =
 /** How often a sign-out the server has not confirmed yet is asked for again. */
 const PENDING_LOGOUT_RETRY_MS = 15_000
 
-/** Sends a request that waits no longer than 20 seconds for its answer, counted from when it leaves. */
-const fetchWithinLimit = (request: Request) =>
-  fetch(request, { signal: timeoutSignal(SESSION_ANSWER_TIMEOUT_MS) })
-
 /** The signed-in account, or why it could not be read: never a rejection. */
 async function readAccount(): Promise<
   { user: UserInfo } | { failure: unknown }
@@ -91,10 +85,15 @@ async function readAccount(): Promise<
   }
 }
 
-/** Whether the token in hand is somebody else's than `account`. */
-function isReplaced(account: UserInfo): boolean {
+/**
+ * Whether somebody else signed in since `generation`, while `account` was being
+ * read: their sign-in shows its own. Without one the answer is always taken: a page
+ * that ignored it would load for ever.
+ */
+function isReplaced(account: UserInfo, generation: number): boolean {
   const holder = decodeJwt(getAccessToken() ?? "")?.sub
   return (
+    generation !== currentGeneration() &&
     typeof holder === "string" &&
     holder.toLowerCase() !== account.id?.toLowerCase()
   )
@@ -405,10 +404,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       )
       return
     }
-    // Somebody else signed in while the account was being read, and their
-    // sign-in shows its own. Without one the answer is always taken: a page that
-    // ignored it would load for ever.
-    if (generation !== currentGeneration() && isReplaced(read.user)) return
+    if (isReplaced(read.user, generation)) return
     setUser(read.user)
     setStatus("authenticated")
     applyProfilePreferences(read.user)
@@ -443,17 +439,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // A sign-out the server has not confirmed, and nobody signed in here since: the
   // screen has said "signed out", so the server is asked again until it answers.
   React.useEffect(() => {
-    if (status !== "unauthenticated" && status !== "unavailable") return
-    if (!isLogoutPending()) return
+    if (status !== "unauthenticated" || !isLogoutPending()) return
 
     let timer = 0
     let active = true
     const schedule = () => {
       timer = window.setTimeout(() => {
         void completePendingLogout().then(() => {
-          if (!active) return
-          if (!hasSession()) setStatus("unauthenticated")
-          if (isLogoutPending()) schedule()
+          if (active && isLogoutPending()) schedule()
         })
       }, PENDING_LOGOUT_RETRY_MS)
     }
@@ -492,8 +485,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // request raises the event again. A session that is really over still ends
   // through the client's 401 path, as everywhere else.
   const rereadUser = React.useCallback(async (): Promise<boolean> => {
+    const generation = currentGeneration()
     const read = await readAccount()
-    if ("failure" in read) return false
+    if ("failure" in read || !hasSession()) return false
+    if (isReplaced(read.user, generation)) return false
     setUser(read.user)
     return true
   }, [])
@@ -590,9 +585,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // A sign-in over a session: only this tab was reset above, and the others
       // are told once the new tokens are stored. Each knows its own account.
       const replacing = hasSession()
-      // A cookie sign-out still waiting for its answer was for the session before:
-      // the cookie that answer would remove is now this sign-in's.
-      dropCookieSignOuts()
       // The one place a sign-in stores its tokens. The refresh value is stored
       // as the API delivered it: the cookie sentinel, or a real token while the
       // cookie delivery is off. A cookie sign-in is not proven until its first
@@ -903,16 +895,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const logout = React.useCallback(async (options?: { untilAnswered?: boolean }) => {
-    // Written before the request: clearing local state below no longer ends a
-    // cookie session by itself, so a sign-out that never reaches the server is
-    // asked for again (completePendingLogout), for this session only.
+    // Written first: clearing local state below does not end a cookie session on
+    // the server, so a sign-out that never reaches it is asked for again
+    // (completePendingLogout), for this session only.
     const claims = decodeJwt(getAccessToken() ?? "")
     const sessionId = typeof claims?.sid === "string" ? claims.sid : null
     markLogoutPending(sessionId)
+    const bodyToken = legacyRefreshToken() !== null
+    const accessToken =
+      !bodyToken && hasFreshAccessToken() ? getAccessToken() : null
     let confirmed = false
-    // No refresh only to sign out: without a live access token the cookie does
-    // it alone. A body token has no cookie, and goes the way it always did.
-    if (hasFreshAccessToken() || legacyRefreshToken() !== null) {
+    // A body token has no cookie to sign out with, and may need a refresh first:
+    // its request goes before this browser is cleared.
+    if (bodyToken) {
       try {
         const { response } = await api.POST("/api/v1/Auth/logout", {
           body: { logoutAllDevices: false },
@@ -923,16 +918,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         /* no answer: as any answer that is not a yes */
       }
     }
-    // First the tokens, then the cookie's sign-out: a tab closed while that waits
-    // for its answer leaves no session to open.
+    // This browser first, in the same step as the click, and the server after it:
+    // whatever becomes of the request, the page and the next load are signed out.
     clearTokens()
     let answered: Promise<void> | null = null
     if (confirmed) {
       clearLogoutPending()
     } else {
-      // Whatever the reason, the HttpOnly cookie may still be valid. The marker
-      // stays until that is settled.
-      answered = endCookieSession(sessionId).then((outcome) => {
+      // The marker stays until the server has settled it.
+      answered = endCookieSession(sessionId, accessToken).then((outcome) => {
         if (outcome !== "unknown") clearLogoutPending()
       })
     }
@@ -946,8 +940,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setDataTableScope(null)
     languageAdoptedRef.current = false
     // Awaited here, unlike the other three call sites: this is the one path
-    // with somewhere to await from, and the logout request above may well have
-    // raced a page's refetch that would otherwise land after the removal.
+    // with somewhere to await from, and a page's refetch may well be on its way
+    // that would otherwise land after the removal.
     await resetUserScopedCache(queryClient)
     if (options?.untilAnswered) await answered
   }, [queryClient])

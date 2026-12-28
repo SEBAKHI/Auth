@@ -421,39 +421,34 @@ describe("the name of a cookie's renewal", () => {
   })
 
   it("stays when the server says nothing for twenty seconds, one limit for both attempts", async () => {
-    const limits: number[] = []
-    const clock = new AbortController()
-    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-      limits.push(ms)
-      return clock.signal
-    })
     const fetchMock = vi.fn(
       (_: unknown, init?: RequestInit) =>
         new Promise<Response>((_, reject) => {
           const signal = init?.signal as AbortSignal
-          const giveUp = () =>
-            reject(new DOMException("timed out", "TimeoutError"))
+          const giveUp = () => reject(signal.reason as Error)
           if (signal.aborted) giveUp()
           else signal.addEventListener("abort", giveUp)
         })
     )
     vi.stubGlobal("fetch", fetchMock)
     const tab = await openTab()
-    // The lock's own limits, of this stand-in's requests, are not the question here.
-    limits.length = 0
+    vi.useFakeTimers()
+    try {
+      const refresh = tab.client.sharedRefresh()
+      await vi.advanceTimersByTimeAsync(19_900)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const name = storage.get(RENEWAL_KEY)
 
-    const refresh = tab.client.sharedRefresh()
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-    const name = storage.get(RENEWAL_KEY)
-    expect(limits).toEqual([10_000, 20_000])
-    clock.abort()
-
-    expect(await refresh).toEqual({ status: "unavailable", answer: null })
-    expect(fetchMock.mock.calls.map(([, init]) => init?.signal)).toEqual([
-      clock.signal,
-      clock.signal,
-    ])
-    expect(storage.get(RENEWAL_KEY)).toBe(name)
-    expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(await refresh).toEqual({ status: "unavailable", answer: null })
+      const [first, second] = fetchMock.mock.calls.map(
+        ([, init]) => init?.signal
+      )
+      expect(second).toBe(first)
+      expect(storage.get(RENEWAL_KEY)).toBe(name)
+      expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

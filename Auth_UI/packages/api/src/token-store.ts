@@ -139,6 +139,12 @@ let memorySession = true
  */
 let generation = 0
 
+/** Gives up on what was asked for this generation, when it is over. */
+let generationOver = new AbortController()
+
+/** Gives up on the sign-outs the server has not answered, when somebody signs in. */
+let signOutsOver = new AbortController()
+
 function read(key: string): string | null | undefined {
   try {
     return localStorage.getItem(key)
@@ -201,9 +207,38 @@ export function currentGeneration(): number {
   return generation
 }
 
-/** The session this origin holds is another one now: what was asked for the old one no longer counts. */
-export function startNewGeneration(): void {
+/**
+ * Aborted when this generation is over, for a renewal: its late answer would write
+ * the cookie of a session that was signed out, over the one of whoever came next.
+ */
+export function generationSignal(): AbortSignal {
+  return generationOver.signal
+}
+
+/**
+ * Aborted when a sign-in stores a session, for a sign-out: its late answer removes
+ * the browser's cookies, which are the new session's by then.
+ */
+export function signOutSignal(): AbortSignal {
+  return signOutsOver.signal
+}
+
+function startNewGeneration(): void {
   generation += 1
+  generationOver.abort()
+  generationOver = new AbortController()
+}
+
+/** Gives up on the sign-outs still on their way: a session was stored since. */
+export function dropSignOuts(): void {
+  signOutsOver.abort()
+  signOutsOver = new AbortController()
+}
+
+/** A sign-in replaced the session: what was asked for the one before no longer counts. */
+export function noteSignIn(): void {
+  startNewGeneration()
+  dropSignOuts()
 }
 
 /**
@@ -244,7 +279,7 @@ export function isCookieSession(): boolean {
  * REFRESH_SENTINEL. A refresh supplies the generation it started in: when that
  * is over, the session was torn down or replaced while it was in flight and the
  * result is dropped; the return value says whether the pair was stored. A
- * sign-in supplies none, and starts a new generation.
+ * sign-in supplies none (noteSignIn).
  */
 export function setTokens(
   access: string,
@@ -252,7 +287,7 @@ export function setTokens(
   expectedGeneration?: number
 ): boolean {
   if (expectedGeneration === undefined) {
-    startNewGeneration()
+    noteSignIn()
     forgetRenewal()
   } else if (expectedGeneration !== generation) return false
 

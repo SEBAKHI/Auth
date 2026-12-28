@@ -2772,7 +2772,7 @@ export const zh: TranslationResources = {
       refreshReplayGraceSeconds:
         "刷新令牌重放宽限期（秒）",
       refreshReplayGraceSecondsHint:
-        "如果一次会话续期的响应在返回浏览器途中丢失，同一个续期 Cookie 会在此秒数内再被接受一次，而不会被视为盗用。仅适用于应用的 HttpOnly Cookie，绝不适用于脚本发送的令牌。建议：30。",
+        "应用会为每次续期命名，因此响应丢失的续期随时可以再次得到响应。此宽限期用于返回时不带该名称的续期 Cookie，例如来自更新前打开的页面：它会在此秒数内再被接受一次，而不会被视为盗用。绝不适用于脚本发送的令牌。建议：30。",
       applicationRefreshReplayGraceSeconds:
         "应用刷新令牌重放宽限期（秒）",
       applicationRefreshReplayGraceSecondsHint:

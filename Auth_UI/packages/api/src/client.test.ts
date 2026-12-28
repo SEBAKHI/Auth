@@ -1350,6 +1350,224 @@ describe("cookie mode", () => {
   )
 })
 
+interface SentRequest {
+  path: string
+  signal: AbortSignal | undefined
+  authorization: string | null
+  answer: (response: Response) => void
+}
+
+/**
+ * A server that takes every request and answers none by itself. A request given
+ * up on rejects, as in a browser, and one given up on before it is made is not sent.
+ */
+function installSilentServer(): SentRequest[] {
+  const sent: SentRequest[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: unknown, init?: RequestInit) => {
+      const request = input instanceof Request ? input : null
+      const signal = init?.signal ?? undefined
+      return new Promise<Response>((resolve, reject) => {
+        const giveUp = () => reject(signal?.reason as Error)
+        if (signal?.aborted) return giveUp()
+        signal?.addEventListener("abort", giveUp)
+        const headers = request?.headers ?? new Headers(init?.headers)
+        sent.push({
+          path: new URL(request?.url ?? String(input)).pathname,
+          signal,
+          authorization: headers.get("Authorization"),
+          answer: resolve,
+        })
+      })
+    })
+  )
+  return sent
+}
+
+const ACCOUNT = "65c4e1e6-0000-0000-0000-000000000000"
+
+/** Another tab wrote, or removed, the session key; it told every tab. */
+function sessionKeyChanged(value: string | null): void {
+  const oldValue = storage.get(REFRESH_KEY) ?? null
+  if (value === null) storage.delete(REFRESH_KEY)
+  else storage.set(REFRESH_KEY, value)
+  window.dispatchEvent(
+    Object.assign(storageEvent(REFRESH_KEY, value), { oldValue })
+  )
+}
+
+/** S14: a late answer would write its cookie over the one of whoever came next. */
+describe("what was asked for a session ends with it", () => {
+  // Deliberate break, verified red: the renewal bound to its time limit alone.
+  describe.each([
+    ["a cookie's", SENTINEL],
+    ["a body token's", "R0"],
+  ])("a renewal still on its way, %s", (_, key) => {
+    it.each<[string, (here: Tab, other: Tab) => void]>([
+      ["a sign-out in this tab", (here) => here.tokenStore.clearTokens()],
+      ["a sign-out in another tab", () => sessionKeyChanged(null)],
+      [
+        "a sign-in in this tab",
+        (here) => here.tokenStore.setTokens(accessToken(99), SENTINEL),
+      ],
+      [
+        "a sign-in of the same person in another tab",
+        (_here, other) => other.tabSync.publishAccountChanged(ACCOUNT),
+      ],
+    ])("is given up on by %s", async (_, happens) => {
+      storage.set(REFRESH_KEY, key)
+      const sent = installSilentServer()
+      const here = await openTab()
+      const other = await openTab()
+      here.tokenStore.setAccessToken(accessToken(1, -60))
+
+      const renewal = here.client.sharedRefresh()
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
+      expect(sent[0].signal?.aborted).toBe(false)
+      happens(here, other)
+
+      expect(sent[0].signal?.aborted).toBe(true)
+      expect((await renewal).status).not.toBe("fresh")
+      // Not even its second attempt.
+      expect(sent).toHaveLength(1)
+    })
+  })
+
+  // Deliberate break, verified red: each way to sign in without dropSignOuts.
+  describe.each([
+    ["with the cookie", null],
+    ["with the access token", accessToken(1)],
+  ])("a sign-out still on its way, %s", (_, token) => {
+    it.each<[string, (here: Tab, other: Tab) => void]>([
+      [
+        "a sign-in in this tab",
+        (here) => here.tokenStore.setTokens(accessToken(99), SENTINEL),
+      ],
+      ["a sign-in in another tab", () => sessionKeyChanged(SENTINEL)],
+      [
+        "a sign-in of the same person in another tab",
+        (here, other) => {
+          here.tokenStore.setAccessToken(accessToken(99))
+          other.tabSync.publishAccountChanged(ACCOUNT)
+        },
+      ],
+    ])("is given up on by %s", async (_, happens) => {
+      const sent = installSilentServer()
+      const here = await openTab()
+      const other = await openTab()
+
+      const outcome = here.client.endCookieSession("S1", token)
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
+      happens(here, other)
+
+      expect(sent[0].signal?.aborted).toBe(true)
+      expect(await outcome).toBe("unknown")
+      expect(sent).toHaveLength(1)
+    })
+
+    it("goes on when a request of the page it left comes back refused", async () => {
+      // Deliberate break, verified red: a session's end that gives up sign-outs.
+      storage.set(REFRESH_KEY, SENTINEL)
+      const sent = installSilentServer()
+      const here = await openTab()
+      here.tokenStore.setAccessToken(accessToken(1))
+      const read = here.client.api.GET("/api/v1/Users/me")
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
+      const expired = vi.fn()
+      window.addEventListener(here.tabSync.SESSION_EXPIRED_EVENT, expired)
+
+      here.tokenStore.clearTokens()
+      const outcome = here.client.endCookieSession("S1", token)
+      sent[0].answer(json(401, { code: "Http.Unauthenticated" }))
+      await read
+      window.removeEventListener(here.tabSync.SESSION_EXPIRED_EVENT, expired)
+
+      expect(expired).toHaveBeenCalledTimes(1)
+      expect(sent[1].signal?.aborted).toBe(false)
+      sent[1].answer(json(200, { ended: true }))
+      expect(await outcome).toBe("ended")
+    })
+
+    it("is given up on after 20 seconds, and no sooner", async () => {
+      const sent = installSilentServer()
+      const here = await openTab()
+      vi.useFakeTimers()
+      try {
+        const outcome = vi.fn()
+        void here.client.endCookieSession("S1", token).then(outcome)
+
+        await vi.advanceTimersByTimeAsync(19_900)
+        expect(outcome).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(200)
+        expect(outcome).toHaveBeenCalledWith("unknown")
+        expect(sent).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+})
+
+/** S14: her change, saved while another page holds the renewal, is hers alone. */
+describe("a request that waited for a renewal", () => {
+  /** Her two changes wait here, while another tab holds the renewal and has no answer. */
+  async function changesThatWait() {
+    storage.set(REFRESH_KEY, SENTINEL)
+    const sent = installSilentServer()
+    const here = await openTab()
+    const other = await openTab()
+    const lock: { release?: () => void } = {}
+    void other.tabSync.withRefreshLock(
+      () => new Promise<void>((resolve) => (lock.release = resolve))
+    )
+    await vi.waitFor(() => expect(lock.release).toBeDefined())
+    const save = () =>
+      here.client.api
+        .PUT("/api/v1/Users/me", { body: { firstName: "Hers" } as never })
+        .then(
+          () => "answered",
+          (error: Error) => error.name
+        )
+    const changes = [save(), save()]
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(sent).toHaveLength(0)
+    return { here, sent, changes, waitEnds: () => lock.release?.() }
+  }
+
+  it("is not sent once somebody else signed in", async () => {
+    // Deliberate break, verified red: the generation not compared after the wait.
+    const { here, sent, changes, waitEnds } = await changesThatWait()
+    // A step-up of hers, which would send its change again on a yes.
+    const proved = here.client.refreshSessionNow()
+
+    here.tokenStore.clearTokens()
+    const his = accessToken(99)
+    here.tokenStore.setTokens(his, SENTINEL)
+    waitEnds()
+
+    // As a request without an answer.
+    expect(await Promise.all(changes)).toEqual(["TypeError", "TypeError"])
+    expect(await proved).toBe(false)
+    expect(sent).toHaveLength(0)
+
+    // His own goes out as ever.
+    void here.client.api.GET("/api/v1/Users/me")
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].authorization).toBe(`Bearer ${his}`)
+  })
+
+  it("carries no token once she signed out", async () => {
+    const { here, sent, waitEnds } = await changesThatWait()
+
+    here.tokenStore.clearTokens()
+    waitEnds()
+
+    await vi.waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent.map(({ authorization }) => authorization)).toEqual([null, null])
+  })
+})
+
 describe("a sign-out that never reached the server", () => {
   const marker = (sid: string | null) => JSON.stringify({ at: Date.now(), sid })
 
@@ -1377,10 +1595,11 @@ describe("a sign-out that never reached the server", () => {
     expect(storage.has(LOGOUT_PENDING_KEY)).toBe(false)
   })
 
-  it("ends the local session too when the tab was closed mid sign-out", async () => {
-    storage.set(REFRESH_KEY, SENTINEL)
+  it("ends the local session too when the tab was closed mid sign-out, with a body token", async () => {
+    // Only a body token's sign-out waits for the server with the session still here.
+    storage.set(REFRESH_KEY, "R0")
     storage.set(LOGOUT_PENDING_KEY, marker("S1"))
-    installCookieServer({ jar: "C0", jarSession: "S1" })
+    installCookieServer({ jarSession: "S1" })
 
     const tab = await openTab()
     await tab.client.completePendingLogout()
@@ -1404,60 +1623,35 @@ describe("a sign-out that never reached the server", () => {
     expect(storage.has(LOGOUT_PENDING_KEY)).toBe(true)
   })
 
-  it("is given up on when a sign-in stores a session, whose cookie its answer would remove", async () => {
+  it("is given up on when another tab signed in, and leaves its session alone", async () => {
     storage.set(LOGOUT_PENDING_KEY, marker("S1"))
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        (_: unknown, init?: RequestInit) =>
-          new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener("abort", () =>
-              reject(new DOMException("Aborted", "AbortError"))
-            )
-          })
-      )
-    )
-
+    const sent = installSilentServer()
     const here = await openTab()
     const pending = here.client.completePendingLogout()
-    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
-    // Another tab signed in: the session key appears where there was none.
-    storage.set(REFRESH_KEY, SENTINEL)
-    window.dispatchEvent(
-      Object.assign(storageEvent(REFRESH_KEY, SENTINEL), { oldValue: null })
-    )
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+
+    sessionKeyChanged(SENTINEL)
     await pending
 
     expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
     expect(storage.has(LOGOUT_PENDING_KEY)).toBe(true)
   })
 
-  it("waits 20 seconds for the answer, and no longer", async () => {
+  it("spares, when it is answered late, a session another tab has just stored", async () => {
+    // Before this tab is told of it. Deliberate break, verified red: whether there
+    // was a session here asked after the answer, not before the request.
     storage.set(LOGOUT_PENDING_KEY, marker("S1"))
-    const tab = await openTab()
-    vi.useFakeTimers()
-    try {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(
-          (_: unknown, init?: RequestInit) =>
-            new Promise<Response>((_resolve, reject) => {
-              init?.signal?.addEventListener("abort", () =>
-                reject(new DOMException("Aborted", "AbortError"))
-              )
-            })
-        )
-      )
-      const outcome = vi.fn()
-      void tab.client.endCookieSession("S1").then(outcome)
+    const sent = installSilentServer()
+    const here = await openTab()
+    const pending = here.client.completePendingLogout()
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
 
-      await vi.advanceTimersByTimeAsync(19_900)
-      expect(outcome).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(200)
-      expect(outcome).toHaveBeenCalledWith("unknown")
-    } finally {
-      vi.useRealTimers()
-    }
+    storage.set(REFRESH_KEY, SENTINEL)
+    sent[0].answer(json(200, { ended: true }))
+    await pending
+
+    expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
+    expect(storage.has(LOGOUT_PENDING_KEY)).toBe(false)
   })
 
   it("stands down, without a session to bind to, when a sign-in already replaced the cookie", async () => {

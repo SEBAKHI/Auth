@@ -241,8 +241,9 @@ source via tsconfig paths + Vite aliases (no per-package build step).
   `localStorage`: a 429 only). The request that needed the token is not sent and
   its caller gets that failure. While the account cannot be read, `RequireAuth`
   shows `SessionUnavailable` in the page's place, with "Try again".
-- **Sign-out survives a network failure.** In cookie mode clearing local state
-  does not end the session, so a sign-out the API has not answered leaves
+- **Sign-out survives a network failure.** In cookie mode it takes effect in the
+  browser at the click, and the API is told after that. Clearing local state does
+  not end the session there, so a sign-out the API has not answered leaves
   `auth.logoutPending`. The page that is still open asks again every 15 seconds,
   and the next load finishes it (`completePendingLogout` in `client.ts`) before
   anything signed in is shown.

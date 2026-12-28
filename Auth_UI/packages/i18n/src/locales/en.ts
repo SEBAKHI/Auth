@@ -2931,7 +2931,7 @@ export const en = {
       refreshReplayGraceSeconds:
         "Refresh replay grace (seconds)",
       refreshReplayGraceSecondsHint:
-        "When the answer to a session renewal is lost on its way back to the browser, the same renewal cookie is accepted once more within this many seconds instead of being treated as theft. Applies only to the apps' HttpOnly cookie, never to a token a script sends. Recommended: 30.",
+        "The apps name each renewal, so one whose answer was lost is answered again at any time. This window is for a renewal cookie that comes back without that name, as from a page opened before an update: it is accepted once more within this many seconds instead of being treated as theft. Never applies to a token a script sends. Recommended: 30.",
       applicationRefreshReplayGraceSeconds:
         "Application refresh replay grace (seconds)",
       applicationRefreshReplayGraceSecondsHint:

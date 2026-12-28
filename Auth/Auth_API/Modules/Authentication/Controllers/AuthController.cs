@@ -543,7 +543,7 @@ public class AuthController : ApiController
     /// The token is read from the body when the body carries one — every non-browser
     /// client, and a session an older app bundle stored — and otherwise from the
     /// refresh cookie of the first-party app the Origin names. The platform's own
-    /// apps send <c>{}</c>: their token lives in an HttpOnly cookie no script reads.
+    /// apps send <c>{ "renewalId": "&lt;uuid&gt;" }</c>: their token lives in an HttpOnly cookie no script reads.
     /// </remarks>
     /// <param name="request">Refresh token, optional for the first-party apps.</param>
     /// <param name="credentialReader">Reads the token from the body or the cookie.</param>

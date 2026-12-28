@@ -2953,7 +2953,7 @@ export const fr: TranslationResources = {
       refreshReplayGraceSeconds:
         "Délai de grâce de rejeu du jeton d'actualisation (secondes)",
       refreshReplayGraceSecondsHint:
-        "Si la réponse d'un renouvellement de session se perd en revenant au navigateur, le même cookie de renouvellement est accepté une fois de plus pendant ce nombre de secondes au lieu d'être traité comme un vol. S'applique uniquement au cookie HttpOnly des applications, jamais à un jeton envoyé par un script. Recommandé : 30.",
+        "Les applications nomment chaque renouvellement : celui dont la réponse s'est perdue la reçoit de nouveau à tout moment. Ce délai concerne un cookie de renouvellement qui revient sans ce nom, par exemple depuis une page ouverte avant une mise à jour : il est accepté une fois de plus pendant ce nombre de secondes au lieu d'être traité comme un vol. Ne s'applique jamais à un jeton envoyé par un script. Recommandé : 30.",
       applicationRefreshReplayGraceSeconds:
         "Délai de grâce de rejeu pour les applications (secondes)",
       applicationRefreshReplayGraceSecondsHint:

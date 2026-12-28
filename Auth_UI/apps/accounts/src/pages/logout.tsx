@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom"
 
 import { api } from "@authsystem/api/client"
 import { API_BASE_URL } from "@authsystem/api/env"
+import { fetchWithinLimit } from "@authsystem/api/tab-sync"
 import { useAuth } from "@authsystem/auth/auth-context"
 import { useFlowBranding } from "@authsystem/auth/flow-branding"
 import { AuthLayout } from "@authsystem/ui/auth-layout"
@@ -52,38 +53,50 @@ export function LogoutConfirmPage() {
 
   const signOut = React.useCallback(async () => {
     setPending(true)
+    // First this account app's OWN session, whenever there is one: it is over in
+    // this browser at the click, whatever comes of the requests. Ending only the
+    // SSO session would leave the visitor signed in right here while being told
+    // they had been signed out — and would bounce them off /login on the next
+    // screen, straight back into the profile they just left.
+    const ownSession =
+      status === "unauthenticated"
+        ? Promise.resolve(true)
+        : logout({ untilAnswered: true }).then(
+            () => true,
+            (error: unknown) => {
+              console.error("[auth] sign-out failed", error)
+              return false
+            }
+          )
+
     // Leave regardless of the outcome. A failure means a session survived, but
     // the signed-out page is still where the user asked to go, and the next
     // authorize request discovers the truth either way.
     let destination = signedOutPath(clientId, state)
-    let ended = false
     try {
       // Carries the SSO cookie and no bearer token: the browser arrived here
       // from another site and holds none. Same-site, so the Lax cookie rides
       // along — and a cross-site page could not have made this call at all.
-      const { response } = await api.POST("/api/v1/Auth/end-session", {})
-      ended = response.status === 204
-    } catch (error) {
-      // Reported, not hidden: the browser still leaves for the signed-out page.
-      console.error("[auth] sign-out confirmation failed", error)
-    }
-
-    // And this account app's OWN session, whenever there is one and whatever
-    // came of the request above. Ending only the SSO session would leave the
-    // visitor signed in right here while being told they had been signed out —
-    // and would bounce them off /login on the next screen, straight back into
-    // the profile they just left. Waited for until the server has answered: a
-    // request still on its way goes with the page.
-    try {
-      if (status !== "unauthenticated") await logout({ untilAnswered: true })
+      const { response } = await api.POST("/api/v1/Auth/end-session", {
+        fetch: fetchWithinLimit,
+      })
 
       // Back to the application only on the server's word that the session
       // ended. The end-session endpoint checks that again before it redirects.
-      if (ended && clientId && returnHash) {
+      // Only then is the answer to this app's own sign-out waited for: a request
+      // still on its way goes with the page, and the signed-out page, of this same
+      // app, finishes it (completePendingLogout) where the application would not.
+      if (
+        response.status === 204 &&
+        clientId &&
+        returnHash &&
+        (await ownSession)
+      ) {
         destination = endSessionReturnUrl(clientId, state, returnHash)
       }
     } catch (error) {
-      console.error("[auth] sign-out failed", error)
+      // Reported, not hidden: the browser still leaves for the signed-out page.
+      console.error("[auth] sign-out confirmation failed", error)
     } finally {
       window.location.assign(destination)
     }

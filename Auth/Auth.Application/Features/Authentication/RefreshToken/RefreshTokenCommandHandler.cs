@@ -397,15 +397,14 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             newRefreshToken = renewal is not null && !answeredFromGrace
                 ? renewal.NewToken()
                 : _jwtTokenService.GenerateRefreshToken();
-            var newTokenHash = _credentialHasher.Hash(CredentialPurpose.RefreshToken, newRefreshToken);
             var newJwtId = _jwtTokenService.GetTokenId(accessToken) ?? Guid.NewGuid().ToString();
 
             // Create new token (only hash is stored, not plain token). It carries
             // the narrowed grant and the IdP session of its chain, and so does a
-            // race sibling built from it.
-            var newRefreshTokenEntity = RefreshTokenEntity.Create(
+            // race sibling.
+            RefreshTokenEntity RowOf(string token) => RefreshTokenEntity.Create(
                 user.Id,
-                newTokenHash,
+                _credentialHasher.Hash(CredentialPurpose.RefreshToken, token),
                 newJwtId,
                 storedToken.ApplicationId,
                 _jwtSettings.RefreshTokenLifetime,
@@ -415,9 +414,11 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                 scope,
                 storedToken.IdpSessionId,
                 // Bound once bound, and bound from the first authenticated refresh of a
-                // chain that started public (OI-171, CA5). A race sibling built from this
-                // entity inherits it.
+                // chain that started public (OI-171, CA5). A race sibling is bound the
+                // same way.
                 requiresClientAuthentication: storedToken.RequiresClientAuthentication || clientAuthenticated);
+
+            var newRefreshTokenEntity = RowOf(newRefreshToken);
 
             // Revoke the rotated token and create its replacement in one
             // transaction. A grace answer names no replacement: that is what
@@ -426,7 +427,7 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             storedToken.Revoke(
                 user.Id,
                 TokenRevocationReasons.Rotated,
-                answeredFromGrace ? null : newTokenHash);
+                answeredFromGrace ? null : newRefreshTokenEntity.TokenHash);
 
             // The session's row is written first in that transaction, and it is what
             // decides (OI-114): a session that has ended renews nothing. Its expiry
@@ -454,8 +455,11 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                 }
                 else
                 {
+                    // Random, never derived: the spent token does not name a sibling either, and the
+                    // same renewal may have lost here twice.
+                    newRefreshToken = _jwtTokenService.GenerateRefreshToken();
                     var refusal = await ResolveLostRotationAsync(
-                        storedToken, newRefreshTokenEntity, answeredFromGrace, clientAuthenticated, request.IpAddress, cancellationToken);
+                        storedToken, RowOf(newRefreshToken), answeredFromGrace, clientAuthenticated, request.IpAddress, cancellationToken);
                     if (refusal is { } error)
                     {
                         return error;

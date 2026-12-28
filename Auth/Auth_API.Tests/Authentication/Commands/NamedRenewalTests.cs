@@ -12,7 +12,6 @@ using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Security.Keyring;
 using ErrorOr;
 using MediatR;
-using Microsoft.Extensions.Logging.Abstractions;
 using RefreshTokenEntity = Auth.Domain.Entities.RefreshToken;
 
 namespace Auth_API.Tests.Authentication.Commands;
@@ -35,6 +34,7 @@ public class NamedRenewalTests
     private readonly Mock<IJwtTokenService> _jwt = new();
     private readonly Mock<ITokenClaimsResolver> _claims = new();
     private readonly Mock<ICredentialRevocationService> _revocation = new();
+    private readonly CapturingLogger<RefreshTokenCommandHandler> _log = new();
     private readonly JwtSettings _settings = new()
     {
         AccessTokenLifetimeMinutes = 15,
@@ -97,7 +97,7 @@ public class NamedRenewalTests
             _users.Object, _tokens, _claims.Object, TestHelpers.CreatePlatformMfaPolicy(), _applications.Object,
             _access.Object, _jwt.Object, _hasher, _sessions.Object, _revocation.Object, Mock.Of<IIdpSessionReader>(),
             Mock.Of<IClientAuthenticator>(), Mock.Of<IPublisher>(), TestHelpers.CreateOptions(_settings),
-            TestHelpers.CreateOptions(new IdentityProviderSettings()), NullLogger<RefreshTokenCommandHandler>.Instance)
+            TestHelpers.CreateOptions(new IdentityProviderSettings()), _log)
         .Handle(
             new RefreshTokenCommand(token, "127.0.0.1", "agent", ReplayGraceEligible: true, RenewalId: id),
             CancellationToken.None);
@@ -183,6 +183,41 @@ public class NamedRenewalTests
         answered.Should().Be(other);
         _tokens.Rows.Should().HaveCount(2, "one rotation, and no sibling");
         NothingWasTakenForTheft();
+    }
+
+    [Fact]
+    public async Task TheSameRenewalTwice_BothLosingToAnotherOne_GetsATokenEach()
+    {
+        // Deliberate break, verified red: the derived token for a sibling, which the table refuses the second time.
+        string? winner = null, second = null;
+        _duringTheMint = async () =>
+        {
+            _duringTheMint = async () => winner = await RenewedToken(First, Guid.NewGuid());
+            second = await RenewedToken(First, _id);
+        };
+
+        var first = await RenewedToken(First, _id);
+
+        string?[] answers = [winner, second, first];
+        answers.Should().NotContainNulls("each request must have run inside the one before it").And.OnlyHaveUniqueItems();
+        NothingWasTakenForTheft();
+        foreach (var answer in answers)
+        {
+            (await RenewedToken(answer!, Guid.NewGuid())).Should().NotBe(answer, "each of them goes on");
+        }
+    }
+
+    [Fact]
+    public async Task ARenewalAskedAgain_IsLogged_WithoutItsIdOrAToken()
+    {
+        var answered = await RenewedToken(First, _id);
+        await RenewedToken(First, _id);
+
+        var line = _log.Entries.Should().ContainSingle(e => e.Message.StartsWith("RefreshToken.RenewalAskedAgain")).Subject;
+        line.Values.Append(line.Message).Should().AllSatisfy(text => text.Should()
+            .NotContain(_id.ToString("D")).And.NotContain(_id.ToString("N"))
+            .And.NotContain(answered).And.NotContain(StoredForm(answered))
+            .And.NotMatchRegex($@"\b{First}\b").And.NotContain(StoredForm(First)));
     }
 
     [Fact]

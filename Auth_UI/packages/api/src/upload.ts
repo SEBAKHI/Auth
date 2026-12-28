@@ -5,7 +5,11 @@ import {
 } from "@authsystem/api/client"
 import { prepareImageForUpload } from "@authsystem/api/image-downscale"
 import { emitSessionExpired } from "@authsystem/api/tab-sync"
-import { hasSession, noteTokenAccepted } from "@authsystem/api/token-store"
+import {
+  currentGeneration,
+  hasSession,
+  noteTokenAccepted,
+} from "@authsystem/api/token-store"
 import { API_BASE_URL } from "@authsystem/api/env"
 import { readProblem } from "@authsystem/api/errors"
 import i18n from "@authsystem/i18n"
@@ -61,6 +65,7 @@ export async function uploadImage(
     })
 
   let presented = await accessTokenToSend()
+  const generation = currentGeneration()
   let res = await send(presented)
 
   // Retry only when we actually presented a token. A 401 on a request that
@@ -68,7 +73,7 @@ export async function uploadImage(
   // same dead refresh token a second time — which the server reports as reuse
   // and answers by revoking every session the account has.
   if (res.status === 401 && presented && hasSession()) {
-    const result = await sharedRefresh({ rejected: presented })
+    const result = await sharedRefresh({ rejected: presented, generation })
     if (result.status === "unavailable")
       throw await readProblem(failureOf(result))
     if (result.status === "fresh") {

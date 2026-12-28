@@ -40,13 +40,14 @@ import {
   adoptForcedRefresh,
   clearRefreshPending,
   clearTokens,
+  dropSignOuts,
   getAccessToken,
   getPendingRefresh,
   getRefreshToken,
   hasSession,
   isForcedRefresh,
+  noteSignIn,
   setAccessToken,
-  startNewGeneration,
 } from "@authsystem/api/token-store"
 
 const CHANNEL_NAME = "auth.tokens"
@@ -70,7 +71,7 @@ const BROADCAST_WAIT_MS = 150
 const LOCK_WAIT_TIMEOUT_MS = 10_000
 
 /** How long a cookie's renewal, the account's read and a sign-out wait for the server's answer. */
-export const SESSION_ANSWER_TIMEOUT_MS = 20_000
+const SESSION_ANSWER_TIMEOUT_MS = 20_000
 
 /** Event dispatched when the session can no longer be refreshed. */
 export const SESSION_EXPIRED_EVENT = "auth:session-expired"
@@ -184,13 +185,36 @@ export function emitSessionExpired(options?: { broadcast?: boolean }): void {
 }
 
 /** A signal that gives up after `ms`, or none where the browser has no such signal. */
-export function timeoutSignal(ms: number): AbortSignal | undefined {
+function timeoutSignal(ms: number): AbortSignal | undefined {
   try {
     return AbortSignal.timeout(ms)
   } catch {
     return undefined
   }
 }
+
+/**
+ * A signal that gives up after 20 seconds, or as soon as `over` is aborted. The two
+ * are joined by hand: Safari before 17.4 has no AbortSignal.any.
+ */
+export function answerSignal(over?: AbortSignal): AbortSignal {
+  const abort = new AbortController()
+  const giveUp = () => {
+    clearTimeout(timer)
+    abort.abort()
+  }
+  const timer = setTimeout(() => {
+    over?.removeEventListener("abort", giveUp)
+    // The name a request without an answer goes by (errors.ts).
+    abort.abort(new DOMException("No answer", "TimeoutError"))
+  }, SESSION_ANSWER_TIMEOUT_MS)
+  over?.addEventListener("abort", giveUp)
+  return abort.signal
+}
+
+/** Sends a request that waits no longer than 20 seconds for its answer, counted from when it leaves. */
+export const fetchWithinLimit = (request: Request) =>
+  fetch(request, { signal: answerSignal() })
 
 /**
  * Both names matter. A signal cancelled by hand rejects with AbortError, but
@@ -261,17 +285,6 @@ export function reconcilePendingRefresh(): void {
   }
 }
 
-/** The cookie sign-outs (client.ts, endCookieSession) whose answer has not arrived. */
-export const cookieSignOuts = new Set<AbortController>()
-
-/**
- * Gives up on them: a sign-in has stored a session. A sign-out's answer removes
- * the browser's cookies, and one that arrived now would remove the new session's.
- */
-export function dropCookieSignOuts(): void {
-  for (const signOut of cookieSignOuts) signOut.abort()
-}
-
 /** Whether the access token this tab holds, expired or not, is of `account`. */
 function holdsTokenOf(account: string | undefined): boolean {
   const token = getAccessToken()
@@ -302,11 +315,10 @@ function handleMessage(message: TabMessage): void {
       emitSessionExpired({ broadcast: false })
       break
     case "account-changed":
-      // The same person signed in again: what they typed here stays, and only a
-      // refresh of the session that was replaced no longer counts.
+      // The same person signed in again: what they typed here stays, and only
+      // what was asked for the session that was replaced no longer counts.
       if (holdsTokenOf(message.account)) {
-        startNewGeneration()
-        dropCookieSignOuts()
+        noteSignIn()
         break
       }
       // Before anything here can read or write as the new account under the old
@@ -329,7 +341,7 @@ function handleStorage(event: StorageEvent): void {
   }
 
   // A session where there was none: another tab signed in.
-  if (event.oldValue === null) dropCookieSignOuts()
+  if (event.oldValue === null) dropSignOuts()
 
   // A rotation landed. The refresh token is read from storage on every use, so
   // nothing needs adopting here — but a context queued on the lock is waiting
