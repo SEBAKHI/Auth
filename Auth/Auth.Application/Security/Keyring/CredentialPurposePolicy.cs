@@ -77,6 +77,9 @@ public static class CredentialPurposePolicy
             [CredentialPurpose.WebAuthnChallenge] = Bounded("AuthSystem/credential-hash/WebAuthnChallenge/v1", WebAuthnChallenge.Lifetime),
             // The ticket's own fixed lifetime (OI-318).
             [CredentialPurpose.PasswordChangeTicket] = Bounded("AuthSystem/credential-hash/PasswordChangeTicket/v1", PasswordChangeTicket.Lifetime),
+            // A renewal can be asked again for as long as the token it was answered with lives: that
+            // token's own limit (S14).
+            [CredentialPurpose.RefreshTokenSuccessor] = Bounded("AuthSystem/credential-hash/RefreshTokenSuccessor/v1", PurposeLimitedOverlap.LegacyCap),
         }.ToFrozenDictionary();
 
     /// <summary>Every purpose the table covers.</summary>

@@ -8,10 +8,11 @@
  * account holds. Two tabs refreshing at the same moment therefore log the user
  * out of everything, and because the mass revocation kills the other tabs'
  * tokens too, each of them reports "reuse" on its next refresh: a
- * self-sustaining cascade. (Cookie mode adds two server-side cushions — an
- * atomic rotation whose loser gets a sibling token, and a short replay grace
- * window for a cookie whose rotation response was lost — but the lock below is
- * still what keeps the tabs from racing in the first place.)
+ * self-sustaining cascade. (Cookie mode adds server-side cushions — a renewal
+ * asked again under its name gets the answer it was given (token-store.ts,
+ * renewalId), an atomic rotation whose loser gets a sibling token, and a short
+ * replay grace window — but the lock below is still what keeps the tabs from
+ * racing in the first place.)
  *
  * Three primitives fix that, all origin-scoped exactly like localStorage and
  * the cookie:
@@ -38,11 +39,9 @@ import { decodeJwt, isTokenExpired } from "@authsystem/api/jwt"
 import {
   adoptForcedRefresh,
   clearRefreshPending,
-  clearRefreshSpending,
   clearTokens,
   getAccessToken,
   getPendingRefresh,
-  getRefreshSpendingSince,
   getRefreshToken,
   hasSession,
   isForcedRefresh,
@@ -70,17 +69,7 @@ const BROADCAST_WAIT_MS = 150
  */
 const LOCK_WAIT_TIMEOUT_MS = 10_000
 
-/**
- * How old a cookie-spend marker may be and still be resumed from. The server
- * answers a just-rotated cookie once more within its replay grace window (15 s
- * at the lowest setting, 30 s by default), so a context that died within this
- * long of starting its refresh left nothing the next refresh cannot recover.
- * Older than this, the next presentation could fall outside the window and be
- * taken for theft, so the session is ended locally instead.
- */
-export const SPENDING_MARKER_MAX_AGE_MS = 10_000
-
-/** How long the account's read and a sign-out wait for the server's answer. */
+/** How long a cookie's renewal, the account's read and a sign-out wait for the server's answer. */
 export const SESSION_ANSWER_TIMEOUT_MS = 20_000
 
 /** Event dispatched when the session can no longer be refreshed. */
@@ -248,12 +237,13 @@ export function withRefreshLock<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Recovers from a refresh whose context died mid-flight. startTabSync runs it
- * while holding the refresh lock, so a marker that a LIVE context is still
- * working under is never mistaken for an abandoned one: that context holds the
- * lock until it settles.
+ * Recovers from a legacy refresh whose context died mid-flight; in cookie mode
+ * there is nothing to recover from, the next refresh asks the same renewal
+ * again. startTabSync runs it while holding the refresh lock, so a marker that a
+ * LIVE context is still working under is never mistaken for an abandoned one:
+ * that context holds the lock until it settles.
  *
- * Legacy mode: the server rotates and revokes the presented token before it
+ * The server rotates and revokes the presented token before it
  * answers, so if the document was destroyed between the request and
  * `setTokens` the stored token is already dead — replaying it is precisely what
  * gets reported as theft, and it takes every other device down with it. When
@@ -262,23 +252,12 @@ export function withRefreshLock<T>(run: () => Promise<T>): Promise<T> {
  * the user out for nothing. That needs the process to die inside a window of a
  * few hundred milliseconds, and the alternative signs them out of every device
  * via the mass revocation — so this is strictly the better of the two outcomes.
- *
- * Cookie mode: the marker holds only a time. Within SPENDING_MARKER_MAX_AGE_MS
- * the next refresh simply goes ahead, because the server's replay grace window
- * answers a cookie whose rotation response was lost. Older than that, the
- * session ends locally, as in legacy mode.
  */
-export function reconcilePendingRefresh(now = Date.now()): void {
+export function reconcilePendingRefresh(): void {
   const pending = getPendingRefresh()
   if (pending) {
     clearRefreshPending()
     if (pending === getRefreshToken()) clearTokens()
-  }
-
-  const spendingSince = getRefreshSpendingSince()
-  if (spendingSince !== null) {
-    clearRefreshSpending()
-    if (now - spendingSince > SPENDING_MARKER_MAX_AGE_MS) clearTokens()
   }
 }
 

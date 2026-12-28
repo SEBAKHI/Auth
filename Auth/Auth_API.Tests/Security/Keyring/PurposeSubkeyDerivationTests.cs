@@ -56,6 +56,7 @@ public class PurposeSubkeyDerivationTests
     [InlineData(CredentialPurpose.AppMfaTicket, "AuthSystem/credential-hash/AppMfaTicket/v1")]
     [InlineData(CredentialPurpose.WebAuthnChallenge, "AuthSystem/credential-hash/WebAuthnChallenge/v1")]
     [InlineData(CredentialPurpose.PasswordChangeTicket, "AuthSystem/credential-hash/PasswordChangeTicket/v1")]
+    [InlineData(CredentialPurpose.RefreshTokenSuccessor, "AuthSystem/credential-hash/RefreshTokenSuccessor/v1")]
     public void TheLabel_IsPinned(CredentialPurpose purpose, string label)
     {
         // Literals, not the member name: renaming a member must not change a subkey, and
@@ -171,6 +172,8 @@ public class PurposeSubkeyDerivationTests
             TimeSpan.FromDays(OrganizationInvitation.DefaultExpirationDays));
         // S20: a passkey ceremony's handle is looked up only while its challenge lives.
         Limit(CredentialPurpose.WebAuthnChallenge).Should().BeGreaterThanOrEqualTo(WebAuthnChallenge.Lifetime);
+        // S14: a renewal is asked again for as long as the token it was answered with is accepted.
+        Limit(CredentialPurpose.RefreshTokenSuccessor).Should().Be(Limit(CredentialPurpose.RefreshToken));
     }
 
     /// <summary>

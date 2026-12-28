@@ -58,7 +58,13 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Logout/LogoutCommandHandler.cs:88 Candidates RefreshToken",
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",
-        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:386 Hash RefreshToken",
+        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:400 Hash RefreshToken",
+        // S14: a named renewal's token, derived under its own purpose, and the question whether the
+        // stored replacement is that token: worked out under every accepted key, and checked as any
+        // stored refresh token's fingerprint is.
+        App + "Authentication/RefreshToken/NamedRenewal.cs:42 Hash RefreshTokenSuccessor",
+        App + "Authentication/RefreshToken/NamedRenewal.cs:49 Candidates RefreshTokenSuccessor",
+        App + "Authentication/RefreshToken/NamedRenewal.cs:53 Verify RefreshToken",
         App + "Authentication/ResetPassword/ResetPasswordCommandHandler.cs:85 Candidates PasswordReset",
         App + "Authentication/RevokeToken/RevokeTokenCommandHandler.cs:180 Candidates RefreshToken",
         // S24: the anonymous send of an emailed second-factor code, which finds its sign-in
@@ -110,6 +116,7 @@ public class CredentialHasherSourceGuardTests
         "Auth.Infrastructure/Authentication/HmacOtpHasher.cs",
         "Auth.Infrastructure/Authentication/AppMfaTicketService.cs",
         "Auth.Application/Features/Authentication/Common/PasswordChangeTicket.cs",
+        "Auth.Application/Features/Authentication/RefreshToken/NamedRenewal.cs",
     ];
 
     /// <summary>

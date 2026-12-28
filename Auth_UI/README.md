@@ -227,7 +227,9 @@ source via tsconfig paths + Vite aliases (no per-package build step).
   JavaScript**: the API sets it in a per-app `__Host-` HttpOnly, Secure,
   SameSite=Strict cookie on its own host, and the body carries the sentinel
   `"__cookie__"`, which the app stores under `auth.refreshToken` as its session
-  hint. The refresh request sends `{}` with `credentials: "include"`. With the
+  hint. The refresh request sends no token, only a `renewalId`, with
+  `credentials: "include"`: the same id until an answer is stored, so a renewal
+  whose answer was lost is given it again. With the
   switch off (the rollback), or while the app's origin is not listed (the
   shipped state: on, but inert until the origin is listed), the token comes in the body and is
   kept in `localStorage`, as before; a stored token is migrated to the cookie by

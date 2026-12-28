@@ -53,12 +53,14 @@ export const REFRESH_SENTINEL = "__cookie__"
 const PENDING_REFRESH_KEY = "auth.refreshPending"
 
 /**
- * COOKIE mode: the same record without a secret — only WHEN a context started
- * spending the cookie. The server answers a just-rotated cookie once more within
- * its replay grace window, so a young marker is harmless and an old one ends the
- * session locally. See reconcilePendingRefresh().
+ * COOKIE mode: the name of the renewal under way, a random id (S14). A renewal
+ * whose answer never arrived is asked again under the same name, by whichever tab
+ * or load comes next, and the server gives it the same answer: the browser still
+ * holds the cookie the first one spent, and has no way to know. No secret: it
+ * says nothing without that cookie. See renewalId().
  */
-const SPENDING_REFRESH_KEY = "auth.refreshSpending"
+const RENEWAL_ID_KEY = "auth.renewalId"
+const RENEWAL_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 /**
  * A sign-out whose request never reached the server. The cookie it should have
@@ -117,6 +119,9 @@ let forcedInMemory: string | null = null
 
 /** This tab's copy of the refused-refresh record, for when localStorage cannot be read. */
 let refusedInMemory: string | null = null
+
+/** This tab's copy of the renewal's name, for when localStorage cannot be read. */
+let renewalInMemory: string | null = null
 
 /**
  * Where localStorage cannot be read at all (a locked-down private mode), the
@@ -246,8 +251,10 @@ export function setTokens(
   refresh: string,
   expectedGeneration?: number
 ): boolean {
-  if (expectedGeneration === undefined) startNewGeneration()
-  else if (expectedGeneration !== generation) return false
+  if (expectedGeneration === undefined) {
+    startNewGeneration()
+    forgetRenewal()
+  } else if (expectedGeneration !== generation) return false
 
   accessToken = access
   memorySession = true
@@ -266,7 +273,7 @@ export function clearTokens(): void {
   refusedInMemory = null
   remove(REFRESH_TOKEN_KEY)
   remove(PENDING_REFRESH_KEY)
-  remove(SPENDING_REFRESH_KEY)
+  forgetRenewal()
   remove(FORCED_REFRESH_KEY)
   remove(REFUSED_REFRESH_KEY)
 }
@@ -352,23 +359,32 @@ export function getPendingRefresh(): string | null {
   return read(PENDING_REFRESH_KEY) ?? null
 }
 
-/** COOKIE: records that this context started spending the cookie at `now`. */
-export function markRefreshSpending(now = Date.now()): void {
-  write(SPENDING_REFRESH_KEY, String(now))
+/** The name on record, or null: anything that is not one would be refused with every renewal. */
+function knownRenewal(): string | null {
+  const stored = read(RENEWAL_ID_KEY)
+  const id = stored === undefined ? renewalInMemory : stored
+  return id && RENEWAL_ID.test(id) ? id : null
 }
 
-export function clearRefreshSpending(): void {
-  remove(SPENDING_REFRESH_KEY)
+/** COOKIE: the name to renew under: the unfinished renewal's, or a new one, kept for every tab. */
+export function renewalId(): string {
+  const known = knownRenewal()
+  if (known) return known
+
+  const id = crypto.randomUUID()
+  renewalInMemory = id
+  write(RENEWAL_ID_KEY, id)
+  return id
 }
 
-/** When the cookie-spend marker was written (epoch ms), or null when none. */
-export function getRefreshSpendingSince(): number | null {
-  const value = read(SPENDING_REFRESH_KEY)
-  if (value === null || value === undefined) return null
-  const since = Number(value)
-  // An unreadable marker is treated as ancient: the safe side is to end the
-  // session locally rather than replay a cookie of unknown age.
-  return Number.isFinite(since) ? since : 0
+/** COOKIE: the renewal `id` has its answer. A later one, begun meanwhile by another tab, keeps its name. */
+export function finishRenewal(id: string): void {
+  if (knownRenewal() === id) forgetRenewal()
+}
+
+function forgetRenewal(): void {
+  renewalInMemory = null
+  remove(RENEWAL_ID_KEY)
 }
 
 /**

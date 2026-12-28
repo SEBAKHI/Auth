@@ -23821,6 +23821,8 @@ export interface components {
         };
         RefreshTokenRequest: {
             refreshToken?: string;
+            /** Format: uuid */
+            renewalId?: null | string;
         };
         RefusedAccountResponse: {
             /** Format: int32 */

@@ -63,5 +63,10 @@ public enum CredentialPurpose
     WebAuthnChallenge = 16,
 
     /// <summary>The signature of the ticket a sign-in held for a new password answers with (OI-318).</summary>
-    PasswordChangeTicket = 17
+    PasswordChangeTicket = 17,
+
+    /// <summary>
+    /// The refresh token a named renewal is answered with, derived from the one it spends (S14).
+    /// </summary>
+    RefreshTokenSuccessor = 18
 }

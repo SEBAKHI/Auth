@@ -132,7 +132,12 @@ test("B1 negative control: a token delivered in the body IS found in readable st
 
 // ---------------------------------------------------------------- B2
 
-test("B2: the refresh carries the app's cookie and its Origin with an empty body, and survives a reload", async ({
+/** The body of a cookie's refresh: the renewal's name, and no token. */
+const NAMED = expect.stringMatching(
+  /^\{"renewalId":"[0-9a-f-]{36}"\}$/
+) as string
+
+test("B2: the refresh carries the app's cookie and its Origin with no token in the body, and survives a reload", async ({
   page,
   api,
 }) => {
@@ -142,13 +147,19 @@ test("B2: the refresh carries the app's cookie and its Origin with an empty body
   await expect(page).not.toHaveURL(/\/login(\?|$)/)
   await waitForRefreshes(api.firstParty, ORIGINS.console, 1)
   const [first] = api.firstParty.from(ORIGINS.console)
-  expect(first).toMatchObject({ origin: ORIGINS.console, body: "{}", cookie: "seeded-console" })
+  expect(first).toMatchObject({
+    origin: ORIGINS.console,
+    body: NAMED,
+    cookie: "seeded-console",
+  })
 
   await page.reload()
   await expect(page).not.toHaveURL(/\/login(\?|$)/)
   await waitForRefreshes(api.firstParty, ORIGINS.console, 2)
   // The browser stored the rotated cookie from the first answer and sent that.
-  expect(api.firstParty.from(ORIGINS.console)[1]).toMatchObject({ body: "{}", cookie: "rotated-1" })
+  const [, second] = api.firstParty.from(ORIGINS.console)
+  expect(second).toMatchObject({ body: NAMED, cookie: "rotated-1" })
+  expect(second.body, "another renewal, another name").not.toBe(first.body)
 })
 
 test("B2 negative control: with the cookie gone, the check sees no cookie on the refresh", async ({
@@ -345,7 +356,7 @@ test("B6 negative control: a SameSite=None cookie IS attached to the same cross-
 
 // ---------------------------------------------------------------- B7
 
-test("B7 (E3): a stored legacy token is sent once, replaced by the sentinel, and the next refresh is {}", async ({
+test("B7 (E3): a stored legacy token is sent once, replaced by the sentinel, and the next refresh has none", async ({
   page,
   api,
 }) => {
@@ -358,7 +369,10 @@ test("B7 (E3): a stored legacy token is sent once, replaced by the sentinel, and
 
   await page.reload()
   await waitForRefreshes(api.firstParty, ORIGINS.console, 2)
-  expect(api.firstParty.from(ORIGINS.console)[1]).toMatchObject({ body: "{}", cookie: "rotated-1" })
+  expect(api.firstParty.from(ORIGINS.console)[1]).toMatchObject({
+    body: NAMED,
+    cookie: "rotated-1",
+  })
   await expect(page).not.toHaveURL(/\/login(\?|$)/)
 })
 

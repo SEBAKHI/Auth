@@ -45,6 +45,11 @@ namespace Auth.Application.Features.Authentication.RefreshToken;
 /// OAuth token endpoint's refresh grant never asks: no cookie is written there, so an identity would be
 /// signed and dropped.
 /// </param>
+/// <param name="RenewalId">
+/// The browser's name for this renewal (S14): the same id until it has stored an answer. The renewal
+/// asked again, because its answer never arrived, is given the token it was answered with. Set only for a
+/// token from the first-party refresh cookie; null leaves every refresh as it was.
+/// </param>
 public record RefreshTokenCommand(
     string RefreshToken,
     string? IpAddress,
@@ -55,4 +60,5 @@ public record RefreshTokenCommand(
     string? ClientAssertion = null,
     string? Resource = null,
     bool ResourceRepeated = false,
-    bool IssuesRateLimitIdentity = false) : IRequest<ErrorOr<TokenResponse>>;
+    bool IssuesRateLimitIdentity = false,
+    Guid? RenewalId = null) : IRequest<ErrorOr<TokenResponse>>;

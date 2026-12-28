@@ -439,7 +439,6 @@ describe("replayed refresh", () => {
       answer: null,
     })
     expect(tab.tokenStore.getRefreshToken()).toBe(SENTINEL)
-    expect(storage.get("auth.refreshSpending")).toBeUndefined()
   })
 })
 
@@ -1051,6 +1050,8 @@ describe("deciding which requests carry a token", () => {
 // ------------------------------------------------------------- cookie mode (S01)
 
 const SENTINEL = "__cookie__"
+/** The body of a cookie's refresh: the renewal's name, and no token. */
+const NAMED = { renewalId: expect.stringMatching(/^[0-9a-f-]{36}$/) as string }
 const LOGOUT_PENDING_KEY = "auth.logoutPending"
 const COOKIE_CHECK_KEY = "auth.cookieCheck"
 
@@ -1149,21 +1150,21 @@ function installCookieServer(options: {
 }
 
 describe("cookie mode", () => {
-  it("refreshes with {} and credentials, and never stores a real token", async () => {
+  it("refreshes with a name, no token and credentials, and never stores a real token", async () => {
     storage.set(REFRESH_KEY, SENTINEL)
     const server = installCookieServer({ jar: "C0" })
 
     const tab = await openTab()
 
     expect(await tab.client.sharedRefresh()).toEqual({ status: "fresh" })
-    expect(server.bodies).toEqual([{}])
+    expect(server.bodies).toEqual([NAMED])
     expect(server.credentials).toEqual(["include"])
     expect(server.jar()).toBe("C1")
     expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
     expect([...storage.values()]).not.toContain("C1")
   })
 
-  it("migrates a stored token once, then refreshes with {}", async () => {
+  it("migrates a stored token once, unnamed, then refreshes without one", async () => {
     storage.set(REFRESH_KEY, "R0")
     const server = installCookieServer({ legacyLive: ["R0"] })
 
@@ -1174,7 +1175,7 @@ describe("cookie mode", () => {
     tab.tokenStore.setAccessToken(null)
     expect(await tab.client.sharedRefresh()).toEqual({ status: "fresh" })
 
-    expect(server.bodies).toEqual([{ refreshToken: "R0" }, {}])
+    expect(server.bodies).toEqual([{ refreshToken: "R0" }, NAMED])
     expect(server.reuseDetections()).toBe(0)
   })
 
@@ -1189,7 +1190,7 @@ describe("cookie mode", () => {
     tab.tokenStore.setAccessToken(null)
     await tab.client.sharedRefresh()
 
-    expect(server.bodies).toEqual([{}, { refreshToken: "R9" }])
+    expect(server.bodies).toEqual([NAMED, { refreshToken: "R9" }])
   })
 
   it("retries once, inside the lock, when the transport fails", async () => {
@@ -1207,8 +1208,7 @@ describe("cookie mode", () => {
 
     expect(await tab.client.sharedRefresh()).toEqual({ status: "fresh" })
     expect(flaky).toHaveBeenCalledTimes(2)
-    expect(server.bodies).toEqual([{}])
-    expect(storage.get("auth.refreshSpending")).toBeUndefined()
+    expect(server.bodies).toEqual([NAMED])
   })
 
   it("never re-sends a body token after a transport failure, and ends its session", async () => {
@@ -1486,7 +1486,7 @@ describe("refreshSessionNow (S08)", () => {
 
     expect(await tab.client.refreshSessionNow()).toBe(true)
 
-    expect(server.bodies).toEqual([{}])
+    expect(server.bodies).toEqual([NAMED])
     expect(server.credentials).toEqual(["include"])
     expect(tab.tokenStore.getAccessToken()).not.toBe(before)
     // The token the server minted for this refresh (jti "access-1").

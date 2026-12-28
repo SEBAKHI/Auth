@@ -245,7 +245,8 @@ describe("an account that cannot be read now", () => {
     server.me = [givenUpOn]
     await open()
     await waitFor(() => expect(count("me")).toBe(1))
-    expect(timeout).toHaveBeenCalledExactlyOnceWith(20_000)
+    // The renewal's limit, then the account's read's own.
+    expect(timeout.mock.calls).toEqual([[20_000], [20_000]])
     expect(screen.queryByRole("heading")).toBeNull()
 
     act(() => limit.abort(new DOMException("signal timed out", "TimeoutError")))

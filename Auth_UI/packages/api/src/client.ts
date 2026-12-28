@@ -15,6 +15,7 @@ import {
   hasFreshAccessToken,
   publishAccessToken,
   startTabSync,
+  timeoutSignal,
   waitForBroadcastAccessToken,
   withRefreshLock,
 } from "@authsystem/api/tab-sync"
@@ -22,10 +23,10 @@ import {
   REFRESH_SENTINEL,
   clearLogoutPending,
   clearRefreshPending,
-  clearRefreshSpending,
   clearTokens,
   confirmCookie,
   currentGeneration,
+  finishRenewal,
   getAccessToken,
   getLogoutPendingSession,
   getRefreshToken,
@@ -36,10 +37,10 @@ import {
   legacyRefreshToken,
   markForcedRefresh,
   markRefreshPending,
-  markRefreshSpending,
   noteCookieMissing,
   noteTokenAccepted,
   recordRefusedRefresh,
+  renewalId,
   setTokens,
 } from "@authsystem/api/token-store"
 import type { paths, Schemas } from "./types"
@@ -235,12 +236,15 @@ async function finalRejectionCode(response: Response): Promise<PublishedErrorCod
 }
 
 /**
- * The raw refresh request. `legacyToken` goes in the body when the session still
- * holds a real token (legacy mode, or a session about to migrate); otherwise the
- * body is `{}` and the browser attaches the app's HttpOnly refresh cookie, which
- * `credentials: "include"` makes it send and store across origins.
+ * The raw refresh request. The body holds the real token of a session that still
+ * has one (legacy mode, or a session about to migrate); otherwise only the
+ * renewal's name, and the browser attaches the app's HttpOnly refresh cookie,
+ * which `credentials: "include"` makes it send and store across origins.
  */
-function sendRefresh(legacyToken: string | null): Promise<Response> {
+function sendRefresh(
+  body: Schemas["RefreshTokenRequest"],
+  signal?: AbortSignal
+): Promise<Response> {
   return fetch(`${API_BASE_URL}${REFRESH_PATH}`, {
     method: "POST",
     headers: {
@@ -248,7 +252,8 @@ function sendRefresh(legacyToken: string | null): Promise<Response> {
       "Accept-Language": i18n.language,
     },
     credentials: "include",
-    body: JSON.stringify(legacyToken ? { refreshToken: legacyToken } : {}),
+    body: JSON.stringify(body),
+    signal,
   })
 }
 
@@ -306,10 +311,10 @@ async function announceBotDefenseRefusal(failure: Response): Promise<void> {
  * Refreshes the session for a new pair. Only ever called while holding the
  * cross-tab refresh lock. The mode is read from storage HERE, inside the lock,
  * on every refresh — never cached — so a tab whose session another tab just
- * migrated sends `{}` rather than a token that is already spent:
+ * migrated sends no token rather than one that is already spent:
  *   - a real token stored: send it in the body (legacy mode, or the one-time
  *     migration of a session stored before the cookie);
- *   - the sentinel, or storage unreadable: send `{}` and let the cookie ride.
+ *   - the sentinel, or storage unreadable: name the renewal and let the cookie ride.
  *
  * Its answer is about the session it was asked for. Once a sign-out or a sign-in
  * has begun another generation, it neither stores a token nor clears one.
@@ -329,34 +334,29 @@ async function performRefresh(forced: boolean): Promise<RefreshResult> {
   const unavailable = (answer: Response | null): RefreshResult =>
     viaCookie ? { status: "unavailable", answer } : end()
 
-  // Recorded before the request so that a context which dies mid-flight can
-  // tell, on its next load, that it spent the session without learning the
-  // outcome — see reconcilePendingRefresh(). The cookie marker holds no secret.
-  if (legacyToken) markRefreshPending(legacyToken)
-  else markRefreshSpending()
-
-  let res: Response | null = null
-  try {
-    res = await sendRefresh(legacyToken)
-  } catch {
-    // Transport failure: the network failed, not the credential. In cookie mode
-    // try once more, straight away and still inside the lock: either the first
-    // attempt never reached the server, or it did and this one arrives within
-    // the server's replay grace window (or loses the race to it and is given a
-    // sibling token). A body token is never re-sent: if the first request
+  let res: Response | null
+  let renewal: string | null = null
+  if (legacyToken) {
+    // Recorded before the request so that a context which dies mid-flight can
+    // tell, on its next load, that it spent the token without learning the
+    // outcome — see reconcilePendingRefresh(). Never re-sent: if this request
     // rotated it, the replay would be reported as theft.
-    if (viaCookie) {
-      try {
-        res = await sendRefresh(null)
-      } catch {
-        res = null
-      }
-    }
-  } finally {
+    markRefreshPending(legacyToken)
+    res = await sendRefresh({ refreshToken: legacyToken }).catch(() => null)
     // Any settled fetch means this context is alive and has handled the
-    // outcome. The markers exist only for the case where no handler ever ran.
+    // outcome. The marker exists only for the case where no handler ever ran.
     clearRefreshPending()
-    clearRefreshSpending()
+  } else {
+    // Named, so an answer that never arrives can be asked for again: here once,
+    // straight away and still inside the lock, and by any later refresh of this
+    // browser. One limit for both sends; a refresh that never settled would hold
+    // the lock, and every tab behind it.
+    renewal = renewalId()
+    const named = { renewalId: renewal }
+    const limit = timeoutSignal(SESSION_ANSWER_TIMEOUT_MS)
+    res = await sendRefresh(named, limit)
+      .catch(() => sendRefresh(named, limit))
+      .catch(() => null)
   }
 
   if (!res) return unavailable(null)
@@ -398,6 +398,8 @@ async function performRefresh(forced: boolean): Promise<RefreshResult> {
 
   if (forced) markForcedRefresh(data.accessToken)
   publishAccessToken(data.accessToken, forced)
+  // Stored, and told to every tab: the next refresh is another renewal.
+  if (renewal) finishRenewal(renewal)
   return FRESH
 }
 
