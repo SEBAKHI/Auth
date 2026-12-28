@@ -137,7 +137,9 @@ public sealed class ServerSignOutCommandHandler : IRequestHandler<ServerSignOutC
         // one the application cannot reach any other way. True only when this call ended a live
         // one: a linked session already over says nothing of the browser, which may hold a newer
         // one (a sign-in after the linked session died is not relinked).
-        var singleSignOnEnded = live.IdpSessionId is { } idpSessionId &&
+        // A phone app's sign-in is tied to none (ADR 0010).
+        var linkedIdpSession = live.HasFixedEnd ? null : live.IdpSessionId;
+        var singleSignOnEnded = linkedIdpSession is { } idpSessionId &&
                                 await _credentialRevocation.RevokeIdpSessionByIdAsync(idpSessionId, CancellationToken.None);
 
         await EndApplicationSessionAsync(live);
@@ -145,15 +147,16 @@ public sealed class ServerSignOutCommandHandler : IRequestHandler<ServerSignOutC
         // Single logout (OI-155): every other sign-in born from that browser's IdP session ends
         // too, whether or not the session was still live. After this application's own end, so
         // that session keeps this endpoint's reason and is not counted again.
-        if (live.IdpSessionId is { } linkedIdpSessionId)
+        if (linkedIdpSession is { } linkedIdpSessionId)
         {
             await _credentialRevocation.EndSignInsBornFromIdpSessionAsync(
                 live.UserId, linkedIdpSessionId, SingleLogoutTriggers.ServerSignOut, live.UserId);
         }
 
-        if (live.IdpSessionId is null)
+        if (linkedIdpSession is null)
         {
-            // E1: a token issued before the link existed, or whose IdP session failed to mint.
+            // E1: a token issued before the link existed, or whose IdP session failed to mint;
+            // or a phone app's, which then has no page to open.
             // The application then sends the browser to the end-session endpoint, which asks only
             // if that browser still holds a session.
             _logger.LogInformation(

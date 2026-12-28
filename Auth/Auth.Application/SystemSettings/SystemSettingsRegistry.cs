@@ -660,6 +660,13 @@ public static class SystemSettingsRegistry
                 // sign-in outlives the browser. Read only when a session is
                 // minted, so a change applies to new sign-ins only (D-165-1 (b)).
                 new SettingFieldDefinition("StaySignedInMode", SettingKind.Enum, AllowedValues: ["PersonChooses", "AlwaysBrowserSession", "AlwaysStaySignedIn"], DefaultValue: "PersonChooses"),
+                // ADR 0010, hot through IOptionsSnapshot: the server-side redirect
+                // addresses of phone apps, whose sign-ins have their own fixed end and
+                // whose accounts pages create no account. Empty by default: nothing
+                // changes. Both are read when a sign-in is made, so a change applies to
+                // new sign-ins only.
+                new SettingFieldDefinition("AppRedirectUris", SettingKind.StringArray, DefaultValue: Array.Empty<string>()),
+                new SettingFieldDefinition("AppSignInLifetimeHours", SettingKind.Int, Min: 1, Max: 720, DefaultValue: 168),
                 // Hot through IOptionsSnapshot. Empty by default, and the default
                 // must stay empty: an origin listed here may spend the refresh
                 // cookie and, once the list is filled, is the only kind of

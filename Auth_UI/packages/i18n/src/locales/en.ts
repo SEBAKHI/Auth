@@ -747,6 +747,10 @@ export const en = {
     emailCodeMessageSent: "We sent a message to {{email}}. Enter the six-digit code in it.",
     completeAccountTitle: "Complete your account",
     completeAccountSubtitle: "Your address is confirmed. Add these details to finish creating your account.",
+    // A phone app's sign-in, whose page creates no account.
+    noAccountHereTitle: "No account with this address",
+    noAccountHere:
+      "There is no account for {{email}}, and a new one can't be created here. Check the address, or use the one you signed up with.",
   },
   dashboard: {
     window: "Period",
@@ -3371,6 +3375,12 @@ export const en = {
         AlwaysBrowserSession: "Always a browser session",
         AlwaysStaySignedIn: "Always stay signed in",
       },
+      appRedirectUris: "Phone app addresses",
+      appRedirectUrisHint:
+        "The return addresses of phone apps, one per line, each exactly as it stands in its application's server-side redirect URIs; any other address is ignored. A sign-in through one lasts the number of hours below and does not end when the browser's session does. Its sign-in page only signs in: no account is created there, and Google and Apple are not offered. Empty = no phone app, as before. A change applies to new sign-ins only.",
+      appSignInLifetimeHours: "Phone app sign-in lifetime (hours)",
+      appSignInLifetimeHoursHint:
+        "How long a sign-in through one of the addresses above lasts, counted from the sign-in. Using the app does not extend it, and “Who decides whether a sign-in outlives the browser” does not change it. Ending the session, locking the account or changing the password ends it, as any other sign-in. A change applies to new sign-ins only. 168 = 7 days.",
       firstPartySpaOrigins:
         "Platform app origins",
       firstPartySpaOriginsHint:

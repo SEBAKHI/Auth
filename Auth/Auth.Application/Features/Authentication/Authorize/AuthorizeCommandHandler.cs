@@ -52,6 +52,14 @@ public class AuthorizeCommandHandler :
 
     private const int MaxStateLength = RelyingPartyRedirect.MaxStateLength;
 
+    /// <summary>
+    /// The word on the accounts pages of a phone app's sign-in (ADR 0010): the page signs in
+    /// only, with no account created and no external provider. A display word like
+    /// <see cref="ApplicationMfaReason"/>'s, recomputed on every resume: dropping it shows the
+    /// ordinary page and gains nothing.
+    /// </summary>
+    private const string SignInOnlyQueryName = "sign_in_only";
+
     private readonly IApplicationRepository _applicationRepository;
     private readonly IApplicationAccessRepository _applicationAccessRepository;
     private readonly IIdpSessionReader _idpSessionReader;
@@ -280,7 +288,8 @@ public class AuthorizeCommandHandler :
             prompt,
             requestedScopes,
             resumed?.Handle,
-            PresentationHints.From(request.UiLocales, request.UiTheme));
+            PresentationHints.From(request.UiLocales, request.UiTheme),
+            SignInOnly: _idpSettings.IsAppSignIn(request.RedirectUri, confidentialRedirect));
 
         // --- IdP session: no valid session means the browser goes to login ---
 
@@ -641,7 +650,7 @@ public class AuthorizeCommandHandler :
         }
 
         var signInPage = await AccountsRedirectAsync(
-            offerRegistration ? "register" : "login", request, pending, cancellationToken);
+            offerRegistration && !pending.SignInOnly ? "register" : "login", request, pending, cancellationToken);
         if (signInPage.IsError)
         {
             return signInPage.Errors;
@@ -660,14 +669,16 @@ public class AuthorizeCommandHandler :
     /// <summary>
     /// A request that passed every check, with what a stored copy of it needs:
     /// its application, its parsed prompt and scopes, the handle it already has
-    /// when it is being resumed, and how its accounts pages should look.
+    /// when it is being resumed, how its accounts pages should look, and whether
+    /// they sign in only (a phone app's address, ADR 0010).
     /// </summary>
     private sealed record PendingContext(
         Auth.Domain.Entities.Application Application,
         PromptValues Prompt,
         ScopeSet RequestedScopes,
         string? ResumedHandle,
-        PresentationHints Hints);
+        PresentationHints Hints,
+        bool SignInOnly);
 
     /// <summary>The stored request a resume continues: its row, and the handle the page carried.</summary>
     private sealed record ResumedRequest(Guid Id, string Handle);
@@ -819,9 +830,8 @@ public class AuthorizeCommandHandler :
         {
             if (!_idpSettings.AuthorizationRequestHandlesEnabled && !handleRequired)
             {
-                return PresentationHintsQuery.AppendTo(
-                    WithReason($"{accountsBase}/{page}?returnTo={Uri.EscapeDataString(request.OriginalRequestUrl)}", reason),
-                    pending.Hints);
+                return WithDisplayWords(
+                    $"{accountsBase}/{page}?returnTo={Uri.EscapeDataString(request.OriginalRequestUrl)}", reason, pending);
             }
 
             var stored = await StoreRequestAsync(request, pending, cancellationToken);
@@ -833,9 +843,20 @@ public class AuthorizeCommandHandler :
             handle = stored.Value;
         }
 
-        return PresentationHintsQuery.AppendTo(
-            WithReason($"{accountsBase}/{page}?client_id={Uri.EscapeDataString(request.ClientId!)}&auth_request={handle}", reason),
-            pending.Hints);
+        return WithDisplayWords(
+            $"{accountsBase}/{page}?client_id={Uri.EscapeDataString(request.ClientId!)}&auth_request={handle}", reason, pending);
+    }
+
+    // What the page shows and how, after what it resumes: none of it is ever sent back.
+    private static string WithDisplayWords(string url, SignInReason? reason, PendingContext pending)
+    {
+        url = WithReason(url, reason);
+        if (pending.SignInOnly)
+        {
+            url = RelyingPartyRedirect.AppendQuery(url, SignInOnlyQueryName, "true");
+        }
+
+        return PresentationHintsQuery.AppendTo(url, pending.Hints);
     }
 
     // The method word only ever follows the reason: one value carries both.

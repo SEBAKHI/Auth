@@ -182,6 +182,10 @@ internal static class SystemSettingsValueValidator
                 RequireAbsoluteUrl(values, "PublicBaseUrl", allowEmpty: true, errors);
                 ValidateFirstPartySpaOrigins(values, section, errors, effectiveValue, baselineValue ?? effectiveValue, requestOrigin);
                 RefuseRateLimitIdentityCookieName(values, errors);
+                ForEachArrayEntry(values, "AppRedirectUris", errors, (entry, _) =>
+                    Uri.IsWellFormedUriString(entry.Trim(), UriKind.Absolute)
+                        ? null
+                        : $"'{entry}' must be an absolute URL, exactly as the application registered it.");
                 ValidateIdleLimitAgainstAccessTokenLifetime(
                     values, section, errors, baselineValue ?? effectiveValue, liveValue ?? effectiveValue);
                 break;

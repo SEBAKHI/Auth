@@ -739,6 +739,10 @@ export const tr: TranslationResources = {
     emailCodeMessageSent: "{{email}} adresine bir ileti gönderdik. İçindeki altı haneli kodu girin.",
     completeAccountTitle: "Hesabınızı tamamlayın",
     completeAccountSubtitle: "Adresiniz doğrulandı. Hesabınızı oluşturmayı tamamlamak için bu bilgileri ekleyin.",
+    // A phone app's sign-in, whose page creates no account.
+    noAccountHereTitle: "Bu adresle bir hesap yok",
+    noAccountHere:
+      "{{email}} adresiyle bir hesap yok ve burada yeni hesap oluşturulamaz. Adresi kontrol edin veya kaydolurken kullandığınız adresi girin.",
   },
   dashboard: {
     window: "Dönem",
@@ -3356,6 +3360,12 @@ export const tr: TranslationResources = {
         AlwaysBrowserSession: "Her zaman tarayıcı oturumu",
         AlwaysStaySignedIn: "Her zaman oturumu açık tut",
       },
+      appRedirectUris: "Telefon uygulaması adresleri",
+      appRedirectUrisHint:
+        "Telefon uygulamalarının dönüş adresleri; her satıra bir tane, her biri kendi uygulamasının sunucu tarafı yönlendirme URI'lerinde yazdığı gibi. Başka her adres yok sayılır. Bu adreslerden biriyle açılan oturum aşağıdaki saat kadar sürer ve tarayıcı oturumuyla birlikte sona ermez. Oturum açma sayfası orada yalnızca oturum açar: hesap oluşturulmaz, Google ve Apple gösterilmez. Boş = telefon uygulaması yok, önceki gibi. Değişiklik yalnızca yeni oturum açmalara uygulanır.",
+      appSignInLifetimeHours: "Telefon uygulaması oturum süresi (saat)",
+      appSignInLifetimeHoursHint:
+        "Yukarıdaki adreslerden biriyle açılan oturumun, oturum açıldığı andan itibaren ne kadar süreceği. Uygulamayı kullanmak bu süreyi uzatmaz; “Oturumun tarayıcı kapandıktan sonra sürüp sürmeyeceğine kim karar verir” ayarı da değiştirmez. Oturumun sonlandırılması, hesabın kilitlenmesi veya parolanın değiştirilmesi, diğer oturumlar gibi onu da bitirir. Değişiklik yalnızca yeni oturum açmalara uygulanır. 168 = 7 gün.",
       firstPartySpaOrigins:
         "Platform uygulama kökenleri",
       firstPartySpaOriginsHint:

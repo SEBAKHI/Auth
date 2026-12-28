@@ -326,6 +326,14 @@ public class ExchangeAuthorizationCodeCommandHandler
         // signed in and asked for the code, whatever runs the application (OI-305, D-305-1
         // (b)). Null when the origin already names it.
         var device = code.DeviceFor(tokenRequest, clientAuthenticated: client is not null);
+        // A phone app's sign-in (ADR 0010): its own fixed end, and not tied to the browser's
+        // SSO session, which would end it after minutes without use. The checks of that session
+        // above and below still hold: they read the code, not the token. Asked of the
+        // application's list, as authorize does, and not of the code: a public code redeemed with
+        // a key is marked too, and its address is still a browser's.
+        var appSignIn = _idpSettings.IsAppSignIn(
+            code.RedirectUri,
+            serverSide: client is not null && application.IsConfidentialRedirectUriAllowed(code.RedirectUri));
         // The session row records what the sign-in proved, so the application's refreshes
         // can ask it (AM6); the application token itself carries no amr or auth_time
         // (LoginResponseBuilder, AM10). A redemption proves nothing about the password
@@ -342,7 +350,8 @@ public class ExchangeAuthorizationCodeCommandHandler
             // (OI-171): a code issued to a server-side URI is never redeemed otherwise, and a
             // public code redeemed with a valid assertion upgrades its chain (CA5).
             requiresClientAuthentication: client is not null,
-            device: device);
+            device: device,
+            signInLifetime: appSignIn ? _idpSettings.AppSignInLifetime : null);
 
         if (built.IsError)
         {

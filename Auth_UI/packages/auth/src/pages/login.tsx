@@ -54,6 +54,7 @@ import {
 import { FullScreenLoader } from "../require-auth"
 import { toAccountsSearch } from "../return-to"
 import { canSkipSignIn } from "../sign-in-marker"
+import { isSignInOnly } from "../sign-in-only"
 import type { SignInReasonWord } from "../sign-in-reason"
 import {
   isFullProofRequested,
@@ -192,6 +193,8 @@ export function LoginPage({
   // only the auth origin's authorize endpoint is ever a legal destination.
   const { returnTo, reason, complete, challenge, interstitial } =
     useLoginCompletion()
+  // A phone app's request: no account is created here and no provider offered.
+  const signInOnly = isSignInOnly(returnTo)
   // One sign-in, not two (OI-275): the server sent this tab back to set up an
   // authenticator for the request a sign-in here resumed moments ago, for the
   // same account and session. The form is skipped and the completion rule
@@ -402,7 +405,12 @@ export function LoginPage({
       return true
     }
     navigate(recoveryPath, {
-      state: { email, message: getErrorMessage(error) },
+      state: {
+        email,
+        message: getErrorMessage(error),
+        // A phone app's request goes along, so that page knows it only signs in.
+        ...(signInOnly ? { returnTo, reason } : {}),
+      },
     })
     return true
   }
@@ -934,7 +942,7 @@ export function LoginPage({
   const providerButtons = (
     <StaySignedInProvider value={readStaySignedIn}>
       <PasskeyRequiredProvider onPasskeyRequired={askForPasskey}>
-        {providers}
+        {signInOnly ? null : providers}
       </PasskeyRequiredProvider>
     </StaySignedInProvider>
   )
@@ -962,8 +970,9 @@ export function LoginPage({
     // out alone.
     const email = step.email
     // The server refused this address's other ways after their own proof: none
-    // is offered, neither the link nor the list.
-    const onlyWay = step.onlyWay === true
+    // is offered, neither the link nor the list. Nor in a phone app's sign-in, where
+    // the way out of a lost passkey, all that list holds, leads to the ordinary page.
+    const onlyWay = step.onlyWay === true || (lostPasskeyOnly && signInOnly)
     const listShown = !onlyWay && (otherWaysOpen || passkeyGone)
     return (
       <AuthLayout
@@ -1100,7 +1109,7 @@ export function LoginPage({
           ? t("auth.passwordToFinishTitle")
           : accountsView
             ? t("auth.accounts.pickTitle")
-            : codeFirst && options?.selfRegistrationOpen
+            : codeFirst && options?.selfRegistrationOpen && !signInOnly
             ? t("auth.signInOrCreateTitle")
             : t("auth.signInTitle")
       }
@@ -1112,7 +1121,7 @@ export function LoginPage({
               undefined
             : (subtitle ?? t("auth.signInSubtitle"))
       }
-      footer={codeFirst ? undefined : footer}
+      footer={codeFirst || signInOnly ? undefined : footer}
       pageFooter={pageFooter}
       {...appHeader}
     >
@@ -1131,7 +1140,7 @@ export function LoginPage({
                       resume the request, and the server would end it at the
                       application, so the person would never see Profile. The link
                       drops the request; the guard and the completion both read `from`. */}
-                  {reason.reason === "mfa_passkey" ? (
+                  {reason.reason === "mfa_passkey" && !signInOnly ? (
                     <Link
                       to="/login"
                       replace

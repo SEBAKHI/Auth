@@ -112,6 +112,11 @@ public interface ILoginResponseBuilder
     /// inserting a new one, as <paramref name="twoFactorChallengeId"/> does for a ceremony. Null for
     /// every other sign-in.
     /// </param>
+    /// <param name="signInLifetime">
+    /// The fixed lifetime of a phone app's sign-in (ADR 0010), which the code exchange passes; the
+    /// chain is then tied to itself, not to <paramref name="linkedIdpSessionId"/>. Null, for every
+    /// other caller: the refresh token's own lifetime (<c>Jwt:RefreshTokenLifetimeDays</c>).
+    /// </param>
     /// <returns>
     /// The login response with tokens and user info. For a platform sign-in of an account that owes a new
     /// password (<see cref="User.OwesNewPassword"/>), a response with the ticket to choose one and nothing
@@ -140,5 +145,6 @@ public interface ILoginResponseBuilder
         Guid? linkedIdpSessionId = null,
         bool requiresClientAuthentication = false,
         SignInDevice? device = null,
-        Guid? heldAttemptId = null);
+        Guid? heldAttemptId = null,
+        TimeSpan? signInLifetime = null);
 }

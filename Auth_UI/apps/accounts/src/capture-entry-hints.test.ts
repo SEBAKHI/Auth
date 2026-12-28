@@ -22,4 +22,16 @@ describe("capture-entry-hints", () => {
     expect(readFlowHints()).toEqual({ language: "fa", theme: "dark" })
     expect(window.location.search).toBe("?tab=security")
   })
+
+  it("notes the word of a phone app's sign-in for its request, and leaves it on the address", async () => {
+    const search = `?client_id=shop&auth_request=${"a".repeat(64)}&sign_in_only=true`
+    window.history.replaceState(null, "", `/login${search}&ui_locales=ar`)
+
+    await import("./capture-entry-hints")
+    const { getValidReturnTo } = await import("@authsystem/auth/return-to")
+    const { isSignInOnly } = await import("@authsystem/auth/sign-in-only")
+
+    expect(isSignInOnly(getValidReturnTo(search))).toBe(true)
+    expect(window.location.search).toBe(search)
+  })
 })

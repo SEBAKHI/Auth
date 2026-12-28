@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "@authsystem/api/env"
 
+import { signInOnlyQuery } from "./sign-in-only"
 import { signInReasonQuery, type SignInReason } from "./sign-in-reason"
 
 /**
@@ -180,6 +181,8 @@ export function getValidReturnTo(search: string): string | null {
  *
  * The sign-in reason (S23), when the link's page holds one, follows the request
  * in either shape: the next page shows the same message. Never without a request.
+ * So does the word of a phone app's request (`sign-in-only.ts`), which the request
+ * itself brings back: no caller has to know it.
  */
 export function toAccountsSearch(
   returnTo: string | null | undefined,
@@ -195,11 +198,13 @@ export function toAccountsSearch(
       handleQuery(
         url.searchParams.get(CLIENT_ID_PARAM)!,
         url.searchParams.get(HANDLE_PARAM)!
-      ) + signInReasonQuery(reason)
+      ) +
+      signInReasonQuery(reason) +
+      signInOnlyQuery(valid)
     )
   }
 
-  return `?${LEGACY_PARAM}=${encodeURIComponent(valid)}${signInReasonQuery(reason)}`
+  return `?${LEGACY_PARAM}=${encodeURIComponent(valid)}${signInReasonQuery(reason)}${signInOnlyQuery(valid)}`
 }
 
 /**

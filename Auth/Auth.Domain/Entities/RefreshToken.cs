@@ -97,7 +97,9 @@ public class RefreshToken : EntityBase
     /// minted with the sign-in, for a platform token. Copied at every rotation; an
     /// accepted refresh records a use of that session (owner decision D-154-2 (b)).
     /// It never decides whether a refresh is accepted. Null on a token issued
-    /// before the column existed, which records nothing.
+    /// before the column existed, which records nothing. A phone app's sign-in, which
+    /// no IdP session ends, names its own <see cref="SessionId"/> here
+    /// (<see cref="HasFixedEnd"/>).
     /// </summary>
     public Guid? IdpSessionId { get; private set; }
 
@@ -109,6 +111,15 @@ public class RefreshToken : EntityBase
     /// False on a public client's token, and on every token written before the column.
     /// </summary>
     public bool RequiresClientAuthentication { get; private set; }
+
+    /// <summary>
+    /// Gets whether this token's chain ends at a time fixed when the person signed in (a phone
+    /// app's, ADR 0010): the chain is tied to itself, its own session standing where the IdP
+    /// session does. No IdP session would ever end it, so every token of it expires when the
+    /// first one does. Read from the token alone, so the end holds whatever the settings say
+    /// later; and a version that does not know it finds no such IdP session and refuses it.
+    /// </summary>
+    public bool HasFixedEnd => SessionId is not null && IdpSessionId == SessionId;
 
     /// <summary>
     /// Gets whether the token has been revoked.
@@ -214,6 +225,10 @@ public class RefreshToken : EntityBase
     /// <param name="requiresClientAuthentication">
     /// True to bind the token to its application's sign-in key (OI-171).
     /// </param>
+    /// <param name="expiresAt">
+    /// The exact expiry, in place of <paramref name="lifetime"/> from now: the end a rotated token
+    /// inherits from a chain that has one (<see cref="HasFixedEnd"/>).
+    /// </param>
     public static RefreshToken Create(
         Guid userId,
         string tokenHash,
@@ -225,7 +240,8 @@ public class RefreshToken : EntityBase
         Guid? sessionId = null,
         string? scope = null,
         Guid? idpSessionId = null,
-        bool requiresClientAuthentication = false)
+        bool requiresClientAuthentication = false,
+        DateTime? expiresAt = null)
     {
         return new RefreshToken
         {
@@ -237,7 +253,7 @@ public class RefreshToken : EntityBase
             DeviceInfo = deviceInfo,
             IpAddress = ipAddress,
             CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.Add(lifetime),
+            ExpiresAt = expiresAt ?? DateTime.UtcNow.Add(lifetime),
             Scope = scope,
             IdpSessionId = idpSessionId,
             RequiresClientAuthentication = requiresClientAuthentication

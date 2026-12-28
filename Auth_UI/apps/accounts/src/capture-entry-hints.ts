@@ -1,3 +1,5 @@
+import { getValidReturnTo } from "@authsystem/auth/return-to"
+import { noteSignInOnly } from "@authsystem/auth/sign-in-only"
 import { captureEntryHints } from "@authsystem/i18n/flow-hints"
 
 import { entryContextFor } from "./entry-hints"
@@ -11,3 +13,7 @@ import { entryContextFor } from "./entry-hints"
 // navigation (a tab change, the return after sign-in), and a reload then
 // applies the application's language over the one the user chose since.
 captureEntryHints(entryContextFor(window.location))
+
+// The word of a phone app's sign-in, noted for the pages of that request the
+// address does not reach. It stays on the address: Back and a reload read it again.
+noteSignInOnly(getValidReturnTo(window.location.search), window.location.search)

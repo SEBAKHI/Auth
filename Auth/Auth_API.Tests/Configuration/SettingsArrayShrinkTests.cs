@@ -78,6 +78,18 @@ public class SettingsArrayShrinkTests
     }
 
     [Fact]
+    public void ShrinkingAppRedirectUris_StopsTheRemovedAddressBeingAPhoneApps_AndNoneIsTheDefault()
+    {
+        const string kept = "https://shop.example.com/bff/app/callback";
+        var configuration = BuildLayered(
+            FileArray("IdentityProvider:AppRedirectUris", kept, "https://old.example.com/bff/app/callback"),
+            ("IdentityProvider", $$"""{"AppRedirectUris":["{{kept}}"]}"""));
+
+        BindIdentityProvider(configuration).AppRedirectUris.Should().Equal(kept);
+        BindIdentityProvider(new ConfigurationBuilder().Build()).AppRedirectUris.Should().BeEmpty();
+    }
+
+    [Fact]
     public void FirstPartySpaOrigins_DefaultsToNothing_AndBindsTheFileExactly()
     {
         BindIdentityProvider(new ConfigurationBuilder().Build()).FirstPartySpaOrigins
@@ -180,7 +192,8 @@ public class SettingsArrayShrinkTests
             .ToList();
 
         arrayFields.Should().BeEquivalentTo(
-            ["Gateway:ExemptPaths", "Cors:AllowedOrigins", "ImageStorage:AllowedContentTypes", "IdentityProvider:FirstPartySpaOrigins"],
+            ["Gateway:ExemptPaths", "Cors:AllowedOrigins", "ImageStorage:AllowedContentTypes", "IdentityProvider:FirstPartySpaOrigins",
+                "IdentityProvider:AppRedirectUris"],
             "a new editable array field must also get a SettingsArrayNormalizer post-configure " +
             "(or a live IConfiguration read that filters empties, as Cors:AllowedOrigins does) " +
             "and a shrink test here — otherwise removing an entry in the console does nothing");

@@ -5664,6 +5664,42 @@ its `-I` option.
 
 ---
 
+## AJ. A phone app's sign-in (`IdentityProvider:AppRedirectUris`)
+
+An application whose phone app signs in through its server can give the app a sign-in of its own, which lasts days
+and does not end with the browser's session ([ADR 0010](../docs/adr/0010-phone-app-sign-in.md)). Nothing changes for
+anyone until an address is listed. For each deployment that wants it, in this order:
+
+1. **The accounts app, then the Auth API**, of this release. No database change, and the Gateway needs nothing. The
+   accounts app first: an older one ignores the word that hides the sign-up from the app. **The console** of this
+   release shows the two settings.
+2. **Register the app's address** on its application, among the **server-side redirect URIs** (§Q). It must differ from
+   the website's.
+3. **List that address**, letter for letter, and choose how long the sign-in lasts: **System settings → Identity
+   provider (SSO) → Phone app addresses** and **Phone app sign-in lifetime (hours)**, and the same in the server's
+   `appsettings.Production.json` (a database read that fails at a cold start keeps the file's values):
+
+   ```json
+   "IdentityProvider": {
+     "AppRedirectUris": [ "https://app.example.com/bff/app/callback" ],
+     "AppSignInLifetimeHours": 168
+   }
+   ```
+
+   It takes effect without a restart, for new sign-ins only. An address that is not among an application's server-side
+   ones is ignored.
+
+**Check it:** open the authorize address of the app. The page says **Sign in**, with no sign-up link and no Google or
+Apple button, and its address ends with `sign_in_only=true`. Then the website's: its page is as it was.
+
+**A lost phone:** the person ends the app's session from their account, or an administrator locks the account.
+
+**Turn it off:** empty the list in both layers, without a restart. The app then signs in like the website. A sign-in
+already made keeps the end it was given. **Rollback:** empty the list first, then redeploy the previous Auth API and
+accounts app. The previous API refuses the next refresh of a sign-in already made, and the person signs in again.
+
+---
+
 **The whole flow:** install the prerequisites → create the files the repository does not ship →
 build the two .NET projects → publish the database and give the seeded admin a password → write
 `appsettings.Production.json` → publish and upload the Auth API → publish and upload the Gateway →

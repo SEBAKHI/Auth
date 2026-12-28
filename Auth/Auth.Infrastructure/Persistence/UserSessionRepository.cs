@@ -366,6 +366,17 @@ public class UserSessionRepository : IUserSessionRepository
     private const string EndBrowserSql = $@"{EndAllSql}
               AND t.[DeviceHash] = @DeviceHash";
 
+    // The sessions no browser's single sign-on ends: a phone app's, whose tokens name the session itself in
+    // the IdP session's place (ADR 0010, RefreshToken.HasFixedEnd). The tokens are read without locks, as in
+    // IdpSessionRepository's LiveBrowsersSql: a refresh copies the link and never changes it.
+    internal const string EndTiedToNoBrowserSql = $@"{EndAllSql}
+              AND EXISTS (
+                    SELECT 1
+                    FROM [dbo].[RefreshTokens] rt WITH (READUNCOMMITTED, FORCESEEK ([IX_RefreshTokens_UserId] ([UserId])))
+                    WHERE rt.[UserId] = @UserId
+                      AND rt.[SessionId] = t.[Id]
+                      AND rt.[IdpSessionId] = t.[Id])";
+
     // By the owner, not by the id alone: a statement that finds the row by its id takes the row and then
     // its entry in the owner's index, and the endings above take the two the other way round.
     private const string EndOneSql = $@"
@@ -501,6 +512,21 @@ public class UserSessionRepository : IUserSessionRepository
 
         return ended;
     }
+
+    /// <summary>
+    /// Ends the sessions no browser's single sign-on ends (<see cref="EndTiedToNoBrowserSql"/>), inside a
+    /// transaction that already holds the owner's lock and ends every browser's.
+    /// </summary>
+    internal static Task EndTiedToNoBrowserAsync(
+        IDbConnection connection,
+        IDbTransaction transaction,
+        Guid userId,
+        CancellationToken cancellationToken) =>
+        connection.ExecuteAsync(new CommandDefinition(
+            EndTiedToNoBrowserSql,
+            new { UserId = userId, Reason = TokenRevocationReasons.IdpSessionEnded },
+            transaction,
+            cancellationToken: cancellationToken));
 
     // An administrator's own words can be longer than the column, and must not cost the ending.
     private static string? EndReason(string reason) => ColumnText.Truncate(reason, EndReasonMaxLength);

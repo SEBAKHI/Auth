@@ -52,6 +52,7 @@ import { offerCredential } from "../offer-credential"
 import { PasswordField } from "../password-field"
 import { applyPasswordServerErrors, passwordSchema } from "../password-rules"
 import { rememberMethodForChallenge, signInEnded } from "../sign-in-method"
+import { isSignInOnly } from "../sign-in-only"
 
 /**
  * Everything after a code was sent from the sign-in page (OI-215): the code,
@@ -66,7 +67,8 @@ import { rememberMethodForChallenge, signInEnded } from "../sign-in-method"
  *   step (the authenticator app), or the password (the account holds platform
  *   authority, or the "sign in again" dialog asked for full proof);
  * - "completeAccount": a new account, with the fields the deployment asks for —
- *   none, and it is created at once;
+ *   none, and it is created at once. Under a phone app's request nothing is
+ *   created: the person is told that the address has no account;
  * - "recover": the account waits for deletion and may be brought back.
  *
  * Its own module so the sign-in page loads it only when a code is sent.
@@ -121,6 +123,7 @@ export function EmailCodeFlow({
     | { kind: "code"; notice: string | null }
     | { kind: "complete"; otp: string; next: EmailCodeNextStep }
     | { kind: "recover"; otp: string }
+    | { kind: "noAccount" }
   >({ kind: "code", notice: null })
 
   // A refused code returns to the code screen with the reason, never to a
@@ -189,6 +192,10 @@ export function EmailCodeFlow({
         setStage({ kind: "recover", otp })
         return
       case "completeAccount":
+        if (isSignInOnly(returnTo)) {
+          setStage({ kind: "noAccount" })
+          return
+        }
         if (next.passwordRequired || next.nameRequired) {
           setStage({ kind: "complete", otp, next })
           return
@@ -260,6 +267,28 @@ export function EmailCodeFlow({
         }}
         onCodeRefused={backToCode}
       />
+    )
+  }
+
+  if (stage.kind === "noAccount") {
+    return (
+      <AuthLayout
+        title={t("auth.noAccountHereTitle")}
+        pageFooter={pageFooter}
+        {...appHeader}
+      >
+        <FieldGroup>
+          <Alert data-testid="no-account-here">
+            <Info />
+            <AlertDescription>
+              {t("auth.noAccountHere", { email: pending.email })}
+            </AlertDescription>
+          </Alert>
+          <Button className="w-full" autoFocus onClick={onChangeAddress}>
+            {t("auth.useDifferentEmail")}
+          </Button>
+        </FieldGroup>
+      </AuthLayout>
     )
   }
 

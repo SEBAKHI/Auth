@@ -274,6 +274,44 @@ public class IdentityProviderSettings
     public bool BackchannelLogoutEnabled { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets the redirect addresses of phone apps: the exact address each app's own server
+    /// registered among its application's server-side redirect URIs. A sign-in that comes back to
+    /// one has its own fixed end (<see cref="AppSignInLifetimeHours"/>) instead of ending with the
+    /// browser's SSO session, and its accounts pages only sign in: no account is created there and
+    /// no external provider is offered. Everything else, the two-step requirement and the bot check
+    /// included, is as for any other address.
+    /// </summary>
+    /// <remarks>
+    /// Empty by default, and then nothing changes for anyone. An address that is not registered
+    /// server-side is ignored: only a server that proves the application's sign-in key may hold
+    /// such a sign-in (<see cref="IsAppSignIn"/>). Hot; a change applies to new sign-ins only.
+    /// Never initialized non-empty (see <see cref="SettingsArrayNormalizer"/>).
+    /// </remarks>
+    public string[] AppRedirectUris { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets how long a sign-in through one of <see cref="AppRedirectUris"/> lasts, in
+    /// hours, from the exchange of its code: 168 (7 days) by default, held to 1 to 720. Fixed
+    /// there; no use extends it, and <see cref="StaySignedInMode"/> does not touch it.
+    /// </summary>
+    public int AppSignInLifetimeHours { get; set; } = 168;
+
+    /// <summary>
+    /// Gets the lifetime of a phone app's sign-in as a TimeSpan, held to 1 to 720 hours: nothing
+    /// else bounds a settings file.
+    /// </summary>
+    public TimeSpan AppSignInLifetime => TimeSpan.FromHours(Math.Clamp(AppSignInLifetimeHours, 1, 720));
+
+    /// <summary>
+    /// Whether a sign-in through this redirect address is a phone app's. The one place the rule
+    /// lives: the authorize endpoint and the code exchange both ask it.
+    /// </summary>
+    /// <param name="redirectUri">The redirect address, compared exactly, as registration is.</param>
+    /// <param name="serverSide">Whether it is one of the application's server-side addresses, whose code only its key redeems.</param>
+    public bool IsAppSignIn(string? redirectUri, bool serverSide) =>
+        serverSide && AppRedirectUris.Contains(redirectUri, StringComparer.Ordinal);
+
+    /// <summary>
     /// Gets the step-up ticket lifetime as a TimeSpan, held to 1 to 60 minutes.
     /// </summary>
     /// <remarks>

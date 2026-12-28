@@ -113,7 +113,8 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         Guid? linkedIdpSessionId = null,
         bool requiresClientAuthentication = false,
         SignInDevice? device = null,
-        Guid? heldAttemptId = null)
+        Guid? heldAttemptId = null,
+        TimeSpan? signInLifetime = null)
     {
         // An account whose password an administrator chose gets no session before the person has
         // replaced it, whichever way they signed in (OI-318): every platform sign-in comes through
@@ -262,10 +263,14 @@ public class LoginResponseBuilder : ILoginResponseBuilder
         // refreshes as it always did. Decided here and stored as the link, so a
         // refresh cookie copied out of the browser and replayed without an Origin
         // is still refused once the session ends.
+        // A sign-in with a lifetime of its own is tied to itself instead, and to no
+        // browser (ADR 0010, RefreshToken.HasFixedEnd).
         var idpSessionId = establishIdpSession
             ? (_browserSignIn.IsBrowserSignIn ? minted?.Id : null)
-            : linkedIdpSessionId;
+            : signInLifetime is null ? linkedIdpSessionId : sessionId;
         var idpSessionToken = minted?.Token;
+
+        var refreshLifetime = signInLifetime ?? _jwtSettings.RefreshTokenLifetime;
 
         // The first refresh token (only its hash is stored, not the plain token). The
         // ApplicationId scopes the token to the requesting app so refreshes
@@ -276,7 +281,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             refreshTokenHash,
             jwtId,
             applicationId,
-            _jwtSettings.RefreshTokenLifetime,
+            refreshLifetime,
             ipAddress,
             userAgent,
             sessionId,
@@ -302,7 +307,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             deviceHash,
             _geoIpLookup.Resolve(ipAddress),
             startedAt,                                         // createdAt (StartedAt = auth_time)
-            startedAt.Add(_jwtSettings.RefreshTokenLifetime),  // expiresAt
+            startedAt.Add(refreshLifetime),                    // expiresAt
             startedAt,                                         // lastActivityAt
             true,                                              // isActive
             null,                                              // terminatedAt
@@ -450,7 +455,7 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             AccessToken = accessToken,
             RefreshToken = refreshToken,
             ExpiresIn = (int)_jwtSettings.AccessTokenLifetime.TotalSeconds,
-            RefreshExpiresIn = (int)_jwtSettings.RefreshTokenLifetime.TotalSeconds,
+            RefreshExpiresIn = (int)refreshLifetime.TotalSeconds,
             Scope = scope
         };
 

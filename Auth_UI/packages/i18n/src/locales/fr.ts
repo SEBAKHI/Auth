@@ -745,6 +745,10 @@ export const fr: TranslationResources = {
     emailCodeMessageSent: "Nous avons envoyé un message à {{email}}. Saisissez le code à six chiffres qu'il contient.",
     completeAccountTitle: "Complétez votre compte",
     completeAccountSubtitle: "Votre adresse est confirmée. Ajoutez ces informations pour terminer la création de votre compte.",
+    // A phone app's sign-in, whose page creates no account.
+    noAccountHereTitle: "Aucun compte avec cette adresse",
+    noAccountHere:
+      "Il n’existe pas de compte pour {{email}}, et il n’est pas possible d’en créer un ici. Vérifiez l’adresse, ou utilisez celle de votre inscription.",
   },
   dashboard: {
     window: "Période",
@@ -3410,6 +3414,12 @@ export const fr: TranslationResources = {
         AlwaysBrowserSession: "Toujours une session de navigateur",
         AlwaysStaySignedIn: "Toujours rester connecté",
       },
+      appRedirectUris: "Adresses des applications de téléphone",
+      appRedirectUrisHint:
+        "Les adresses de retour des applications de téléphone, une par ligne, chacune exactement comme elle figure dans les URI de redirection côté serveur de son application ; toute autre adresse est ignorée. Une connexion par l’une d’elles dure le nombre d’heures ci-dessous et ne prend pas fin avec la session du navigateur. Sa page de connexion ne fait que connecter : aucun compte n’y est créé, et Google et Apple n’y sont pas proposés. Vide = aucune application de téléphone, comme avant. Une modification ne s’applique qu’aux nouvelles connexions.",
+      appSignInLifetimeHours: "Durée de connexion d’une application de téléphone (heures)",
+      appSignInLifetimeHoursHint:
+        "La durée d’une connexion par l’une des adresses ci-dessus, comptée à partir de la connexion. L’utilisation de l’application ne la prolonge pas, et « Qui décide si une connexion survit à la fermeture du navigateur » ne la change pas. Mettre fin à la session, verrouiller le compte ou changer le mot de passe y met fin, comme pour toute autre connexion. Une modification ne s’applique qu’aux nouvelles connexions. 168 = 7 jours.",
       firstPartySpaOrigins:
         "Origines des applications de la plateforme",
       firstPartySpaOriginsHint:

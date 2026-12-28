@@ -723,7 +723,8 @@ public sealed class ConfidentialClientFlowTests : IDisposable
             AuthenticationMethods authenticationMethods, bool passwordProven, CancellationToken cancellationToken,
             bool establishIdpSession = true, string? audience = null, Guid? applicationId = null, string? scope = null,
             Guid? twoFactorChallengeId = null, bool persistent = false, Guid? linkedIdpSessionId = null,
-            bool requiresClientAuthentication = false, SignInDevice? device = null, Guid? heldAttemptId = null)
+            bool requiresClientAuthentication = false, SignInDevice? device = null, Guid? heldAttemptId = null,
+            TimeSpan? signInLifetime = null)
         {
             var plain = "issued-" + ++_count;
             var session = Guid.NewGuid();

@@ -69,12 +69,13 @@ public class SystemSettingsDefaultParityTests
 
     /// <summary>
     /// The parity walk above skips a field the registry does not list, so it cannot
-    /// notice that one of the refresh-cookie settings went missing. These three are
-    /// named: each must be registered with the default its class carries.
+    /// notice that one of the refresh-cookie settings, or the list of phone apps'
+    /// addresses (ADR 0010), went missing. These four are named: each must be registered with the default its class carries.
     /// </summary>
     [Theory]
     [InlineData("IdentityProvider", "SpaRefreshCookieEnabled", "True")]
     [InlineData("IdentityProvider", "FirstPartySpaOrigins", "")]
+    [InlineData("IdentityProvider", "AppRedirectUris", "")]
     [InlineData("Jwt", "RefreshReplayGraceSeconds", "30")]
     public void RefreshCookieSettings_AreRegisteredWithTheirClassDefaults(
         string sectionKey, string fieldPath, string expected)
@@ -125,6 +126,8 @@ public class SystemSettingsDefaultParityTests
     // S23: an application's two-step requirement ships in Monitor: it logs and refuses
     // nothing until an operator sets Enforce, which needs the sign-in journey of PR B.
     [InlineData("IdentityProvider", "ApplicationMfaEnforcement", "Monitor")]
+    // ADR 0010: 7 days, for the phone apps an operator lists; the list ships empty.
+    [InlineData("IdentityProvider", "AppSignInLifetimeHours", "168")]
     // S20 (PK19, PK2, N6): passkeys ship off and with no RP ID; a deployment turns them
     // on only once the RP ID is set, after the owner's steps. True here, or an RP ID, is
     // a passkey feature switched on for every new database.

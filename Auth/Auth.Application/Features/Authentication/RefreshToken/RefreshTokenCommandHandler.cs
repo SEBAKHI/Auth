@@ -252,13 +252,16 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
         // unlinked token (NULL) refreshes as before: one from before the link
         // existed, one from a sign-in without an Origin (a server or the SDK, D-74-3
         // (a)), and one whose sign-in failed to mint its IdP session (best effort,
-        // rare), which therefore stays untied for its refresh lifetime. A read that
-        // throws fails this refresh and ends nothing; the next one decides.
+        // rare), which therefore stays untied for its refresh lifetime. A phone app's
+        // sign-in is tied to no IdP session, and its own fixed end, inherited below, is
+        // what ends it. A read that throws fails this refresh and ends nothing; the next
+        // one decides.
         // The session this refresh asked about and found live is kept: its rate-limit
         // identity goes back with the new tokens (OI-326 PR D). A refresh that does not
         // ask gives none.
         IdpSession? confirmedIdpSession = null;
         if ((storedToken.ApplicationId is null || _idpSettings.ApplicationSessionsEndWithSsoSession) &&
+            !storedToken.HasFixedEnd &&
             storedToken.IdpSessionId is { } idpSessionId)
         {
             confirmedIdpSession = await _idpSessionReader.FindLiveByIdAsync(idpSessionId, cancellationToken);
@@ -404,7 +407,9 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                 // Bound once bound, and bound from the first authenticated refresh of a
                 // chain that started public (OI-171, CA5). A race sibling built from this
                 // entity inherits it.
-                requiresClientAuthentication: storedToken.RequiresClientAuthentication || clientAuthenticated);
+                requiresClientAuthentication: storedToken.RequiresClientAuthentication || clientAuthenticated,
+                // A sign-in with a fixed end keeps it: its use never extends it (ADR 0010).
+                expiresAt: storedToken.HasFixedEnd ? storedToken.ExpiresAt : null);
 
             // Revoke the rotated token and create its replacement in one
             // transaction. A grace answer names no replacement: that is what
@@ -449,7 +454,11 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                     user.Id, storedToken.SessionId, request.IpAddress);
             }
 
-            refreshExpiresIn = (int)_jwtSettings.RefreshTokenLifetime.TotalSeconds;
+            // What is left of a fixed end, exactly; never 0, which would say the token just
+            // issued cannot be used.
+            refreshExpiresIn = storedToken.HasFixedEnd
+                ? Math.Max(1, (int)(storedToken.ExpiresAt - DateTime.UtcNow).TotalSeconds)
+                : (int)_jwtSettings.RefreshTokenLifetime.TotalSeconds;
 
             _logger.LogDebug("Rotated refresh token for user {UserId}", user.Id);
         }
@@ -689,7 +698,7 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
     /// </summary>
     private async Task RecordIdpSessionUseAsync(RefreshTokenEntity storedToken)
     {
-        if (storedToken.IdpSessionId is not { } idpSessionId)
+        if (storedToken.HasFixedEnd || storedToken.IdpSessionId is not { } idpSessionId)
         {
             return;
         }

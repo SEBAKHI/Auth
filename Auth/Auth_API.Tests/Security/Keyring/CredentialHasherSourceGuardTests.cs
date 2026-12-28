@@ -30,9 +30,9 @@ public class CredentialHasherSourceGuardTests
         // S24: the challenge a recovery's emailed code is checked against needs a unique
         // fingerprint in TokenHash; its token is never handed to anyone.
         App + "AccountDeletion/Common/AccountDeletionRecoverer.cs:339 Hash TwoFactorChallenge",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:501 Hash AuthorizationCode",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:887 Hash AuthorizationRequestHandle",
-        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:941 Candidates AuthorizationRequestHandle",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:510 Hash AuthorizationCode",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:908 Hash AuthorizationRequestHandle",
+        App + "Authentication/Authorize/AuthorizeCommandHandler.cs:962 Candidates AuthorizationRequestHandle",
         // OI-293 P5: the check every accounts step inside authorize obeys, moved out of the
         // organization step so the consent page uses the same one.
         App + "Authentication/Authorize/PendingAuthorizationSignIn.cs:170 Candidates AuthorizationRequestHandle",
@@ -42,8 +42,8 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Common/AccountEmailCodeChallenge.cs:46 Hash TwoFactorChallenge",
         App + "Authentication/Common/ExternalNonceGuard.cs:111 Verify ExternalNonce",
         App + "Authentication/Common/IdpSessionReader.cs:58 Candidates IdpSession",
-        App + "Authentication/Common/LoginResponseBuilder.cs:238 Hash RefreshToken",
-        App + "Authentication/Common/LoginResponseBuilder.cs:544 Hash IdpSession",
+        App + "Authentication/Common/LoginResponseBuilder.cs:239 Hash RefreshToken",
+        App + "Authentication/Common/LoginResponseBuilder.cs:549 Hash IdpSession",
         // OI-318: the ticket of a sign-in held for a new password, signed and checked under its own purpose.
         App + "Authentication/Common/PasswordChangeTicket.cs:75 Hash PasswordChangeTicket",
         App + "Authentication/Common/PasswordChangeTicket.cs:87 Verify PasswordChangeTicket",
@@ -58,7 +58,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Logout/LogoutCommandHandler.cs:88 Candidates RefreshToken",
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",
-        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:386 Hash RefreshToken",
+        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:389 Hash RefreshToken",
         App + "Authentication/ResetPassword/ResetPasswordCommandHandler.cs:85 Candidates PasswordReset",
         App + "Authentication/RevokeToken/RevokeTokenCommandHandler.cs:180 Candidates RefreshToken",
         // S24: the anonymous send of an emailed second-factor code, which finds its sign-in

@@ -33,6 +33,7 @@ import { useFlowBranding } from "@authsystem/auth/flow-branding"
 import { PasskeyRequiredProvider } from "@authsystem/auth/passkey/passkey-required"
 import { useReloadOnRestore } from "@authsystem/auth/reload-on-restore"
 import { getValidReturnTo } from "@authsystem/auth/return-to"
+import { isSignInOnly } from "@authsystem/auth/sign-in-only"
 
 import { savePendingRegistration } from "./registration-flow"
 
@@ -69,13 +70,17 @@ export function RegisterPage() {
   // A pending authorize request rides in the query string across all three
   // screens; each link and navigation carries it forward unchanged.
   const { search } = useLocation()
-  const { layout: appHeader } = useFlowBranding({ returnTo: getValidReturnTo(search) })
+  const returnTo = getValidReturnTo(search)
+  const { layout: appHeader } = useFlowBranding({ returnTo })
+  // A phone app's request: nothing links here from it, and a typed address
+  // finds the same closed door, without the providers.
+  const signInOnly = isSignInOnly(returnTo)
   const signInOptions = useSignInOptions()
   const [noEmail, setNoEmail] = React.useState(false)
   // S13: the sign-up starts with a code start, which carries the bot check's token.
   const botCheck = useBotCheck("email-code")
   const unavailable =
-    signInOptions?.selfRegistrationOpen === false
+    signInOnly || signInOptions?.selfRegistrationOpen === false
       ? "closed"
       : noEmail
         ? "noEmail"
@@ -117,7 +122,7 @@ export function RegisterPage() {
 
   // The provider's account signs in with its passkey alone (D-S20-4 (ii-s)): the
   // sign-in page has the passkey, and a toast here would go with nothing offered.
-  const providers = (
+  const providers = signInOnly ? null : (
     <PasskeyRequiredProvider
       onPasskeyRequired={() =>
         navigate(

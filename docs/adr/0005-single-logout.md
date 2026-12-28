@@ -12,6 +12,8 @@ Amended — 2026-10-20 (OI-155, PR C): §10, the tree model (owner decision D-15
 
 Amended — 2026-12-23 (OI-114): §1 and §4. A session's row ends first, under its owner's lock, and a refresh asks that row before it hands out a token. One procedure's text changes, no table and no contract change.
 
+Amended — 2026-12-28 ([ADR 0010](0010-phone-app-sign-in.md)): §10. A phone app's sign-in is not tied to the SSO session it began from; it has its own fixed end.
+
 ## Context
 
 Ending the single sign-on (SSO) session of a browser used to end that session alone. The platform's own console and accounts application ended their sign-ins at their next refresh (OI-154); every other application signed in through that SSO session kept its session: its refresh token renewed for up to `Jwt:RefreshTokenLifetimeDays` (7 by default), its access token stayed valid. On a shared device, a person signs out and walks away, and the next person opens another application's tab in the same browser, still signed in as the first.

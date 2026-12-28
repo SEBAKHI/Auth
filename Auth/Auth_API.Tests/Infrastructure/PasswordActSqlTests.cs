@@ -152,12 +152,13 @@ public sealed class PasswordActSqlTests
 
     /// <summary>
     /// A person who asked to stay signed in everywhere: no session ends, and the password is written all the same. A change
-    /// then leaves their browsers too; a reset takes the account back, so it ends every browser's single sign-on.
+    /// then leaves their browsers too; a reset takes the account back, so it ends every browser's single sign-on, and first
+    /// the one kind of session that none of those would end: a phone app's (ADR 0010).
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WhenTheSessionsAreToStay_NoneEnds(bool changed)
+    public async Task WhenTheSessionsAreToStay_NoneEnds_ButAPhoneAppsAtAReset(bool changed)
     {
         var db = Database();
 
@@ -166,8 +167,13 @@ public sealed class PasswordActSqlTests
             : await Users(db).ResetPasswordAsync(Owner, Guid.NewGuid(), "new-hash", ending: null, CancellationToken.None);
 
         result.Value.Should().BeEmpty();
-        db.Statements.Should().NotContain(command => OfSessions(command));
+        var ended = db.Statements.Where(OfSessions).ToList();
+        ended.Should().HaveCount(changed ? 0 : 1);
+        ended.Should().OnlyContain(command =>
+            command.CommandText == UserSessionRepository.EndTiedToNoBrowserSql && Equals(command.Parameters["UserId"], Owner));
         db.Statements.Count(OfBrowsers).Should().Be(changed ? 0 : 1);
+        db.Statements.Where(command => OfSessions(command) || OfBrowsers(command)).Select(OfSessions).Should().BeInDescendingOrder(
+            "the rows go in the one order every act keeps, the sessions before the browsers");
         db.Statements.Where(OfBrowsers).Should().OnlyContain(command => Equals(command.Parameters["HasExcept"], 0));
         db.Statements[^1].CommandText.Should().Be(UserRepository.UpdatePasswordSql);
         db.Transactions.Single().Committed.Should().BeTrue();

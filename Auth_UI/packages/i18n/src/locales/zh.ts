@@ -721,6 +721,10 @@ export const zh: TranslationResources = {
     emailCodeMessageSent: "我们已向 {{email}} 发送了一封邮件。请输入其中的六位数代码。",
     completeAccountTitle: "完善您的账户",
     completeAccountSubtitle: "您的地址已确认。请补充以下信息以完成账户创建。",
+    // A phone app's sign-in, whose page creates no account.
+    noAccountHereTitle: "此地址没有账户",
+    noAccountHere:
+      "{{email}} 没有对应的账户，此处也无法创建新账户。请检查地址，或使用您注册时的地址。",
   },
   dashboard: {
     window: "时间范围",
@@ -3200,6 +3204,12 @@ export const zh: TranslationResources = {
         AlwaysBrowserSession: "始终为浏览器会话",
         AlwaysStaySignedIn: "始终保持登录",
       },
+      appRedirectUris: "手机应用地址",
+      appRedirectUrisHint:
+        "手机应用的返回地址，每行一个，须与其应用的“服务器端重定向 URI”中的写法完全一致；其他地址一律忽略。通过这些地址的登录持续下方的小时数，不随浏览器会话结束。其登录页只用于登录：不创建账户，也不提供 Google 和 Apple。留空 = 没有手机应用，与以前相同。更改仅对新的登录生效。",
+      appSignInLifetimeHours: "手机应用登录时长（小时）",
+      appSignInLifetimeHoursHint:
+        "通过上述地址的登录持续多久，从登录时算起。使用应用不会延长它，“由谁决定登录在关闭浏览器后是否保留”也不会改变它。与其他登录一样，结束会话、锁定账户或更改密码会结束该登录。更改仅对新的登录生效。168 = 7 天。",
       firstPartySpaOrigins:
         "平台应用来源",
       firstPartySpaOriginsHint:

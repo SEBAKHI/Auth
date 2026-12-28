@@ -1309,7 +1309,14 @@ public class UserRepository : IUserRepository
                     cancellationToken: cancellationToken));
                 var ended = await UserSessionRepository.EndAsync(
                     connection, transaction, userId, ending, cancellationToken);
-                // Whatever the application sessions do: a reset takes the account back.
+                // Whatever the application sessions do: a reset takes the account back. The applications whose
+                // sessions stay are then refused at their next refresh with their browser; a phone app's, which
+                // no browser ends, goes here (ADR 0010).
+                if (ending is null)
+                {
+                    await UserSessionRepository.EndTiedToNoBrowserAsync(connection, transaction, userId, cancellationToken);
+                }
+
                 await IdpSessionRepository.EndAsync(
                     connection, transaction, userId, ending?.ExceptIdpSession, cancellationToken);
                 await ReplacePasswordAsync(connection, transaction, userId, passwordHash, cancellationToken);

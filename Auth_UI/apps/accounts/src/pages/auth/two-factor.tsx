@@ -4,11 +4,13 @@ import { Link } from "react-router-dom"
 import { useLoginCompletion } from "@authsystem/auth/login-completion"
 import { useReloadOnRestore } from "@authsystem/auth/reload-on-restore"
 import { toAccountsSearch } from "@authsystem/auth/return-to"
+import { isSignInOnly } from "@authsystem/auth/sign-in-only"
 import { TwoFactorVerifyPage } from "@authsystem/auth/pages/two-factor-verify"
 
 /**
  * Accounts-flavored two-factor step: same verification, plus the sign-up link
- * the end-user app offers everywhere else in the sign-in flow.
+ * the end-user app offers everywhere else in the sign-in flow, but not in a
+ * phone app's, which creates no account.
  *
  * Back to this page asks the server again rather than reviving it (OI-150).
  */
@@ -24,15 +26,17 @@ export function AccountsTwoFactorPage() {
   return (
     <TwoFactorVerifyPage
       footer={
-        <span>
-          {t("auth.noAccount")}{" "}
-          <Link
-            to={{ pathname: "/register", search }}
-            className="underline-offset-4 hover:underline"
-          >
-            {t("auth.signUp")}
-          </Link>
-        </span>
+        isSignInOnly(returnTo) ? undefined : (
+          <span>
+            {t("auth.noAccount")}{" "}
+            <Link
+              to={{ pathname: "/register", search }}
+              className="underline-offset-4 hover:underline"
+            >
+              {t("auth.signUp")}
+            </Link>
+          </span>
+        )
       }
     />
   )

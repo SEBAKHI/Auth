@@ -45,11 +45,14 @@ public static class SettingsArrayNormalizer
 
     /// <summary>
     /// Applies the normalization to a bound <see cref="IdentityProviderSettings"/>. The
-    /// fallback is empty: an origin removed in the console must stop being first-party,
-    /// never reappear as a default.
+    /// fallbacks are empty: an origin removed in the console must stop being first-party, and
+    /// an address removed there must stop being a phone app's, never reappear as a default.
     /// </summary>
     public static void Apply(IdentityProviderSettings settings)
-        => settings.FirstPartySpaOrigins = Resolve(settings.FirstPartySpaOrigins, []);
+    {
+        settings.FirstPartySpaOrigins = Resolve(settings.FirstPartySpaOrigins, []);
+        settings.AppRedirectUris = Resolve(settings.AppRedirectUris, []);
+    }
 
     /// <summary>
     /// Returns the effective array for a bound configuration array: tombstones and

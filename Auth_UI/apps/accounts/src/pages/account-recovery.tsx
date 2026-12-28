@@ -27,6 +27,8 @@ import {
   type PasskeyOutcome,
 } from "@authsystem/auth/passkey/use-passkey-sign-in"
 import type { AuthenticationResponseJSON } from "@authsystem/auth/passkey/webauthn"
+import { toAccountsSearch } from "@authsystem/auth/return-to"
+import { isSignInOnly } from "@authsystem/auth/sign-in-only"
 import { Alert, AlertDescription } from "@authsystem/ui/alert"
 import { AuthLayout } from "@authsystem/ui/auth-layout"
 import { Button } from "@authsystem/ui/button"
@@ -85,7 +87,10 @@ export function AccountRecoveryPage() {
   const { recoverAccount, recoverAccountExternal, recoverWithPasskey } = useAuth()
   const location = useLocation()
   const state = location.state as LocationState | null
-  const { complete, challenge } = useLoginCompletion()
+  const { returnTo, reason, complete, challenge } = useLoginCompletion()
+  // A phone app's sign-in comes here with its request and only signs in: no
+  // provider under the form, and the way back is that same sign-in page.
+  const signInOnly = isSignInOnly(returnTo)
 
   // Seeded from router state (arrived from a failed sign-in) and otherwise
   // filled by the provider buttons (arrived cold from the email).
@@ -302,7 +307,13 @@ export function AccountRecoveryPage() {
   }
 
   const footer = (
-    <Link to="/login" className="underline-offset-4 hover:underline">
+    <Link
+      to={{
+        pathname: "/login",
+        search: signInOnly ? toAccountsSearch(returnTo, reason) : "",
+      }}
+      className="underline-offset-4 hover:underline"
+    >
       {t("auth.backToSignIn")}
     </Link>
   )
@@ -515,7 +526,7 @@ export function AccountRecoveryPage() {
           same code that already served the sign-in route. Renders nothing when
           no provider is enabled, and nothing once a credential is held.
         */}
-        {external ? null : (
+        {external || signInOnly ? null : (
           <ExternalProviders
             onCredential={(credential) => setExternal(credential)}
           />

@@ -546,7 +546,7 @@ person sees on the sign-in page, **Stay signed in**, which is never ticked in ad
   below. A deployment can turn this off (`IdentityProvider:ApplicationSessionsEndWithSsoSession`); your
   refreshes then keep working after an idle or expired session.
 - `refresh_expires_in` is an upper bound: the refresh can be refused earlier, when the AuthSystem session
-  ends.
+  ends. Only [a phone app's sign-in](#a-sign-in-for-your-phone-app) is not tied to that session.
 - A browser set to restore its previous session keeps browser-session cookies when it reopens. The time
   limits still apply there.
 
@@ -555,6 +555,39 @@ reader of the cookie is `Auth/Auth.Application/Features/Authentication/Common/Id
 cookie lifetimes and the replaced session are
 `Auth/Auth_API/Common/FirstParty/FirstPartySessionResultFilter.cs`; the settings are
 `Auth/Auth.Application/Configuration/IdentityProviderSettings.cs`.
+
+### A sign-in for your phone app
+
+A phone app that signs in through your server can have its own sign-in, which lasts days and does not end
+with the browser's session. Nothing changes for your website.
+
+1. **Give the app its own return address**, for example `https://app.example.com/bff/app/callback` beside
+   your website's `https://app.example.com/bff/callback`, and register it among your application's
+   **server-side** redirect URIs ([confidential mode](#confidential-mode-bind-the-tokens-to-your-servers-key)).
+   The address is all that tells the app from the website.
+2. **Ask the deployment's administrator to list it** in `IdentityProvider:AppRedirectUris`. Until then it is
+   an address like any other.
+3. **Run the same flow**: open the authorize endpoint in the phone's system browser, and redeem the code from
+   your server with your key and that same `redirect_uri`.
+
+What is different for a listed address:
+
+- **The sign-in lasts `IdentityProvider:AppSignInLifetimeHours`** (168 by default, 7 days) from the exchange
+  of the code. It has no inactivity limit, and no refresh extends it.
+- **`refresh_expires_in` is exactly what is left**, in seconds, at the exchange and at every refresh: it only
+  goes down. When it is over, the refresh is refused with `Auth.RefreshTokenExpired`: send
+  the person to sign in. Other refusals mean what they always mean.
+- **The sign-in page only signs in.** It links to no registration and offers no external provider, and an
+  address without an account is told so once its emailed code is typed. `prompt=create` opens it too.
+- **A sign-out ends the app's session alone.** Your server's sign-out answers `sso_session_ended: false`, and
+  that is expected: open no sign-out page for it. A sign-out in the phone's browser does not reach the app.
+
+Two-factor requirements, the bot check, an administrator's lock, a password change and the end of the session
+in the person's account apply as everywhere. The person may be signed in from a session the phone's browser
+still holds: send `prompt=login` if every sign-in to the app must be proved.
+
+*In code:* `IdentityProviderSettings.IsAppSignIn` and `RefreshToken.HasFixedEnd`; the design is
+[ADR 0010](../docs/adr/0010-phone-app-sign-in.md).
 
 ### Single logout: a sign-out ends your session too
 
