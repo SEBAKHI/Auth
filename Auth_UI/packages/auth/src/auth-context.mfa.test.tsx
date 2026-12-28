@@ -128,11 +128,19 @@ describe("a page refused for the platform authority withheld mid-session", () =>
     installServer(server)
     const { readUsers } = await renderProvider()
     server.requirement = "step_up"
+    let again: Promise<unknown> | null = null
+    const probe = screen.getByTestId("probe")
+    // Refused again in the very step in which the page shows the requirement.
+    // Deliberate break, verified red: the provider notes it in a passive effect.
+    const seen = new MutationObserver(() => {
+      if (!again && probe.textContent === "authenticated:step_up") again = readUsers()
+    })
+    seen.observe(probe, { childList: true, characterData: true, subtree: true })
     await readUsers()
-    await waitFor(() => expect(screen.getByTestId("probe")).toHaveTextContent("authenticated:step_up"))
-
-    await readUsers()
+    await waitFor(() => expect(again).not.toBeNull())
+    await again
     await new Promise((resolve) => setTimeout(resolve, 50))
+    seen.disconnect()
 
     expect(server.meCalls).toBe(2)
   })

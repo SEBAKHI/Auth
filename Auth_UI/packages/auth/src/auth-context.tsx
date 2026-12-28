@@ -495,7 +495,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const mfaRequirementRef = React.useRef(mfaRequirement)
   const rereadingRef = React.useRef(false)
-  React.useEffect(() => {
+  // A layout effect: what the page shows and what the handler below knows change in
+  // the same step, so a refusal right after it reads nothing.
+  React.useLayoutEffect(() => {
     mfaRequirementRef.current = mfaRequirement
   }, [mfaRequirement])
   React.useEffect(() => {
