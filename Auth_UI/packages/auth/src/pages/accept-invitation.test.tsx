@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
+  refreshUser: vi.fn(),
   warning: vi.fn(),
   /** The deployment's sign-up options (OI-215); null is "not known", as outside a provider. */
   signInOptions: null as null | {
@@ -41,7 +42,7 @@ const mocks = vi.hoisted(() => ({
   },
   auth: {
     status: "unauthenticated" as
-      "loading" | "authenticated" | "unauthenticated",
+      "loading" | "authenticated" | "unauthenticated" | "unavailable",
     user: null as { email: string } | null,
   },
 }))
@@ -89,7 +90,12 @@ vi.mock("@authsystem/api/client", () => ({
 }))
 
 vi.mock("@authsystem/auth/auth-context", () => ({
-  useAuth: () => ({ ...mocks.auth, login: mocks.login, logout: mocks.logout }),
+  useAuth: () => ({
+    ...mocks.auth,
+    login: mocks.login,
+    logout: mocks.logout,
+    refreshUser: mocks.refreshUser,
+  }),
 }))
 
 vi.mock("@authsystem/ui/branding", async (importOriginal) => ({
@@ -349,6 +355,24 @@ describe("an invitation that cannot be shown", () => {
       expect(mocks.preview).toHaveBeenLastCalledWith({ body: { token: TOKEN } })
     }
   )
+
+  it.each([
+    ["reads the account again too", "unavailable", 1],
+    [
+      "leaves the account alone where nothing kept it from being read",
+      "unauthenticated",
+      0,
+    ],
+  ] as const)("Retry %s", async (_, status, reads) => {
+    mocks.auth.status = status
+    const user = userEvent.setup()
+    renderPage(preview(), { answer: refused(503, "Http.Unavailable") })
+
+    await user.click(await screen.findByRole("button", { name: "Retry" }))
+
+    await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
+    expect(mocks.refreshUser).toHaveBeenCalledTimes(reads)
+  })
 
   it("keeps the form, and what is typed in it, when a second look fails", async () => {
     const user = userEvent.setup()

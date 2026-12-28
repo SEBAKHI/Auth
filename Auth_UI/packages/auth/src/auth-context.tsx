@@ -8,6 +8,7 @@ import {
   endCookieSession,
   SESSION_EXPIRED_EVENT,
 } from "@authsystem/api/client"
+import { getErrorStatus } from "@authsystem/api/errors"
 import { claimToArray, decodeJwt } from "@authsystem/api/jwt"
 import {
   MFA_REQUIRED_EVENT,
@@ -15,14 +16,23 @@ import {
   type MfaRequirement,
 } from "@authsystem/api/mfa-requirement"
 import { resetUserScopedCache } from "@authsystem/api/query"
-import { publishAccountChanged } from "@authsystem/api/tab-sync"
+import {
+  SESSION_ANSWER_TIMEOUT_MS,
+  dropCookieSignOuts,
+  hasFreshAccessToken,
+  publishAccountChanged,
+  timeoutSignal,
+} from "@authsystem/api/tab-sync"
 import {
   REFRESH_SENTINEL,
   clearCookieCheck,
   clearLogoutPending,
   clearTokens,
+  currentGeneration,
   getAccessToken,
   hasSession,
+  isLogoutPending,
+  legacyRefreshToken,
   markCookieUnconfirmed,
   markLogoutPending,
   setTokens,
@@ -53,7 +63,42 @@ import { accountName, refreshRememberedAccount } from "./remembered-accounts"
 import { challengeEnded } from "./sign-in-method"
 import { clearSignInMarker } from "./sign-in-marker"
 
-type AuthStatus = "loading" | "authenticated" | "unauthenticated"
+/**
+ * "unavailable": a session is held here, no account is loaded, and reading it
+ * failed for a reason that is not the end of the session (S14).
+ */
+type AuthStatus =
+  "loading" | "authenticated" | "unauthenticated" | "unavailable"
+
+/** How often a sign-out the server has not confirmed yet is asked for again. */
+const PENDING_LOGOUT_RETRY_MS = 15_000
+
+/** Sends a request that waits no longer than 20 seconds for its answer, counted from when it leaves. */
+const fetchWithinLimit = (request: Request) =>
+  fetch(request, { signal: timeoutSignal(SESSION_ANSWER_TIMEOUT_MS) })
+
+/** The signed-in account, or why it could not be read: never a rejection. */
+async function readAccount(): Promise<
+  { user: UserInfo } | { failure: unknown }
+> {
+  try {
+    const { data, error } = await api.GET("/api/v1/Auth/me", {
+      fetch: fetchWithinLimit,
+    })
+    return data ? { user: data } : { failure: error }
+  } catch (failure) {
+    return { failure }
+  }
+}
+
+/** Whether the token in hand is somebody else's than `account`. */
+function isReplaced(account: UserInfo): boolean {
+  const holder = decodeJwt(getAccessToken() ?? "")?.sub
+  return (
+    typeof holder === "string" &&
+    holder.toLowerCase() !== account.id?.toLowerCase()
+  )
+}
 
 /**
  * Provider-specific sign-in extras: Apple sends the one-time authorization
@@ -159,6 +204,8 @@ export type LoginResult =
 
 interface AuthContextValue {
   status: AuthStatus
+  /** Why the account could not be read, when the status is "unavailable". */
+  accountFailure: unknown
   user: UserInfo | null
   roles: string[]
   permissions: string[]
@@ -234,14 +281,19 @@ interface AuthContextValue {
    * (D-S20-6 (a)), as the recovery's password, provider and emailed-code entries do.
    */
   recoverWithPasskey: (credential: AuthenticationResponseJSON) => Promise<LoginResult>
-  logout: () => Promise<void>
+  /**
+   * Signs this browser out. Settles once nothing is signed in here; with
+   * `untilAnswered`, once the server has answered too (20 seconds at most), for
+   * a page that leaves the app right after.
+   */
+  logout: (options?: { untilAnswered?: boolean }) => Promise<void>
+  /** Reads the account again. A failure ends nothing: see "unavailable". */
   refreshUser: () => Promise<void>
   /**
-   * Reads the account again without ever ending the session: true when the
-   * read succeeded and the account was updated; false when it failed (a 5xx, a
-   * dropped connection), and then nothing changed. A session that is really over
-   * still ends through the client's 401 path. For a page that must say "try
-   * again" rather than sign the user out over a transient error.
+   * Reads the account again and says whether it could: true when the account
+   * was updated; false when the read failed (a 5xx, a dropped connection), and
+   * then nothing changed. A session that is really over still ends through the
+   * client's 401 path. For a page that says "try again" itself.
    */
   rereadUser: () => Promise<boolean>
 }
@@ -280,6 +332,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = React.useState<AuthStatus>(() =>
     hasSession() ? "loading" : "unauthenticated"
   )
+  const [accountFailure, setAccountFailure] = React.useState<unknown>(null)
   const [user, setUser] = React.useState<UserInfo | null>(null)
   // Read from context rather than importing the singleton: the provider is
   // mounted inside QueryClientProvider in both apps, and a test that renders
@@ -323,9 +376,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const loadCurrentUser = React.useCallback(async () => {
-    const { data, error } = await api.GET("/api/v1/Auth/me")
-    if (error || !data) {
-      clearTokens()
+    const generation = currentGeneration()
+    let read = await readAccount()
+    // Refused, and the session is still held: the client renewed the token after
+    // the answer. Asked once more, with that one.
+    if (
+      "failure" in read &&
+      getErrorStatus(read.failure) === 401 &&
+      hasSession()
+    ) {
+      read = await readAccount()
+    }
+
+    if (!hasSession()) {
       setUser(null)
       setStatus("unauthenticated")
       // The session is gone but the tab is not: whatever the previous account
@@ -333,9 +396,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void resetUserScopedCache(queryClient)
       return
     }
-    setUser(data)
+    if ("failure" in read) {
+      // Not the end of the session: only the server's final word is (S14). An
+      // account already loaded stays, and so does the page over it.
+      setAccountFailure(read.failure)
+      setStatus((current) =>
+        current === "authenticated" ? current : "unavailable"
+      )
+      return
+    }
+    // Somebody else signed in while the account was being read, and their
+    // sign-in shows its own. Without one the answer is always taken: a page that
+    // ignored it would load for ever.
+    if (generation !== currentGeneration() && isReplaced(read.user)) return
+    setUser(read.user)
     setStatus("authenticated")
-    applyProfilePreferences(data)
+    applyProfilePreferences(read.user)
   }, [applyProfilePreferences, queryClient])
 
   // Bootstrap an existing session on first load (silent refresh via middleware).
@@ -364,6 +440,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [loadCurrentUser])
 
+  // A sign-out the server has not confirmed, and nobody signed in here since: the
+  // screen has said "signed out", so the server is asked again until it answers.
+  React.useEffect(() => {
+    if (status !== "unauthenticated" && status !== "unavailable") return
+    if (!isLogoutPending()) return
+
+    let timer = 0
+    let active = true
+    const schedule = () => {
+      timer = window.setTimeout(() => {
+        void completePendingLogout().then(() => {
+          if (!active) return
+          if (!hasSession()) setStatus("unauthenticated")
+          if (isLogoutPending()) schedule()
+        })
+      }, PENDING_LOGOUT_RETRY_MS)
+    }
+    schedule()
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [status])
+
   // React to a non-recoverable session loss raised by the API client.
   React.useEffect(() => {
     const handler = () => {
@@ -387,21 +487,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // and leaves the page that is failing. Only while this tab still believes
   // nothing is owed — once it knows, more refusals have nothing to add.
   //
-  // Not through loadCurrentUser, which ends the session on any failed read: a
-  // 5xx or a dropped connection here must not sign an administrator out. A
-  // failed read changes nothing, and the next refused request raises the event
-  // again. A session that is really over still ends through the client's 401
-  // path, as everywhere else.
+  // Not through loadCurrentUser: this only brings a loaded account up to date,
+  // and says whether it did. A failed read changes nothing, and the next refused
+  // request raises the event again. A session that is really over still ends
+  // through the client's 401 path, as everywhere else.
   const rereadUser = React.useCallback(async (): Promise<boolean> => {
-    try {
-      const { data, error } = await api.GET("/api/v1/Auth/me")
-      if (error || !data) return false
-      setUser(data)
-      return true
-    } catch {
-      // A transport failure: as a failed read, nothing changes.
-      return false
-    }
+    const read = await readAccount()
+    if ("failure" in read) return false
+    setUser(read.user)
+    return true
   }, [])
 
   const mfaRequirementRef = React.useRef(mfaRequirement)
@@ -493,9 +587,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // one is worth keeping — it is the only reset that runs on the path where
       // a mistake becomes someone else's data.
       void resetUserScopedCache(queryClient)
-      // Whose session this replaces, read before it goes: only this tab was reset
-      // above, and the others are told once the new account's tokens are stored.
-      const outgoingAccount = decodeJwt(getAccessToken() ?? "")?.sub ?? null
+      // A sign-in over a session: only this tab was reset above, and the others
+      // are told once the new tokens are stored. Each knows its own account.
+      const replacing = hasSession()
+      // A cookie sign-out still waiting for its answer was for the session before:
+      // the cookie that answer would remove is now this sign-in's.
+      dropCookieSignOuts()
       // The one place a sign-in stores its tokens. The refresh value is stored
       // as the API delivered it: the cookie sentinel, or a real token while the
       // cookie delivery is off. A cookie sign-in is not proven until its first
@@ -503,9 +600,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setTokens(data.token.accessToken, data.token.refreshToken)
       if (data.token.refreshToken === REFRESH_SENTINEL) markCookieUnconfirmed()
       else clearCookieCheck()
-      if (outgoingAccount !== null && outgoingAccount.toLowerCase() !== data.user.id?.toLowerCase()) {
-        publishAccountChanged()
-      }
+      if (replacing) publishAccountChanged(data.user.id)
       setUser(data.user)
       setStatus("authenticated")
       applyProfilePreferences(data.user)
@@ -807,29 +902,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [adoptLoginResponse]
   )
 
-  const logout = React.useCallback(async () => {
+  const logout = React.useCallback(async (options?: { untilAnswered?: boolean }) => {
     // Written before the request: clearing local state below no longer ends a
     // cookie session by itself, so a sign-out that never reaches the server is
-    // retried on the next load (completePendingLogout), for this session only.
+    // asked for again (completePendingLogout), for this session only.
     const claims = decodeJwt(getAccessToken() ?? "")
     const sessionId = typeof claims?.sid === "string" ? claims.sid : null
     markLogoutPending(sessionId)
-    try {
-      const { response } = await api.POST("/api/v1/Auth/logout", {
-        body: { logoutAllDevices: false },
-      })
-      if (response.ok) {
-        clearLogoutPending()
-      } else if (response.status === 401) {
-        // The bearer was expired or refused, so the server ran nothing and the
-        // HttpOnly refresh cookie is still valid. End it with the cookie itself;
-        // the marker stays until that is settled.
-        if ((await endCookieSession(sessionId)) !== "unknown") clearLogoutPending()
+    let confirmed = false
+    // No refresh only to sign out: without a live access token the cookie does
+    // it alone. A body token has no cookie, and goes the way it always did.
+    if (hasFreshAccessToken() || legacyRefreshToken() !== null) {
+      try {
+        const { response } = await api.POST("/api/v1/Auth/logout", {
+          body: { logoutAllDevices: false },
+          fetch: fetchWithinLimit,
+        })
+        confirmed = response.ok
+      } catch {
+        /* no answer: as any answer that is not a yes */
       }
-    } catch {
-      /* network failure: the marker stays; clear local state regardless */
     }
+    // First the tokens, then the cookie's sign-out: a tab closed while that waits
+    // for its answer leaves no session to open.
     clearTokens()
+    let answered: Promise<void> | null = null
+    if (confirmed) {
+      clearLogoutPending()
+    } else {
+      // Whatever the reason, the HttpOnly cookie may still be valid. The marker
+      // stays until that is settled.
+      answered = endCookieSession(sessionId).then((outcome) => {
+        if (outcome !== "unknown") clearLogoutPending()
+      })
+    }
     // The sign-in marker (OI-275) belongs to the session that just ended.
     clearSignInMarker()
     setUser(null)
@@ -843,6 +949,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // with somewhere to await from, and the logout request above may well have
     // raced a page's refetch that would otherwise land after the removal.
     await resetUserScopedCache(queryClient)
+    if (options?.untilAnswered) await answered
   }, [queryClient])
 
   const hasPermission = React.useCallback(
@@ -864,6 +971,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = React.useMemo<AuthContextValue>(
     () => ({
       status,
+      accountFailure,
       user,
       roles,
       permissions,
@@ -888,6 +996,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       status,
+      accountFailure,
       user,
       roles,
       permissions,

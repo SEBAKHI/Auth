@@ -584,6 +584,7 @@ export const ar: TranslationResources = {
     mfaRequiredStepUp: "أدخل الرمز من تطبيق المصادقة، أو رمز استرداد، للمتابعة.",
     mfaRequiredReauthenticate: "لم تُسجَّل لهذه الجلسة طريقة دخولك. أكّد أنك أنت بكلمة المرور والعامل الثاني للمتابعة.",
     mfaRequiredReauthenticateBody: "أكّد أنك أنت بكلمة المرور والعامل الثاني.",
+    accountUnavailableTitle: "لا يمكن فتح حسابك الآن",
     mfaRequiredCheckFailedTitle: "تعذّر التحقّق من جلستك",
     mfaRequiredCheckFailed: "لم يُجب الخادم. تحقّق من اتصالك ثم أعد المحاولة، أو سجّل الخروج.",
     signInReasonStepUpTitle: "مطلوب عاملك الثاني",

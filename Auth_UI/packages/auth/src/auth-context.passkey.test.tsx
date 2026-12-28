@@ -105,13 +105,12 @@ describe("the passkey sign-in and recovery, on the wire (S20 PR C)", () => {
     vi.restoreAllMocks()
   })
 
-  // A passkey of another account signs that account in, in place. This tab resets
-  // itself; the others of the origin hold the old account's page and rows over a
-  // session that is now the new account's, so they are told, once it is stored.
+  // A sign-in over a session. This tab resets itself; the others of the origin
+  // hold a page and rows of the session before, so they are told whose it is now,
+  // once it is stored, and each judges by its own account (tab-sync.ts).
   it.each([
     ["another account's session", "22222222-2222-2222-2222-222222222222", 1],
-    ["the same account's session", USER.id, 0],
-    ["the same account's session, in another case", USER.id.toUpperCase(), 0],
+    ["the same account's session", USER.id, 1],
     ["no session at all", null, 0],
   ] as const)("a sign-in over %s tells the other tabs %i time(s)", async (_label, outgoing, told) => {
     const incoming = token(USER.id)
@@ -128,7 +127,10 @@ describe("the passkey sign-in and recovery, on the wire (S20 PR C)", () => {
     })
 
     expect(publishAccountChanged).toHaveBeenCalledTimes(told)
-    if (told > 0) expect(storedWhenTold).toBe(incoming)
+    if (told > 0) {
+      expect(publishAccountChanged).toHaveBeenCalledWith(USER.id)
+      expect(storedWhenTold).toBe(incoming)
+    }
   })
 
   it("loginWithPasskey sends the answer and the box, and adopts the session it returns", async () => {

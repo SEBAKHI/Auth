@@ -594,6 +594,7 @@ export const fr: TranslationResources = {
     mfaRequiredStepUp: "Saisissez le code de votre application d'authentification, ou un code de récupération, pour continuer.",
     mfaRequiredReauthenticate: "La façon dont vous vous êtes connecté n'a pas été enregistrée pour cette session. Confirmez que c'est bien vous avec votre mot de passe et votre second facteur pour continuer.",
     mfaRequiredReauthenticateBody: "Confirmez que c'est bien vous avec votre mot de passe et votre second facteur.",
+    accountUnavailableTitle: "Impossible d'ouvrir votre compte pour le moment",
     mfaRequiredCheckFailedTitle: "Impossible de vérifier votre session",
     mfaRequiredCheckFailed: "Le serveur n'a pas répondu. Vérifiez votre connexion et réessayez, ou déconnectez-vous.",
     signInReasonStepUpTitle: "Votre second facteur est requis",

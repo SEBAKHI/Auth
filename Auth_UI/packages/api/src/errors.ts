@@ -136,14 +136,11 @@ function asProblem(error: unknown): Partial<ApiProblem> | undefined {
   return error && typeof error === "object" ? (error as Partial<ApiProblem>) : undefined
 }
 
+/** A request that got no answer: refused by the network (TypeError), or given up on at its time limit (TimeoutError). */
 function isNetworkFailure(error: unknown): boolean {
   if (error instanceof TypeError) return true
-  return Boolean(
-    error &&
-    typeof error === "object" &&
-    "name" in error &&
-    (error as { name?: unknown }).name === "TypeError"
-  )
+  if (!error || typeof error !== "object" || !("name" in error)) return false
+  return error.name === "TypeError" || error.name === "TimeoutError"
 }
 
 function kindFromStatus(status: number | undefined): ApiErrorKind | undefined {

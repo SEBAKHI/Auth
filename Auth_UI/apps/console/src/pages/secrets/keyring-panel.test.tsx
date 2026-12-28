@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, within } from "@testing-library/react"
+import { act, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -89,7 +89,7 @@ function renderPanel(busy = false) {
       <KeyringPanel busy={busy} onChange={onChange} onStageImport={onStageImport} />
     </QueryClientProvider>
   )
-  return { onChange, onStageImport }
+  return { onChange, onStageImport, client }
 }
 
 function rowOf(id: number) {
@@ -118,6 +118,25 @@ describe("KeyringPanel", () => {
     expect(
       within(rowOf(1)).queryByRole("button", { name: "Actions for key 1" })
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps the keys, and what is open over them, when a later read fails", async () => {
+    get.mockResolvedValueOnce(keyring([current(1), staged(2)]))
+    const { client } = renderPanel()
+    await screen.findByRole("button", { name: "Promote the staged key" })
+
+    get.mockResolvedValue({ error: { status: 503, code: "Http.Unavailable" } })
+    await act(async () => {
+      await client.refetchQueries()
+      // The page hears of it a tick later.
+      await new Promise((done) => setTimeout(done, 10))
+    })
+
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(
+      screen.getByRole("button", { name: "Promote the staged key" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("with a key staged but not loaded by this process, keeps promote closed and says to restart", async () => {

@@ -79,8 +79,14 @@ function installBroadcastChannel(): void {
   vi.stubGlobal("BroadcastChannel", Channel)
 }
 
-function accessToken(sequence: number): string {
-  const payload = btoa(JSON.stringify({ jti: `a${sequence}`, exp: Math.floor(Date.now() / 1000) + 900 }))
+function accessToken(sequence: number, sub?: string): string {
+  const payload = btoa(
+    JSON.stringify({
+      sub,
+      jti: `a${sequence}`,
+      exp: Math.floor(Date.now() / 1000) + 900,
+    })
+  )
   return `h.${payload.replace(/=+$/, "")}.s`
 }
 
@@ -197,24 +203,58 @@ describe("a cookie session across tabs", () => {
   })
 })
 
-describe("a sign-in in another tab replaced the session with another account's", () => {
-  it("reloads the tabs that heard it, keeps the session, and never tells the tab that signed in", async () => {
+describe("a sign-in in another tab replaced the session", () => {
+  /** A tab that holds `token`, and what it did when another tab signed in as `account`. */
+  async function hear(token: string | null, account: string | undefined) {
     storage.set(REFRESH_KEY, SENTINEL)
     const reload = vi.fn()
     vi.stubGlobal("location", { reload, href: "https://console.example.com/profile" })
     const heard = await openTab()
     const signedIn = await openTab()
+    heard.tokenStore.setAccessToken(token)
+    const generation = heard.tokenStore.currentGeneration()
     const expired = vi.fn()
     window.addEventListener(heard.tabSync.SESSION_EXPIRED_EVENT, expired)
 
-    signedIn.tabSync.publishAccountChanged()
+    signedIn.tabSync.publishAccountChanged(account)
 
     window.removeEventListener(heard.tabSync.SESSION_EXPIRED_EVENT, expired)
-    expect(posted).toContainEqual({ kind: "account-changed" })
-    expect(reload).toHaveBeenCalledTimes(1)
     // Not a sign-out: the session key is the new account's, and every tab shares it.
     expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
     expect(expired).not.toHaveBeenCalled()
+    return {
+      reloads: reload.mock.calls.length,
+      generations: heard.tokenStore.currentGeneration() - generation,
+    }
+  }
+
+  it("reloads the tab of another account, and never the tab that signed in", async () => {
+    expect(await hear(accessToken(0, "account-a"), "account-b")).toEqual({
+      reloads: 1,
+      generations: 0,
+    })
+    expect(posted).toContainEqual({
+      kind: "account-changed",
+      account: "account-b",
+    })
+  })
+
+  it.each([
+    ["holds no token to say whose it is", null, "account-b"],
+    [
+      "heard an older bundle, which names no account",
+      accessToken(0, "account-a"),
+      undefined,
+    ],
+  ])("reloads a tab that %s", async (_, token, account) => {
+    expect((await hear(token, account)).reloads).toBe(1)
+  })
+
+  it("leaves the tab of the same account as it is; only a refresh it had asked for no longer counts", async () => {
+    expect(await hear(accessToken(0, "Account-A"), "account-a")).toEqual({
+      reloads: 0,
+      generations: 1,
+    })
   })
 })
 
@@ -241,7 +281,7 @@ describe("a cookie refresh whose context died mid-flight", () => {
 
     expect(storage.has(REFRESH_KEY)).toBe(false)
     expect(storage.has(SPENDING_KEY)).toBe(false)
-    expect(await tab.client.sharedRefresh()).toEqual({ status: "failed" })
+    expect(await tab.client.sharedRefresh()).toEqual({ status: "ended" })
     expect(refreshes).toBe(0)
   })
 

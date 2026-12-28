@@ -90,7 +90,7 @@ export class FirstPartyServer {
   /** The account and the accounts session every token of this test names. */
   subject = "harness-subject"
   sessionId = "harness-sid-1"
-  /** When true, sign-out requests get a dropped connection (B11). */
+  /** When true, sign-out requests get a dropped connection, the cookie's own included (B11). */
   dropLogout = false
   /** When true, the bearer sign-out answers 401, as for an expired or refused access token (F2). */
   rejectLogout = false
@@ -158,6 +158,10 @@ export class FirstPartyServer {
       const cookie = name ? (cookiesOf(headers["cookie"]).get(name) ?? null) : null
       this.cookieLogouts.push({ origin, body: request.postData() ?? "", cookie })
       this.sequence.push(`cookie-logout ${origin}`)
+      if (this.dropLogout) {
+        ;(route as unknown as { dropConnection(): void }).dropConnection()
+        return true
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",

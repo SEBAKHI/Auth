@@ -20,7 +20,8 @@ import "@authsystem/i18n"
 const { post, auth } = vi.hoisted(() => ({
   post: vi.fn(),
   auth: {
-    status: "authenticated" as "authenticated" | "unauthenticated",
+    status: "authenticated" as
+      "authenticated" | "unauthenticated" | "unavailable",
     logout: vi.fn(),
   },
 }))
@@ -139,6 +140,15 @@ describe("LogoutConfirmPage", () => {
     expect(auth.logout).not.toHaveBeenCalled()
   })
 
+  it("with this app's account unreadable: its own session ends all the same, and the answer is waited for", async () => {
+    answer(204)
+    auth.status = "unavailable"
+    renderAt(`/logout?client_id=SHOP&state=xyz&plr=${HASH}`)
+
+    expect(await confirm()).toContain("/api/v1/auth/end-session?")
+    expect(auth.logout.mock.calls).toEqual([[{ untilAnswered: true }]])
+  })
+
   for (const status of [400, 403, 429, 500]) {
     it(`confirmed but answered ${status}: the signed-out page, never the return`, async () => {
       answer(status)
@@ -155,6 +165,8 @@ describe("LogoutConfirmPage", () => {
 
     expect(await confirm()).toBe("/signed-out?client_id=SHOP&state=xyz")
     expect(reported).toHaveBeenCalledTimes(1)
+    // This app's own session does not depend on that request.
+    expect(auth.logout).toHaveBeenCalledTimes(1)
   })
 
   it("a 204 but ending this app's own session failed: the signed-out page, never the return", async () => {

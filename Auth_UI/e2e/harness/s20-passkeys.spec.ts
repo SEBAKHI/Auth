@@ -631,7 +631,7 @@ const ANOTHER_ACCOUNT = {
  * and rows, while the session it shares is now the new account's. A refresh there
  * would then read and write as the new account under the old one's page. It is
  * told, and starts again as the account the session holds. Deliberate break: remove
- * the comparison that tells it (`publishAccountChanged` in the adoption).
+ * what tells it (`publishAccountChanged` in the adoption).
  */
 test("s20: a passkey of another account in one tab reaches the old account's other tabs", async ({
   page,

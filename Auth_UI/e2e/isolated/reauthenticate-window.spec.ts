@@ -85,7 +85,7 @@ async function install(page: Page, server: Server, language: "en" | "ar") {
       }
       return false
     },
-    { preferredLanguage: language }
+    { preferredLanguage: language, cookieSession: true }
   )
 }
 
@@ -140,7 +140,8 @@ test.describe("the window that proves a signed-in person", () => {
 
   test("says on a phone, in Arabic, when the page could not be updated after the proof, and goes on from a retry", async ({ page }) => {
     // REVIEW-FIXES 152 F33, through the real client: a refresh that answers 503 keeps the session
-    // and its old token, so the window stays, with the proof accepted, and asks for nothing twice.
+    // (held by the cookie) and its old token, so the window stays, with the proof accepted, and
+    // asks for nothing twice.
     const server: Server = { proofs: [], options: [], logouts: 0 }
     await install(page, server, "ar")
     let refreshFails = false

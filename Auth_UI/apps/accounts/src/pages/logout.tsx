@@ -56,28 +56,34 @@ export function LogoutConfirmPage() {
     // the signed-out page is still where the user asked to go, and the next
     // authorize request discovers the truth either way.
     let destination = signedOutPath(clientId, state)
+    let ended = false
     try {
       // Carries the SSO cookie and no bearer token: the browser arrived here
       // from another site and holds none. Same-site, so the Lax cookie rides
       // along — and a cross-site page could not have made this call at all.
       const { response } = await api.POST("/api/v1/Auth/end-session", {})
-
-      // And this account app's OWN session, when there is one. Ending only the
-      // SSO session would leave the visitor signed in right here while being
-      // told they had been signed out — and would bounce them off /login on the
-      // next screen, straight back into the profile they just left.
-      if (status === "authenticated") {
-        await logout()
-      }
-
-      // Back to the application only on the server's word that the session
-      // ended. The end-session endpoint checks that again before it redirects.
-      if (response.status === 204 && clientId && returnHash) {
-        destination = endSessionReturnUrl(clientId, state, returnHash)
-      }
+      ended = response.status === 204
     } catch (error) {
       // Reported, not hidden: the browser still leaves for the signed-out page.
       console.error("[auth] sign-out confirmation failed", error)
+    }
+
+    // And this account app's OWN session, whenever there is one and whatever
+    // came of the request above. Ending only the SSO session would leave the
+    // visitor signed in right here while being told they had been signed out —
+    // and would bounce them off /login on the next screen, straight back into
+    // the profile they just left. Waited for until the server has answered: a
+    // request still on its way goes with the page.
+    try {
+      if (status !== "unauthenticated") await logout({ untilAnswered: true })
+
+      // Back to the application only on the server's word that the session
+      // ended. The end-session endpoint checks that again before it redirects.
+      if (ended && clientId && returnHash) {
+        destination = endSessionReturnUrl(clientId, state, returnHash)
+      }
+    } catch (error) {
+      console.error("[auth] sign-out failed", error)
     } finally {
       window.location.assign(destination)
     }

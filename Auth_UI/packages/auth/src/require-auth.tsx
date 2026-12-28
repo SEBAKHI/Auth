@@ -9,6 +9,7 @@ import {
   pendingPasskeyOfferNavigation,
 } from "./passkey/passkey-offer"
 import { getValidReturnTo } from "./return-to"
+import { SessionUnavailable } from "./session-unavailable"
 
 /**
  * Full-screen loading state shown while the session is being established, and
@@ -24,7 +25,8 @@ export function FullScreenLoader() {
 
 /**
  * Route guard for authenticated areas. Redirects unauthenticated users to the
- * login page, preserving the attempted location for post-login return.
+ * login page, preserving the attempted location for post-login return. A session
+ * whose account cannot be read now sends nobody anywhere: the page says so.
  */
 export function RequireAuth() {
   const { status } = useAuth()
@@ -36,10 +38,15 @@ export function RequireAuth() {
     return <Navigate to="/login" replace state={{ from: location }} />
   }
 
+  if (status === "unavailable") return <SessionUnavailable />
+
   return <Outlet />
 }
 
-/** Inverse guard: keeps already-authenticated users out of auth pages. */
+/**
+ * Inverse guard: keeps already-authenticated users out of auth pages. A session
+ * whose account cannot be read keeps nobody out: signing in again is a way on.
+ */
 export function RequireAnonymous() {
   const { status } = useAuth()
   const location = useLocation()

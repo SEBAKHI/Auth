@@ -148,6 +148,28 @@ describe("ReauthenticateDialog", () => {
     expect(mocks.logout).not.toHaveBeenCalled()
   })
 
+  it("keeps what is typed when a later look at the options fails", async () => {
+    const { client } = renderWindow()
+    const user = userEvent.setup()
+    await user.type(
+      await screen.findByLabelText(label("auth.password")),
+      "my password"
+    )
+
+    mocks.get.mockResolvedValue(problem(503, "Http.Unavailable"))
+    await act(async () => {
+      await client.refetchQueries()
+      // The page hears of it a tick later.
+      await new Promise((done) => setTimeout(done, 10))
+    })
+
+    expect(mocks.get).toHaveBeenCalledTimes(2)
+    expect(screen.getByLabelText(label("auth.password"))).toHaveValue(
+      "my password"
+    )
+    expect(screen.queryByTestId("reauthenticate-options-failed")).toBeNull()
+  })
+
   // ── What a proof spent, for a caller holding a code of its own ──
 
   it("says when the proof spent the app's code: a code the caller holds will not pass now", async () => {

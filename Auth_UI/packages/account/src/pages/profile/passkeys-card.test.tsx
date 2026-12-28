@@ -900,6 +900,36 @@ describe("PasskeysCard: renaming and removing", () => {
     expect(screen.getByRole("button", { name: i18n.t("profile.passkeys.renameNamed", { name: "Home laptop" }) })).toHaveFocus()
   })
 
+  it("keeps the name being typed when a later look at the list fails, and says that it failed", async () => {
+    givenLists(ok(list([LAPTOP])), problem(503, "General.Unavailable"))
+    const user = userEvent.setup()
+    const client = renderCard()
+    await user.click(
+      await screen.findByRole("button", {
+        name: i18n.t("profile.passkeys.renameNamed", { name: "Work laptop" }),
+      })
+    )
+    const field = screen.getByLabelText(i18n.t("profile.passkeys.name"))
+    await user.clear(field)
+    await user.type(field, "Home lap")
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: PASSKEYS_QUERY_KEY })
+      // The page hears of it a tick later.
+      await new Promise((done) => setTimeout(done, 10))
+    })
+
+    expect(screen.getByLabelText(i18n.t("profile.passkeys.name"))).toHaveValue(
+      "Home lap"
+    )
+    expect(
+      screen.getByRole("button", { name: i18n.t("common.retry") })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: i18n.t("profile.passkeys.add") })
+    ).toBeEnabled()
+  })
+
   it("returns the focus to the rename button when Escape closes the form", async () => {
     givenLists(ok(list([LAPTOP])))
     const user = userEvent.setup()

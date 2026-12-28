@@ -586,6 +586,7 @@ export const ur: TranslationResources = {
     mfaRequiredStepUp: "جاری رکھنے کے لیے اپنی توثیقی ایپ کا کوڈ یا بازیابی کوڈ درج کریں۔",
     mfaRequiredReauthenticate: "اس سیشن کے لیے آپ کے سائن اِن کا طریقہ درج نہیں ہوا۔ جاری رکھنے کے لیے اپنے پاس ورڈ اور دوسرے عامل سے تصدیق کریں کہ یہ آپ ہی ہیں۔",
     mfaRequiredReauthenticateBody: "اپنے پاس ورڈ اور دوسرے عامل سے تصدیق کریں کہ یہ آپ ہی ہیں۔",
+    accountUnavailableTitle: "آپ کا اکاؤنٹ اس وقت نہیں کھل سکتا",
     mfaRequiredCheckFailedTitle: "آپ کے سیشن کی جانچ نہ ہو سکی",
     mfaRequiredCheckFailed: "سرور نے جواب نہیں دیا۔ اپنا کنکشن چیک کر کے دوبارہ کوشش کریں، یا سائن آؤٹ کریں۔",
     signInReasonStepUpTitle: "آپ کا دوسرا عامل درکار ہے",

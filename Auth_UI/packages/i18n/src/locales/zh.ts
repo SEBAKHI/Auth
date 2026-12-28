@@ -580,6 +580,7 @@ export const zh: TranslationResources = {
     mfaRequiredStepUp: "请输入验证器应用中的验证码或恢复码以继续。",
     mfaRequiredReauthenticate: "此会话未记录您的登录方式。请使用密码和第二因素确认是本人操作以继续。",
     mfaRequiredReauthenticateBody: "请使用密码和第二因素确认是本人操作。",
+    accountUnavailableTitle: "目前无法打开您的账户",
     mfaRequiredCheckFailedTitle: "无法检查您的会话",
     mfaRequiredCheckFailed: "服务器没有响应。请检查网络连接后重试，或退出登录。",
     signInReasonStepUpTitle: "需要您的第二因素",

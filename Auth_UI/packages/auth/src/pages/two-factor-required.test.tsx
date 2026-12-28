@@ -1,6 +1,13 @@
 import type * as React from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -102,7 +109,7 @@ function SignIn() {
 
 function renderPage(state?: unknown) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const page = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[{ pathname: "/two-factor/required", state }]}>
         <Routes>
@@ -112,6 +119,7 @@ function renderPage(state?: unknown) {
       </MemoryRouter>
     </QueryClientProvider>
   )
+  return { ...page, client }
 }
 
 beforeEach(() => {
@@ -332,6 +340,27 @@ describe("TwoFactorRequiredPage in application mode (S23)", () => {
     expect(mocks.complete).not.toHaveBeenCalled()
     // The platform's check is not this mode's: nothing refreshed, nothing re-read.
     expect(mocks.calls).toEqual([])
+  })
+
+  it("keeps the set-up step when a later look at the account fails", async () => {
+    const { client } = renderPage(APPLICATION)
+    expect(
+      await screen.findByText("auth.mfaRequiredEnroll")
+    ).toBeInTheDocument()
+
+    mocks.get.mockResolvedValue({
+      data: undefined,
+      error: { status: 503, code: "Http.Unavailable" },
+    })
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["me"] })
+      // The page hears of it a tick later.
+      await new Promise((done) => setTimeout(done, 10))
+    })
+
+    expect(client.getQueryState(["me"])?.status).toBe("error")
+    expect(screen.getByText("auth.mfaRequiredEnroll")).toBeInTheDocument()
+    expect(screen.queryByText("auth.mfaRequiredCheckFailedTitle")).toBeNull()
   })
 
   it("offers Continue to an account that already has an authenticator", async () => {

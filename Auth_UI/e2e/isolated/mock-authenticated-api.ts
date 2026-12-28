@@ -41,6 +41,8 @@ export async function answerAuthenticatedDefaults(
     branding?: Record<string, unknown>
     /** The token's `org_perm` claims, as the API mints them for a member. */
     organizationPermissions?: string[]
+    /** Whether the refresh token is delivered as the API's cookie; by default it is in the body. */
+    cookieSession?: boolean
     /**
      * What the window that proves the person again asks for: by default the password alone, as
      * for the account /me answers here, which has no authenticator app (REVIEW-FIXES 152 NIT-7).
@@ -62,7 +64,7 @@ export async function answerAuthenticatedDefaults(
   if (url.pathname.toLowerCase() === "/api/v1/auth/refresh") {
     await fulfillJson(route, {
       accessToken: accessToken(options?.organizationPermissions),
-      refreshToken: "rotated-isolated-refresh",
+      refreshToken: options?.cookieSession ? "__cookie__" : "rotated-isolated-refresh",
     })
     return true
   }
@@ -118,11 +120,13 @@ export async function installAuthenticatedApi(
     branding?: Record<string, unknown>
     /** The S08 requirement /auth/me reports, read per answer (absent: the field is omitted). */
     mfaRequirement?: () => string | undefined
+    /** Whether the refresh token is delivered as the API's cookie; by default it is in the body. */
+    cookieSession?: boolean
   }
 ) {
-  await page.addInitScript(() => {
-    localStorage.setItem("auth.refreshToken", "isolated-refresh")
-  })
+  await page.addInitScript((refreshToken) => {
+    localStorage.setItem("auth.refreshToken", refreshToken)
+  }, options?.cookieSession ? "__cookie__" : "isolated-refresh")
 
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url())

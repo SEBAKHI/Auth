@@ -233,12 +233,17 @@ source via tsconfig paths + Vite aliases (no per-package build step).
   kept in `localStorage`, as before; a stored token is migrated to the cookie by
   its first refresh once the switch is on. The server decides the mode per
   request; `token-store.ts` explains the key's two states. The API client
-  middleware attaches the bearer token, proactively refreshes an expired token,
-  and ends the session if refresh fails.
+  middleware attaches the bearer token and proactively refreshes an expired token.
+- **Only the server's final word, or a sign-out, ends the session.** A refresh
+  answered 429 or 5xx, or not answered, leaves it as it was (a refresh token in
+  `localStorage`: a 429 only). The request that needed the token is not sent and
+  its caller gets that failure. While the account cannot be read, `RequireAuth`
+  shows `SessionUnavailable` in the page's place, with "Try again".
 - **Sign-out survives a network failure.** In cookie mode clearing local state
-  does not end the session, so a sign-out that never reached the API leaves
-  `auth.logoutPending`, and the next load finishes it (`completePendingLogout` in
-  `client.ts`) before anything signed in is shown.
+  does not end the session, so a sign-out the API has not answered leaves
+  `auth.logoutPending`. The page that is still open asks again every 15 seconds,
+  and the next load finishes it (`completePendingLogout` in `client.ts`) before
+  anything signed in is shown.
 - **The refresh token is single-use and shared by every tab of the origin.** The
   server rotates it and treats a second presentation as theft, revoking the whole
   account — so refreshing is serialised across tabs with a `navigator.locks` lock
@@ -248,8 +253,8 @@ source via tsconfig paths + Vite aliases (no per-package build step).
   reentrant, and routing it through the instrumented client deadlocks.
 - **The query cache outlives the session.** `resetUserScopedCache` (in
   `packages/api/src/query.ts`) *removes* — not invalidates — every user-scoped key
-  at all four session boundaries: sign-out, expiry, a failed `/me`, and before
-  adopting new tokens. Three anonymous keys are spared deliberately.
+  at all four session boundaries: sign-out, expiry, a `/me` that found the session
+  over, and before adopting new tokens. Three anonymous keys are spared deliberately.
 - **RBAC**: navigation, routes, and actions are gated by the `permissions` claim,
   mirroring the API's `[RequirePermission]`. The API remains the source of truth
   (403s are handled gracefully). The `PERMISSIONS` map in

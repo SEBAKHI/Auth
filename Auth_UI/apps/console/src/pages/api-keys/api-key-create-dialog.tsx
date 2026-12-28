@@ -293,7 +293,7 @@ export function ApiKeyCreateDialog({
             <FormLabel id={`${DIALOG_ID}-scope-label`}>
               {t("apiKeys.scopes")}
             </FormLabel>
-            {permissionsQuery.isError ? (
+            {permissionsQuery.isLoadingError ? (
               // A key needs a scope, and the scopes come from this list: when
               // it is refused (no permissions:read), say why instead of
               // showing an empty choice that can never be met.

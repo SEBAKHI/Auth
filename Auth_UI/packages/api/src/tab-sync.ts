@@ -47,6 +47,7 @@ import {
   hasSession,
   isForcedRefresh,
   setAccessToken,
+  startNewGeneration,
 } from "@authsystem/api/token-store"
 
 const CHANNEL_NAME = "auth.tokens"
@@ -79,6 +80,9 @@ const LOCK_WAIT_TIMEOUT_MS = 10_000
  */
 export const SPENDING_MARKER_MAX_AGE_MS = 10_000
 
+/** How long the account's read and a sign-out wait for the server's answer. */
+export const SESSION_ANSWER_TIMEOUT_MS = 20_000
+
 /** Event dispatched when the session can no longer be refreshed. */
 export const SESSION_EXPIRED_EVENT = "auth:session-expired"
 
@@ -95,12 +99,12 @@ type TabMessage =
   /** A context ended the session. */
   | { kind: "cleared" }
   /**
-   * A sign-in replaced this origin's session with another account's. The token
-   * and the cookie now belong to that account, while this tab still holds the
-   * old one's user and cached rows: it reloads. Unknown to older bundles, which
-   * ignore it.
+   * A sign-in replaced the session this origin held; `account` is whose it is
+   * now. The token and the cookie belong to that account, so a tab that holds
+   * another one's user and cached rows reloads. Absent from older bundles, which
+   * send it only for another account.
    */
-  | { kind: "account-changed" }
+  | { kind: "account-changed"; account?: string }
 
 let channel: BroadcastChannel | null = null
 let started = false
@@ -131,12 +135,12 @@ export function publishAccessToken(token: string, forced = false): void {
 }
 
 /**
- * Tells the other tabs of this origin that a sign-in replaced the session with
- * another account's. Not `emitSessionExpired`: clearing would remove the session
- * the new account has just stored, which every tab of the origin shares.
+ * Tells the other tabs of this origin that a sign-in replaced the session, and
+ * whose account it is now. Not `emitSessionExpired`: clearing would remove the
+ * session just stored, which every tab of the origin shares.
  */
-export function publishAccountChanged(): void {
-  publish({ kind: "account-changed" })
+export function publishAccountChanged(account: string | undefined): void {
+  publish({ kind: "account-changed", account })
 }
 
 function resolveAccessTokenWaiters(token: string | null): void {
@@ -190,7 +194,8 @@ export function emitSessionExpired(options?: { broadcast?: boolean }): void {
   }
 }
 
-function timeoutSignal(ms: number): AbortSignal | undefined {
+/** A signal that gives up after `ms`, or none where the browser has no such signal. */
+export function timeoutSignal(ms: number): AbortSignal | undefined {
   try {
     return AbortSignal.timeout(ms)
   } catch {
@@ -277,6 +282,27 @@ export function reconcilePendingRefresh(now = Date.now()): void {
   }
 }
 
+/** The cookie sign-outs (client.ts, endCookieSession) whose answer has not arrived. */
+export const cookieSignOuts = new Set<AbortController>()
+
+/**
+ * Gives up on them: a sign-in has stored a session. A sign-out's answer removes
+ * the browser's cookies, and one that arrived now would remove the new session's.
+ */
+export function dropCookieSignOuts(): void {
+  for (const signOut of cookieSignOuts) signOut.abort()
+}
+
+/** Whether the access token this tab holds, expired or not, is of `account`. */
+function holdsTokenOf(account: string | undefined): boolean {
+  const token = getAccessToken()
+  const holder = token ? decodeJwt(token)?.sub : undefined
+  return (
+    typeof holder === "string" &&
+    holder.toLowerCase() === account?.toLowerCase()
+  )
+}
+
 function handleMessage(message: TabMessage): void {
   switch (message.kind) {
     case "access":
@@ -297,6 +323,13 @@ function handleMessage(message: TabMessage): void {
       emitSessionExpired({ broadcast: false })
       break
     case "account-changed":
+      // The same person signed in again: what they typed here stays, and only a
+      // refresh of the session that was replaced no longer counts.
+      if (holdsTokenOf(message.account)) {
+        startNewGeneration()
+        dropCookieSignOuts()
+        break
+      }
       // Before anything here can read or write as the new account under the old
       // one's page: a Save could put the old name on the new account (query.ts).
       // The reload starts this tab again with the account the session now holds.
@@ -315,6 +348,9 @@ function handleStorage(event: StorageEvent): void {
     emitSessionExpired({ broadcast: false })
     return
   }
+
+  // A session where there was none: another tab signed in.
+  if (event.oldValue === null) dropCookieSignOuts()
 
   // A rotation landed. The refresh token is read from storage on every use, so
   // nothing needs adopting here — but a context queued on the lock is waiting

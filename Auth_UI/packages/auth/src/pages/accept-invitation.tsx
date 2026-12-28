@@ -347,7 +347,11 @@ function AcceptExisting({
                   invited: preview.email ?? "",
                 })}
               </p>
-              <Button variant="outline" className="w-full" onClick={logout}>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => void logout()}
+              >
                 {t("auth.invitationSignOut")}
               </Button>
             </>
@@ -647,7 +651,7 @@ function RegisterAndJoin({
 export function AcceptInvitationPage() {
   const { t } = useTranslation()
   const token = useLinkToken()
-  const { status } = useAuth()
+  const { status, refreshUser } = useAuth()
   // What a new account must set (OI-215). Unknown options ask for everything,
   // which the server can only narrow.
   const signInOptions = useSignInOptions()
@@ -683,7 +687,11 @@ export function AcceptInvitationPage() {
     ) : (
       <InvitationNotice
         message={getErrorMessage(query.error)}
-        onRetry={() => void query.refetch()}
+        onRetry={() => {
+          // The same outage may have kept the account from being read.
+          if (status === "unavailable") void refreshUser()
+          void query.refetch()
+        }}
       />
     )
   }

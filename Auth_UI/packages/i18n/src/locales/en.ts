@@ -595,6 +595,7 @@ export const en = {
     mfaRequiredStepUp: "Enter the code from your authenticator app, or a recovery code, to continue.",
     mfaRequiredReauthenticate: "How you signed in was not recorded for this session. Confirm it's you with your password and your second factor to continue.",
     mfaRequiredReauthenticateBody: "Confirm it's you with your password and your second factor.",
+    accountUnavailableTitle: "Your account can't be opened right now",
     mfaRequiredCheckFailedTitle: "We could not check your session",
     mfaRequiredCheckFailed: "The server did not answer. Check your connection and try again, or sign out.",
     signInReasonStepUpTitle: "Your second factor is needed",

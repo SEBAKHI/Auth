@@ -585,6 +585,7 @@ export const fa: TranslationResources = {
     mfaRequiredStepUp: "برای ادامه، کد برنامهٔ احراز هویت یا یک کد بازیابی را وارد کنید.",
     mfaRequiredReauthenticate: "نحوه ورود شما برای این نشست ثبت نشده است. برای ادامه، با رمز عبور و عامل دوم تأیید کنید که خودتان هستید.",
     mfaRequiredReauthenticateBody: "با رمز عبور و عامل دوم تأیید کنید که خودتان هستید.",
+    accountUnavailableTitle: "اکنون نمی‌توان حساب شما را باز کرد",
     mfaRequiredCheckFailedTitle: "بررسی نشست شما ممکن نشد",
     mfaRequiredCheckFailed: "سرور پاسخ نداد. اتصال خود را بررسی کنید و دوباره تلاش کنید، یا خارج شوید.",
     signInReasonStepUpTitle: "عامل دوم شما لازم است",

@@ -414,14 +414,17 @@ describe("replayed refresh", () => {
     )
 
     const tab = await openTab()
-    const ok = await tab.client.sharedRefresh()
+    const result = await tab.client.sharedRefresh()
 
-    expect(ok).toEqual({ status: "deferred", retryAfterSeconds: null })
+    expect(result).toMatchObject({
+      status: "unavailable",
+      answer: { status: 429 },
+    })
     expect(tab.tokenStore.getRefreshToken()).toBe("R0")
   })
 
-  it("keeps the refresh token when the network fails outright", async () => {
-    storage.set(REFRESH_KEY, "R0")
+  it("keeps the session when the network fails outright", async () => {
+    storage.set(REFRESH_KEY, SENTINEL)
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -431,9 +434,12 @@ describe("replayed refresh", () => {
 
     const tab = await openTab()
 
-    expect(await tab.client.sharedRefresh()).toEqual({ status: "failed" })
-    expect(tab.tokenStore.getRefreshToken()).toBe("R0")
-    expect(storage.get(PENDING_KEY)).toBeUndefined()
+    expect(await tab.client.sharedRefresh()).toEqual({
+      status: "unavailable",
+      answer: null,
+    })
+    expect(tab.tokenStore.getRefreshToken()).toBe(SENTINEL)
+    expect(storage.get("auth.refreshSpending")).toBeUndefined()
   })
 })
 
@@ -1205,7 +1211,7 @@ describe("cookie mode", () => {
     expect(storage.get("auth.refreshSpending")).toBeUndefined()
   })
 
-  it("never re-sends a body token after a transport failure", async () => {
+  it("never re-sends a body token after a transport failure, and ends its session", async () => {
     storage.set(REFRESH_KEY, "R0")
     const fetchMock = vi.fn(async () => {
       throw new TypeError("Failed to fetch")
@@ -1214,9 +1220,9 @@ describe("cookie mode", () => {
 
     const tab = await openTab()
 
-    expect(await tab.client.sharedRefresh()).toEqual({ status: "failed" })
+    expect(await tab.client.sharedRefresh()).toEqual({ status: "ended" })
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(storage.get(REFRESH_KEY)).toBe("R0")
+    expect(storage.has(REFRESH_KEY)).toBe(false)
   })
 
   it("drops the session key on a final refusal", async () => {
@@ -1225,7 +1231,7 @@ describe("cookie mode", () => {
 
     const tab = await openTab()
 
-    expect(await tab.client.sharedRefresh()).toEqual({ status: "failed" })
+    expect(await tab.client.sharedRefresh()).toEqual({ status: "ended" })
     expect(storage.has(REFRESH_KEY)).toBe(false)
   })
 
@@ -1267,7 +1273,7 @@ describe("cookie mode", () => {
     installCookieServer({ jar: null })
 
     const tab = await openTab()
-    expect(await tab.client.sharedRefresh()).toEqual({ status: "failed" })
+    expect(await tab.client.sharedRefresh()).toEqual({ status: "ended" })
 
     expect(tab.tokenStore.isCookieBlocked()).toBe(false)
     expect(storage.has(REFRESH_KEY)).toBe(false)
@@ -1302,10 +1308,46 @@ describe("cookie mode", () => {
     tab.tokenStore.clearTokens()
     release(json(200, { accessToken: accessToken(1), refreshToken: SENTINEL }))
 
-    expect(await pending).toEqual({ status: "failed" })
+    expect(await pending).toEqual({ status: "ended" })
     expect(storage.has(REFRESH_KEY)).toBe(false)
     expect(tab.tokenStore.getAccessToken()).toBeNull()
   })
+
+  it.each([
+    [
+      "a new token",
+      () => json(200, { accessToken: accessToken(1), refreshToken: SENTINEL }),
+    ],
+    ["a final refusal", () => json(404, { code: "Auth.RefreshTokenNotFound" })],
+  ])(
+    "a refresh of the session before a sign-in, answered with %s, stores nothing and clears nothing",
+    async (_, answer) => {
+      storage.set(REFRESH_KEY, SENTINEL)
+      let release: (response: Response) => void = () => undefined
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) => {
+              release = resolve
+            })
+        )
+      )
+
+      const tab = await openTab()
+      const pending = tab.client.sharedRefresh()
+      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+      const signedIn = accessToken(99)
+      tab.tokenStore.setTokens(signedIn, SENTINEL)
+      window.sessionStorage.setItem(COOKIE_CHECK_KEY, "unconfirmed")
+      release(answer())
+
+      expect(await pending).toEqual({ status: "unavailable", answer: null })
+      expect(tab.tokenStore.getAccessToken()).toBe(signedIn)
+      expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
+      expect(tab.tokenStore.isCookieBlocked()).toBe(false)
+    }
+  )
 })
 
 describe("a sign-out that never reached the server", () => {
@@ -1360,6 +1402,62 @@ describe("a sign-out that never reached the server", () => {
     await tab.client.completePendingLogout()
 
     expect(storage.has(LOGOUT_PENDING_KEY)).toBe(true)
+  })
+
+  it("is given up on when a sign-in stores a session, whose cookie its answer would remove", async () => {
+    storage.set(LOGOUT_PENDING_KEY, marker("S1"))
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_: unknown, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError"))
+            )
+          })
+      )
+    )
+
+    const here = await openTab()
+    const pending = here.client.completePendingLogout()
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+    // Another tab signed in: the session key appears where there was none.
+    storage.set(REFRESH_KEY, SENTINEL)
+    window.dispatchEvent(
+      Object.assign(storageEvent(REFRESH_KEY, SENTINEL), { oldValue: null })
+    )
+    await pending
+
+    expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
+    expect(storage.has(LOGOUT_PENDING_KEY)).toBe(true)
+  })
+
+  it("waits 20 seconds for the answer, and no longer", async () => {
+    storage.set(LOGOUT_PENDING_KEY, marker("S1"))
+    const tab = await openTab()
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          (_: unknown, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () =>
+                reject(new DOMException("Aborted", "AbortError"))
+              )
+            })
+        )
+      )
+      const outcome = vi.fn()
+      void tab.client.endCookieSession("S1").then(outcome)
+
+      await vi.advanceTimersByTimeAsync(19_900)
+      expect(outcome).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(outcome).toHaveBeenCalledWith("unknown")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("stands down, without a session to bind to, when a sign-in already replaced the cookie", async () => {
