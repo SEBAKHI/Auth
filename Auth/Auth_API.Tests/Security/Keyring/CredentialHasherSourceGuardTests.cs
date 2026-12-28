@@ -58,7 +58,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Logout/LogoutCommandHandler.cs:88 Candidates RefreshToken",
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",
-        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:400 Hash RefreshToken",
+        App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:407 Hash RefreshToken",
         // S14: a named renewal's token, derived under its own purpose, and the question whether the
         // stored replacement is that token: worked out under every accepted key, and checked as any
         // stored refresh token's fingerprint is.
