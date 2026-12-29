@@ -66,9 +66,10 @@ public sealed class FirstPartySessionResultFilter(
     /// The same list the browser client keeps (<c>FINAL_REFRESH_REJECTIONS</c> in
     /// Auth_UI/packages/api/src/client.ts): on those, it forgets the session; here,
     /// the cookie that carried the dead token goes with it. Anything else — a rate
-    /// limit, an outage, an inactive application — keeps the cookie.
+    /// limit, an outage, an inactive application — keeps the cookie. The SDK's token
+    /// refresh keeps a copy, which a test holds equal to this one.
     /// </summary>
-    private static readonly FrozenSet<string> FinalRefreshRejections = new[]
+    public static readonly FrozenSet<string> FinalRefreshRejections = new[]
     {
         "Auth.TokenRevoked",
         "Auth.RefreshTokenRevoked",

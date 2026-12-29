@@ -188,8 +188,9 @@ public sealed class ForwardedForProofStampTests
     [Fact]
     public void TheTests_RunTheYarpVersionTheGatewayShips()
     {
-        // The test project references YARP for the behaviour test above alone (R2-6): the version the gateway pins,
-        // so the order it checks is the order the deployed gateway runs. A later upgrade moves both, or this fails.
+        // The test project references YARP for the tests that run the gateway's transforms and its routes through it
+        // (R2-6, S14): the version the gateway pins, so what they check is what the deployed gateway runs. A later
+        // upgrade moves both, or this fails.
         var root = ApiSourceScan.SolutionDirectory();
         static string YarpVersion(string project)
         {

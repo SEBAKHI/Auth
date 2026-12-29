@@ -191,7 +191,7 @@ public sealed class RateLimitSubjectMvcMetadataTests : IAsyncLifetime
     /// The endpoints outside the controllers are classified from their built metadata like every
     /// other one, so a caller policy reaches the classification however it was attached
     /// (<c>RequireRateLimiting</c>, <c>WithMetadata</c>, an attribute on a handler). Today they are
-    /// the two probes, on the process-wide public-surface ceiling.
+    /// the two probes, on the public-surface policy, whose ceilings are the process's.
     /// </summary>
     [Fact]
     public void TheEndpointsOutsideTheControllers_AreBuiltHere_OnThePublicSurfaceCeiling()

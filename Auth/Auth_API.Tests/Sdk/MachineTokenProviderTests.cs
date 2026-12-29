@@ -469,10 +469,11 @@ public sealed class MachineTokenProviderTests : IDisposable
     }
 
     [Fact]
-    public void TheMachineClient_DoesNotFollowRedirects()
+    public void TheMachineClient_FollowsNoRedirect_AndKeepsNoCookie()
     {
         // The SDK's own registration, transport not replaced: a 307 or 308 followed would re-post
-        // the assertion and the gateway token to the redirect's target.
+        // the assertion and the gateway token to the redirect's target, and a cookie kept from one
+        // answer (a password sign-in sets the person's) would go out with every later request.
         var services = new ServiceCollection();
         services.AddLogging(b => b.SetMinimumLevel(LogLevel.None));
         services.AddAuthSystemAuthentication(options =>
@@ -486,13 +487,14 @@ public sealed class MachineTokenProviderTests : IDisposable
         var innermost = Chain(provider.GetRequiredService<IHttpMessageHandlerFactory>()
             .CreateHandler(AuthSystemConstants.MachineHttpClientName)).Last();
 
-        var followsRedirects = innermost switch
+        var (followsRedirects, keepsCookies) = innermost switch
         {
-            SocketsHttpHandler sockets => sockets.AllowAutoRedirect,
-            HttpClientHandler client => client.AllowAutoRedirect,
+            SocketsHttpHandler sockets => (sockets.AllowAutoRedirect, sockets.UseCookies),
+            HttpClientHandler client => (client.AllowAutoRedirect, client.UseCookies),
             _ => throw new InvalidOperationException($"Unexpected primary handler {innermost.GetType()}")
         };
         followsRedirects.Should().BeFalse();
+        keepsCookies.Should().BeFalse();
     }
 
     private static List<HttpMessageHandler> Chain(HttpMessageHandler handler)

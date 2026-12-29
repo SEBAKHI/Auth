@@ -234,6 +234,9 @@ public sealed class NetworkCountedEndpointsGuardTests(
 
     private static string Template(RouteEndpoint endpoint) => "/" + endpoint.RoutePattern.RawText!.Trim('/');
 
+    /// <summary>A path that reaches the endpoint: its template with each parameter at its plain value.</summary>
+    internal static string PathOf(RouteEndpoint endpoint) => Spell(Template(endpoint).Split('/'), position: -1, value: null);
+
     private static bool IsLiteral(string segment) => !segment.Contains('{');
 
     private static bool IsParameter(string segment) => segment.StartsWith('{') && segment.EndsWith('}') && !IsVersion(segment);

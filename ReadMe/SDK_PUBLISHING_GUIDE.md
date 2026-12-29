@@ -46,7 +46,7 @@ rather than described.
 
     <!-- Package Identity -->
     <PackageId>AuthSystem.Sdk</PackageId>
-    <Version>2.3.2</Version>
+    <Version>2.3.3</Version>
     <Authors>AuthSystem Contributors</Authors>
     <Company>AuthSystem</Company>
     <Description>SDK for integrating external .NET applications with the AuthSystem. Provides JWT, API Key, and Webhook Key authentication handlers with permission-based authorization.</Description>
@@ -91,7 +91,7 @@ rather than described.
 </Project>
 ```
 
-**Package metadata that is present today.** `PackageId` is `AuthSystem.Sdk`, `Version` is `2.3.2`,
+**Package metadata that is present today.** `PackageId` is `AuthSystem.Sdk`, `Version` is `2.3.3`,
 `Authors` is `AuthSystem Contributors`, `Company` is `AuthSystem`, and there is a `Description`,
 `PackageTags`, and `RepositoryType`. The license is `MIT` (`PackageLicenseExpression`), and both
 `RepositoryUrl` and `PackageProjectUrl` point at `https://github.com/SEBAKHI/Auth`.
@@ -527,13 +527,13 @@ because the property is unconditional. If the owner supplies an icon later, add 
 **Do not add package references for `Microsoft.Extensions.Http` or
 `Microsoft.Extensions.Caching.Memory`.** Both already ship inside the `Microsoft.AspNetCore.App` shared
 framework that the project references, so adding them produces warning `NU1510` twice and gains nothing.
-The comment in the project file at `Auth/Auth.Sdk/Auth.Sdk.csproj:34-37` says this explicitly, and
+The comment in the project file at `Auth/Auth.Sdk/Auth.Sdk.csproj:39-42` says this explicitly, and
 `NU1510` is *not* one of the warnings this repository escalates to an error — so the mistake would pass
 the build quietly.
 
 **Leave the JwtBearer version alone.** The project pins
 `Microsoft.AspNetCore.Authentication.JwtBearer` at `10.0.13`
-(`Auth/Auth.Sdk/Auth.Sdk.csproj:38`). If you need the number, read it from the file rather than copying
+(`Auth/Auth.Sdk/Auth.Sdk.csproj:43`). If you need the number, read it from the file rather than copying
 it from documentation.
 
 ### 4.5 Properties you may see recommended, and what they actually do
@@ -563,7 +563,7 @@ it from documentation.
 The version is one line in `Auth/Auth.Sdk/Auth.Sdk.csproj`:
 
 ```xml
-<Version>2.3.2</Version>
+<Version>2.3.3</Version>
 ```
 
 Changing that single value changes the package version, the assembly version, and the file version
@@ -652,6 +652,19 @@ The identity-model packages that JwtBearer brings ask only for 10.0.2, the versi
 (CVE-2026-128145, a denial of service through crafted JSON or CBOR) flags, so an application that installs 2.3.2
 no longer resolves it. On net10.0 that package only forwards to the shared framework: whatever SDK version it
 uses, an application is protected only when it runs on the .NET 10.0.16 runtime or later.
+
+2.3.3 (2026-12, S14), no API change: what the token store holds decides.
+- A request carries the stored access token for as long as that token has not expired, also when its early
+  refresh fails. An expired token is not sent. An access token stored without a refresh token is used until it
+  expires.
+- A request whose token is still good does not wait for a refresh that another request has begun.
+- A refresh spends the refresh token the store holds when its turn comes, and a store the application emptied
+  or filled while a refresh was on its way stays as the application left it.
+- The store is emptied by the refusals that end a session, told by their `code`, and by nothing else.
+- A refresh that has begun is finished: a request that is cancelled meanwhile ends at once, and the new pair is
+  stored for the next one.
+- `LoginAsync` goes out on the client `AuthSystem.Machine`: it carries no stored token, follows no redirect,
+  keeps no cookies and waits 15 seconds at most (`MachineTokenRequestTimeout`).
 
 **Once published, the SDK follows Semantic Versioning 2.0.0 — "SemVer" for short.** The scheme is three
 numbers and an optional label:

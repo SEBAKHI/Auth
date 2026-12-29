@@ -17,9 +17,10 @@ namespace Auth_API.Common.HealthChecks;
 public static class HealthProbeEndpoints
 {
     /// <summary>
-    /// Maps both probes. Each carries the public-surface concurrency ceiling (see the policy): they
-    /// are exempt from the gateway token and answer anonymous callers directly. Each is marked as an
-    /// endpoint a navigation from another site may reach (OI-326 B3, row 475 (d)).
+    /// Maps both probes. Each carries the public-surface policy, with a ceiling of its own
+    /// (<see cref="RateLimiting.PublicSurfaceCeiling"/>): they are exempt from the gateway token and
+    /// answer anonymous callers directly. Each is marked as an endpoint a navigation from another
+    /// site may reach (OI-326 B3, row 475 (d)).
     /// </summary>
     /// <param name="endpoints">Where the probes are mapped.</param>
     /// <param name="writeResponse">Writes a probe's report: the JSON breakdown per check.</param>

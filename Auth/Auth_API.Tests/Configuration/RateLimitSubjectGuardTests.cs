@@ -152,7 +152,7 @@ public sealed class RateLimitSubjectGuardTests
     {
         var limiter = ApiLimiterSection();
 
-        // The two process-wide concurrency ceilings (image-upload, public-surface) key on no address.
+        // The process's own concurrency ceilings (image-upload, public-surface) key on no address.
         limiter.Should().NotContain("RateLimitPartition.GetFixedWindowLimiter(");
         limiter.Should().NotContain("?? \"unknown\"");
         Regex.Matches(limiter, @"httpContext\.ResolveClientAddress\(\)\.Address").Count

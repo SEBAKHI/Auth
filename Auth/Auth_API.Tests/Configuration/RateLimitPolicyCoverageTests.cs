@@ -2,10 +2,14 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Asp.Versioning;
 using Auth.Application.SystemSettings;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common;
 using Auth_API.Common.HealthChecks;
 using Auth_API.Common.RateLimiting;
+using Auth_API.Tests.Gateway;
 using Auth_API.Tests.Infrastructure;
+using Auth_API.Tests.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -26,20 +30,26 @@ namespace Auth_API.Tests.Configuration;
 ///
 /// There is no default bucket in this process, deliberately: a shared limiter on
 /// an auth surface lets one caller lock everyone out. The cost of that choice is
-/// that an endpoint with no <c>[EnableRateLimiting]</c> is simply unlimited, and
-/// nothing says so — which is how <c>POST /apikeys/validate</c> (since OI-128 PR B,
+/// that an endpoint with no <c>[EnableRateLimiting]</c> is simply unlimited here, and
+/// nothing but this class says so — which is how <c>POST /apikeys/validate</c> (since OI-128 PR B,
 /// <c>POST /app/machine/apikeys/validate</c>) came to run a full
 /// Argon2id verify per candidate key, at nineteen megabytes each, as many times a
 /// second as a caller cared to ask.
 ///
-/// A policy name is a magic string on both sides. Referencing one that was never
-/// registered throws only when that endpoint is first hit, so it survives every
-/// test that does not exercise it.
+/// What is held, read from the endpoints the API really builds, the controllers' and those
+/// Program.cs maps outside them, so a policy or an exemption is seen however it was attached:
 ///
-/// OI-326 B2 (I2): every endpoint anyone may call names a policy, or stands in the named
-/// exemptions with its reason (<see cref="AnonymousEndpointExemptions"/>). Read from the endpoints
-/// the API really builds, the controllers' and those Program.cs maps outside them, so a policy or
-/// an exemption is seen however it was attached.
+/// An endpoint anyone may call names a policy, or stands in the named exemptions with its
+/// reason (<see cref="AnonymousEndpointExemptions"/>; OI-326 B2, I2).
+///
+/// An endpoint that needs a sign-in is counted on its caller, by a policy here or by the
+/// gateway's route to it (S14).
+///
+/// An endpoint that takes a file names the upload ceiling (S14).
+///
+/// A policy an endpoint names is registered. The name is a magic string on both sides, and
+/// referencing one that was never registered throws only when that endpoint is first hit, so
+/// it survives every test that does not exercise it.
 /// </summary>
 public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverageTests.BuiltApiEndpoints>
 {
@@ -246,106 +256,116 @@ public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverag
 
     #endregion
 
+    #region S14: every endpoint that needs a sign-in is counted on its caller
+
     /// <summary>
-    /// Endpoints whose work is unbounded per request and must therefore be
-    /// throttled: they hash, they hold a connection, or they hand work to
-    /// something that does. The pair is (controller file, action name).
+    /// The policies that count whoever calls: the person or the network, the application, the calling
+    /// application's own checks. <c>image-upload</c> and <c>public-surface</c> bound the process, not a
+    /// caller, and are left out. A new policy is decided here.
     /// </summary>
-    public static readonly TheoryData<string, string> MustBeThrottled = new()
+    private static readonly string[] CountsItsCaller = [.. RateLimitSubjectMvcMetadataTests.CallerPolicies, "app-read", "apikey-validate"];
+
+    /// <summary>
+    /// An endpoint that needs a sign-in is counted on its caller by a policy of this process, or by the
+    /// gateway: its route there is on a bucket that counts the verified person, and the endpoint is one
+    /// that counts the person. The route is the one YARP itself picks from the gateway's own settings.
+    /// </summary>
+    [Fact]
+    public async Task EverySignedInEndpoint_IsCountedOnItsCaller_HereOrAtTheGateway()
     {
-        // OI-128 PR B: the three machine credential checks; one Argon2id verify at most per call.
-        { "MachineCredentialChecks/Controllers/MachineCredentialChecksController.cs", "ValidateApiKey" },
-        { "MachineCredentialChecks/Controllers/MachineCredentialChecksController.cs", "ValidateWebhookKey" },
-        { "MachineCredentialChecks/Controllers/MachineCredentialChecksController.cs", "IntrospectToken" },
-        { "Media/Controllers/ImagesController.cs", "Upload" },
-        // Every call sends an email (the code before a first second factor).
-        { "Authentication/Controllers/TwoFactorController.cs", "SendEmailCode" },
-        // Anonymous, and every call can send an email: the emailed second factor's
-        // code at sign-in (S24). Its own limits are in the database; this is the
-        // per-address one in front of them.
-        { "Authentication/Controllers/TwoFactorController.cs", "SendSignInEmailCode" },
-        // S24 PR B: switching the emailed code on sends an email; switching it off sends
-        // one too when asked without a code; confirming checks a guessable code.
-        { "Authentication/Controllers/TwoFactorController.cs", "EnableEmailCode" },
-        { "Authentication/Controllers/TwoFactorController.cs", "ConfirmEmailCode" },
-        { "Authentication/Controllers/TwoFactorController.cs", "DisableEmailCode" },
-        // Writes four rows in one transaction under a range lock (OI-63).
-        { "Authentication/Controllers/AuthController.cs", "SetUpOrganization" },
-        // OI-293 P5: the consent page's Agree writes a row under a range lock, for an anonymous caller.
-        { "Authentication/Controllers/AuthController.cs", "GrantDelegationConsent" },
-        // Anonymous, and verifies a signature per call; client_credentials also writes a row
-        // (OI-128). Its policy must be "token" (OI-171): TokenEndpointThrottleGuardTests pins the
-        // attribute, and TokenEndpointBudgetTests proves the budget on a running host.
-        { "Authentication/Controllers/AuthController.cs", "Token" },
-        // Anonymous, and writes a revocation per call (OI-171: it had no limit at the API).
-        { "Authentication/Controllers/AuthController.cs", "RevokeToken" },
-        // Anonymous, verifies a signature, and ends two sessions per call (OI-183). Its policy is
-        // "token", pinned by TokenEndpointThrottleGuardTests.
-        { "Authentication/Controllers/AuthController.cs", "EndSessionFromServer" },
-        // S20 (T-A3): the passkey routes. Registration writes a challenge and a row and runs the
-        // WebAuthn check; the email-code step sends an email; removal ends sessions; the list and
-        // the rename read and write rows. Today's policies until S14 moves them; the names are
-        // pinned by PasskeySettingsGuardTests.
-        { "Authentication/Controllers/PasskeysController.cs", "BeginRegistration" },
-        { "Authentication/Controllers/PasskeysController.cs", "SendRegistrationEmailCode" },
-        { "Authentication/Controllers/PasskeysController.cs", "CompleteRegistration" },
-        { "Authentication/Controllers/PasskeysController.cs", "List" },
-        { "Authentication/Controllers/PasskeysController.cs", "Rename" },
-        { "Authentication/Controllers/PasskeysController.cs", "Remove" },
-        // S20 PR B: the passkey sign-in's three calls. The options write a challenge row; the
-        // sign-in and the recovery run the WebAuthn check and mint a session.
-        { "Authentication/Controllers/PasskeysController.cs", "BeginAssertion" },
-        { "Authentication/Controllers/PasskeysController.cs", "VerifyAssertion" },
-        { "Authentication/Controllers/PasskeysController.cs", "RecoverWithAssertion" },
-        // OI-280: anonymous, and every call reads the accounts by an address anyone may type; its
-        // own budget is what bounds how fast a stranger learns who holds a passkey (D-S20-10).
-        { "Authentication/Controllers/PasskeysController.cs", "LookUp" },
-    };
+        await using var gateway = await BuiltGatewayRoutes.StartAsync();
+        var leftToTheGateway = _built.Endpoints.OfType<RouteEndpoint>()
+            .Where(endpoint => Seen(endpoint) is { Anonymous: false } seen && !CountsItsCaller.Contains(seen.Policy))
+            .SelectMany(endpoint => endpoint.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods
+                .Select(method => (Endpoint: endpoint, Method: method, Path: NetworkCountedEndpointsGuardTests.PathOf(endpoint))))
+            .ToList();
 
-    [Theory]
-    [MemberData(nameof(MustBeThrottled))]
-    public void ExpensiveEndpoints_OptIntoAPolicy(string controller, string action)
-    {
-        var source = File.ReadAllText(Path.Combine(SolutionDirectory(), "Auth_API", "Modules", controller));
+        var uncounted = new List<string>();
+        foreach (var (endpoint, method, path) in leftToTheGateway)
+        {
+            var route = await gateway.RouteOfAsync(method, path);
+            if (!RateLimitSubject.CountsPerson(endpoint, JwtBearerDefaults.AuthenticationScheme)
+                || route?.RateLimiterPolicy is not ("api" or "auth" or "admin"))
+            {
+                uncounted.Add($"{method} {path}");
+            }
+        }
 
-        var actionIndex = source.IndexOf($" {action}(", StringComparison.Ordinal);
-        actionIndex.Should().BeGreaterThan(0, $"{action} must exist in {controller}");
-
-        // The attribute block sits directly above the signature; 800 characters is
-        // more than any of them and less than the previous action's body.
-        var attributes = source[Math.Max(0, actionIndex - 800)..actionIndex];
-
-        attributes.Should().Contain("[EnableRateLimiting(",
-            $"{action} does unbounded work per call, so an unthrottled caller decides how much of it this process does");
+        leftToTheGateway.Should().HaveCountGreaterThan(200, "the scan must reach the endpoints that need a sign-in");
+        uncounted.Should().BeEquivalentTo(
+            ["GET /api/v1/Auth/userinfo", "POST /api/v1/Auth/userinfo"],
+            "an application's token, which names no person at the gateway: it reads one row, writes none and checks no "
+            + "secret that can be guessed, so the general bucket bounds it. Any other endpoint names a policy that counts its caller");
     }
+
+    #endregion
+
+    /// <summary>
+    /// A file is read and decoded in this process, so what bounds it is the process's own ceiling,
+    /// whoever sends it.
+    /// </summary>
+    [Fact]
+    public void EveryEndpointThatTakesAFile_NamesTheUploadCeiling()
+    {
+        var takesAFile = _built.Endpoints
+            .Where(endpoint => endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action
+                && action.Parameters.Any(parameter => TakesAFile(parameter.ParameterType)
+                    || parameter.ParameterType.GetProperties().Any(property => TakesAFile(property.PropertyType))))
+            .Select(Seen)
+            .ToList();
+
+        takesAFile.Should().NotBeEmpty("the scan must reach the uploads");
+        takesAFile.Should().OnlyContain(endpoint => endpoint.Policy == "image-upload");
+    }
+
+    /// <summary>One file or several: a file of its own, a list, a collection.</summary>
+    private static bool TakesAFile(Type type) =>
+        type.IsAssignableTo(typeof(IFormFile)) || type.IsAssignableTo(typeof(IEnumerable<IFormFile>));
+
+    /// <summary>S14: requests that wait on one public endpoint refuse no other, because no two share a ceiling.</summary>
+    [Fact]
+    public void EveryPublicEndpoint_HasACeilingOfItsOwn()
+    {
+        var ceilings = _built.Endpoints
+            .Where(endpoint => Seen(endpoint).Policy == "public-surface")
+            .Select(endpoint =>
+            {
+                var context = new DefaultHttpContext();
+                context.SetEndpoint(endpoint);
+                return PublicSurfaceCeiling.Partition(context, settingsVersion: 0).PartitionKey;
+            })
+            .ToList();
+
+        ceilings.Should().HaveCount(5).And.OnlyHaveUniqueItems();
+    }
+
+    /// <summary>The attribute wins over a policy the same endpoint names, so that policy would hold nothing.</summary>
+    [Fact]
+    public void NoEndpoint_SwitchesTheLimiterOff() =>
+        _built.Endpoints.Where(endpoint => endpoint.Metadata.GetMetadata<DisableRateLimitingAttribute>() is not null)
+            .Select(endpoint => endpoint.DisplayName).Should().BeEmpty();
 
     [Fact]
     public void EveryPolicyAnEndpointAsksFor_IsRegistered()
     {
-        var root = SolutionDirectory();
-        var program = File.ReadAllText(Path.Combine(root, "Auth_API", "Program.cs"));
+        var program = File.ReadAllText(Path.Combine(SolutionDirectory(), "Auth_API", "Program.cs"));
 
-        var registered = Regex.Matches(program, @"options\.AddPolicy\(""(?<name>[^""]+)""")
+        var registered = Regex.Matches(program, @"(?m)^\s*options\.AddPolicy\(""(?<name>[^""]+)""")
             .Select(match => match.Groups["name"].Value)
             .ToHashSet(StringComparer.Ordinal);
 
         registered.Should().NotBeEmpty("Program.cs registers the named policies");
 
-        var requested = Directory
-            .GetFiles(Path.Combine(root, "Auth_API", "Modules"), "*.cs", SearchOption.AllDirectories)
-            .SelectMany(file => Regex.Matches(File.ReadAllText(file), @"EnableRateLimiting\(""(?<name>[^""]+)""")
-                .Select(match => (File: Path.GetFileName(file), Policy: match.Groups["name"].Value)))
-            .ToList();
+        // From the built endpoints, so a name is seen however it was attached: an attribute, a
+        // constant, or a call where the endpoint is mapped.
+        var asked = _built.Endpoints.Select(Seen).Where(endpoint => endpoint.Policy is not null).ToList();
+        asked.Should().HaveCountGreaterThan(50, "the scan must reach the endpoints that name a policy");
 
-        var unregistered = requested
-            .Where(request => !registered.Contains(request.Policy))
-            .Select(request => $"{request.File} asks for \"{request.Policy}\"")
-            .Distinct()
-            .ToList();
-
-        unregistered.Should().BeEmpty(
-            "a policy name that was never registered throws at the first request to that endpoint "
-            + "and nowhere else, so it ships looking fine");
+        asked.Where(endpoint => !registered.Contains(endpoint.Policy!))
+            .Select(endpoint => $"{endpoint.Name} asks for \"{endpoint.Policy}\"")
+            .Should().BeEmpty(
+                "a policy name that was never registered throws at the first request to that endpoint "
+                + "and nowhere else, so it ships looking fine");
     }
 
     [Fact]

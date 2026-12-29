@@ -11,6 +11,8 @@ namespace Auth_API.Tests.Authentication;
 /// administrator), and <c>BuildAsyncCallersRepairGuardTests</c> pins the builder's
 /// callers; this pins the rest, read from the production source, so a provider,
 /// emailed-code or token path that starts calling one of them fails here first.
+/// Beside them (S14), every call that checks a secret against its Argon2id hash,
+/// each with what bounds the guesses there.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -58,6 +60,27 @@ public class LockStatementCallersSourceGuardTests
             "LockAccountCommandHandler.cs", "DeactivateAccountCommandHandler.cs",
         ],
     };
+
+    /// <summary>
+    /// Every call of <c>IPasswordHasher.VerifyPassword</c>, by its file (a file with two calls stands
+    /// twice), with what bounds the guesses there. A new call fails the test until somebody says what
+    /// bounds it, here.
+    /// </summary>
+    private static readonly (string File, string Bound)[] SecretChecks =
+    [
+        ("PasswordDoor.cs", "a wrong password counts on the account, which locks"),
+        ("LoginCommandHandler.cs",
+            "an account waiting for its deletion, which never locks: the ceiling of the network it is asked from is checked before "
+            + "the hash and after it, and each wrong password is recorded (ConsecutiveFailureMode Enforce, the default)"),
+        ("RecoverAccountCommandHandler.cs", "the same account, under the same ceiling and records"),
+        ("PasswordChange.cs", "the new password against the earlier ones: past the door, or behind the ticket of a sign-in already made, so nothing is guessed"),
+        ("PasswordChange.cs", "the new password against the present one: behind the same"),
+        ("ResetPasswordCommandHandler.cs", "the new password against the earlier ones: behind the link's own token, so nothing is guessed"),
+        ("ResetPasswordCommandHandler.cs", "the new password against the present one: behind the link's token as well"),
+        ("ValidateApiKeyQueryHandler.cs", "only a key of the calling application itself, under apikey-validate; its secret is 32 random characters"),
+        ("TotpService.cs", "a recovery code: the attempt is reserved on the account before any code is checked"),
+        ("SeededAdministratorPassword.cs", "the setup tool, on its own input"),
+    ];
 
     private static readonly string[] Methods =
         Allowed.Keys.Select(key => key[(key.IndexOf('.') + 1)..]).Distinct().ToArray();
@@ -112,6 +135,16 @@ public class LockStatementCallersSourceGuardTests
                 calls.Should().Contain((statement, file), $"{file} is listed as calling {statement}");
             }
         }
+    }
+
+    [Fact]
+    public void EveryCheckAgainstAnArgon2idHash_IsNamed_WithWhatBoundsItsGuesses()
+    {
+        ApiSourceScan.ProductionSources()
+            .SelectMany(file => Regex.Matches(file.Source, @"\.\s*VerifyPassword\s*\(").Select(_ => Path.GetFileName(file.File)))
+            .Should().BeEquivalentTo(
+                SecretChecks.Select(check => check.File),
+                "a new check of a secret is named in SecretChecks, with what bounds the guesses there");
     }
 
     [Theory]
