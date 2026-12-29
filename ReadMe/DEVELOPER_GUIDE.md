@@ -8943,7 +8943,7 @@ dotnet run --launch-profile https
 |---|---|
 | `AuditLogs` | The append-only record of account and administrative actions, with the before-and-after values as JSON |
 | `PasswordHistory` | A person's previous password hashes, so an old password cannot be reused |
-| `EmailVerificationTokens` | Argon2id hashes of the six-digit email-verification codes, with their attempt counters |
+| `EmailVerificationTokens` | Keyed hashes (HMAC) of the six-digit email-verification codes, with their attempt counters |
 | `PasswordResetTokens` | HMAC-SHA256 hashes of single-use password-reset link tokens |
 | `AuthorizationCodes` | The one-time OAuth codes, each with its PKCE challenge and the redirect address it was issued for |
 | `RevokedTokens` | The durable backing store for the revocation list that the API keeps in memory |

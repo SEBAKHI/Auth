@@ -70,8 +70,7 @@ public sealed record SignInProof
 
     /// <summary>
     /// The row whose emailed code matched, where the code names no account: a pending row whose
-    /// address has none (the sign-up step, a refusal of the address), or a deletion code whose
-    /// account is gone.
+    /// address has none (the sign-up step, a refusal of the address).
     /// </summary>
     /// <param name="codeRowId">The row's id, never its code or its address.</param>
     public static SignInProof EmailCode(Guid codeRowId) => new("email-code", codeRowId.ToString("D"));

@@ -26,7 +26,8 @@ ON [dbo].[AccountDeletionVerifications] ([Email], [CreatedAt] DESC)
 WHERE [UsedAt] IS NULL;
 GO
 
--- Retention sweep: expired unused codes.
+-- The unused codes by their expiry. The retention sweep takes the used ones as
+-- well, a day after they expired, so this index covers only a part of its set.
 CREATE NONCLUSTERED INDEX [IX_AccountDeletionVerifications_ExpiresAt]
 ON [dbo].[AccountDeletionVerifications] ([ExpiresAt])
 WHERE [UsedAt] IS NULL;

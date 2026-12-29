@@ -84,8 +84,9 @@ public class LockStatementCallersSourceGuardTests
     ];
 
     /// <summary>
-    /// Every call of <c>IOtpHasher.Verify</c>, by its file (a file with two calls stands twice), with what bounds
-    /// the guesses there. A new call fails the test until somebody says what bounds it, here.
+    /// Every call of <c>IOtpHasher.Verify</c>, and of the comparison that several share, by its file (a file with two
+    /// calls stands twice), with what bounds the guesses there. A new call fails the test until somebody says what
+    /// bounds it, here.
     /// </summary>
     private static readonly (string File, string Bound)[] CodeChecks =
     [
@@ -98,6 +99,8 @@ public class LockStatementCallersSourceGuardTests
             "deleting an account: the same two, reserved first; the public page stops at the day's number and the app at twice it, over one count"),
         ("EmailCodeProofStrategy.cs", "every emailed code of a second step: the attempt is reserved on its challenge first"),
         ("EmailCodeProofStrategy.cs", "the codes a newer one replaced, to name the answer: none of them is accepted, so nothing is guessed"),
+        ("ConfirmEmailCodeCommandHandler.cs", "the same comparison, to switch the emailed code on: reserved on its challenge first"),
+        ("ReauthenticateCommandHandler.cs", "the same comparison, an account without a password proving itself again: reserved on its challenge first"),
         ("FirstFactorEmailProof.cs", "a first authenticator app or passkey: somebody signed in, five attempts on each code, reserved first"),
         ("TransferOwnershipCommandHandler.cs", "an organization's owner, signed in: five attempts on each code, reserved first"),
         ("SecretOperationChallengeService.cs", "an administrator, signed in: five attempts on each code, claimed first"),
@@ -169,12 +172,13 @@ public class LockStatementCallersSourceGuardTests
     }
 
     /// <summary>
-    /// The files that compare a mailed code: every use of a method named <c>Verify</c>, called or handed on, unless its
-    /// receiver is declared in the same file as the hasher of the long random credentials, whose method has the same
-    /// name. A receiver of any other type, or of an unknown one, is on the list.
+    /// The files that compare a mailed code: every use of a method named <c>Verify</c>, or of the comparison that several
+    /// share (<c>EmailCodeProofStrategy.IsLiveCode</c>), called or handed on, unless its receiver is declared in the
+    /// same file as the hasher of the long random credentials, whose method has the same name. A receiver of any other
+    /// type, or of an unknown one, is on the list.
     /// </summary>
     internal static List<string> CodeComparisons(string fileName, string source) =>
-        Regex.Matches(source, @"\.\s*Verify\s*(?=[(),;])")
+        Regex.Matches(source, @"\.\s*(?:Verify|IsLiveCode)\s*(?=[(),;])")
             .Select(use => Regex.Match(source[Math.Max(0, use.Index - 200)..use.Index], @"(\w+)\W*$").Groups[1].Value)
             .Where(receiver => receiver.Length == 0
                 || !Regex.IsMatch(source, $@"\bICredentialHasher\??\s+{Regex.Escape(receiver)}\b"))
@@ -198,6 +202,7 @@ public class LockStatementCallersSourceGuardTests
     [InlineData("bool M(HmacOtpHasher hasher) => hasher.Verify(scope, code, hash);", 1)]
     [InlineData("bool M() => Hashers().Verify(scope, code, hash);", 1)]
     [InlineData("bool M() => hashes.Any(unknown!.Verify);", 1)]
+    [InlineData("bool M() => EmailCodeProofStrategy.IsLiveCode(hasher, challenge, code);", 1)]
     [InlineData("private readonly ICredentialHasher _tokens; bool M() => _tokens.Verify(purpose, token, hash);", 0)]
     [InlineData("var text = \"The write failed. Verify the path.\";", 0)]
     [InlineData("bool M(ICredentialHasher tokens, IOtpHasher codes) => tokens.Verify(p, t, h) || codes.Verify(s, c, h);", 1)]

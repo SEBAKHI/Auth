@@ -281,13 +281,14 @@ public class PublicDeletionFlowTests
             times);
 
     [Theory]
-    [InlineData("unknownEmail")]
-    [InlineData("noLiveCode")]
-    [InlineData("wrongCode")]
-    [InlineData("codeOutOfAttempts")]
-    [InlineData("codeUsedByAnotherRequest")]
-    [InlineData("fullDay")]
-    public async Task Confirm_EveryOtpFailureShape_ReturnsIdenticalInvalidOtp_AndDeletesNothing(string shape)
+    [InlineData("unknownEmail", null)]
+    [InlineData("noLiveCode", "no live code")]
+    [InlineData("wrongCode", "wrong code")]
+    [InlineData("codeOutOfAttempts", "EmailVerification.InvalidOrExpiredOtp")]
+    [InlineData("codeUsedByAnotherRequest", "code used or replaced")]
+    [InlineData("fullDay", "EmailVerification.WrongCodeLimitReached")]
+    public async Task Confirm_EveryOtpFailureShape_ReturnsIdenticalInvalidOtp_AndDeletesNothing_AndTheLogNamesTheReason(
+        string shape, string? reason)
     {
         var user = TestHelpers.CreateUser(email: "a@b.com");
         var live = ArrangeLiveCode(user, matches: shape != "wrongCode");
@@ -321,6 +322,10 @@ public class PublicDeletionFlowTests
 
         result.Errors.Should().Equal(AccountDeletionErrors.InvalidOtp);
         VerifyNothingIsDeleted();
+        if (reason is not null)
+        {
+            VerifyTheLogNames(user, reason);
+        }
     }
 
     private void ArrangeRefusedAttempt(AccountDeletionVerification live, Error reason) =>
@@ -339,6 +344,10 @@ public class PublicDeletionFlowTests
         await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
 
         _otpHasherMock.Verify(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        VerifyTheLogNames(user, reason);
+    }
+
+    private void VerifyTheLogNames(User user, string reason) =>
         _otpLoggerMock.Verify(
             l => l.Log(
                 LogLevel.Warning,
@@ -347,7 +356,6 @@ public class PublicDeletionFlowTests
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
-    }
 
     [Fact]
     public async Task Confirm_CountsTheAttempt_ThenCompares_ThenUsesTheCode()

@@ -125,9 +125,10 @@ public class PasswordResetLinkIssuerTests
         tokens.Setup(t => t.InvalidateAllForUserAsync(_account.Id, It.IsAny<CancellationToken>()))
             .Callback(() => acts.Add("ended")).Returns(Task.CompletedTask);
 
-        await IssuerOver(tokens, notifications).IssueAsync(_account, CancellationToken.None);
+        var issue = await IssuerOver(tokens, notifications).IssueAsync(_account, CancellationToken.None);
 
         acts.Should().Equal("stored", "not handed over", "ended");
+        issue.Issued.Should().BeFalse("the audit log names a link that was issued, and none stands");
     }
 
     [Fact]

@@ -104,7 +104,7 @@ public class DeletionOtpService
         }
 
         var recipientName = AccountDeletionRequestor.DisplayNameOf(user);
-        var sendResult = await _notificationService.SendAsync(
+        var sendResult = await _notificationService.SendOrEndAsync(
             new NotificationRequest
             {
                 TypeCode = NotificationTypeCodes.AccountDeletionVerification,
@@ -118,6 +118,8 @@ public class DeletionOtpService
                     ["ExpirationMinutes"] = _settings.EffectiveOtpExpirationMinutes
                 }
             },
+            _logger,
+            token => _verificationRepository.InvalidateAllForUserAsync(user.Id, token),
             cancellationToken);
 
         if (sendResult.IsError)
@@ -125,9 +127,6 @@ public class DeletionOtpService
             _logger.LogError(
                 "Failed to send deletion verification email to {UserId}: {Error}",
                 user.Id, sendResult.FirstError.Description);
-
-            // Nobody received this code: the next request makes a new one.
-            await _verificationRepository.InvalidateAllForUserAsync(user.Id, cancellationToken);
             return EmailVerificationErrors.EmailSendFailed;
         }
 
@@ -136,7 +135,7 @@ public class DeletionOtpService
 
     /// <summary>
     /// Verifies a deletion code and uses it. A wrong, expired, used or replaced code, one out of attempts, and an
-    /// account whose day is full are one generic error; the log names the reason of a refused attempt.
+    /// account whose day is full are one generic error; the log names the reason and the account.
     /// </summary>
     /// <remarks>
     /// The wrong codes of an account count for 24 hours, wherever they were entered. The public page stops at the
@@ -152,7 +151,7 @@ public class DeletionOtpService
     {
         if (await _verificationRepository.GetLiveAsync(user.Id, cancellationToken) is not { } live)
         {
-            return AccountDeletionErrors.InvalidOtp;
+            return Refused(user, "no live code");
         }
 
         // Count the attempt before the code is compared: a wrong code stays counted, the use of a right one gives it back.
@@ -161,18 +160,27 @@ public class DeletionOtpService
             live, signedIn ? 2 * perDay : perDay, cancellationToken);
         if (attempt.IsError)
         {
-            _logger.LogWarning(
-                "Deletion code for user {UserId} refused: {Reason}", user.Id, attempt.FirstError.Code);
-            return AccountDeletionErrors.InvalidOtp;
+            return Refused(user, attempt.FirstError.Code);
+        }
+
+        if (!_otpHasher.Verify(user.Id.ToString(), otpCode, live.OtpHash))
+        {
+            return Refused(user, "wrong code");
         }
 
         // Of two right codes arriving together, only the one that uses the row goes on.
-        if (!_otpHasher.Verify(user.Id.ToString(), otpCode, live.OtpHash)
-            || !await _verificationRepository.TryConsumeAsync(live.Id, cancellationToken))
+        if (!await _verificationRepository.TryConsumeAsync(live.Id, cancellationToken))
         {
-            return AccountDeletionErrors.InvalidOtp;
+            return Refused(user, "code used or replaced");
         }
 
         return Result.Success;
+    }
+
+    /// <summary>One answer for every refusal; the line in the log is where they differ.</summary>
+    private Error Refused(User user, string reason)
+    {
+        _logger.LogWarning("Deletion code for user {UserId} refused: {Reason}", user.Id, reason);
+        return AccountDeletionErrors.InvalidOtp;
     }
 }

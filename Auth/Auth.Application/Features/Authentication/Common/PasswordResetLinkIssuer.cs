@@ -93,7 +93,7 @@ public sealed class PasswordResetLinkIssuer : IPasswordResetLinkIssuer
         // Send from the database-managed template; language follows the user's
         // stored PreferredLanguage. Link building stays a config concern here.
         var recipientName = user.NameToShow;
-        var sendResult = await _notificationService.SendAsync(
+        var sendResult = await _notificationService.SendOrEndAsync(
             new NotificationRequest
             {
                 TypeCode = NotificationTypeCodes.PasswordReset,
@@ -107,6 +107,8 @@ public sealed class PasswordResetLinkIssuer : IPasswordResetLinkIssuer
                     ["ExpirationMinutes"] = expirationMinutes
                 }
             },
+            _logger,
+            token => _passwordResetTokenRepository.InvalidateAllForUserAsync(user.Id, token),
             cancellationToken);
 
         // The answer stays a generic success even when the email could not be
@@ -117,8 +119,7 @@ public sealed class PasswordResetLinkIssuer : IPasswordResetLinkIssuer
                 "Failed to send password reset email to user {UserId}: {Error}",
                 user.Id, sendResult.FirstError.Description);
 
-            // Nobody received this link: the next request makes a new one.
-            await _passwordResetTokenRepository.InvalidateAllForUserAsync(user.Id, cancellationToken);
+            return new PasswordResetLinkIssue(false, resetToken.ExpiresAt);
         }
 
         _logger.LogInformation("Password reset token generated for user {UserId}", user.Id);

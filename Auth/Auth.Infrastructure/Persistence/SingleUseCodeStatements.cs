@@ -93,9 +93,10 @@ internal sealed class SingleUseCodeStatements
     /// last 24 hours, the used and the expired ones included. By the expiry and not by the creation, so an attempt made
     /// late in a row's life counts for its whole day. For the tables whose codes are checked where nobody is signed in.
     /// Parameter: <c>@UserId</c>.
-    /// FORCESEEK reads the account's rows by its index and names it, here and in every other read of one account's codes
-    /// in these tables: the condition on [ExpiresAt] fits the index on that column too, which holds everybody's live
-    /// codes and is rewritten by each use of one, so a read through it can wait for other accounts and deadlock with a use.
+    /// FORCESEEK reads the account's rows by its index and names it, here and in every other statement that reads or ends
+    /// one account's codes in these tables: the condition on [ExpiresAt] fits the index on that column too, which holds
+    /// everybody's live codes and is rewritten by each use of one, so a read through it can wait for other accounts and
+    /// deadlock with a use.
     /// </summary>
     internal string WrongInADay { get; }
 

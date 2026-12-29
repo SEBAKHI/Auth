@@ -102,17 +102,16 @@ public class EmailVerificationTokenRepository : IEmailVerificationTokenRepositor
             _connectionFactory, tokenId, cancellationToken);
 
     /// <inheritdoc />
-    public async Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        await connection.ExecuteAsync(@"
-            UPDATE [dbo].[EmailVerificationTokens] SET
-                [UsedAt] = GETUTCDATE()
-            WHERE [UserId] = @UserId
-              AND [UsedAt] IS NULL",
-            new { UserId = userId });
-    }
+    public Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync(_connectionFactory, userId, async (connection, transaction) =>
+            await connection.ExecuteAsync(new CommandDefinition(@"
+                UPDATE t SET
+                    [UsedAt] = GETUTCDATE()
+                FROM [dbo].[EmailVerificationTokens] t WITH (FORCESEEK ([IX_EmailVerificationTokens_UserId] ([UserId])))
+                WHERE t.[UserId] = @UserId
+                  AND t.[UsedAt] IS NULL",
+                new { UserId = userId }, transaction, cancellationToken: cancellationToken)),
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> GetRecentTokenCountAsync(string email, TimeSpan window, CancellationToken cancellationToken)

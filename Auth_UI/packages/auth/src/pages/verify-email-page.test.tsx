@@ -180,7 +180,7 @@ describe("VerifyEmailPage", () => {
   ])(
     // OI-346: a new code gets five new tries; once the account's wrong codes for the
     // day are reached it would be refused too, so the page offers none.
-    "after %s, offers a new code: %s",
+    "after %s, offers a new code and takes one: %s",
     async (code, offered) => {
       completeEmailVerification.mockRejectedValue({
         status: 400,
@@ -196,8 +196,15 @@ describe("VerifyEmailPage", () => {
 
       expect(await screen.findByText(`refused: ${code}`)).toBeInTheDocument()
       const resend = screen.getByRole("button", { name: i18n.t("auth.resendCode") })
-      if (offered) expect(resend).toBeEnabled()
-      else expect(resend).toBeDisabled()
+      if (offered) {
+        expect(resend).toBeEnabled()
+        expect(screen.getByRole("textbox")).toBeEnabled()
+        expect(screen.getByText(/expires in/i)).toBeInTheDocument()
+      } else {
+        expect(resend).toBeDisabled()
+        expect(screen.getByRole("textbox")).toBeDisabled()
+        expect(screen.queryByText(/expires in/i)).not.toBeInTheDocument()
+      }
       expect(screen.getByRole("link", { name: /back to sign in/i })).toBeInTheDocument()
     }
   )

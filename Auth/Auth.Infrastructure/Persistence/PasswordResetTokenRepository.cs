@@ -79,17 +79,16 @@ public class PasswordResetTokenRepository : IPasswordResetTokenRepository
             SpendSql, new { TokenId = tokenId }, transaction, cancellationToken: cancellationToken)) == 1;
 
     /// <inheritdoc />
-    public async Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        await connection.ExecuteAsync(@"
-            UPDATE [dbo].[PasswordResetTokens] SET
-                [UsedAt] = GETUTCDATE()
-            WHERE [UserId] = @UserId
-              AND [UsedAt] IS NULL",
-            new { UserId = userId });
-    }
+    public Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync(_connectionFactory, userId, async (connection, transaction) =>
+            await connection.ExecuteAsync(new CommandDefinition(@"
+                UPDATE t SET
+                    [UsedAt] = GETUTCDATE()
+                FROM [dbo].[PasswordResetTokens] t WITH (FORCESEEK ([IX_PasswordResetTokens_UserId] ([UserId])))
+                WHERE t.[UserId] = @UserId
+                  AND t.[UsedAt] IS NULL",
+                new { UserId = userId }, transaction, cancellationToken: cancellationToken)),
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> CleanupExpiredAsync(

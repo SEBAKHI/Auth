@@ -43,7 +43,8 @@ public class VerifyEmailCommandHandlerTests
     }
 
     /// <summary>The handler over the given refusal of a passkey-only administrator, every other part as <c>_handler</c>.</summary>
-    private VerifyEmailCommandHandler HandlerWith(PasskeyOnlyAdministratorRule passkeyOnlyAdministrator) => new(
+    private VerifyEmailCommandHandler HandlerWith(
+        PasskeyOnlyAdministratorRule passkeyOnlyAdministrator, int wrongCodesPerDay = WrongCodesPerDay) => new(
         _userRepositoryMock.Object,
         _tokenRepositoryMock.Object,
         _otpHasherMock.Object,
@@ -53,7 +54,7 @@ public class VerifyEmailCommandHandlerTests
         TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
         passkeyOnlyAdministrator,
         _signInAllowance,
-        TestHelpers.CreateOptions(new EmailSettings { MaxWrongCodesPerDay = WrongCodesPerDay }),
+        TestHelpers.CreateOptions(new EmailSettings { MaxWrongCodesPerDay = wrongCodesPerDay }),
         _loggerMock.Object);
 
     [Theory]
@@ -510,16 +511,19 @@ public class VerifyEmailCommandHandlerTests
             : new VerifyEmailCommand(user.Id, "123456");
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Handle_ADayThatIsFull_RefusesARightCode_AndComparesNothing(bool byEmail)
+    [InlineData(true, WrongCodesPerDay, WrongCodesPerDay)]
+    [InlineData(false, WrongCodesPerDay, WrongCodesPerDay)]
+    // A number below the five tries of one code counts as five.
+    [InlineData(true, 1, 5)]
+    public async Task Handle_ADayThatIsFull_RefusesARightCode_AndComparesNothing(bool byEmail, int perDay, int enforced)
     {
         var (user, token) = ArrangeByEmail(codeIsRight: true);
         _tokenRepositoryMock
-            .Setup(r => r.TryReserveAttemptAsync(token, WrongCodesPerDay, It.IsAny<CancellationToken>()))
+            .Setup(r => r.TryReserveAttemptAsync(token, enforced, It.IsAny<CancellationToken>()))
             .ReturnsAsync(EmailVerificationErrors.WrongCodeLimitReached);
 
-        var result = await _handler.Handle(WithTheRightCode(user, byEmail), CancellationToken.None);
+        var result = await HandlerWith(TestHelpers.PasskeyOnlyAdministratorRuleOff(), perDay)
+            .Handle(WithTheRightCode(user, byEmail), CancellationToken.None);
 
         result.FirstError.Should().Be(EmailVerificationErrors.WrongCodeLimitReached);
         _otpHasherMock.Verify(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);

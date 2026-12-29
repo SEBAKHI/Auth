@@ -168,7 +168,13 @@ public sealed class OwnerLockTests
             ["INSERT INTO [dbo].[PasswordResetTokens]"]),
         ["the codes that delete an account end"] = new(
             db => new AccountDeletionVerificationRepository(db).InvalidateAllForUserAsync(Owner, CancellationToken.None),
-            ["UPDATE [dbo].[AccountDeletionVerifications]"]),
+            ["FROM [dbo].[AccountDeletionVerifications] t"]),
+        ["the codes that confirm an address end"] = new(
+            db => new EmailVerificationTokenRepository(db).InvalidateAllForUserAsync(Owner, CancellationToken.None),
+            ["FROM [dbo].[EmailVerificationTokens] t"]),
+        ["the links that reset a password end"] = new(
+            db => new PasswordResetTokenRepository(db).InvalidateAllForUserAsync(Owner, CancellationToken.None),
+            ["FROM [dbo].[PasswordResetTokens] t"]),
     };
 
     public static TheoryData<string> EverySite => [.. Sites.Keys];
@@ -244,30 +250,32 @@ public sealed class OwnerLockTests
         (await (Task<bool>)Sites[name].Act(refused)).Should().BeFalse("nothing was stored, so nothing may be mailed");
     }
 
+    private static readonly Regex CodesOfAnAccount = new("^(?:a|the) (?:code|link)s? that ", RegexOptions.CultureInvariant);
+
     /// <summary>
-    /// OI-346: every read that looks for an account's live code, or sums its wrong ones, names the account's index. The
-    /// server is free to choose the index on [ExpiresAt] otherwise, which holds everybody's live codes. The database
-    /// refuses the whole statement when no index has the name, so the table has to declare it, the account first.
+    /// OI-346: every statement that reads or ends one account's codes names the account's index. The server is free to
+    /// choose the index on [ExpiresAt] otherwise, which holds everybody's live codes. The database refuses the whole
+    /// statement when no index has the name, so the table has to declare it, the account first.
     /// </summary>
     [Theory]
-    [InlineData("EmailVerificationTokens", 3)]
-    [InlineData("AccountDeletionVerifications", 3)]
-    [InlineData("PasswordResetTokens", 1)]
-    public async Task AnAccountsCodes_AreReadByItsIndex_WhichTheTableDeclares_WithTheAccountFirst(string table, int reads)
+    [InlineData("EmailVerificationTokens", 4)]
+    [InlineData("AccountDeletionVerifications", 5)]
+    [InlineData("PasswordResetTokens", 2)]
+    public async Task AnAccountsCodes_AreFoundByItsIndex_WhichTheTableDeclares_WithTheAccountFirst(string table, int statements)
     {
         var db = Database();
         await new EmailVerificationTokenRepository(db).GetValidTokenForUserAsync(Owner, CancellationToken.None);
         await new AccountDeletionVerificationRepository(db).GetLiveAsync(Owner, CancellationToken.None);
-        foreach (var site in Sites.Where(site => site.Key.StartsWith("a code that ", StringComparison.Ordinal)
-            || site.Key.StartsWith("a link that ", StringComparison.Ordinal)))
+        await new AccountDeletionVerificationRepository(db).GetRecentCountAsync(Owner, TimeSpan.FromMinutes(1), CancellationToken.None);
+        foreach (var site in Sites.Where(site => CodesOfAnAccount.IsMatch(site.Key)))
         {
             await site.Value.Act(db);
         }
 
-        var read = db.Statements
-            .SelectMany(command => Regex.Matches(command.CommandText, $@"\bFROM \[dbo\]\.\[{table}\](?<by>[^\r\n]*)"))
+        var found = db.Statements
+            .SelectMany(command => Regex.Matches(command.CommandText, $@"\bFROM \[dbo\]\.\[{table}\](?: t)?(?<by>[^\r\n]*)"))
             .Select(from => from.Groups["by"].Value.Trim());
-        read.Should().HaveCount(reads).And.OnlyContain(by => by == $"WITH (FORCESEEK ([IX_{table}_UserId] ([UserId])))");
+        found.Should().HaveCount(statements).And.OnlyContain(by => by == $"WITH (FORCESEEK ([IX_{table}_UserId] ([UserId])))");
         File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Tables", "Security", $"{table}.sql"))
             .Should().MatchRegex($@"CREATE NONCLUSTERED INDEX \[IX_{table}_UserId\]\s+ON \[dbo\]\.\[{table}\] \(\[UserId\]");
     }
@@ -380,6 +388,32 @@ public sealed class OwnerLockTests
             .Where(path => OfAnEnding.IsMatch(File.ReadAllText(path)))
             .Select(Path.GetFileName)
             .Should().Equal(["sp_RevokeAllUserTokens.sql"], "and its one caller holds the lock (every session ends, and every token with it)");
+    }
+
+    private static readonly Regex OfAUse = new(@"\bUsedAt\]?\s*=(?!=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex OfATableOfCodes = new(
+        @"\[(?:EmailVerificationTokens|AccountDeletionVerifications|PasswordResetTokens)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// OI-346: ending an account's codes changes all of its rows, so it runs under the owner's lock as well. The spending
+    /// of one link runs inside the act that resets the password.
+    /// </summary>
+    [Fact]
+    public void EveryEndingOfAnAccountsCodes_IsOnTheList()
+    {
+        ApiSourceScan.ProductionSources()
+            .Where(source => source.File.Contains("Auth.Infrastructure", StringComparison.Ordinal))
+            .SelectMany(source => Update.Matches(source.Source)
+                .Where(update => OfAUse.IsMatch(update.Value) && OfATableOfCodes.IsMatch(update.Value))
+                .Select(update => $"{Path.GetFileName(source.File)}: {Member.Matches(source.Source[..update.Index])[^1].Groups["name"].Value}"))
+            .Should().BeEquivalentTo(
+            [
+                "AccountDeletionVerificationRepository.cs: InvalidateAllForUserAsync",
+                "EmailVerificationTokenRepository.cs: InvalidateAllForUserAsync",
+                "PasswordResetTokenRepository.cs: InvalidateAllForUserAsync",
+                "PasswordResetTokenRepository.cs: SpendSql",
+            ], "an ending of one account's codes runs under the owner's lock (NamedLock), and its act needs a row in Sites");
     }
 
     /// <summary>

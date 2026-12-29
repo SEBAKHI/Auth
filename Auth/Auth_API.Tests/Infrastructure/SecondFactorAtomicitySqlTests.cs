@@ -546,6 +546,18 @@ public class SecondFactorAtomicitySqlTests
         Sql(db.LastCommand!).Should().Be($"DELETE FROM dbo.AccountDeletionVerifications WHERE ExpiresAt < {ADayAgo}");
     }
 
+    [Fact]
+    public async Task TheSweepOfTheConfirmationCodes_TakesARowByItsExpiryAlone()
+    {
+        // The day's sum counts the used rows as well. The cut is the caller's, and never less than a day ago
+        // (DataRetentionSettings.EffectiveEmailVerificationTokenDays).
+        var db = new RecordingDbConnectionFactory(affectedRows: 3);
+
+        await new EmailVerificationTokenRepository(db).CleanupExpiredAsync(DateTime.UtcNow, 100, CancellationToken.None);
+
+        Sql(db.LastCommand!).Should().Be("DELETE TOP (@BatchSize) FROM dbo.EmailVerificationTokens WHERE ExpiresAt < @OlderThan");
+    }
+
     // ── T10: no whole-row write, no unconditional increment ────────────────
 
     [Fact]

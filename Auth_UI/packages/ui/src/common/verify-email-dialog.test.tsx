@@ -64,15 +64,26 @@ describe("VerifyEmailDialog", () => {
     ["EmailVerification.WrongCodeLimitReached", false],
   ])(
     // OI-346: once the account's wrong codes for the day are reached, a new code would be refused too.
-    "after %s, offers a new code: %s",
+    "after %s, offers a new code and takes one: %s",
     async (code, offered) => {
       answerVerify(code)
       renderDialog()
 
       await enterACode(code)
 
-      if (offered) expect(newCode()).toBeEnabled()
-      else expect(newCode()).toBeDisabled()
+      const field = screen.getByLabelText(i18n.t("auth.verifyEmailCodeLabel"))
+      const verify = screen.getByRole("button", { name: i18n.t("auth.verify") })
+      if (offered) {
+        expect(newCode()).toBeEnabled()
+        expect(field).toBeEnabled()
+        expect(verify).toBeEnabled()
+        expect(screen.getByText(/expires in/i)).toBeInTheDocument()
+      } else {
+        expect(newCode()).toBeDisabled()
+        expect(field).toBeDisabled()
+        expect(verify).toBeDisabled()
+        expect(screen.queryByText(/expires in/i)).not.toBeInTheDocument()
+      }
     }
   )
 

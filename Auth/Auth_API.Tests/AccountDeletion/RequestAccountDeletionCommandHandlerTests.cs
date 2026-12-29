@@ -25,9 +25,6 @@ public class RequestAccountDeletionCommandHandlerTests
     private const string OtpHash = "otp-hash";
     private const string ValidOtp = "123456";
 
-    // The setting's number, and not the one it ships with.
-    private const int WrongCodesPerDay = 12;
-
     private readonly Mock<IUserRepository> _userRepositoryMock = new();
     private readonly Mock<IAccountDeletionRequestRepository> _requestRepositoryMock = new();
     private readonly Mock<IOrganizationRepository> _organizationRepositoryMock = new();
@@ -35,6 +32,7 @@ public class RequestAccountDeletionCommandHandlerTests
     private readonly Mock<IAccountDeletionVerificationRepository> _verificationRepositoryMock = new();
     private readonly Mock<INotificationService> _notificationServiceMock = new();
     private readonly Mock<IOtpHasher> _otpHasherMock = new();
+    private readonly EmailSettings _emailSettings = new();
     private readonly Mock<IAccountAuthorityChange> _change;
     private readonly RequestAccountDeletionCommandHandler _handler;
 
@@ -68,7 +66,7 @@ public class RequestAccountDeletionCommandHandlerTests
             new Mock<IOtpGenerator>().Object,
             _otpHasherMock.Object,
             settings,
-            TestHelpers.CreateOptions(new EmailSettings { MaxWrongCodesPerDay = WrongCodesPerDay }),
+            TestHelpers.CreateOptions(_emailSettings),
             new Mock<IEnvironmentInfo>().Object,
             new Mock<ILogger<DeletionOtpService>>().Object);
 
@@ -92,18 +90,22 @@ public class RequestAccountDeletionCommandHandlerTests
             r => r.TryConsumeAsync(verification.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Fact]
-    public async Task Handle_InsideTheApp_StopsAtTwiceTheNumberOfThePublicPage()
+    [Theory]
+    [InlineData(12, 24)]
+    // A number below the five tries of one code counts as five.
+    [InlineData(1, 10)]
+    public async Task Handle_InsideTheApp_StopsAtTwiceTheNumberOfThePublicPage(int setting, int enforced)
     {
         // OI-346: both count on the same account, and the page stops at the number itself. So what strangers enter
         // there never uses up the part of a person who is signed in, and a session alone has an end as well.
+        _emailSettings.MaxWrongCodesPerDay = setting;
         var user = TestHelpers.CreateUser();
         var verification = ArrangeOutstandingCode(user, matches: true);
 
         await _handler.Handle(new RequestAccountDeletionCommand(user.Id, ValidOtp), CancellationToken.None);
 
         _verificationRepositoryMock.Verify(
-            r => r.TryReserveAttemptAsync(verification, 2 * WrongCodesPerDay, It.IsAny<CancellationToken>()), Times.Once);
+            r => r.TryReserveAttemptAsync(verification, enforced, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

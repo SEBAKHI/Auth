@@ -80,10 +80,11 @@ public class AccountDeletionVerificationRepository : IAccountDeletionVerificatio
     public Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken) =>
         NamedLock.RunForOwnerAsync(_connectionFactory, userId, async (connection, transaction) =>
             await connection.ExecuteAsync(new CommandDefinition(@"
-                UPDATE [dbo].[AccountDeletionVerifications] SET
+                UPDATE t SET
                     [UsedAt] = SYSUTCDATETIME()
-                WHERE [UserId] = @UserId
-                  AND [UsedAt] IS NULL",
+                FROM [dbo].[AccountDeletionVerifications] t WITH (FORCESEEK ([IX_AccountDeletionVerifications_UserId] ([UserId])))
+                WHERE t.[UserId] = @UserId
+                  AND t.[UsedAt] IS NULL",
                 new { UserId = userId }, transaction, cancellationToken: cancellationToken)),
             cancellationToken);
 
@@ -93,7 +94,7 @@ public class AccountDeletionVerificationRepository : IAccountDeletionVerificatio
         using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
 
         return await connection.ExecuteScalarAsync<int>(@"
-            SELECT COUNT(1) FROM [dbo].[AccountDeletionVerifications]
+            SELECT COUNT(1) FROM [dbo].[AccountDeletionVerifications] WITH (FORCESEEK ([IX_AccountDeletionVerifications_UserId] ([UserId])))
             WHERE [UserId] = @UserId AND [CreatedAt] > @Since",
             new { UserId = userId, Since = DateTime.UtcNow - window });
     }

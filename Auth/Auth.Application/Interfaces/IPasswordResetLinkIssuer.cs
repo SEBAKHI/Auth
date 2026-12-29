@@ -19,9 +19,12 @@ public interface IPasswordResetLinkIssuer
 }
 
 /// <summary>The outcome of one request for a link.</summary>
-/// <param name="Issued">True when a new link was written and mailed; false when a live one was left in place.</param>
+/// <param name="Issued">
+/// True when a new link was written and its mail handed over; false when a live one was left in place, and when the
+/// mail was not taken and the new one ended.
+/// </param>
 /// <param name="ExpiresAt">
 /// The new link's expiry when one was issued; otherwise now plus the configured lifetime, the same
-/// value a fresh issue would answer with, so the two cannot be told apart from the answer.
+/// value a fresh issue would answer with, so they cannot be told apart from the answer.
 /// </param>
 public sealed record PasswordResetLinkIssue(bool Issued, DateTime ExpiresAt);

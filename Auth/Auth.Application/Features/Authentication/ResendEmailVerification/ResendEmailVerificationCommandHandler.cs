@@ -166,7 +166,7 @@ public class ResendEmailVerificationCommandHandler
         // Send email from the database-managed template; language follows the
         // user's stored PreferredLanguage.
         var recipientName = user.NameToShow;
-        var sendResult = await _notificationService.SendAsync(
+        var sendResult = await _notificationService.SendOrEndAsync(
             new NotificationRequest
             {
                 TypeCode = NotificationTypeCodes.EmailVerification,
@@ -180,6 +180,8 @@ public class ResendEmailVerificationCommandHandler
                     ["ExpirationMinutes"] = _emailSettings.OtpExpirationMinutes
                 }
             },
+            _logger,
+            token => _tokenRepository.InvalidateAllForUserAsync(user.Id, token),
             cancellationToken);
 
         if (sendResult.IsError)
@@ -187,9 +189,6 @@ public class ResendEmailVerificationCommandHandler
             _logger.LogError(
                 "Failed to resend verification email to {UserId}: {Error}",
                 user.Id, sendResult.FirstError.Description);
-
-            // Nobody received this code: the next request makes a new one.
-            await _tokenRepository.InvalidateAllForUserAsync(user.Id, cancellationToken);
             return EmailVerificationErrors.EmailSendFailed;
         }
 
