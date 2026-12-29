@@ -2609,7 +2609,7 @@ Returns the OpenID Connect discovery document — the single address another sys
 **`token_endpoint_auth_methods_supported` is `["none", "private_key_jwt"]` on purpose.** A browser or mobile application is a public client and PKCE is mandatory (`none`), so it does not authenticate itself at the token endpoint, and no client ever sends a secret. `private_key_jwt` is a key-signed assertion: a machine key authenticates the `client_credentials` grant (§5.10c), and a sign-in key authenticates a server-side web application's `authorization_code` and `refresh_token` grants, whose refresh tokens are then bound to that key (OI-171, `docs/adr/0003-confidential-server-side-clients.md`); `token_endpoint_auth_signing_alg_values_supported` is `["ES256"]`. Leaving the field out would have been worse than saying `none`: RFC 8414 says an omitted value implies `client_secret_basic`, which would tell every client to send credentials this system does not accept.
 
 **Every address in the body except `issuer` is built from `IdentityProvider:PublicBaseUrl`, falling back to the host of the request.** That is what keeps the API Gateway's internal destination out of a document the whole world reads. `issuer` comes from `Jwt:Issuer`. In development both are `https://localhost:5101`; in production both must be the public origin, and neither is committed to this repository.
-*In code:* `Auth/Auth_API/Controllers/DiscoveryController.cs:39-44`.
+*In code:* `Auth/Auth_API/Controllers/DiscoveryController.cs:54-58`.
 
 #### GET `/.well-known/jwks.json`
 

@@ -103,7 +103,7 @@ public class TokenRefreshHandler : DelegatingHandler
         var buffer = TimeSpan.FromSeconds(_options.RefreshBufferSeconds);
         if (DateTimeOffset.UtcNow.Add(buffer) >= tokens.ExpiresAt)
         {
-            await TryRefreshAsync(cancellationToken);
+            await TryRefreshAsync(expired: DateTimeOffset.UtcNow >= tokens.ExpiresAt, cancellationToken);
 
             // Whatever became of the refresh, the store decides: the new token, the one that was there
             // for as long as it is good, or none when the session has ended or the application signed out.
@@ -159,10 +159,7 @@ public class TokenRefreshHandler : DelegatingHandler
         if (!await RefreshLock.WaitAsync(RefreshLockWait, cancellationToken))
         {
             _logger.LogWarning("Token refresh lock timeout — the refused token is not refreshed");
-            var stored = await _tokenStore.GetAsync(cancellationToken);
-            return stored is not null && !string.Equals(stored.AccessToken, refused, StringComparison.Ordinal)
-                ? stored
-                : null;
+            return await StoredInsteadOfAsync(refused, cancellationToken);
         }
 
         return await ReplaceUnderLockAsync(refused).WaitAsync(cancellationToken);
@@ -177,7 +174,7 @@ public class TokenRefreshHandler : DelegatingHandler
         try
         {
             var current = await _tokenStore.GetAsync();
-            if (current?.RefreshToken is null)
+            if (string.IsNullOrEmpty(current?.RefreshToken))
             {
                 return null;
             }
@@ -203,17 +200,16 @@ public class TokenRefreshHandler : DelegatingHandler
                 return null;
             }
 
-            var refreshed = await RefreshAsync(current.RefreshToken);
-            if (refreshed is not null)
+            if (await RefreshAsync(current.RefreshToken) is { } produced)
             {
-                _forcedRefreshes.Produced(refreshed.AccessToken);
+                _forcedRefreshes.Produced(produced);
             }
             else
             {
                 _forcedRefreshes.RefreshFailed(refused);
             }
 
-            return refreshed;
+            return await StoredInsteadOfAsync(refused);
         }
         finally
         {
@@ -221,14 +217,27 @@ public class TokenRefreshHandler : DelegatingHandler
         }
     }
 
-    /// <summary>Refreshes the stored pair when it is still near its expiry once this request's turn comes.</summary>
-    private async Task TryRefreshAsync(CancellationToken cancellationToken)
+    /// <summary>The stored pair when its access token is another than <paramref name="refused"/>, otherwise null.</summary>
+    private async Task<TokenSet?> StoredInsteadOfAsync(string refused, CancellationToken cancellationToken = default)
     {
-        // Use semaphore to prevent concurrent refresh calls (thundering herd)
-        var acquired = await RefreshLock.WaitAsync(RefreshLockWait, cancellationToken);
-        if (!acquired)
+        var stored = await _tokenStore.GetAsync(cancellationToken);
+        return stored is not null && !string.Equals(stored.AccessToken, refused, StringComparison.Ordinal)
+            ? stored
+            : null;
+    }
+
+    /// <summary>Refreshes the stored pair when it is still near its expiry once this request's turn comes.</summary>
+    private async Task TryRefreshAsync(bool expired, CancellationToken cancellationToken)
+    {
+        // One refresh at a time. A request whose token is still good does not wait for the one another
+        // request has begun: it goes out with what the store holds.
+        if (!await RefreshLock.WaitAsync(expired ? RefreshLockWait : TimeSpan.Zero, cancellationToken))
         {
-            _logger.LogWarning("Token refresh lock timeout — skipping refresh");
+            if (expired)
+            {
+                _logger.LogWarning("Token refresh lock timeout — skipping refresh");
+            }
+
             return;
         }
 
@@ -244,7 +253,7 @@ public class TokenRefreshHandler : DelegatingHandler
             // request may have spent that one's refresh token, or the application signed out.
             var current = await _tokenStore.GetAsync();
             var buffer = TimeSpan.FromSeconds(_options.RefreshBufferSeconds);
-            if (current is not null && DateTimeOffset.UtcNow.Add(buffer) >= current.ExpiresAt)
+            if (!string.IsNullOrEmpty(current?.RefreshToken) && DateTimeOffset.UtcNow.Add(buffer) >= current.ExpiresAt)
             {
                 await RefreshAsync(current.RefreshToken);
             }
@@ -256,11 +265,11 @@ public class TokenRefreshHandler : DelegatingHandler
     }
 
     /// <summary>
-    /// Spends <paramref name="refreshToken"/> for a new pair, stores it and returns what the store then
-    /// holds, or null when there is none to go on with. Called only under <see cref="RefreshLock"/>, and
-    /// on no caller's cancellation token: the refresh client's own timeout bounds it.
+    /// Spends <paramref name="refreshToken"/> for a new pair and stores it. Returns the access token it
+    /// stored, or null when it stored none. Called only under <see cref="RefreshLock"/>, and on no caller's
+    /// cancellation token: the refresh client's own timeout bounds the request, and a store its own calls.
     /// </summary>
-    private async Task<TokenSet?> RefreshAsync(string refreshToken)
+    private async Task<string?> RefreshAsync(string refreshToken)
     {
         try
         {
@@ -274,10 +283,9 @@ public class TokenRefreshHandler : DelegatingHandler
             // The application signed out, or in again, while the answer was on its way: what the store
             // holds now stands, and this answer is about a pair it no longer holds. ITokenStore has no
             // write that depends on what it holds, so the instant between this look and the write stays.
-            var stored = await _tokenStore.GetAsync();
-            if (stored?.RefreshToken != refreshToken)
+            if (await StoreMovedOnAsync(refreshToken))
             {
-                return stored;
+                return null;
             }
 
             if (!response.IsSuccessStatusCode)
@@ -301,12 +309,29 @@ public class TokenRefreshHandler : DelegatingHandler
             await _tokenStore.SetAsync(result.AccessToken, result.RefreshToken, result.ExpiresIn);
             _logger.LogDebug("Access token refreshed successfully");
 
-            return await _tokenStore.GetAsync();
+            return result.AccessToken;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to refresh access token");
             return null;
+        }
+    }
+
+    /// <summary>
+    /// True when the store no longer holds the pair whose refresh token was spent. A store that cannot be
+    /// read counts as unmoved: that token is spent, so the answer's pair is the only one that still works.
+    /// </summary>
+    private async Task<bool> StoreMovedOnAsync(string spent)
+    {
+        try
+        {
+            return (await _tokenStore.GetAsync())?.RefreshToken != spent;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The token store could not be read after a refresh — taken to hold the pair it held before");
+            return false;
         }
     }
 

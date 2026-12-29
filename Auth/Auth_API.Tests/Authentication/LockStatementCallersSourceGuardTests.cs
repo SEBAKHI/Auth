@@ -73,8 +73,8 @@ public class LockStatementCallersSourceGuardTests
             "an account waiting for its deletion, which never locks: the ceiling of the network it is asked from is checked before "
             + "the hash and after it, and each wrong password is recorded (ConsecutiveFailureMode Enforce, the default)"),
         ("RecoverAccountCommandHandler.cs", "the same account, under the same ceiling and records"),
-        ("PasswordChange.cs", "the new password against the earlier ones: past the door, so nothing is guessed"),
-        ("PasswordChange.cs", "the new password against the present one: past the door as well"),
+        ("PasswordChange.cs", "the new password against the earlier ones: past the door, or behind the ticket of a sign-in already made, so nothing is guessed"),
+        ("PasswordChange.cs", "the new password against the present one: behind the same"),
         ("ResetPasswordCommandHandler.cs", "the new password against the earlier ones: behind the link's own token, so nothing is guessed"),
         ("ResetPasswordCommandHandler.cs", "the new password against the present one: behind the link's token as well"),
         ("ValidateApiKeyQueryHandler.cs", "only a key of the calling application itself, under apikey-validate; its secret is 32 random characters"),
@@ -138,7 +138,7 @@ public class LockStatementCallersSourceGuardTests
     }
 
     [Fact]
-    public void EveryCheckOfAHashedSecret_IsNamed_WithWhatBoundsItsGuesses()
+    public void EveryCheckAgainstAnArgon2idHash_IsNamed_WithWhatBoundsItsGuesses()
     {
         ApiSourceScan.ProductionSources()
             .SelectMany(file => Regex.Matches(file.Source, @"\.\s*VerifyPassword\s*\(").Select(_ => Path.GetFileName(file.File)))

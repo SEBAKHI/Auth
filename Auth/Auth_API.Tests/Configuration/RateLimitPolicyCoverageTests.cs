@@ -309,7 +309,8 @@ public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverag
     {
         var takesAFile = _built.Endpoints
             .Where(endpoint => endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action
-                && action.Parameters.Any(parameter => parameter.ParameterType == typeof(IFormFile)))
+                && action.Parameters.Any(parameter => TakesAFile(parameter.ParameterType)
+                    || parameter.ParameterType.GetProperties().Any(property => TakesAFile(property.PropertyType))))
             .Select(Seen)
             .ToList();
 
@@ -317,12 +318,39 @@ public class RateLimitPolicyCoverageTests : IClassFixture<RateLimitPolicyCoverag
         takesAFile.Should().OnlyContain(endpoint => endpoint.Policy == "image-upload");
     }
 
+    /// <summary>One file or several: a file of its own, a list, a collection.</summary>
+    private static bool TakesAFile(Type type) =>
+        type.IsAssignableTo(typeof(IFormFile)) || type.IsAssignableTo(typeof(IEnumerable<IFormFile>));
+
+    /// <summary>S14: requests that wait on one public endpoint refuse no other, because no two share a ceiling.</summary>
+    [Fact]
+    public void EveryPublicEndpoint_HasACeilingOfItsOwn()
+    {
+        var ceilings = _built.Endpoints
+            .Where(endpoint => Seen(endpoint).Policy == "public-surface")
+            .Select(endpoint =>
+            {
+                var context = new DefaultHttpContext();
+                context.SetEndpoint(endpoint);
+                return PublicSurfaceCeiling.Partition(context, settingsVersion: 0).PartitionKey;
+            })
+            .ToList();
+
+        ceilings.Should().HaveCount(5).And.OnlyHaveUniqueItems();
+    }
+
+    /// <summary>The attribute wins over a policy the same endpoint names, so that policy would hold nothing.</summary>
+    [Fact]
+    public void NoEndpoint_SwitchesTheLimiterOff() =>
+        _built.Endpoints.Where(endpoint => endpoint.Metadata.GetMetadata<DisableRateLimitingAttribute>() is not null)
+            .Select(endpoint => endpoint.DisplayName).Should().BeEmpty();
+
     [Fact]
     public void EveryPolicyAnEndpointAsksFor_IsRegistered()
     {
         var program = File.ReadAllText(Path.Combine(SolutionDirectory(), "Auth_API", "Program.cs"));
 
-        var registered = Regex.Matches(program, @"options\.AddPolicy\(""(?<name>[^""]+)""")
+        var registered = Regex.Matches(program, @"(?m)^\s*options\.AddPolicy\(""(?<name>[^""]+)""")
             .Select(match => match.Groups["name"].Value)
             .ToHashSet(StringComparer.Ordinal);
 

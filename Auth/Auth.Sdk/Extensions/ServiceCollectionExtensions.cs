@@ -144,8 +144,8 @@ public static class ServiceCollectionExtensions
             }
         })
         // A 307 or 308 would re-post the assertion, or the password, and the gateway token to wherever
-        // it points.
-        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+        // it points; and a sign-in's cookies would ride along on every later request of this client.
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 
         // The credential checks' own named client (SDK 2.0): the same base address and gateway
         // token, NO TokenRefreshHandler (a user's token must never reach these endpoints; each

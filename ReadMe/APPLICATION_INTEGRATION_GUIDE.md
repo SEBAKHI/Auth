@@ -47,7 +47,7 @@ around it.
 
 The first two rows are the same scheme seen from two ends. The browser flow is how a token comes into
 existence; the `Bearer` scheme is how your application checks one.
-*In code:* `Auth/Auth.Sdk/AuthSystemConstants.cs:11,16,21`
+*In code:* `Auth/Auth.Sdk/AuthSystemConstants.cs:11,25,30`
 
 ---
 
@@ -103,7 +103,7 @@ token, `requiresTwoFactor: true`, and a challenge token to present next. The SDK
 returns `false` with no explanation, and its internal model does not even carry the challenge field, so
 there is nothing to continue with. An account that owes a new password is answered the same way, with
 `requiresPasswordChange: true` and a ticket in the place of the challenge, and ends the same way in the SDK.
-*In code:* `Auth/Auth.Sdk/AuthSystemClient.cs:227-231`; `Auth/Auth.Sdk/Models/LoginResult.cs`;
+*In code:* `Auth/Auth.Sdk/AuthSystemClient.cs:262-266`; `Auth/Auth.Sdk/Models/LoginResult.cs`;
 the real shape is `Auth/Auth.Application/DTOs/LoginResponse.cs:33,44,51,56,62`.
 **What to do today:** same answer as limitation 5 — send people through the browser flow, which handles
 both properly in the accounts application.
@@ -1442,7 +1442,7 @@ Step 5 explains.
 *In code:* the per-application audience is set at
 `Auth/Auth.Application/Features/Authentication/TokenExchange/ExchangeAuthorizationCodeCommandHandler.cs:144`
 and applied at `Auth/Auth.Infrastructure/Authentication/JwtTokenService.cs:139`; the SDK's single
-`ValidAudience` is `Auth/Auth.Sdk/Extensions/ServiceCollectionExtensions.cs:198`.
+`ValidAudience` is `Auth/Auth.Sdk/Extensions/ServiceCollectionExtensions.cs:200`.
 
 ### Where the gateway token comes from
 
@@ -1490,7 +1490,7 @@ application's `Program.cs`, which sits at the root of your project.
 2. Call `AddAuthSystemAuthentication` and copy your settings into the options object by hand.
 3. Call `AddAuthorization()` yourself. **The SDK does not call it.** Its single registration file contains
    no `AddAuthorization` call, and without it your application throws at `UseAuthorization()`.
-   *In code:* `Auth/Auth.Sdk/Extensions/ServiceCollectionExtensions.cs` — the whole file, 98 lines.
+   *In code:* `Auth/Auth.Sdk/Extensions/ServiceCollectionExtensions.cs` — the whole file.
 4. Call `AddControllers()` yourself if you use controllers. The SDK does not register the MVC services
    either, and `MapControllers()` throws without them.
 5. Add `UseAuthentication()` before `UseAuthorization()` in the middleware order.
@@ -1559,7 +1559,7 @@ not, token validation will fail with an issuer mismatch and no amount of correct
 | `ITokenStore` → `InMemoryTokenStore` | Singleton | Process-wide token storage — see limitation 5. |
 | `TokenRefreshHandler` | Transient | The automatic-refresh message handler. |
 | Named `HttpClient` `"AuthSystem"` with the refresh handler attached | — | Your own calls with a stored user token. |
-| Named `HttpClient` `"AuthSystem.Machine"` | — | The machine token request and `LoginAsync`: no refresh handler, so no stored token on either, and no redirects. |
+| Named `HttpClient` `"AuthSystem.Machine"` | — | The machine token request and `LoginAsync`: no refresh handler, so no stored token on either, no redirects and no cookies. |
 | Named `HttpClient` `"AuthSystem.MachineApi"` | — | The key checks and introspection, each request carrying the machine token: no refresh handler, no redirects. One check, the machine token, the request and one renewal together, has 10 seconds (`CredentialCheckTimeout`); past them your caller gets 503 with `Retry-After`. |
 | `AddAuthentication` with `Bearer` as the default authenticate and challenge scheme | — | A bare `[Authorize]` means JWT Bearer. |
 | `AddJwtBearer("Bearer", …)` | — | The JWT scheme, configured as in the next table. |
@@ -1571,7 +1571,7 @@ not, token validation will fail with an issuer mismatch and no amount of correct
 **These are unconditional registrations, not "add if missing".** The SDK uses `AddSingleton` and
 `AddScoped`, and `TryAdd` only for `TimeProvider` (yours wins). If you want your own `ITokenStore`,
 register it **after** this call or it will be overwritten.
-*In code:* `ServiceCollectionExtensions.cs:73,84,85,95,97,171`.
+*In code:* `ServiceCollectionExtensions.cs:73,84,85,95,97,173`.
 
 **Exclude the two machine clients from any application-wide retry handler.** A
 `ConfigureHttpClientDefaults` resilience handler reaches every named client, these included. A retried
@@ -1588,7 +1588,7 @@ registrations — it registers the `Bearer` scheme again, and the application th
 (`"WebhookKey"`), `ApiKeyHeaderName` (`"X-Api-Key"`), `WebhookKeyQueryParam` (`"whk"`),
 `GatewayTokenHeaderName` (`"X-Gateway-Token"`) and `HttpClientName` (`"AuthSystem"`). They live in the
 `Auth.Sdk` namespace.
-*In code:* `Auth/Auth.Sdk/AuthSystemConstants.cs:11-41`.
+*In code:* `Auth/Auth.Sdk/AuthSystemConstants.cs:11-52`.
 
 ### How the SDK checks a JWT
 
@@ -1599,7 +1599,7 @@ signatures in your own process. After the first fetch there is no call to the au
 **One thing to watch behind a reverse proxy.** The `jwks_uri` is built from the server's configured
 `IdentityProvider:PublicBaseUrl`, so it can point at a different origin than your `BaseUrl`. Your
 application host must be able to reach whatever that document advertises.
-*In code:* `Auth/Auth.Sdk/Extensions/ServiceCollectionExtensions.cs:184-185`;
+*In code:* `Auth/Auth.Sdk/Extensions/ServiceCollectionExtensions.cs:186-187`;
 `Auth/Auth.Application/Features/Discovery/GetDiscoveryDocument/GetDiscoveryDocumentQueryHandler.cs:34`;
 `Auth/Auth.Application/Configuration/IdentityProviderSettings.cs:36-37`.
 
@@ -1615,7 +1615,7 @@ application host must be able to reach whatever that document advertises.
 | Signing keys fetched again | every `JwksRefreshInterval` (1 hour at most), and at once, at most every 5 minutes, when a token names a `kid` the SDK does not hold |
 | Last-known-good fallback | not used: the library uses it only when `ValidateWithLKG` is set, which the SDK never does; the SDK also switches it off on the configuration manager, as a second guard |
 
-*In code:* `ServiceCollectionExtensions.cs:182-224`. The server signs with RS256 and publishes a key whose
+*In code:* `ServiceCollectionExtensions.cs:184-226`. The server signs with RS256 and publishes a key whose
 identifier defaults to `auth-key-1`.
 *In code:* `Auth/Auth.Infrastructure/Authentication/SingleSigningKeyMaterial.cs:17`;
 `Auth/Auth.Application/Configuration/JwtSettings.cs:51`.
@@ -1624,7 +1624,7 @@ identifier defaults to `auth-key-1`.
 machine. Up to SDK 2.0 it was a substring test on the whole `BaseUrl`, so a host such as
 `http://localhost.example.com` switched HTTPS metadata enforcement off, and the signing keys could be fetched
 in clear from a machine anywhere on the internet. SDK 2.1 refuses that configuration when the scheme is built.
-*In code:* `ServiceCollectionExtensions.cs:189`, `:229-230`.
+*In code:* `ServiceCollectionExtensions.cs:191`, `:234-235`.
 
 **Read the key set as a list, and never pin one key.** `/.well-known/jwks.json` holds one key today, and up to
 four while AuthSystem changes its signing key; each token names its key in its `kid` header. AuthSystem lets
@@ -1639,7 +1639,7 @@ any token is signed with it, and keeps the old key listed for about a day after,
 set for up to 12 hours never meets an unknown key; an emergency withdraws the old key at once.
 `/.well-known/public-key.pem` is the current key only: a copy pinned in your
 configuration stops matching at the next key change.
-*In code:* `Auth/Auth_API/Controllers/DiscoveryController.cs:33`, `:77`; `ServiceCollectionExtensions.cs:182-224`.
+*In code:* `Auth/Auth_API/Controllers/DiscoveryController.cs:36`, `:80`; `ServiceCollectionExtensions.cs:184-226`.
 
 **The SDK does not turn off inbound claim-type mapping, and the AuthSystem API does.** The API sets
 `MapInboundClaims = false` with the comment "Disable claim type mapping to preserve original JWT claim
@@ -1647,7 +1647,7 @@ names"; the SDK never sets it at all. If mapping is on in your host, the standar
 `name`, `given_name` and `family_name` are rewritten to long WS-\* URIs before your code sees them, and
 `User.FindFirst("sub")` returns `null`. The custom claims — `permissions`, `roles`, `org_perm`, `sid`,
 `locale`, `timezone`, `theme`, `act` — are not in the standard map and survive either way.
-*In code:* `Auth/Auth_API/Program.cs:725-726`; the SDK's options block is `ServiceCollectionExtensions.cs:182-212`.
+*In code:* `Auth/Auth_API/Program.cs:725-726`; the SDK's options block is `ServiceCollectionExtensions.cs:184-214`.
 
 **What to do:** set the option yourself, on the same named options the SDK already configured, in a
 separate call placed **after** `AddAuthSystemAuthentication`. Configuration callbacks for one named
@@ -2019,7 +2019,7 @@ refuse it. Because the key travels in the query string it also lands in web-serv
 and any `Referer` header the receiving page emits. Terminate webhook endpoints on HTTPS only, at your
 reverse proxy, and do not rely on the SDK to enforce that.
 *In code:* `Auth/Auth.Sdk/Handlers/WebhookKeyAuthenticationHandler.cs:41-44`;
-`Auth/Auth.Sdk/AuthSystemConstants.cs:31`.
+`Auth/Auth.Sdk/AuthSystemConstants.cs:40`.
 
 ### 6F. Endpoints that accept more than one scheme
 
@@ -2189,8 +2189,13 @@ comes back inactive. AuthSystem already answers so; the SDK no longer takes the 
 **`LoginAsync`'s `applicationId` argument goes nowhere.** The SDK sends it, but the server's login request
 contract declares only `Email`, `Password` and `DeviceId`, so the value is discarded. Conversely the SDK
 never sends `deviceId`.
-*In code:* `AuthSystemClient.cs:216-219`;
+*In code:* `AuthSystemClient.cs:251-254`;
 `Auth/Auth_API/Modules/Authentication/Contracts/LoginRequest.cs`.
+
+**Since SDK 2.3.3 `LoginAsync` goes out on the client `"AuthSystem.Machine"`.** What you configured on the client
+`"AuthSystem"` (a proxy, a certificate, a handler, a test double) does not apply to it; what you configured on
+`"AuthSystem.Machine"` does. It waits 15 seconds at most.
+*In code:* `AuthSystemClient.cs:250`; `ServiceCollectionExtensions.cs:133-148`.
 
 ### Automatic token refresh
 
@@ -2200,7 +2205,8 @@ and refresh them without you asking. What the store holds decides. Six facts des
 - It refreshes **proactively** when the access token is within `RefreshBufferSeconds` of expiry, before
   sending your request. Whatever became of that refresh, the request then carries what the store holds, for
   as long as it has not expired: the new token, or the one that was there. When the store is empty by then,
-  or holds an expired token only, the request goes out without an `Authorization` header.
+  or holds an expired token only, the request goes out without an `Authorization` header. A request whose
+  token is still good does not wait for a refresh that another request has begun.
 - It refreshes **reactively**, once, when a response comes back 401, and then replays the request. Since SDK
   2.1 it does so whatever the token's expiry says: a token can be refused before it expires (its signing key
   was withdrawn, its session ended), and 2.0 replayed the refused token itself. Requests refused on the same
@@ -2212,20 +2218,22 @@ and refresh them without you asking. What the store holds decides. Six facts des
 - A refusal that ends the session empties the store, so the next request goes out unauthenticated. It is
   told by the `code` in the answer, never by its status: the refresh token was revoked, has expired or is
   unknown, or its user is gone or locked. Any other failure (AuthSystem busy, failing or unreachable, or
-  asking to wait) keeps the pair, and the next request near its expiry, or past it, tries again.
+  asking to wait) keeps the pair, and the next request near its expiry, or past it, tries again. One case
+  ends the session all the same: AuthSystem answered, and its answer was lost on the way. The refresh token
+  is spent then, and presenting it again counts as a copy.
 - Your application has the last word on the store. Each refresh spends the refresh token the store holds
   when its turn comes. If your application signs out or signs in again while the answer is on its way, the
   store stays as your application left it, and the request carries what is there.
 - A refresh that has begun is finished. A request that you cancel meanwhile ends at once, and its refresh
   still stores the new pair for the next request.
 
-*In code:* `Auth/Auth.Sdk/TokenManagement/TokenRefreshHandler.cs:87-311`;
+*In code:* `Auth/Auth.Sdk/TokenManagement/TokenRefreshHandler.cs:87-336`;
 `Auth/Auth_API/Modules/Authentication/Controllers/AuthController.cs:551-553`.
 
 One implementation detail is worth knowing because it will show up in production diagnostics: each refresh
 creates a brand-new `HttpClient` rather than using the injected factory, which is the classic
 socket-exhaustion and stale-DNS pattern.
-*In code:* `TokenRefreshHandler.cs:84,269`.
+*In code:* `TokenRefreshHandler.cs:84,278`.
 
 ---
 
@@ -2881,7 +2889,7 @@ the decision record is `docs/adr/0003-confidential-server-side-clients.md`.
 
 Three addresses on the auth server are anonymous, unversioned, and exempt from gateway-token checking.
 They are how any client, in any language, learns what it needs.
-*In code:* `Auth/Auth_API/Controllers/DiscoveryController.cs:18-20,35,54,69`;
+*In code:* `Auth/Auth_API/Controllers/DiscoveryController.cs:20-22,50,69,89`;
 the exemption is `Auth/Auth_API/appsettings.json:96-102`.
 
 **`GET /.well-known/openid-configuration`** returns the OpenID Connect discovery document. Its fields, as
@@ -3077,7 +3085,7 @@ the decision record is `docs/adr/0004-server-side-sign-out.md`.
 four while the signing key changes: pick the key by the token's `kid`. The answer may be cached for 5 minutes
 (`Cache-Control: public, max-age=300`).
 *In code:* `Auth/Auth.Infrastructure/Authentication/JwtTokenService.cs:307-337`;
-`Auth/Auth_API/Controllers/DiscoveryController.cs:77`.
+`Auth/Auth_API/Controllers/DiscoveryController.cs:80`.
 
 **`GET /.well-known/public-key.pem`** returns the current signing key as `text/plain`, in a
 `-----BEGIN RSA PUBLIC KEY-----` block, for tooling that wants PEM rather than JWKS. It changes when the

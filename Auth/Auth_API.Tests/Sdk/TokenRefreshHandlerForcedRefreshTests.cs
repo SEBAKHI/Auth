@@ -26,7 +26,7 @@ public sealed class TokenRefreshHandlerForcedRefreshTests : IDisposable
 
     private readonly ScriptedApi _api = new();
     private readonly ScriptedRefresh _refresh = new();
-    private readonly InMemoryTokenStore _store = new();
+    private readonly StoreThatCanFail _store = new();
     private readonly HttpClient _client;
 
     public TokenRefreshHandlerForcedRefreshTests()
@@ -202,7 +202,7 @@ public sealed class TokenRefreshHandlerForcedRefreshTests : IDisposable
     [Fact]
     public async Task TwoRequestsAtOnce_NeverSpendOneRefreshTokenTwice()
     {
-        await StoreExpiringIn(60);
+        await StoreExpiringIn(-1);
         _refresh.ExpiresIn = 60;
         _refresh.Hold();
 
@@ -217,7 +217,7 @@ public sealed class TokenRefreshHandlerForcedRefreshTests : IDisposable
     [Fact]
     public async Task AStoreEmptiedWhileARefreshIsUnderWay_StaysEmpty_AndNoRequestCarriesAToken()
     {
-        await StoreExpiringIn(60);
+        await StoreExpiringIn(-1);
         _refresh.Hold();
 
         var both = Task.WhenAll(_client.GetAsync("/orders"), _client.GetAsync("/invoices"));
@@ -250,6 +250,24 @@ public sealed class TokenRefreshHandlerForcedRefreshTests : IDisposable
         (await StoredPair()).Should().Be(("access-of-the-new-sign-in", "refresh-of-the-new-sign-in"));
     }
 
+    [Fact]
+    public async Task ASignInDuringARefusedTokensRefresh_IsRefreshedLikeAnyOther_WhenItsOwnTokenIsRefused()
+    {
+        _api.Refuse("access-0");
+        _refresh.Hold();
+
+        var request = _client.GetAsync("/orders");
+        await _refresh.Asked.WaitAsync(Limit);
+        await _store.SetAsync("access-of-the-new-sign-in", "refresh-of-the-new-sign-in", 3600);
+        _api.Refuse("access-of-the-new-sign-in");
+        _refresh.LetGo();
+        await request.WaitAsync(Limit);
+        var response = await _client.GetAsync("/orders").WaitAsync(Limit);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        _refresh.Presented.Should().Equal("refresh-0", "refresh-of-the-new-sign-in");
+    }
+
     /// <summary>The next request starts while the refresh is still under way, so it also shows who holds the lock then.</summary>
     [Theory]
     [InlineData(false)]
@@ -262,7 +280,7 @@ public sealed class TokenRefreshHandlerForcedRefreshTests : IDisposable
         }
         else
         {
-            await StoreExpiringIn(60);
+            await StoreExpiringIn(-1);
         }
 
         _refresh.Hold();
@@ -280,6 +298,53 @@ public sealed class TokenRefreshHandlerForcedRefreshTests : IDisposable
         _api.Seen[^1].Should().Be("access-1");
         _refresh.Presented.Should().Equal(["refresh-0"], "the AuthSystem takes a refresh token that is presented twice for a stolen one");
         (await StoredPair()).Should().Be(("access-1", "refresh-1"));
+    }
+
+    [Fact]
+    public async Task ARefreshUnderWay_HoldsUpNoRequestWhoseTokenIsStillGood()
+    {
+        await StoreExpiringIn(60);
+        _refresh.Hold();
+        var first = _client.GetAsync("/orders");
+        await _refresh.Asked.WaitAsync(Limit);
+
+        await _client.GetAsync("/invoices").WaitAsync(TimeSpan.FromSeconds(2));
+        _refresh.LetGo();
+        await first.WaitAsync(Limit);
+
+        _api.Seen.Should().Equal("access-0", "access-1");
+        _refresh.Calls.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAccessTokenStoredWithoutARefreshToken_IsUsedForAsLongAsItIsGood(bool refused)
+    {
+        await _store.SetAsync("access-0", "", 60);
+        _api.Refuse(refused ? ["access-0"] : []);
+
+        await _client.GetAsync("/orders");
+
+        _api.Seen.Should().Equal("access-0");
+        _refresh.Calls.Should().Be(0, "there is nothing to refresh it with");
+        (await StoredPair()).Should().Be(("access-0", ""));
+    }
+
+    [Fact]
+    public async Task AStoreThatCannotBeReadOnceTheAnswerIsThere_StillGetsTheNewPair()
+    {
+        await StoreExpiringIn(60);
+        _refresh.Hold();
+        var request = _client.GetAsync("/orders");
+        await _refresh.Asked.WaitAsync(Limit);
+
+        _store.FailNextRead = true;
+        _refresh.LetGo();
+        await request.WaitAsync(Limit);
+
+        (await StoredPair()).Should().Be(("access-1", "refresh-1"), "the refresh token it replaces is spent");
+        _api.Seen.Should().Equal("access-1");
     }
 
     [Fact]
@@ -351,6 +416,30 @@ public sealed class TokenRefreshHandlerForcedRefreshTests : IDisposable
 
             return new HttpResponseMessage(refused ? HttpStatusCode.Unauthorized : HttpStatusCode.OK);
         }
+    }
+
+    /// <summary>The library's own store, one of whose reads can be made to fail, as one over a network does.</summary>
+    private sealed class StoreThatCanFail : ITokenStore
+    {
+        private readonly InMemoryTokenStore _kept = new();
+
+        public bool FailNextRead { get; set; }
+
+        public Task<TokenSet?> GetAsync(CancellationToken cancellationToken = default)
+        {
+            if (FailNextRead)
+            {
+                FailNextRead = false;
+                throw new TimeoutException("the store did not answer");
+            }
+
+            return _kept.GetAsync(cancellationToken);
+        }
+
+        public Task SetAsync(string accessToken, string refreshToken, int expiresInSeconds, CancellationToken cancellationToken = default) =>
+            _kept.SetAsync(accessToken, refreshToken, expiresInSeconds, cancellationToken);
+
+        public Task ClearAsync(CancellationToken cancellationToken = default) => _kept.ClearAsync(cancellationToken);
     }
 
     /// <summary>
