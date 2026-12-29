@@ -656,9 +656,9 @@ export async function endCookieSession(
   if (!res || signal.aborted) return "unknown"
   if (res.ok) return answer?.ended === false ? "kept" : "ended"
 
-  // The server's own refusals carry a code (ADR 0001), and all but the rate limit
-  // are final (no first-party list: legacy mode, where the sign-out already took the
-  // token out of storage). One without a code comes from something in front of the
+  // The server's own refusals carry a code (ADR 0001), and all but the rate limit and
+  // a 5xx are final (no first-party list: legacy mode, where the sign-out already took
+  // the token out of storage). One without a code comes from something in front of the
   // server, and may pass.
   const final = res.status < 500 && res.status !== 429 && Boolean(answer?.code)
   return final ? "refused" : "unknown"

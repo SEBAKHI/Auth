@@ -122,7 +122,8 @@ public class LogoutCommandHandlerTests
 
     /// <summary>
     /// OI-184: "signed out" is the server's word. A session or a browser's single sign-on that could not be ended is
-    /// not said to be, by any part of the act, and the same caller can ask again until both have ended.
+    /// not said to be, by any part of the act, and a second call ends what is left. Whether a token gets that far is
+    /// not the handler's part: once its session has ended it is refused before it.
     /// </summary>
     /// <remarks>Deliberate break, verified red: either failure swallowed.</remarks>
     [Theory]
@@ -147,7 +148,7 @@ public class LogoutCommandHandlerTests
 
         await act.Should().ThrowAsync<TimeoutException>("one of the two is still alive");
         _publisherMock.Invocations.Should().BeEmpty("no sign-out is recorded");
-        _tokenBlacklistServiceMock.Invocations.Should().BeEmpty("the same token may ask again");
+        _tokenBlacklistServiceMock.Invocations.Should().BeEmpty("the token is not refused by its own id before both have ended");
 
         _credentialRevocationMock.Invocations.Clear();
         var second = await _handler.Handle(command, CancellationToken.None);

@@ -205,7 +205,7 @@ describe("LogoutConfirmPage", () => {
     expect(await confirm()).toBe("/signed-out?client_id=SHOP&state=xyz")
   })
 
-  it("a 204 but ending this app's own session failed: the signed-out page, never the return", async () => {
+  it("a 204 but this app's own sign-out threw in this browser: the signed-out page, never the return", async () => {
     answer(204)
     const reported = vi.spyOn(console, "error").mockImplementation(() => {})
     auth.logout.mockRejectedValue(new Error("offline"))
@@ -418,9 +418,15 @@ describe("LogoutConfirmPage", () => {
     it.each([
       ["while a request is on its way", givenUpOn],
       ["between two requests", answered(503)],
+      // Deliberate break, verified red: the page not asking again before it leaves.
+      ["while only its own sign-out is unanswered", answered(204)],
     ])(
       "somebody signed in here since, %s: the page starts again, and their session is not ended",
       async (_, given) => {
+        let ownAnswer: () => void = () => {}
+        auth.logout.mockReturnValue(
+          new Promise<void>((resolve) => (ownAnswer = resolve))
+        )
         post.mockImplementation(given)
         vi.useFakeTimers()
         renderAt(RETURN)
@@ -432,6 +438,7 @@ describe("LogoutConfirmPage", () => {
         act(() => dropSignOuts())
 
         expect(reload).toHaveBeenCalledTimes(1)
+        ownAnswer()
         await pass(60_000)
         expect(post).toHaveBeenCalledTimes(1)
         expect(assign).not.toHaveBeenCalled()

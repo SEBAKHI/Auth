@@ -100,8 +100,9 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         {
             // The act of a sign-out from one device (OI-184): its session, then this browser's
             // single sign-on, so that future authorize requests require a fresh interactive
-            // login. If either cannot be ended the caller hears it, no sign-out is recorded, and
-            // asking again ends what is left.
+            // login. If either cannot be ended the caller hears it, and no sign-out is recorded.
+            // The same token can ask again while the session has not ended. After that it is
+            // refused, and the browser's cookies end what is left (LogoutWithRefreshCookie).
             if (request.SessionId.HasValue)
             {
                 // Not TerminateAsync. Ending the row stops the session renewing and
@@ -119,7 +120,8 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
             await _credentialRevocation.RevokeIdpSessionAsync(
                 request.IdpSessionToken, request.UserId, cancellationToken);
 
-            // Only after both: refused by its own id earlier, the token could not ask again.
+            // Only after both: refused by its own id earlier, the token could not ask again for
+            // a session that has not ended.
             await AfterCommit.RunAsync(_logger, request.UserId, "reject the access token of this device", () =>
             {
                 BlacklistAccessToken(request.AccessToken, request.UserId);

@@ -20,7 +20,7 @@ import { Spinner } from "@authsystem/ui/spinner"
 interface SignOut {
   /** Aborted when somebody signs in here, in this tab or another. */
   over: AbortSignal
-  /** This app's own sign-out, once it is answered: false when it failed. */
+  /** This app's own sign-out, once it is over, whatever the answer. False only when it threw here. */
   ownSession: Promise<boolean>
 }
 

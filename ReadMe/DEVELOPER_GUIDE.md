@@ -3082,7 +3082,7 @@ Exchange a refresh token for new access and refresh tokens.
 
 **`renewalId` names the renewal** (optional, a UUID). The app sends the same one until it has stored an answer; the same renewal asked again gets the token it was given while that token is unused. It counts only with the cookie: beside a token in the body it is ignored. A value that is no UUID is a 400.
 
-**`POST /api/v1/auth/logout/cookie`** (anonymous, first-party `Origin` only) ends the session behind the app's refresh cookie when the bearer sign-out cannot run — an expired or refused access token — and deletes the cookie. Body `{ "sessionId": "<sid>" }`, optional: when given and the cookie now belongs to another session, nothing is ended. Response `{ "ended": true|false }`.
+**`POST /api/v1/auth/logout/cookie`** (anonymous, first-party `Origin` only) ends the session behind the app's refresh cookie, and this browser's SSO session with it, when the bearer sign-out cannot run — an expired or refused access token — or has failed, and deletes the cookie. Body `{ "sessionId": "<sid>" }`, optional: when given and the cookie now belongs to another session, nothing is ended. Response `{ "ended": true|false }`.
 
 #### How a person actually signs in: the authorization-code flow with PKCE
 
@@ -3227,7 +3227,7 @@ Terminate the current session and revoke tokens.
 | `refreshToken` | Optional; if provided, the specific refresh token is revoked |
 | `logoutAllDevices` | If `true`, revokes all sessions and tokens for the user |
 
-**Response:** 204 No Content, once the session and this browser's SSO session have ended. If either could not be ended, the answer is a 5xx, and the same request can be sent again.
+**Response:** 204 No Content, once the session and this browser's SSO session have ended. If either could not be ended, the answer is a 5xx: send the request again. A 401 to that one means that the token is refused, as it is once its session has ended; `POST /api/v1/auth/logout/cookie`, with the session's id, then ends what is left.
 
 #### POST `/api/v1/auth/change-password`
 
