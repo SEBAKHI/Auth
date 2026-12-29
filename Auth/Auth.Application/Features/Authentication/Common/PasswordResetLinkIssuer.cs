@@ -48,32 +48,6 @@ public sealed class PasswordResetLinkIssuer : IPasswordResetLinkIssuer
     {
         var expirationMinutes = _emailSettings.ResetTokenExpirationMinutes;
 
-        // One live link per account. If an unused, unexpired link already
-        // exists it is still in the account owner's inbox, so nothing is
-        // reissued: no new token, no invalidation, no mail. This is what stops
-        // an anonymous caller from killing a victim's link by asking again —
-        // before this check the call below invalidated every earlier link, so
-        // a stranger firing this endpoint every few seconds kept the real
-        // owner's link permanently dead and denied them recovery. The answer is
-        // the same generic shape as a fresh issue, so a no-op cannot be told
-        // apart from one (enumeration). The trade-off is explicit: an owner
-        // whose mail was lost waits for the live link to expire
-        // (Email:ResetTokenExpirationMinutes), which is therefore also the
-        // reissue interval.
-        if (await _passwordResetTokenRepository.HasLiveTokenAsync(user.Id, cancellationToken))
-        {
-            _logger.LogInformation(
-                "Password reset requested for user {UserId} while a live reset link exists; not reissued",
-                user.Id);
-
-            return new PasswordResetLinkIssue(false, DateTime.UtcNow.AddMinutes(expirationMinutes));
-        }
-
-        // Only dead rows (expired, never used) can remain at this point; marking
-        // them used is hygiene, and it no longer touches a link the owner may
-        // still be holding.
-        await _passwordResetTokenRepository.InvalidateAllForUserAsync(user.Id, cancellationToken);
-
         // Generate a new 256-bit token. It is hashed with HMAC-SHA256 rather than
         // Argon2id: the token is high-entropy so it cannot be guessed, and a
         // deterministic hash is what lets the token alone identify the row on
@@ -81,8 +55,25 @@ public sealed class PasswordResetLinkIssuer : IPasswordResetLinkIssuer
         var token = _tokenGenerator.Generate();
         var tokenHash = _credentialHasher.Hash(CredentialPurpose.PasswordReset, token);
 
+        // One live link per account, decided and stored in one step, so requests
+        // that arrive together make one link. If an unused, unexpired link
+        // already exists it is still in the account owner's inbox, so nothing is
+        // reissued: no new token, no invalidation, no mail. This is what stops
+        // an anonymous caller from killing a victim's link by asking again. The
+        // answer is the same generic shape as a fresh issue, so a no-op cannot
+        // be told apart from one (enumeration). The trade-off is explicit: an
+        // owner whose mail was lost waits for the live link to expire
+        // (Email:ResetTokenExpirationMinutes), which is therefore also the
+        // reissue interval.
         var resetToken = PasswordResetToken.Create(user.Id, tokenHash, expirationMinutes);
-        await _passwordResetTokenRepository.CreateAsync(resetToken, cancellationToken);
+        if (!await _passwordResetTokenRepository.TryCreateAsync(resetToken, cancellationToken))
+        {
+            _logger.LogInformation(
+                "Password reset requested for user {UserId} while a live reset link exists; not reissued",
+                user.Id);
+
+            return new PasswordResetLinkIssue(false, DateTime.UtcNow.AddMinutes(expirationMinutes));
+        }
 
         // With email disabled the log is the only other place the reset link
         // exists, which is what makes the flow testable locally. Gated on the
@@ -125,6 +116,9 @@ public sealed class PasswordResetLinkIssuer : IPasswordResetLinkIssuer
             _logger.LogError(
                 "Failed to send password reset email to user {UserId}: {Error}",
                 user.Id, sendResult.FirstError.Description);
+
+            // Nobody received this link: the next request makes a new one.
+            await _passwordResetTokenRepository.InvalidateAllForUserAsync(user.Id, cancellationToken);
         }
 
         _logger.LogInformation("Password reset token generated for user {UserId}", user.Id);

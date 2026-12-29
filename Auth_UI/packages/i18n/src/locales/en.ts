@@ -3456,7 +3456,7 @@ export const en = {
         "Max verification codes one address can request per window. Recommended: 3 — stops mail-bombing.",
       maxWrongCodesPerDay: "Wrong codes per address per day",
       maxWrongCodesPerDayHint:
-        "How many wrong codes one address may enter in 24 hours, across every code sent to it and every step that asks for one (sign-up, sign-in by code, account recovery). Once reached, every code for that address is refused until 24 hours after its first wrong code; the password, Google or Apple, and “Forgot password?” keep working. A new code does not reset it. Recommended: 20.",
+        "How many wrong codes one address may enter in 24 hours at the steps that need no sign-in: sign-up, sign-in by code and account recovery together, confirming an address, and deleting an account from the public page, each of the three with a count of its own. Once reached, its codes are refused there until the 24 hours have passed; the password, Google or Apple, and “Forgot password?” keep working. A new code does not reset it. Deleting an account from the profile stops at twice this number. Recommended: 20.",
     },
     notificationsSection: {
       newDeviceAlertEnabled: "Alert on sign-in from a new device",
@@ -3996,6 +3996,8 @@ export const en = {
     publicEmailBody:
       "Enter the email address of the account you want deleted. If an account exists, we'll email a verification code to it.",
     publicCodeBody: "Enter the 6-digit code we sent to {{email}}.",
+    publicCodeHelp:
+      "If no code arrives, or it is not accepted, check your spam folder, try again later, or sign in and delete your account from your profile.",
     publicDoneTitle: "Request received",
     publicDoneBody:
       "If an account exists for {{email}}, its deletion has been scheduled. Check the inbox for confirmation and recovery instructions.",

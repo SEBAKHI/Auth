@@ -42,12 +42,16 @@ export function VerifyEmailDialog({
   const [expiresAt, setExpiresAt] = React.useState<Date | null>(null)
   const [maskedEmail, setMaskedEmail] = React.useState<string | null>(null)
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
+  // The account's wrong codes for the day (OI-346): a new code would be refused
+  // too, so none is offered while the server's sentence is what the person reads.
+  const [limitReached, setLimitReached] = React.useState(false)
   const countdown = useCountdown(expiresAt)
 
   const handleOpenChange = (next: boolean) => {
     if (!next) {
       setOtp("")
       setErrorMessage(null)
+      setLimitReached(false)
     }
     onOpenChange(next)
   }
@@ -93,11 +97,13 @@ export function VerifyEmailDialog({
     },
     onSuccess: finishVerified,
     onError: (error) => {
-      if (
-        getErrorCodes(error).includes("EmailVerification.EmailAlreadyVerified")
-      ) {
+      const codes = getErrorCodes(error)
+      if (codes.includes("EmailVerification.EmailAlreadyVerified")) {
         finishVerified()
         return
+      }
+      if (codes.includes("EmailVerification.WrongCodeLimitReached")) {
+        setLimitReached(true)
       }
       setErrorMessage(getErrorMessage(error))
     },
@@ -168,7 +174,7 @@ export function VerifyEmailDialog({
         <DialogFooter>
           <Button
             variant="outline"
-            disabled={resendMutation.isPending}
+            disabled={resendMutation.isPending || limitReached}
             onClick={() => resendMutation.mutate()}
           >
             {resendMutation.isPending ? (

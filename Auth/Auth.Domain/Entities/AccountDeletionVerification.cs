@@ -1,16 +1,15 @@
-using Auth.Domain.Errors;
 using Auth.Domain.Primitives;
 using Auth.Domain.ValueObjects;
-using ErrorOr;
 
 namespace Auth.Domain.Entities;
 
 /// <summary>
 /// Represents a deletion re-authentication OTP: the single factor behind both
 /// entry points — in-app requests and the public no-login flow. Mirrors
-/// <see cref="EmailVerificationToken"/> semantics (Argon2id hash, short expiry,
+/// <see cref="EmailVerificationToken"/> semantics (keyed hash, short expiry,
 /// capped attempts). UserId is a loose reference: these rows belong to accounts
 /// that are about to be deleted, so nothing may block or outlive the purge.
+/// The count and the use are written by the conditional statements of the store alone.
 /// </summary>
 public class AccountDeletionVerification : EntityBase
 {
@@ -20,10 +19,9 @@ public class AccountDeletionVerification : EntityBase
     public const int MaxAttempts = 5;
 
     /// <summary>
-    /// Gets the ID of the user this verification targets (null only for
-    /// legacy rows; every write sets it).
+    /// Gets the ID of the user this verification targets.
     /// </summary>
-    public Guid? UserId { get; private set; }
+    public Guid UserId { get; private set; }
 
     /// <summary>
     /// Gets the email address the OTP was sent to.
@@ -31,7 +29,7 @@ public class AccountDeletionVerification : EntityBase
     public Email Email { get; private set; } = Email.From(string.Empty);
 
     /// <summary>
-    /// Gets the Argon2id hash of the 6-digit OTP.
+    /// Gets the keyed hash of the 6-digit OTP.
     /// The actual OTP is sent to the user; only the hash is stored.
     /// </summary>
     public string OtpHash { get; private set; } = string.Empty;
@@ -56,19 +54,13 @@ public class AccountDeletionVerification : EntityBase
     /// </summary>
     public DateTime CreatedAt { get; private set; }
 
-    /// <summary>
-    /// Gets whether this code is valid (not expired, not used, and attempts
-    /// not exceeded).
-    /// </summary>
-    public bool IsValid => UsedAt == null && ExpiresAt > DateTime.UtcNow && AttemptCount < MaxAttempts;
-
     private AccountDeletionVerification() : base()
     {
     }
 
     public AccountDeletionVerification(
         Guid id,
-        Guid? userId,
+        Guid userId,
         string email,
         string otpHash,
         DateTime expiresAt,
@@ -90,7 +82,7 @@ public class AccountDeletionVerification : EntityBase
     /// </summary>
     /// <param name="userId">The targeted user.</param>
     /// <param name="email">The email the OTP is sent to.</param>
-    /// <param name="otpHash">The Argon2id hash of the OTP.</param>
+    /// <param name="otpHash">The keyed hash of the OTP.</param>
     /// <param name="expirationMinutes">Code expiration in minutes (default 15).</param>
     public static AccountDeletionVerification Create(
         Guid userId,
@@ -109,28 +101,5 @@ public class AccountDeletionVerification : EntityBase
             AttemptCount = 0,
             CreatedAt = now
         };
-    }
-
-    /// <summary>
-    /// Marks this code as used. Returns the generic OTP error when already
-    /// used, keeping every failure shape indistinguishable.
-    /// </summary>
-    public ErrorOr<Success> MarkAsUsed()
-    {
-        if (UsedAt.HasValue)
-        {
-            return AccountDeletionErrors.InvalidOtp;
-        }
-
-        UsedAt = DateTime.UtcNow;
-        return Result.Success;
-    }
-
-    /// <summary>
-    /// Increments the attempt count.
-    /// </summary>
-    public void IncrementAttempts()
-    {
-        AttemptCount++;
     }
 }

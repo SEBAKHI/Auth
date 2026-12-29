@@ -311,7 +311,8 @@ public class AccountDeletionWorker : BackgroundService
         await StepAsync(SweepSteps.RestoreReapply,
             () => ReapplyRestoredDeletionsAsync(services, tally, cancellationToken));
 
-        // 2) Expired/used deletion OTPs (short-lived Class A rows).
+        // 2) Deletion OTPs, used or not, a day after they expired: until then
+        //    they carry the wrong codes of the account's day (Class A rows).
         await StepAsync(SweepSteps.DeletionCodes, async () =>
             tally.PurgedDeletionCodes += await services
                 .GetRequiredService<IAccountDeletionVerificationRepository>()

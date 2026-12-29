@@ -54,7 +54,7 @@ public class RequestAccountDeletionCommandHandler
         // public wizard uses. The password is deliberately not accepted: it
         // does not exist for external-only accounts, and mailbox possession
         // already outranks it (it is what password reset itself trusts).
-        var otpResult = await _otpService.VerifyForUserAsync(user, request.OtpCode, cancellationToken);
+        var otpResult = await _otpService.VerifyAsync(user, request.OtpCode, signedIn: true, cancellationToken);
         if (otpResult.IsError)
         {
             return otpResult.Errors;

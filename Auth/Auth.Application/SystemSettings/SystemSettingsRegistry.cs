@@ -719,8 +719,10 @@ public static class SystemSettingsRegistry
                 new SettingFieldDefinition("ResetTokenExpirationMinutes", SettingKind.Int, Min: 5, Max: 1440, DefaultValue: 30),
                 new SettingFieldDefinition("RateLimitWindowSeconds", SettingKind.Int, Min: 10, Max: 3600, DefaultValue: 60),
                 new SettingFieldDefinition("MaxOtpRequestsPerWindow", SettingKind.Int, Min: 1, Max: 20, DefaultValue: 3),
-                // D-110-2, appended last: the wrong codes an address may present in
-                // 24 hours, whichever code and step they come through.
+                // D-110-2, appended last: the wrong codes an address may present in 24 hours
+                // at the steps that need no sign-in: sign-up, sign-in and recovery by code
+                // together, confirming an address, and the public account deletion, each of
+                // the three with a count of its own.
                 new SettingFieldDefinition("MaxWrongCodesPerDay", SettingKind.Int, Min: 5, Max: 100, DefaultValue: 20)
             ]),
 

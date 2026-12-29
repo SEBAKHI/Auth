@@ -576,7 +576,7 @@
     <value>Trop de tentatives de vérification. Veuillez demander un nouveau code.</value>
   </data>
   <data name="EmailVerification.WrongCodeLimitReached" xml:space="preserve">
-    <value>Trop de codes erronés ont été saisis pour cette adresse au cours des dernières 24 heures. Connectez-vous avec votre mot de passe, réinitialisez-le avec « Mot de passe oublié ? », ou réessayez plus tard.</value>
+    <value>Trop de codes erronés ont été saisis pour cette adresse au cours des dernières 24 heures. Connectez-vous autrement, réinitialisez votre mot de passe avec « Mot de passe oublié ? », ou réessayez plus tard.</value>
   </data>
   <data name="EmailVerification.TooManyRequests" xml:space="preserve">
     <value>Trop de demandes de code de vérification. Veuillez réessayer plus tard.</value>

@@ -174,6 +174,34 @@ describe("VerifyEmailPage", () => {
     expect(screen.getByTestId("landing")).toHaveTextContent("/login")
   })
 
+  it.each([
+    ["EmailVerification.TooManyAttempts", true],
+    ["EmailVerification.WrongCodeLimitReached", false],
+  ])(
+    // OI-346: a new code gets five new tries; once the account's wrong codes for the
+    // day are reached it would be refused too, so the page offers none.
+    "after %s, offers a new code: %s",
+    async (code, offered) => {
+      completeEmailVerification.mockRejectedValue({
+        status: 400,
+        code,
+        detail: `refused: ${code}`,
+      })
+      renderWith({
+        email: "jane@one.example",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      })
+
+      await userEvent.setup().type(screen.getByRole("textbox"), "123456")
+
+      expect(await screen.findByText(`refused: ${code}`)).toBeInTheDocument()
+      const resend = screen.getByRole("button", { name: i18n.t("auth.resendCode") })
+      if (offered) expect(resend).toBeEnabled()
+      else expect(resend).toBeDisabled()
+      expect(screen.getByRole("link", { name: /back to sign in/i })).toBeInTheDocument()
+    }
+  )
+
   // S20 PR C, IN 5: a backstop. The address is confirmed, and the account signs
   // in with its passkey alone: the sentence stays, with the way to the passkey.
   it("keeps the sentence that asks for the passkey, with the way to the sign-in page", async () => {

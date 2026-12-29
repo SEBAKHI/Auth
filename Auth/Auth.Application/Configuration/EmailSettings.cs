@@ -82,12 +82,14 @@ public class EmailSettings
     public string FrontendBaseUrl { get; set; } = string.Empty;
 
     /// <summary>
-    /// How many wrong codes an address may present in 24 hours, across every code it
-    /// is issued and every step that checks one (D-110-2). Reached, every code for the
-    /// address is refused until the window passes; the password, a provider and
-    /// "forgot password" stay open. A code also signs in to the address's account
-    /// (OI-215), so five guesses per code and a free new code are no bound on their
-    /// own: this one survives a new code.
+    /// How many wrong codes an address may present in 24 hours at the steps that need no
+    /// sign-in (D-110-2, OI-346), each with a count of its own: sign-up, sign-in by code and
+    /// recovery by code together; confirming an address; deleting an account from the
+    /// public page. The last two count the codes of the last 24 hours. Reached, the
+    /// address's codes are refused at that step until the 24 hours have passed; the
+    /// password, a provider and "forgot password" stay open. Five guesses per code and a
+    /// free new code are no bound on their own: this one survives a new code. Deleting an
+    /// account from inside the app reads the public page's count and stops at twice it.
     /// </summary>
     public int MaxWrongCodesPerDay { get; set; } = 20;
 

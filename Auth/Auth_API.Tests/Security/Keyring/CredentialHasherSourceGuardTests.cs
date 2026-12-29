@@ -51,8 +51,9 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/EnableTwoFactor/EnableTwoFactorCommandHandler.cs:283 Candidates IdpSession",
         App + "Authentication/ExternalLogin/IssueExternalNonceCommandHandler.cs:34 Hash ExternalNonce",
         // S13 (D7): the issuing moved out of the forgot-password handler into the one issuer
-        // the anonymous request and the two signed-in ones share; same purpose.
-        App + "Authentication/Common/PasswordResetLinkIssuer.cs:82 Hash PasswordReset",
+        // the anonymous request and the two signed-in ones share; same purpose. OI-346: the link is
+        // made before the one step that decides and stores; same call.
+        App + "Authentication/Common/PasswordResetLinkIssuer.cs:56 Hash PasswordReset",
         // OI-293: moved down by the revocation check's extraction and the act reader; same call.
         App + "Authentication/IntrospectToken/IntrospectTokenQueryHandler.cs:209 Candidates RefreshToken",
         App + "Authentication/Logout/LogoutCommandHandler.cs:82 Candidates RefreshToken",

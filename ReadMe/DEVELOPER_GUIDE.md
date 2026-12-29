@@ -688,7 +688,7 @@ For development you do not need to touch this: `appsettings.Development.json` al
 | `OtpExpirationMinutes` | How long a one-time code stays valid. The file sets 5 |
 | `ResetTokenExpirationMinutes` | How long a password-reset link stays valid. The file sets 30 |
 | `MaxOtpRequestsPerWindow`, `RateLimitWindowSeconds` | How many one-time codes a single recipient may request, and over what period |
-| `MaxWrongCodesPerDay` | How many wrong sign-up or sign-in codes one address may enter in 24 hours, whichever code and step they come through; then every code for it is refused until the window passes. 20 as shipped, 5–100 (see `email-code/start`) |
+| `MaxWrongCodesPerDay` | How many wrong codes one address may enter in 24 hours at the steps that need no sign-in: sign-up, sign-in by code and recovery by code together (see `email-code/start`), confirming an address (see `verify-email`), and deleting an account from the public page (see `deletion/confirm`). Each of the three has a count of its own, and once it is reached the address's codes are refused at that step until the 24 hours have passed. 20 as shipped, 5–100 |
 | `Enabled` | Master switch, `true` in the base file (Development turns it off). `false` means no mail is sent at all |
 
 **`FrontendBaseUrl` will stop your startup if you get it wrong, and that is intentional.** With email on — the base file's default — an empty, relative or still-placeholder (`{{FRONTEND_BASE_URL}}`) value fails configuration validation immediately:
@@ -2867,7 +2867,7 @@ The row is the registration's own: one live row and one mail window per address,
 
 `registration/start` keeps its own door for API clients (its closed door refuses before classification), refuses the same way while email is off, and classifies an address exactly as this start does; the screens no longer call it.
 
-**The wrong-code ceiling (D-110-2).** Each code has five tries. On top of that, every wrong code at any step that checks the pending row's code — `email-code/verify`, `email-code/sign-in`, `email-code/recover`, `registration/verify` and `registration/complete` — counts against the **address**, under the row's lock, in a window that opens at its first wrong code and lasts 24 hours. A new code never resets the count (a successful one ends the row). Once `Email:MaxWrongCodesPerDay` (default 20, 5–100) is reached, every code for that address is refused with **`400 EmailVerification.WrongCodeLimitReached`** — a right one too — until the window passes, before any comparison. The password, a provider and "forgot password" stay open. It is the same for every address, with an account or without.
+**The wrong-code ceiling (D-110-2).** Each code has five tries. On top of that, every wrong code at any step that checks the pending row's code — `email-code/verify`, `email-code/sign-in`, `email-code/recover`, `registration/verify` and `registration/complete` — counts against the **address**, under the row's lock, in a window that opens at its first wrong code and lasts 24 hours. A new code never resets the count (a successful one ends the row). Once `Email:MaxWrongCodesPerDay` (default 20, 5–100) is reached, every code for that address is refused with **`400 EmailVerification.WrongCodeLimitReached`** — a right one too — until the window passes, before any comparison. The password, a provider and "forgot password" stay open. It is the same for every address, with an account or without. Two more steps take an emailed code without a sign-in, `verify-email` and `deletion/confirm`: each has a count of its own with the same number, described at the step.
 
 *In code:* `Auth/Auth.Application/Features/Authentication/StartEmailCodeSignIn/StartEmailCodeSignInCommandHandler.cs`.
 
@@ -3623,6 +3623,10 @@ Response: **200**, with the same body shape as `POST /api/v1/auth/login`.
 Response: **204 No Content.**
 
 A client that assumes 204 will break on the first path, and a client that assumes a body will break on the second. Branch on the status code.
+
+**What a refused code answers:** `400 EmailVerification.InvalidOrExpiredOtp` for a wrong or expired code and where there is no live one; `400 EmailVerification.TooManyAttempts` once the code's own five tries are spent, where a new code helps; `400 EmailVerification.WrongCodeLimitReached` once the account's wrong codes for the day are reached, where a new code does not.
+
+**The wrong codes of a day (OI-346).** Every wrong code entered here counts against the **account**, on both paths alike and over every code issued to it; the tries of a code count until 24 hours after it expired. A new code never resets the count. Once it reaches `Email:MaxWrongCodesPerDay` (default 20, 5–100), the account's codes are refused here, a right one too, before any comparison. The count belongs to this step alone: the password, a provider and "forgot password" stay open.
 *In code:* `Auth/Auth_API/Modules/Authentication/Controllers/AuthController.cs:721-751`; the request contract is `Auth/Auth_API/Modules/Authentication/Contracts/VerifyEmailRequest.cs`.
 
 #### POST `/api/v1/auth/resend-verification-email`
@@ -3648,7 +3652,7 @@ Resend email verification to a specific email address.
 }
 ```
 
-> **One live code per account.** While a valid code exists — unused, unexpired, attempts remaining — a further request reissues nothing and returns this same body; the code already in the inbox stays the only one that works, so a stranger cannot kill it by asking again. A code whose attempts are exhausted does not count as live, so its owner can always get a fresh one. A lost email waits out `Email:OtpExpirationMinutes` (shipped **15**).
+> **One live code per account.** While a valid code exists — unused, unexpired, attempts remaining — a further request reissues nothing and returns this same body; the code already in the inbox stays the only one that works, so a stranger cannot kill it by asking again. A code whose attempts are exhausted does not count as live, so its owner can always get a fresh one. A lost email waits out `Email:OtpExpirationMinutes` (shipped **5**).
 
 #### Deleting an account without signing in
 
@@ -3672,6 +3676,8 @@ Step 1: ask for a deletion code to be emailed to an address.
 
 **Response:** 202 Accepted, with no body. **The answer is the same whether or not that address has an account** — the endpoint never reveals which addresses exist.
 
+> **One live code per account.** While a valid code exists — unused, unexpired, attempts remaining — a further request here makes no code, mails nothing and answers the same, so asking again does not end the code that is in the inbox. Inside the app, `POST /api/v1/users/me/deletion/send-code` ends the live code and sends a new one. A code whose email could not be handed over for delivery does not stay live.
+
 #### POST `/api/v1/auth/deletion/confirm`
 
 Step 2: prove the mailbox with the code, and schedule the deletion.
@@ -3687,7 +3693,11 @@ Step 2: prove the mailbox with the code, and schedule the deletion.
 }
 ```
 
-**Response:** 202 Accepted. Confirming a deletion that is already pending succeeds again rather than erroring, so a double submission is harmless.
+**Response:** 202 Accepted. A code is used once: a second request with the same code gets the refusal below, and the deletion stays as it was scheduled.
+
+**Errors:** `400 AccountDeletion.InvalidOtp` for every refusal alike — an unknown address, no live code, a wrong, expired or used one, one whose five tries are spent, and an account whose wrong codes for the day are reached — so the answer reveals nothing. The server's log names the reason of a refused attempt, with the account.
+
+**The wrong codes of a day (OI-346).** They count against the **account** as at `verify-email`, in a count of the deletion's own. This endpoint stops at `Email:MaxWrongCodesPerDay`. The deletion inside the app, `POST /api/v1/users/me/deletion`, reads the same count and stops at twice that number, so nothing entered here can use up the app's part.
 
 #### POST `/api/v1/auth/deletion/recover`
 
@@ -8859,9 +8869,9 @@ dotnet run --launch-profile https
 
 **These two endpoints exist because an app-store listing must offer account deletion to somebody who has forgotten their password.**
 
-**Step 1 — Request a code by address alone.** `POST /api/v1/auth/deletion/request` with `{ "email": "user@example.com" }`, anonymous. Returns 202. **The answer is identical whether or not that address has an account**, so it cannot be used to discover which addresses exist.
+**Step 1 — Request a code by address alone.** `POST /api/v1/auth/deletion/request` with `{ "email": "user@example.com" }`, anonymous. Returns 202. **The answer is identical whether or not that address has an account**, so it cannot be used to discover which addresses exist. While the account has a live code, asking again sends nothing and that code keeps working.
 
-**Step 2 — Confirm.** `POST /api/v1/auth/deletion/confirm` with `email` and `otpCode`, anonymous. Returns 202. Confirming a deletion that is already pending succeeds again rather than erroring, so a double submission is harmless. From here the same 30-day grace window and the same two recovery endpoints apply.
+**Step 2 — Confirm.** `POST /api/v1/auth/deletion/confirm` with `email` and `otpCode`, anonymous. Returns 202. A code is used once, so a second request with the same code is refused, and the deletion stays as it was scheduled. From here the same 30-day grace window and the same two recovery endpoints apply.
 
 **In the accounts application:** `/delete-account`. The login page deliberately does not link to it.
 
@@ -8944,7 +8954,7 @@ dotnet run --launch-profile https
 | `ApiKeyScopes` | The permissions each API key is scoped to |
 | `WebhookKeys` | Per-application webhook keys, which an external system presents when it posts to the application, stored as keyed HMAC-SHA256 hashes rather than Argon2id, with the target address returned when a key is checked |
 | `AccountDeletionRequests` | Deletion requests as they move through their grace window to a final state |
-| `AccountDeletionVerifications` | Argon2id-hashed one-time codes proving a deletion request, including the path that needs no sign-in |
+| `AccountDeletionVerifications` | One-time codes proving a deletion request, stored as keyed hashes, including the path that needs no sign-in |
 | `AccountDeletionTombstones` | Keyed hashes of deleted email addresses, which is what reserves an address after the account is gone |
 | `UserEncryptionKeys` | One wrapped AES-256-GCM key per person; deleting the row destroys that person's encrypted fields outright |
 | `SecretOperationChallenges` | The step-up approvals that gate destructive operations on the platform's own signing keys |

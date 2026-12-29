@@ -125,14 +125,28 @@ public class ResendEmailVerificationCommandHandler
             return EmailVerificationErrors.TooManyRequests;
         }
 
-        // Only dead codes (expired, used, or attempts exhausted) remain here;
-        // marking them used is hygiene, and it no longer touches a code the
-        // owner is still holding.
-        await _tokenRepository.InvalidateAllForUserAsync(user.Id, cancellationToken);
-
         // Generate OTP
         var otp = _otpGenerator.GenerateNumericOtp(6);
         var otpHash = _otpHasher.Hash(user.Id.ToString(), otp);
+
+        // The store decides once more, in the step that writes, so requests that
+        // arrive together make one code; the others answer like the look above.
+        var token = EmailVerificationToken.Create(
+            user.Id,
+            otpHash,
+            user.Email,
+            _emailSettings.OtpExpirationMinutes);
+
+        if (!await _tokenRepository.TryCreateAsync(token, cancellationToken))
+        {
+            _logger.LogInformation(
+                "Verification code requested for user {UserId} while a live code exists; not reissued",
+                user.Id);
+
+            return new ResendEmailVerificationResponse(
+                DateTime.UtcNow.AddMinutes(_emailSettings.OtpExpirationMinutes),
+                maskedEmail);
+        }
 
         // With email disabled the log is the only other place the OTP exists,
         // which is what makes the flow testable locally. Gated on the environment
@@ -148,15 +162,6 @@ public class ResendEmailVerificationCommandHandler
                 "Email disabled - OTP for {Email}: {Otp} (expires in {Minutes} minutes)",
                 EmailMasking.Mask(user.Email), otp, _emailSettings.OtpExpirationMinutes);
         }
-
-        // Create token
-        var token = EmailVerificationToken.Create(
-            user.Id,
-            otpHash,
-            user.Email,
-            _emailSettings.OtpExpirationMinutes);
-
-        await _tokenRepository.CreateAsync(token, cancellationToken);
 
         // Send email from the database-managed template; language follows the
         // user's stored PreferredLanguage.
@@ -182,6 +187,9 @@ public class ResendEmailVerificationCommandHandler
             _logger.LogError(
                 "Failed to resend verification email to {UserId}: {Error}",
                 user.Id, sendResult.FirstError.Description);
+
+            // Nobody received this code: the next request makes a new one.
+            await _tokenRepository.InvalidateAllForUserAsync(user.Id, cancellationToken);
             return EmailVerificationErrors.EmailSendFailed;
         }
 

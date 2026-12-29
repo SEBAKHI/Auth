@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next"
 import { Link, Navigate, useLocation } from "react-router-dom"
 
 import { api } from "@authsystem/api/client"
-import { getErrorMessage } from "@authsystem/api/errors"
+import { getErrorCodes, getErrorMessage } from "@authsystem/api/errors"
 import { useAuth } from "@authsystem/auth/auth-context"
 import { Alert, AlertDescription } from "@authsystem/ui/alert"
 import { AuthLayout } from "@authsystem/ui/auth-layout"
@@ -70,6 +70,9 @@ export function VerifyEmailPage() {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
   // S20: the refusal that asks for the passkey, with the way to it.
   const [passkeyNotice, setPasskeyNotice] = React.useState<string | null>(null)
+  // The account's wrong codes for the day (OI-346): a new code would be refused
+  // too, so none is offered; the server's sentence names the other ways in.
+  const [limitReached, setLimitReached] = React.useState(false)
   const [submitting, setSubmitting] = React.useState(false)
   const countdown = useCountdown(expiresAt)
 
@@ -126,6 +129,9 @@ export function VerifyEmailPage() {
         const notice = passkeyRequiredNotice(error)
         if (notice) setPasskeyNotice(notice)
         else setErrorMessage(getErrorMessage(error))
+        if (getErrorCodes(error).includes("EmailVerification.WrongCodeLimitReached")) {
+          setLimitReached(true)
+        }
         setOtp("")
       } finally {
         setSubmitting(false)
@@ -235,7 +241,7 @@ export function VerifyEmailPage() {
           type="button"
           variant="link"
           className="text-muted-foreground"
-          disabled={resendMutation.isPending}
+          disabled={resendMutation.isPending || limitReached}
           onClick={() => resendMutation.mutate()}
         >
           {resendMutation.isPending ? <Spinner /> : null}

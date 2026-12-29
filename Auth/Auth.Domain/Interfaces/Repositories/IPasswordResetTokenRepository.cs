@@ -17,11 +17,13 @@ public interface IPasswordResetTokenRepository
     Task<PasswordResetToken?> GetByTokenHashAsync(CredentialHashCandidates candidates, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Creates a new password reset token.
+    /// Stores a token unless the user holds a live one: unused and not yet expired. One step decides and stores, so
+    /// requests that arrive together make one link.
     /// </summary>
-    /// <param name="token">The token to create.</param>
+    /// <param name="token">The token to store.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task CreateAsync(PasswordResetToken token, CancellationToken cancellationToken);
+    /// <returns>True when this token was stored; false when a live one stands and nothing was written.</returns>
+    Task<bool> TryCreateAsync(PasswordResetToken token, CancellationToken cancellationToken);
 
     /// <summary>
     /// Invalidates all unused tokens for a user.
@@ -29,15 +31,6 @@ public interface IPasswordResetTokenRepository
     /// <param name="userId">The user ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Whether the user currently holds a live token: unused and not yet
-    /// expired. Issuance asks this first — one live link per account, and a
-    /// request that finds one reissues nothing.
-    /// </summary>
-    /// <param name="userId">The user ID.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    Task<bool> HasLiveTokenAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Deletes at most <paramref name="batchSize"/> rows that fell out of use

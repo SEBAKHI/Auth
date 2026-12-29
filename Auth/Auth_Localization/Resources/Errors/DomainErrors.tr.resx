@@ -576,7 +576,7 @@
     <value>Çok fazla doğrulama denemesi. Lütfen yeni bir kod talep edin.</value>
   </data>
   <data name="EmailVerification.WrongCodeLimitReached" xml:space="preserve">
-    <value>Bu adres için son 24 saatte çok fazla yanlış kod girildi. Parolanızla giriş yapın, “Parolanızı mı unuttunuz?” ile sıfırlayın veya daha sonra yeniden deneyin.</value>
+    <value>Bu adres için son 24 saatte çok fazla yanlış kod girildi. Başka bir yolla giriş yapın, parolanızı “Parolanızı mı unuttunuz?” ile sıfırlayın veya daha sonra yeniden deneyin.</value>
   </data>
   <data name="EmailVerification.TooManyRequests" xml:space="preserve">
     <value>Çok fazla doğrulama kodu talebi. Lütfen daha sonra tekrar deneyin.</value>

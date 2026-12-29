@@ -19,7 +19,8 @@ namespace Auth_API.Tests.Infrastructure;
 /// Deliberate breaks, verified red: the lock taken out of one site; taken after the statement in one site; another
 /// owner's id in its name; a count under a range lock added to another repository; a revocation that is not on the list;
 /// an ending of a session, or of a browser's single sign-on, that is not on its list (OI-114); the browsers ended
-/// outside the transaction of the act that ends their person's sessions, the forgotten one included.
+/// outside the transaction of the act that ends their person's sessions, the forgotten one included; a mailed code tried
+/// or stored without the lock (OI-346).
 /// </remarks>
 public sealed class OwnerLockTests
 {
@@ -148,6 +149,26 @@ public sealed class OwnerLockTests
         ["an administrator's reset"] = new(
             db => new TwoFactorStateStore(db, passkeySchema: PasskeyTestDoubles.Schema(present: true)).TryResetAsync(Owner, Guid.NewGuid(), CancellationToken.None),
             ["[TwoFactorChallenges]", "[TwoFactorAuth]", "[UserPasskeys]", "[Users]"]),
+        ["a code that confirms an address is tried"] = new(
+            db => new EmailVerificationTokenRepository(db).TryReserveAttemptAsync(
+                TestHelpers.CreateEmailVerificationToken(userId: Owner), 20, CancellationToken.None),
+            ["SUM([AttemptCount])", "UPDATE [dbo].[EmailVerificationTokens]"]),
+        ["a code that deletes an account is tried"] = new(
+            db => new AccountDeletionVerificationRepository(db).TryReserveAttemptAsync(DeletionCode(), 20, CancellationToken.None),
+            ["SUM([AttemptCount])", "UPDATE [dbo].[AccountDeletionVerifications]"]),
+        ["a code that confirms an address is stored if none is live"] = new(
+            db => new EmailVerificationTokenRepository(db).TryCreateAsync(
+                TestHelpers.CreateEmailVerificationToken(userId: Owner), CancellationToken.None),
+            ["INSERT INTO [dbo].[EmailVerificationTokens]"]),
+        ["a code that deletes an account is stored if none is live"] = new(
+            db => new AccountDeletionVerificationRepository(db).TryCreateAsync(DeletionCode(), CancellationToken.None),
+            ["INSERT INTO [dbo].[AccountDeletionVerifications]"]),
+        ["a link that resets a password is stored if none is live"] = new(
+            db => new PasswordResetTokenRepository(db).TryCreateAsync(PasswordResetToken.Create(Owner, "hash", 30), CancellationToken.None),
+            ["INSERT INTO [dbo].[PasswordResetTokens]"]),
+        ["the codes that delete an account end"] = new(
+            db => new AccountDeletionVerificationRepository(db).InvalidateAllForUserAsync(Owner, CancellationToken.None),
+            ["UPDATE [dbo].[AccountDeletionVerifications]"]),
     };
 
     public static TheoryData<string> EverySite => [.. Sites.Keys];
@@ -192,6 +213,86 @@ public sealed class OwnerLockTests
         await FluentActions.Awaiting(() => Sites[name].Act(db)).Should().ThrowAsync<TimeoutException>();
 
         db.Transactions.Should().ContainSingle().Which.Committed.Should().BeFalse();
+    }
+
+    private const string LiveCode = "[UsedAt] IS NULL AND [ExpiresAt] > SYSUTCDATETIME() AND [AttemptCount] < @MaxAttempts";
+    private const string LiveLink = "[UsedAt] IS NULL AND [ExpiresAt] > SYSUTCDATETIME()";
+
+    /// <summary>
+    /// OI-346: one statement decides and stores, so requests that arrive together make one code. A code that is used,
+    /// expired or out of attempts is not live, so it does not stand in the way of a new one.
+    /// </summary>
+    [Theory]
+    [InlineData("a code that confirms an address is stored if none is live", "EmailVerificationTokens", LiveCode)]
+    [InlineData("a code that deletes an account is stored if none is live", "AccountDeletionVerifications", LiveCode)]
+    [InlineData("a link that resets a password is stored if none is live", "PasswordResetTokens", LiveLink)]
+    public async Task ACode_IsStoredOnlyWhereNoneIsLive_AndTheAnswerSaysWhetherItWas(string name, string table, string live)
+    {
+        var stored = Database();
+        (await (Task<bool>)Sites[name].Act(stored)).Should().BeTrue();
+
+        var insert = stored.Statements.Should().ContainSingle().Which;
+        Regex.Replace(insert.CommandText, @"\s+", " ").Should().EndWith(
+            $"WHERE NOT EXISTS ( SELECT 1 FROM [dbo].[{table}] WITH (FORCESEEK ([IX_{table}_UserId] ([UserId]))) WHERE [UserId] = @UserId AND {live})");
+        insert.Parameters["UserId"].Should().Be(Owner);
+        if (live == LiveCode)
+        {
+            insert.Parameters["MaxAttempts"].Should().Be(5);
+        }
+
+        var refused = new RecordingDbConnectionFactory(affectedRows: 0);
+        (await (Task<bool>)Sites[name].Act(refused)).Should().BeFalse("nothing was stored, so nothing may be mailed");
+    }
+
+    /// <summary>
+    /// OI-346: every read that looks for an account's live code, or sums its wrong ones, names the account's index. The
+    /// server is free to choose the index on [ExpiresAt] otherwise, which holds everybody's live codes. The database
+    /// refuses the whole statement when no index has the name, so the table has to declare it, the account first.
+    /// </summary>
+    [Theory]
+    [InlineData("EmailVerificationTokens", 3)]
+    [InlineData("AccountDeletionVerifications", 3)]
+    [InlineData("PasswordResetTokens", 1)]
+    public async Task AnAccountsCodes_AreReadByItsIndex_WhichTheTableDeclares_WithTheAccountFirst(string table, int reads)
+    {
+        var db = Database();
+        await new EmailVerificationTokenRepository(db).GetValidTokenForUserAsync(Owner, CancellationToken.None);
+        await new AccountDeletionVerificationRepository(db).GetLiveAsync(Owner, CancellationToken.None);
+        foreach (var site in Sites.Where(site => site.Key.StartsWith("a code that ", StringComparison.Ordinal)
+            || site.Key.StartsWith("a link that ", StringComparison.Ordinal)))
+        {
+            await site.Value.Act(db);
+        }
+
+        var read = db.Statements
+            .SelectMany(command => Regex.Matches(command.CommandText, $@"\bFROM \[dbo\]\.\[{table}\](?<by>[^\r\n]*)"))
+            .Select(from => from.Groups["by"].Value.Trim());
+        read.Should().HaveCount(reads).And.OnlyContain(by => by == $"WITH (FORCESEEK ([IX_{table}_UserId] ([UserId])))");
+        File.ReadAllText(Path.Combine(ApiSourceScan.SolutionDirectory(), "Auth_DB", "dbo", "Tables", "Security", $"{table}.sql"))
+            .Should().MatchRegex($@"CREATE NONCLUSTERED INDEX \[IX_{table}_UserId\]\s+ON \[dbo\]\.\[{table}\] \(\[UserId\]");
+    }
+
+    /// <summary>
+    /// OI-346: the index of the deletion codes by address holds the live ones alone, so every use of a code rewrites it,
+    /// and a read through it can deadlock with a use. The account's index is not touched by a use.
+    /// </summary>
+    [Fact]
+    public async Task TheDeletionCodes_AreReadByTheirAccount_NeverByTheAddress()
+    {
+        var db = Database();
+        var codes = new AccountDeletionVerificationRepository(db);
+        await codes.GetLiveAsync(Owner, CancellationToken.None);
+        await codes.GetRecentCountAsync(Owner, TimeSpan.FromMinutes(1), CancellationToken.None);
+
+        db.Commands.Should().HaveCount(2);
+        db.Commands.Should().OnlyContain(command =>
+            command.CommandText.Contains("WHERE [UserId] = @UserId", StringComparison.Ordinal) && Owner.Equals(command.Parameters["UserId"]));
+        Regex.Replace(db.Commands[0].CommandText, @"\s+", " ").Should().EndWith($"AND {LiveCode} ORDER BY [CreatedAt] DESC");
+
+        var source = ApiSourceScan.ProductionSources()
+            .Single(file => Path.GetFileName(file.File) == "AccountDeletionVerificationRepository.cs").Source;
+        Regex.Matches(source, @"\[UserId\]\s*=\s*@UserId").Should().HaveCountGreaterThanOrEqualTo(4, "the text is the one that runs");
+        source.Should().NotMatchRegex(@"\[Email\]\s*(?:=|<|>|IN\b|LIKE\b)");
     }
 
     private static readonly Regex CountUnderRangeLock = new(
@@ -310,7 +411,9 @@ public sealed class OwnerLockTests
             ? new { RevokedTokenCount = 1 }
             : command.CommandText.Contains("[SignedInHere]", StringComparison.Ordinal)
                 ? new { Id = Guid.NewGuid(), DeviceId = (string?)null, DeviceInfo = (string?)null, SignedInHere = true, IsCurrent = false }
-                : IdpLinkDoubles.Row(command) ?? AccountLookDoubles.Row(command),
+                : command.CommandText.Contains("OUTPUT inserted.[AttemptCount]", StringComparison.Ordinal)
+                    ? new { AttemptCount = 1 }
+                    : IdpLinkDoubles.Row(command) ?? AccountLookDoubles.Row(command),
         throwOn: command => failing?.Invoke(command) == true ? new TimeoutException() : null);
 
     private static IdpSession EndedBrowser()
@@ -320,6 +423,8 @@ public sealed class OwnerLockTests
         session.Revoke();
         return session;
     }
+
+    private static AccountDeletionVerification DeletionCode() => AccountDeletionVerification.Create(Owner, "person@example.com", "hash");
 
     private static UserPasskeyRepository Passkeys(IDbConnectionFactory db) => new(db, PasskeyTestDoubles.Schema(present: true));
 

@@ -3,7 +3,7 @@ CREATE TABLE [dbo].[AccountDeletionVerifications]
     [Id] UNIQUEIDENTIFIER NOT NULL CONSTRAINT [DF_AccountDeletionVerifications_Id] DEFAULT NEWID(),
     [UserId] UNIQUEIDENTIFIER NULL,
     [Email] NVARCHAR(255) NOT NULL,            -- Email the OTP was sent to
-    [OtpHash] NVARCHAR(500) NOT NULL,          -- Argon2id hash of 6-digit OTP
+    [OtpHash] NVARCHAR(500) NOT NULL,          -- Keyed hash of 6-digit OTP
     [ExpiresAt] DATETIME2 NOT NULL,
     [UsedAt] DATETIME2 NULL,
     [AttemptCount] INT NOT NULL CONSTRAINT [DF_AccountDeletionVerifications_AttemptCount] DEFAULT 0,
@@ -14,12 +14,13 @@ CREATE TABLE [dbo].[AccountDeletionVerifications]
 GO
 
 -- Deletion re-authentication OTPs: passwordless in-app requests and the public
--- no-login deletion flow. Mirrors EmailVerificationTokens semantics (Argon2id
+-- no-login deletion flow. Mirrors EmailVerificationTokens semantics (keyed
 -- hash, 15-minute expiry, max 5 attempts). UserId is a loose reference (no FK):
 -- these rows belong to accounts that are about to be deleted, so nothing may
--- block or outlive the purge. Expired rows are purged by the retention sweep.
+-- block or outlive the purge. The retention sweep deletes a row, used or not, a
+-- day after it expired: until then it counts in the wrong codes of the account's day.
 
--- Rate limiting: count recent codes per email.
+-- No query reads by [Email]: the codes are looked up and counted by [UserId].
 CREATE NONCLUSTERED INDEX [IX_AccountDeletionVerifications_Email_CreatedAt]
 ON [dbo].[AccountDeletionVerifications] ([Email], [CreatedAt] DESC)
 WHERE [UsedAt] IS NULL;

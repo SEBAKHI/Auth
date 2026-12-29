@@ -25,6 +25,9 @@ public class RequestAccountDeletionCommandHandlerTests
     private const string OtpHash = "otp-hash";
     private const string ValidOtp = "123456";
 
+    // The setting's number, and not the one it ships with.
+    private const int WrongCodesPerDay = 12;
+
     private readonly Mock<IUserRepository> _userRepositoryMock = new();
     private readonly Mock<IAccountDeletionRequestRepository> _requestRepositoryMock = new();
     private readonly Mock<IOrganizationRepository> _organizationRepositoryMock = new();
@@ -65,7 +68,7 @@ public class RequestAccountDeletionCommandHandlerTests
             new Mock<IOtpGenerator>().Object,
             _otpHasherMock.Object,
             settings,
-            TestHelpers.CreateOptions(new EmailSettings()),
+            TestHelpers.CreateOptions(new EmailSettings { MaxWrongCodesPerDay = WrongCodesPerDay }),
             new Mock<IEnvironmentInfo>().Object,
             new Mock<ILogger<DeletionOtpService>>().Object);
 
@@ -86,7 +89,53 @@ public class RequestAccountDeletionCommandHandlerTests
         result.Value.GraceEndsAtUtc.Should().BeCloseTo(DateTime.UtcNow.AddDays(30), TimeSpan.FromMinutes(1));
         _change.Verify(c => c.DeleteAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
         _verificationRepositoryMock.Verify(
-            r => r.MarkAsUsedAsync(verification.Id, It.IsAny<CancellationToken>()), Times.Once);
+            r => r.TryConsumeAsync(verification.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_InsideTheApp_StopsAtTwiceTheNumberOfThePublicPage()
+    {
+        // OI-346: both count on the same account, and the page stops at the number itself. So what strangers enter
+        // there never uses up the part of a person who is signed in, and a session alone has an end as well.
+        var user = TestHelpers.CreateUser();
+        var verification = ArrangeOutstandingCode(user, matches: true);
+
+        await _handler.Handle(new RequestAccountDeletionCommand(user.Id, ValidOtp), CancellationToken.None);
+
+        _verificationRepositoryMock.Verify(
+            r => r.TryReserveAttemptAsync(verification, 2 * WrongCodesPerDay, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_AnAttemptThatIsRefused_ComparesNothingAndDeletesNothing()
+    {
+        var user = TestHelpers.CreateUser();
+        var verification = ArrangeOutstandingCode(user, matches: true);
+        _verificationRepositoryMock
+            .Setup(r => r.TryReserveAttemptAsync(verification, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(EmailVerificationErrors.WrongCodeLimitReached);
+
+        var result = await _handler.Handle(new RequestAccountDeletionCommand(user.Id, ValidOtp), CancellationToken.None);
+
+        result.FirstError.Should().Be(AccountDeletionErrors.InvalidOtp);
+        _otpHasherMock.Verify(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _change.Verify(c => c.DeleteAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ACodeAnotherRequestUsed_DeletesNothing()
+    {
+        // Of two right codes arriving together, only the one that uses the row goes on.
+        var user = TestHelpers.CreateUser();
+        var verification = ArrangeOutstandingCode(user, matches: true);
+        _verificationRepositoryMock
+            .Setup(r => r.TryConsumeAsync(verification.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var result = await _handler.Handle(new RequestAccountDeletionCommand(user.Id, ValidOtp), CancellationToken.None);
+
+        result.FirstError.Should().Be(AccountDeletionErrors.InvalidOtp);
+        _change.Verify(c => c.DeleteAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -119,7 +168,10 @@ public class RequestAccountDeletionCommandHandlerTests
 
         result.FirstError.Should().Be(AccountDeletionErrors.InvalidOtp);
         _verificationRepositoryMock.Verify(
-            r => r.IncrementAttemptCountAsync(verification.Id, It.IsAny<CancellationToken>()), Times.Once);
+            r => r.TryReserveAttemptAsync(verification, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+        _verificationRepositoryMock.Verify(
+            r => r.TryConsumeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
+            "the attempt stays counted: only the use of a right code gives it back");
         _change.Verify(c => c.DeleteAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -131,59 +183,14 @@ public class RequestAccountDeletionCommandHandlerTests
         var user = TestHelpers.CreateUser();
         _userRepositoryMock.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
         _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<AccountDeletionVerification>());
+            .Setup(r => r.GetLiveAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((AccountDeletionVerification?)null);
 
         var result = await _handler.Handle(
             new RequestAccountDeletionCommand(user.Id, ValidOtp), CancellationToken.None);
 
         result.FirstError.Should().Be(AccountDeletionErrors.InvalidOtp);
         _change.Verify(c => c.DeleteAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Handle_CodeBoundToAnotherAccount_RefusesWithoutSideEffects()
-    {
-        // A row left behind by a hard-deleted account whose address was later
-        // re-registered must never confirm the new owner's deletion.
-        var user = TestHelpers.CreateUser();
-        _userRepositoryMock.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
-        var strayVerification = AccountDeletionVerification.Create(Guid.NewGuid(), user.Email, OtpHash);
-        _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { strayVerification });
-        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), ValidOtp, OtpHash)).Returns(true);
-
-        var result = await _handler.Handle(
-            new RequestAccountDeletionCommand(user.Id, ValidOtp), CancellationToken.None);
-
-        result.FirstError.Should().Be(AccountDeletionErrors.InvalidOtp);
-        _change.Verify(c => c.DeleteAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Handle_NewerCodeIssuedForTheSameAddress_DoesNotOrphanTheCodeTheUserIsHolding()
-    {
-        // Anyone who knows an address can mint a newer code for it through the
-        // anonymous public endpoint. If only the newest row were redeemable,
-        // that would remotely deny a signed-in user their own deletion.
-        var user = TestHelpers.CreateUser();
-        _userRepositoryMock.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
-
-        var held = AccountDeletionVerification.Create(user.Id, user.Email, OtpHash);
-        var newer = AccountDeletionVerification.Create(user.Id, user.Email, "someone-elses-hash");
-        _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { newer, held });
-        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), ValidOtp, OtpHash)).Returns(true);
-        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), ValidOtp, "someone-elses-hash")).Returns(false);
-
-        var result = await _handler.Handle(
-            new RequestAccountDeletionCommand(user.Id, ValidOtp), CancellationToken.None);
-
-        result.IsError.Should().BeFalse();
-        _verificationRepositoryMock.Verify(
-            r => r.MarkAsUsedAsync(held.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -206,7 +213,10 @@ public class RequestAccountDeletionCommandHandlerTests
 
         result.IsError.Should().BeTrue();
         _verificationRepositoryMock.Verify(
-            r => r.MarkAsUsedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+            r => r.TryReserveAttemptAsync(It.IsAny<AccountDeletionVerification>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _verificationRepositoryMock.Verify(
+            r => r.TryConsumeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         _change.Verify(c => c.DeleteAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -217,11 +227,17 @@ public class RequestAccountDeletionCommandHandlerTests
 
         var verification = AccountDeletionVerification.Create(user.Id, user.Email, OtpHash);
         _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { verification });
+            .Setup(r => r.GetLiveAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(verification);
+        _verificationRepositoryMock
+            .Setup(r => r.TryReserveAttemptAsync(verification, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
         _otpHasherMock
-            .Setup(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), OtpHash))
+            .Setup(h => h.Verify(user.Id.ToString(), It.IsAny<string>(), OtpHash))
             .Returns(matches);
+        _verificationRepositoryMock
+            .Setup(r => r.TryConsumeAsync(verification.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         return verification;
     }

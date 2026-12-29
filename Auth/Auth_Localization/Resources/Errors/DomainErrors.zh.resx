@@ -576,7 +576,7 @@
     <value>验证尝试次数过多，请申请新的验证码。</value>
   </data>
   <data name="EmailVerification.WrongCodeLimitReached" xml:space="preserve">
-    <value>过去 24 小时内为此地址输入了过多错误的验证码。请使用密码登录、通过“忘记密码？”重置密码，或稍后再试。</value>
+    <value>过去 24 小时内为此地址输入了过多错误的验证码。请使用其他方式登录、通过“忘记密码？”重置密码，或稍后再试。</value>
   </data>
   <data name="EmailVerification.TooManyRequests" xml:space="preserve">
     <value>验证码请求次数过多，请稍后再试。</value>

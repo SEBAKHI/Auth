@@ -27,6 +27,10 @@ public class ResendEmailVerificationCommandHandlerTests
     {
         _userRepositoryMock = new Mock<IUserRepository>();
         _tokenRepositoryMock = new Mock<IEmailVerificationTokenRepository>();
+        // No code is live unless a test says so, and the store takes the new one.
+        _tokenRepositoryMock
+            .Setup(r => r.TryCreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         _notificationServiceMock = new Mock<INotificationService>();
         _otpGeneratorMock = new Mock<IOtpGenerator>();
         _otpHasherMock = new Mock<IOtpHasher>();
@@ -84,10 +88,10 @@ public class ResendEmailVerificationCommandHandlerTests
         result.IsError.Should().BeFalse();
         result.Value.MaskedEmail.Should().NotBeNullOrEmpty();
         _tokenRepositoryMock.Verify(
-            r => r.InvalidateAllForUserAsync(user.Id, It.IsAny<CancellationToken>()),
-            Times.Once());
+            r => r.InvalidateAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never(), "a code that was mailed stays live");
         _tokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()),
+            r => r.TryCreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()),
             Times.Once());
     }
 
@@ -141,7 +145,7 @@ public class ResendEmailVerificationCommandHandlerTests
         _notificationServiceMock.Verify(
             s => s.SendAsync(It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()), Times.Never);
         _tokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()), Times.Never);
+            r => r.TryCreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -219,6 +223,32 @@ public class ResendEmailVerificationCommandHandlerTests
         // Assert
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(EmailVerificationErrors.EmailSendFailed.Code);
+        _tokenRepositoryMock.Verify(
+            r => r.InvalidateAllForUserAsync(user.Id, It.IsAny<CancellationToken>()),
+            Times.Once(), "nobody received the code, so the next request has to make another");
+    }
+
+    [Fact]
+    public async Task Handle_ACodeStoredByARequestThatArrivedTogether_AnswersLikeAFreshIssue()
+    {
+        // OI-346: the look finds no live code and the store does, so another request made one in between. That code is
+        // on its way to the same inbox: nothing is mailed, and nothing is printed, for a code that was not stored.
+        _environmentInfoMock.Setup(e => e.IsDevelopment).Returns(true);
+        ArrangeOtpLogPath();
+        _tokenRepositoryMock
+            .Setup(r => r.TryCreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var result = await _handler.Handle(new ResendEmailVerificationCommand("test@example.com"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        result.Value.MaskedEmail.Should().Be("t**t@example.com");
+        result.Value.ExpiresAt.Should().BeCloseTo(DateTime.UtcNow.AddMinutes(15), TimeSpan.FromMinutes(1));
+        _notificationServiceMock.Verify(
+            s => s.SendAsync(It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _tokenRepositoryMock.Verify(
+            r => r.InvalidateAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyOtpLogged(Times.Never());
     }
 
     private const string LoggedOtp = "123456";
@@ -326,7 +356,7 @@ public class ResendEmailVerificationCommandHandlerTests
             r => r.InvalidateAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never());
         _tokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()),
+            r => r.TryCreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()),
             Times.Never());
         _notificationServiceMock.Verify(
             s => s.SendAsync(It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()),
@@ -361,7 +391,7 @@ public class ResendEmailVerificationCommandHandlerTests
         // Assert
         result.IsError.Should().BeFalse();
         _tokenRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()),
+            r => r.TryCreateAsync(It.IsAny<EmailVerificationToken>(), It.IsAny<CancellationToken>()),
             Times.Once());
     }
 }

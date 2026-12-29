@@ -1,11 +1,13 @@
 using Auth.Domain.Entities;
 using Auth.Domain.Interfaces.Repositories;
 using Dapper;
+using ErrorOr;
 
 namespace Auth.Infrastructure.Persistence;
 
 /// <summary>
-/// Dapper implementation of the email verification token repository.
+/// Dapper implementation of the email verification token repository. The live code of an account is read by the
+/// account's index (<see cref="SingleUseCodeStatements.WrongInADay"/>).
 /// </summary>
 public class EmailVerificationTokenRepository : IEmailVerificationTokenRepository
 {
@@ -24,7 +26,7 @@ public class EmailVerificationTokenRepository : IEmailVerificationTokenRepositor
         var dto = await connection.QueryFirstOrDefaultAsync<EmailVerificationTokenDto>(@"
             SELECT TOP 1
                 [Id], [UserId], [OtpHash], [Email], [ExpiresAt], [UsedAt], [AttemptCount], [CreatedAt]
-            FROM [dbo].[EmailVerificationTokens]
+            FROM [dbo].[EmailVerificationTokens] WITH (FORCESEEK ([IX_EmailVerificationTokens_UserId] ([UserId])))
             WHERE [UserId] = @UserId
               AND [UsedAt] IS NULL
               AND [ExpiresAt] > GETUTCDATE()
@@ -59,9 +61,40 @@ public class EmailVerificationTokenRepository : IEmailVerificationTokenRepositor
     }
 
     /// <inheritdoc />
-    public Task<int?> TryReserveAttemptAsync(Guid tokenId, int maxAttempts, CancellationToken cancellationToken) =>
-        SingleUseCodeStatements.EmailVerificationTokens.TryReserveAsync(
-            _connectionFactory, tokenId, maxAttempts, cancellationToken);
+    public Task<bool> TryCreateAsync(EmailVerificationToken token, CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync(_connectionFactory, token.UserId, async (connection, transaction) =>
+            await connection.ExecuteAsync(new CommandDefinition(@"
+                INSERT INTO [dbo].[EmailVerificationTokens] (
+                    [Id], [UserId], [OtpHash], [Email], [ExpiresAt], [UsedAt], [AttemptCount], [CreatedAt]
+                )
+                SELECT @Id, @UserId, @OtpHash, @Email, @ExpiresAt, @UsedAt, @AttemptCount, @CreatedAt
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM [dbo].[EmailVerificationTokens] WITH (FORCESEEK ([IX_EmailVerificationTokens_UserId] ([UserId])))
+                    WHERE [UserId] = @UserId
+                      AND [UsedAt] IS NULL
+                      AND [ExpiresAt] > SYSUTCDATETIME()
+                      AND [AttemptCount] < @MaxAttempts)",
+                new
+                {
+                    token.Id,
+                    token.UserId,
+                    token.OtpHash,
+                    Email = token.Email.Value,
+                    token.ExpiresAt,
+                    token.UsedAt,
+                    token.AttemptCount,
+                    token.CreatedAt,
+                    EmailVerificationToken.MaxAttempts
+                },
+                transaction,
+                cancellationToken: cancellationToken)) == 1,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ErrorOr<int>> TryReserveAttemptAsync(
+        EmailVerificationToken token, int maxWrongPerDay, CancellationToken cancellationToken) =>
+        SingleUseCodeStatements.EmailVerificationTokens.TryReserveWithinDayAsync(
+            _connectionFactory, token.Id, token.UserId, EmailVerificationToken.MaxAttempts, maxWrongPerDay, cancellationToken);
 
     /// <inheritdoc />
     public Task<bool> TryConsumeAsync(Guid tokenId, CancellationToken cancellationToken) =>

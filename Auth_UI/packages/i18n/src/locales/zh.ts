@@ -3277,7 +3277,7 @@ export const zh: TranslationResources = {
         "单个地址在每个窗口内可请求的验证码上限。推荐：3——防止邮件轰炸。",
       maxWrongCodesPerDay: "每个地址每日错误验证码次数",
       maxWrongCodesPerDayHint:
-        "一个地址在 24 小时内可输入的错误验证码次数，涵盖发送给它的所有验证码以及所有需要验证码的步骤（注册、验证码登录、账户恢复）。达到上限后，该地址的所有验证码都会被拒绝，直到其第一个错误验证码的 24 小时之后；密码、Google 或 Apple 以及“忘记密码？”仍可使用。新验证码不会重置计数。推荐：20。",
+        "一个地址在 24 小时内，在无需登录的步骤中可输入的错误验证码次数：注册、验证码登录和账户恢复合并计数，确认地址以及从公开页面删除账户各自单独计数。达到上限后，该地址的验证码在该步骤会被拒绝，直到 24 小时过去；密码、Google 或 Apple 以及“忘记密码？”仍可使用。新验证码不会重置计数。从个人资料中删除账户的上限为此数值的两倍。推荐：20。",
     },
     notificationsSection: {
       newDeviceAlertEnabled: "新设备登录时提醒",
@@ -3782,6 +3782,8 @@ export const zh: TranslationResources = {
     publicEmailBody:
       "输入要删除的账户的邮箱地址。如果账户存在，我们会向该地址发送验证码。",
     publicCodeBody: "输入我们发送到 {{email}} 的 6 位验证码。",
+    publicCodeHelp:
+      "如果没有收到验证码，或验证码未被接受，请检查垃圾邮件文件夹，稍后再试，或登录后在个人资料中删除您的账户。",
     publicDoneTitle: "请求已收到",
     publicDoneBody:
       "如果 {{email}} 对应的账户存在，其删除已被安排。请查收邮箱获取确认和恢复说明。",

@@ -12,7 +12,8 @@ namespace Auth_API.Tests.Authentication;
 /// callers; this pins the rest, read from the production source, so a provider,
 /// emailed-code or token path that starts calling one of them fails here first.
 /// Beside them (S14), every call that checks a secret against its Argon2id hash,
-/// each with what bounds the guesses there.
+/// and (OI-346) every call that compares a mailed code, each with what bounds the
+/// guesses there.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -82,6 +83,26 @@ public class LockStatementCallersSourceGuardTests
         ("SeededAdministratorPassword.cs", "the setup tool, on its own input"),
     ];
 
+    /// <summary>
+    /// Every call of <c>IOtpHasher.Verify</c>, by its file (a file with two calls stands twice), with what bounds
+    /// the guesses there. A new call fails the test until somebody says what bounds it, here.
+    /// </summary>
+    private static readonly (string File, string Bound)[] CodeChecks =
+    [
+        ("PendingRegistrationRepository.cs",
+            "sign-up, sign-in by code and recovery by code: the wrong codes of the address in 24 hours, then the five of the code, both judged first"),
+        ("PendingRegistrationRepository.cs", "the same code again where its row is spent, in a request that passed the check above: a mismatch is a replaced row, not a guess"),
+        ("UserRepository.cs", "the same code again where its row becomes an account: behind the same check"),
+        ("VerifyEmailCommandHandler.cs", "confirming an address: the wrong codes of the account in 24 hours and the five of the code, reserved first"),
+        ("DeletionOtpService.cs",
+            "deleting an account: the same two, reserved first; the public page stops at the day's number and the app at twice it, over one count"),
+        ("EmailCodeProofStrategy.cs", "every emailed code of a second step: the attempt is reserved on its challenge first"),
+        ("EmailCodeProofStrategy.cs", "the codes a newer one replaced, to name the answer: none of them is accepted, so nothing is guessed"),
+        ("FirstFactorEmailProof.cs", "a first authenticator app or passkey: somebody signed in, five attempts on each code, reserved first"),
+        ("TransferOwnershipCommandHandler.cs", "an organization's owner, signed in: five attempts on each code, reserved first"),
+        ("SecretOperationChallengeService.cs", "an administrator, signed in: five attempts on each code, claimed first"),
+    ];
+
     private static readonly string[] Methods =
         Allowed.Keys.Select(key => key[(key.IndexOf('.') + 1)..]).Distinct().ToArray();
 
@@ -145,6 +166,44 @@ public class LockStatementCallersSourceGuardTests
             .Should().BeEquivalentTo(
                 SecretChecks.Select(check => check.File),
                 "a new check of a secret is named in SecretChecks, with what bounds the guesses there");
+    }
+
+    /// <summary>
+    /// The files that compare a mailed code: every use of a method named <c>Verify</c>, called or handed on, unless its
+    /// receiver is declared in the same file as the hasher of the long random credentials, whose method has the same
+    /// name. A receiver of any other type, or of an unknown one, is on the list.
+    /// </summary>
+    internal static List<string> CodeComparisons(string fileName, string source) =>
+        Regex.Matches(source, @"\.\s*Verify\s*(?=[(),;])")
+            .Select(use => Regex.Match(source[Math.Max(0, use.Index - 200)..use.Index], @"(\w+)\W*$").Groups[1].Value)
+            .Where(receiver => receiver.Length == 0
+                || !Regex.IsMatch(source, $@"\bICredentialHasher\??\s+{Regex.Escape(receiver)}\b"))
+            .Select(_ => fileName)
+            .ToList();
+
+    [Fact]
+    public void EveryComparisonOfAMailedCode_IsNamed_WithWhatBoundsItsGuesses()
+    {
+        ApiSourceScan.ProductionSources()
+            .SelectMany(file => CodeComparisons(Path.GetFileName(file.File), file.Source))
+            .Should().HaveCountGreaterThanOrEqualTo(5, "a scan that reaches nothing pins nothing")
+            .And.BeEquivalentTo(
+                CodeChecks.Select(check => check.File),
+                "a new comparison of a mailed code is named in CodeChecks, with what bounds the guesses there");
+    }
+
+    [Theory]
+    [InlineData("private readonly IOtpHasher _otpHasher; bool M() => _otpHasher.Verify(scope, code, hash);", 1)]
+    [InlineData("bool M(IOtpHasher codes) => codes . Verify (scope, code, hash) && codes?.Verify(scope, code, hash);", 2)]
+    [InlineData("bool M(HmacOtpHasher hasher) => hasher.Verify(scope, code, hash);", 1)]
+    [InlineData("bool M() => Hashers().Verify(scope, code, hash);", 1)]
+    [InlineData("bool M() => hashes.Any(unknown!.Verify);", 1)]
+    [InlineData("private readonly ICredentialHasher _tokens; bool M() => _tokens.Verify(purpose, token, hash);", 0)]
+    [InlineData("var text = \"The write failed. Verify the path.\";", 0)]
+    [InlineData("bool M(ICredentialHasher tokens, IOtpHasher codes) => tokens.Verify(p, t, h) || codes.Verify(s, c, h);", 1)]
+    public void CodeComparisons_ReachesEachShape(string source, int expected)
+    {
+        CodeComparisons("Example.cs", source).Should().HaveCount(expected);
     }
 
     [Theory]

@@ -1,4 +1,5 @@
 using Auth.Domain.Entities;
+using ErrorOr;
 
 namespace Auth.Domain.Interfaces.Repositories;
 
@@ -23,17 +24,28 @@ public interface IEmailVerificationTokenRepository
     Task CreateAsync(EmailVerificationToken token, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Reserves one verification attempt on a token before its code is checked;
-    /// the cap, the expiry and single use are conditions of the same statement.
+    /// Stores a token unless the user has a live one: unused, unexpired and with attempts left. One step decides and
+    /// stores, so requests that arrive together make one code.
     /// </summary>
-    /// <param name="tokenId">The token ID.</param>
-    /// <param name="maxAttempts">The attempt allowance of a token.</param>
+    /// <param name="token">The token to store.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when this token was stored; false when a live one stands and nothing was written.</returns>
+    Task<bool> TryCreateAsync(EmailVerificationToken token, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reserves one verification attempt on a token before its code is checked,
+    /// under the number the account may take in a day and the token's own cap;
+    /// the cap, the expiry and single use are conditions of the statement that counts.
+    /// </summary>
+    /// <param name="token">The token.</param>
+    /// <param name="maxWrongPerDay">How many wrong codes the account may take in 24 hours, across its tokens.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// The attempt count including this reservation, or null when the token is
-    /// used, expired or out of attempts.
+    /// The attempt count including this reservation; <c>EmailVerification.WrongCodeLimitReached</c> once the
+    /// account's 24 hours are full; <c>EmailVerification.InvalidOrExpiredOtp</c> when the token is used, expired or
+    /// out of attempts.
     /// </returns>
-    Task<int?> TryReserveAttemptAsync(Guid tokenId, int maxAttempts, CancellationToken cancellationToken);
+    Task<ErrorOr<int>> TryReserveAttemptAsync(EmailVerificationToken token, int maxWrongPerDay, CancellationToken cancellationToken);
 
     /// <summary>
     /// Consumes a token whose code matched, giving back the attempt that matched.

@@ -20,13 +20,14 @@ public static class EmailVerificationErrors
         description: "Too many verification attempts. Please request a new code.");
 
     /// <summary>
-    /// The address reached its ceiling of wrong codes for the current 24 hours
-    /// (D-110-2): every code is refused until the window passes, whichever step it
-    /// comes through. The password, a provider and "forgot password" stay open.
+    /// The address reached its ceiling of wrong codes for 24 hours at a step that needs
+    /// no sign-in (D-110-2): its codes are refused there until the 24 hours have passed.
+    /// Sign-up, sign-in by code and recovery by code share one count; confirming an
+    /// address has its own. The other ways in and "forgot password" stay open.
     /// </summary>
     public static Error WrongCodeLimitReached => Error.Validation(
         code: "EmailVerification.WrongCodeLimitReached",
-        description: "Too many wrong codes were entered for this address in the last 24 hours. Sign in with your password, or reset it with \"Forgot password\", or try again later.");
+        description: "Too many wrong codes were entered for this address in the last 24 hours. Sign in another way, reset your password with \"Forgot password\", or try again later.");
 
     public static Error TooManyRequests => Error.Validation(
         code: "EmailVerification.TooManyRequests",

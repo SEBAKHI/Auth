@@ -1,4 +1,5 @@
 using Auth.Application.Common;
+using Auth.Application.Configuration;
 using Auth.Application.DTOs;
 using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Interfaces;
@@ -9,6 +10,7 @@ using Auth.Domain.ValueObjects;
 using Auth.Domain.Errors;
 using ErrorOr;
 using MediatR;
+using Microsoft.Extensions.Options;
 
 namespace Auth.Application.Features.Authentication.VerifyEmail;
 
@@ -30,6 +32,7 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
     private readonly IAccountLockout _accountLockout;
     private readonly PasskeyOnlyAdministratorRule _passkeyOnlyAdministrator;
     private readonly ISignInAllowance _signInAllowance;
+    private readonly EmailSettings _emailSettings;
     private readonly ILogger<VerifyEmailCommandHandler> _logger;
 
     public VerifyEmailCommandHandler(
@@ -42,9 +45,11 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
         IAccountLockout accountLockout,
         PasskeyOnlyAdministratorRule passkeyOnlyAdministrator,
         ISignInAllowance signInAllowance,
+        IOptionsSnapshot<EmailSettings> emailSettings,
         ILogger<VerifyEmailCommandHandler> logger)
     {
         _signInAllowance = signInAllowance;
+        _emailSettings = emailSettings.Value;
         _userRepository = userRepository;
         _tokenRepository = tokenRepository;
         _otpHasher = otpHasher;
@@ -99,10 +104,11 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
         // and "already verified" for every confirmed account was a
         // registered-or-not oracle — the enumeration channel the verify-first
         // registration flow closes everywhere else. Known residual, left as
-        // is: an UNCONFIRMED account with a live code still answers
-        // TooManyAttempts after five wrong codes where an unknown address
-        // keeps answering InvalidOrExpiredOtp; that path serves admin-created
-        // accounts and is not this flow's to reshape.
+        // is: an UNCONFIRMED account with an unexpired code still answers
+        // TooManyAttempts after five wrong codes, and WrongCodeLimitReached
+        // once its day is full, where an unknown address keeps answering
+        // InvalidOrExpiredOtp; that path serves admin-created accounts and is
+        // not this flow's to reshape.
         if (user.EmailConfirmed)
         {
             return request.UserId.HasValue
@@ -120,29 +126,26 @@ public class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailCommand, Err
             return EmailVerificationErrors.InvalidOrExpiredOtp;
         }
 
-        // Check attempt count. Kept as the fast path, so a sequence of wrong codes
-        // still ends in TooManyAttempts exactly as before; the reservation below
-        // is what holds the cap when requests arrive together.
-        if (token.AttemptCount >= EmailVerificationToken.MaxAttempts)
-        {
-            _logger.LogWarning(
-                "Max verification attempts exceeded for user {UserId}",
-                user.Id);
-            return EmailVerificationErrors.TooManyAttempts;
-        }
-
-        // Reserve the attempt before the code is checked. A burst of concurrent
-        // guesses all read the same count above; only this conditional statement
-        // stops the sixth of them. Refused means spent, expired, superseded by a
-        // newer code, or lost to a concurrent request: one answer for all four.
+        // Reserve the attempt before the code is checked, under the account's
+        // number for a day and the code's own five. A burst of concurrent guesses
+        // all read the same count above; only the reservation stops the one past
+        // either.
         var attempt = await _tokenRepository.TryReserveAttemptAsync(
-            token.Id, EmailVerificationToken.MaxAttempts, cancellationToken);
-        if (attempt == null)
+            token, _emailSettings.EffectiveMaxWrongCodesPerDay, cancellationToken);
+        if (attempt.IsError)
         {
-            return EmailVerificationErrors.InvalidOrExpiredOtp;
+            // The day first: once it is full a new code is refused too. A code whose
+            // five are spent says so, because a new one helps there. The rest is
+            // expired, replaced by a newer code, or lost to a concurrent request:
+            // one answer for all three.
+            var refusal = attempt.FirstError.Code != EmailVerificationErrors.WrongCodeLimitReached.Code
+                && token.IsMaxAttemptsReached
+                    ? EmailVerificationErrors.TooManyAttempts
+                    : attempt.FirstError;
+            _logger.LogWarning("Verification code for user {UserId} refused: {Reason}", user.Id, refusal.Code);
+            return refusal;
         }
 
-        // Verify OTP using Argon2id
         var isValid = _otpHasher.Verify(user.Id.ToString(), request.Otp, token.OtpHash);
 
         if (!isValid)

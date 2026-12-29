@@ -38,6 +38,8 @@ public class ForgotPasswordCommandHandlerTests
     {
         _userRepositoryMock = new Mock<IUserRepository>();
         _passwordResetTokenRepositoryMock = new Mock<IPasswordResetTokenRepository>();
+        // No link is live unless a test says so, and the store takes the new one.
+        ArrangeStoreAnswers(stored: true);
         _tokenGeneratorMock = new Mock<ISecureTokenGenerator>();
         _tokenKeyServiceMock = new FakeCredentialHasher();
         _notificationServiceMock = new Mock<INotificationService>();
@@ -81,6 +83,12 @@ public class ForgotPasswordCommandHandlerTests
             _loggerMock.Object);
     }
 
+    /// <summary>Whether the store takes the new link, or finds one of the account alive.</summary>
+    private void ArrangeStoreAnswers(bool stored) =>
+        _passwordResetTokenRepositoryMock
+            .Setup(r => r.TryCreateAsync(It.IsAny<PasswordResetToken>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+
     private void ArrangeExistingUser(User user) =>
         _userRepositoryMock
             .Setup(r => r.GetByEmailAsync(user.Email, It.IsAny<CancellationToken>()))
@@ -101,9 +109,7 @@ public class ForgotPasswordCommandHandlerTests
         _userRepositoryMock
             .Setup(r => r.GetByEmailAsync(" Jane.Doe@Example.COM ", It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
-        _passwordResetTokenRepositoryMock
-            .Setup(r => r.HasLiveTokenAsync(user.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+        ArrangeStoreAnswers(stored: false);
         ArrangeMissingUser(" Nobody.Here@Example.COM ");
 
         var known = await _handler.Handle(new ForgotPasswordCommand(" Jane.Doe@Example.COM "), CancellationToken.None);
@@ -131,22 +137,6 @@ public class ForgotPasswordCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_NoLiveLink_MarksDeadTokensUsedBeforeIssuing()
-    {
-        // Arrange
-        var user = TestHelpers.CreateUser(email: "john@example.com");
-        ArrangeExistingUser(user);
-        var command = new ForgotPasswordCommand("john@example.com");
-
-        // Act
-        await _handler.Handle(command, CancellationToken.None);
-
-        // Assert
-        _passwordResetTokenRepositoryMock.Verify(r => r.InvalidateAllForUserAsync(
-            user.Id, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task Handle_ExistingUser_StoresNewResetToken()
     {
         // Arrange
@@ -158,7 +148,7 @@ public class ForgotPasswordCommandHandlerTests
         await _handler.Handle(command, CancellationToken.None);
 
         // Assert
-        _passwordResetTokenRepositoryMock.Verify(r => r.CreateAsync(
+        _passwordResetTokenRepositoryMock.Verify(r => r.TryCreateAsync(
             It.Is<PasswordResetToken>(t => t.UserId == user.Id),
             It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -178,7 +168,7 @@ public class ForgotPasswordCommandHandlerTests
         // Assert
         _tokenKeyServiceMock.Hashed.Should().ContainSingle()
             .Which.Should().Be((CredentialPurpose.PasswordReset, GeneratedToken));
-        _passwordResetTokenRepositoryMock.Verify(r => r.CreateAsync(
+        _passwordResetTokenRepositoryMock.Verify(r => r.TryCreateAsync(
             It.Is<PasswordResetToken>(t => t.TokenHash == $"hmac({GeneratedToken})"),
             It.IsAny<CancellationToken>()), Times.Once);
         _notificationServiceMock.Verify(s => s.SendAsync(
@@ -235,7 +225,7 @@ public class ForgotPasswordCommandHandlerTests
         await _handler.Handle(command, CancellationToken.None);
 
         // Assert
-        _passwordResetTokenRepositoryMock.Verify(r => r.CreateAsync(
+        _passwordResetTokenRepositoryMock.Verify(r => r.TryCreateAsync(
             It.IsAny<PasswordResetToken>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -357,17 +347,19 @@ public class ForgotPasswordCommandHandlerTests
         // Assert - anti-enumeration: response stays a generic success
         result.IsError.Should().BeFalse();
         result.Value.MaskedEmail.Should().NotBeNullOrEmpty();
+        _passwordResetTokenRepositoryMock.Verify(r => r.InvalidateAllForUserAsync(
+            user.Id, It.IsAny<CancellationToken>()), Times.Once,
+            "nobody received the link, so the next request has to make another");
     }
 
     [Fact]
     public async Task Handle_LiveLinkExists_ReissuesNothingAndAnswersLikeAFreshIssue()
     {
-        // Arrange — the owner's link is still in their inbox
+        // Arrange — the owner's link is still in their inbox, and Development would print a new one
+        _environmentInfoMock.Setup(e => e.IsDevelopment).Returns(true);
         var user = TestHelpers.CreateUser(email: "john@example.com");
         ArrangeExistingUser(user);
-        _passwordResetTokenRepositoryMock
-            .Setup(r => r.HasLiveTokenAsync(user.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+        ArrangeStoreAnswers(stored: false);
         var command = new ForgotPasswordCommand("john@example.com");
 
         // Act
@@ -379,10 +371,9 @@ public class ForgotPasswordCommandHandlerTests
         result.Value.ExpiresAt.Should().BeAfter(DateTime.UtcNow);
         _passwordResetTokenRepositoryMock.Verify(r => r.InvalidateAllForUserAsync(
             It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        _passwordResetTokenRepositoryMock.Verify(r => r.CreateAsync(
-            It.IsAny<PasswordResetToken>(), It.IsAny<CancellationToken>()), Times.Never);
         _notificationServiceMock.Verify(s => s.SendAsync(
             It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyResetLinkLogged(Times.Never());
     }
 
     [Fact]
@@ -391,19 +382,18 @@ public class ForgotPasswordCommandHandlerTests
         // Arrange
         var user = TestHelpers.CreateUser(email: "john@example.com");
         ArrangeExistingUser(user);
-        _passwordResetTokenRepositoryMock
-            .Setup(r => r.HasLiveTokenAsync(user.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
         var command = new ForgotPasswordCommand("john@example.com");
 
         // Act
         await _handler.Handle(command, CancellationToken.None);
 
         // Assert
-        _passwordResetTokenRepositoryMock.Verify(r => r.CreateAsync(
+        _passwordResetTokenRepositoryMock.Verify(r => r.TryCreateAsync(
             It.Is<PasswordResetToken>(t => t.UserId == user.Id),
             It.IsAny<CancellationToken>()), Times.Once);
         _notificationServiceMock.Verify(s => s.SendAsync(
             It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+        _passwordResetTokenRepositoryMock.Verify(r => r.InvalidateAllForUserAsync(
+            It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never, "a link that was mailed stays live");
     }
 }
