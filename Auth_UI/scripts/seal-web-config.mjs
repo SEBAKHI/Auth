@@ -37,8 +37,8 @@
 // EMAIL IMAGES - the console's email preview (<location path="email-preview.html">)
 //        shows pictures from the API only. An installation whose emails take pictures
 //        from another host of its own names it in VITE_EMAIL_IMAGE_ORIGINS; the seal
-//        adds it to that one policy's img-src, and refuses anything that is not a
-//        plain https origin.
+//        adds it to that one policy's img-src, refuses anything that is not a plain
+//        https origin, and then requires that the policy names no other host.
 
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
@@ -330,6 +330,25 @@ for (const header of headers) {
         `  The browser would block the API there. Directive as sealed:\n    ${directive} ${sources.join(" ")}`,
       )
     }
+  }
+}
+
+// The email preview's pictures (EMAIL IMAGES above) come from the API and the hosts the setting
+// names. A host typed into web.config, or left there by an earlier seal, stops the build.
+const previewImages = ["'self'", "data:", origin, ...emailImageOrigins]
+for (const header of headers.filter((candidate) => candidate.location === EMAIL_PREVIEW)) {
+  const unnamed = (sourcesOf(header.policy, "img-src") ?? []).filter((source) => !previewImages.includes(source))
+  if (unnamed.length > 0) {
+    refuse(
+      `img-src of ${header.name} for ${EMAIL_PREVIEW} allows ${unnamed.join(" ")}, which VITE_EMAIL_IMAGE_ORIGINS does not name`,
+      `  If public/web.config names it, take it out and name it in the setting, which is the only place for it:
+
+    ${join(appDir, ".env.production.local")}
+      VITE_EMAIL_IMAGE_ORIGINS=https://images.yourdomain.com
+
+  If not, it is left from an earlier seal: run the whole build (pnpm build), which writes
+  ${distName}/web.config anew.`
+    )
   }
 }
 
