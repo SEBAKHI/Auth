@@ -1352,6 +1352,7 @@ describe("cookie mode", () => {
 
 interface SentRequest {
   path: string
+  init: RequestInit | undefined
   signal: AbortSignal | undefined
   authorization: string | null
   answer: (response: Response) => void
@@ -1375,6 +1376,7 @@ function installSilentServer(): SentRequest[] {
         const headers = request?.headers ?? new Headers(init?.headers)
         sent.push({
           path: new URL(request?.url ?? String(input)).pathname,
+          init,
           signal,
           authorization: headers.get("Authorization"),
           answer: resolve,
@@ -1665,6 +1667,197 @@ describe("a sign-out that never reached the server", () => {
     expect(server.calls()).toBe(0)
     expect(storage.has(LOGOUT_PENDING_KEY)).toBe(false)
     expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
+  })
+})
+
+/** OI-184: what a sign-out request came to is the server's word, or not settled. */
+describe("the answer to a sign-out", () => {
+  const html = (status: number) =>
+    new Response("<h1>Forbidden</h1>", {
+      status,
+      headers: { "content-type": "text/html" },
+    })
+
+  const ANSWERS: [string, () => Response, string][] = [
+    ["a success", () => json(200, { ended: true }), "ended"],
+    ["another session's cookie", () => json(200, { ended: false }), "kept"],
+    [
+      "the server's own 403",
+      () => json(403, { code: "Auth.FirstPartyOriginRequired" }),
+      "refused",
+    ],
+    [
+      "the server's own 400",
+      () => json(400, { code: "Http.BadRequest" }),
+      "refused",
+    ],
+    ["a proxy's 403 page", () => html(403), "unknown"],
+    ["a proxy's 403 in JSON", () => json(403, { error: "blocked" }), "unknown"],
+    ["a 429", () => json(429, { code: "Http.RateLimited" }), "unknown"],
+    ["a 503", () => json(503, { code: "Http.Unavailable" }), "unknown"],
+  ]
+
+  // Deliberate break, verified red: a refusal without a code taken for the server's.
+  it.each(ANSWERS)("%s", async (_, answer, outcome) => {
+    const sent = installSilentServer()
+    const here = await openTab()
+
+    const asked = here.client.endCookieSession("S1")
+    sent[0].answer(answer())
+
+    expect(await asked).toBe(outcome)
+  })
+
+  it.each(ANSWERS)(
+    "%s, asked for again on the next load",
+    async (_, answer, outcome) => {
+      // A tab closed mid sign-out, with a body token: its session is still here.
+      storage.set(REFRESH_KEY, "R0")
+      storage.set(
+        LOGOUT_PENDING_KEY,
+        JSON.stringify({ at: Date.now(), sid: "S1" })
+      )
+      const sent = installSilentServer()
+      const here = await openTab()
+
+      const asked = here.client.completePendingLogout()
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
+      sent[0].answer(answer())
+
+      expect(await asked).toBe(outcome)
+      expect(storage.has(LOGOUT_PENDING_KEY)).toBe(outcome === "unknown")
+      expect(storage.has(REFRESH_KEY)).toBe(
+        outcome === "unknown" || outcome === "kept"
+      )
+    }
+  )
+
+  it("is null when there was nothing to ask", async () => {
+    const sent = installSilentServer()
+    const here = await openTab()
+
+    expect(await here.client.completePendingLogout()).toBeNull()
+    expect(sent).toHaveLength(0)
+  })
+
+  it("comes to a request that outlives its page, asked at the click and not again", async () => {
+    const sent = installSilentServer()
+    const here = await openTab()
+
+    const asked = here.client.endCookieSession("S1", accessToken(1))
+    sent[0].answer(json(503, {}))
+    await vi.waitFor(() => expect(sent).toHaveLength(2))
+    sent[1].answer(json(503, {}))
+    await asked
+    here.tokenStore.markLogoutPending("S1")
+    void here.client.completePendingLogout()
+    await vi.waitFor(() => expect(sent).toHaveLength(3))
+
+    expect(sent.map(({ path, init }) => [path, init?.keepalive])).toEqual([
+      ["/api/v1/Auth/logout", true],
+      ["/api/v1/Auth/logout/cookie", true],
+      ["/api/v1/Auth/logout/cookie", false],
+    ])
+  })
+
+  it("is no longer waited for after a sign-in, which removes the mark", async () => {
+    // Deliberate break, verified red: the mark left behind.
+    installSilentServer()
+    const here = await openTab()
+    here.tokenStore.markLogoutPending("S1")
+
+    here.tokenStore.setTokens(accessToken(1), SENTINEL)
+
+    expect(storage.has(LOGOUT_PENDING_KEY)).toBe(false)
+  })
+})
+
+/** OI-184: the sign-out page's request, which leaves with the click. */
+describe("the end of the browser's single sign-on", () => {
+  it("is a request the browser has nothing to ask about first, and that outlives its page", async () => {
+    // Deliberate break, verified red: a header on it.
+    const sent = installSilentServer()
+    const here = await openTab()
+
+    const asked = here.client.endBrowserSignIn(here.tokenStore.signOutSignal())
+
+    // In the same step as the call.
+    expect(sent.map(({ path, init }) => ({ path, init }))).toEqual([
+      {
+        path: "/api/v1/Auth/end-session",
+        init: {
+          method: "POST",
+          credentials: "include",
+          keepalive: true,
+          signal: expect.any(AbortSignal) as unknown,
+        },
+      },
+    ])
+    sent[0].answer(new Response(null, { status: 204 }))
+    expect(await asked).toBe(true)
+  })
+
+  it.each([200, 400, 403, 429, 500, 503])(
+    "is not confirmed by a %i",
+    async (status) => {
+      const sent = installSilentServer()
+      const here = await openTab()
+
+      const asked = here.client.endBrowserSignIn(
+        here.tokenStore.signOutSignal()
+      )
+      sent[0].answer(json(status, {}))
+
+      expect(await asked).toBe(false)
+    }
+  )
+
+  it("is not confirmed when the network fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      })
+    )
+    const here = await openTab()
+
+    expect(
+      await here.client.endBrowserSignIn(here.tokenStore.signOutSignal())
+    ).toBe(false)
+  })
+
+  it("is given up on by a sign-in, and not asked for after one", async () => {
+    const sent = installSilentServer()
+    const here = await openTab()
+    const over = here.tokenStore.signOutSignal()
+
+    const asked = here.client.endBrowserSignIn(over)
+    here.tokenStore.dropSignOuts()
+
+    expect(sent[0].signal?.aborted).toBe(true)
+    expect(await asked).toBe(false)
+    expect(await here.client.endBrowserSignIn(over)).toBe(false)
+    expect(sent).toHaveLength(1)
+  })
+
+  it("is given up on after 20 seconds, and no sooner", async () => {
+    const sent = installSilentServer()
+    const here = await openTab()
+    vi.useFakeTimers()
+    try {
+      const confirmed = vi.fn()
+      void here.client
+        .endBrowserSignIn(here.tokenStore.signOutSignal())
+        .then(confirmed)
+
+      await vi.advanceTimersByTimeAsync(19_900)
+      expect(confirmed).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(confirmed).toHaveBeenCalledWith(false)
+      expect(sent).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

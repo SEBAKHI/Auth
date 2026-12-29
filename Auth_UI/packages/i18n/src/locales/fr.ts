@@ -491,6 +491,9 @@ export const fr: TranslationResources = {
       "Cela met fin à votre session d'authentification unique (single sign-on, SSO) sur ce navigateur, celle qui vous ouvre les applications sans retaper votre mot de passe : ensuite, chaque application vous demandera votre mot de passe. Cela vous déconnecte aussi des pages de votre compte ici. Cela ne touche pas vos connexions sur d'autres appareils et ne vous déconnecte pas des autres applications dans lesquelles vous êtes encore.",
     signOutConfirm: "Mettre fin à la connexion sur ce navigateur",
     signOutCancel: "Rester connecté sur ce navigateur",
+    signOutUnfinishedTitle: "La déconnexion n'est pas encore terminée",
+    signOutUnfinishedBody:
+      "Le serveur n'a pas encore confirmé la déconnexion. D'ici là, la session d'authentification unique (SSO) sur ce navigateur peut encore ouvrir des applications sans demander de connexion. Gardez cette page ouverte : nous réessayons jusqu'à ce que la déconnexion soit terminée.",
     signedOutTitle: "Votre connexion sur ce navigateur a pris fin",
     signedOutBody:
       "Votre session d'authentification unique (SSO) sur ce navigateur a pris fin : chaque application vous demandera votre mot de passe à votre prochaine connexion.",

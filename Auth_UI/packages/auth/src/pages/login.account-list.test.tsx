@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   loadWebAuthn: vi.fn(),
   startAuthentication: vi.fn(),
   flowProps: [] as Array<Record<string, unknown>>,
+  signOutUnfinished: false,
   branding: {
     staySignedInOffered: true as boolean | null,
     signInOptions: undefined as SignInOptions | null | undefined,
@@ -43,7 +44,11 @@ vi.mock("@authsystem/api/client", () => ({
   api: { POST: (...args: unknown[]) => mocks.post(...args) },
 }))
 vi.mock("@authsystem/auth/auth-context", () => ({
-  useAuth: () => ({ login: mocks.login, loginWithPasskey: mocks.loginWithPasskey }),
+  useAuth: () => ({
+    login: mocks.login,
+    loginWithPasskey: mocks.loginWithPasskey,
+    signOutUnfinished: mocks.signOutUnfinished,
+  }),
 }))
 vi.mock("../login-completion", () => ({
   useLoginCompletion: () => ({
@@ -196,6 +201,20 @@ function row(text: string) {
   })
 }
 
+/** The note stands above everything else of the screen, and its title is never cut. */
+function expectSignOutNoteFirst(container: HTMLElement) {
+  const note = screen.getByTestId("sign-out-unfinished-note")
+  expect(note).toHaveAttribute("role", "alert")
+  expect(note).toHaveTextContent(
+    "auth.signOutUnfinishedTitleauth.signOutUnfinishedBody"
+  )
+  expect(note.querySelector('[data-slot="alert-title"]')).not.toHaveClass(
+    "line-clamp-1"
+  )
+  const group = container.querySelector('form [data-slot="field-group"]')
+  expect(group?.firstElementChild).toBe(note)
+}
+
 beforeEach(() => {
   vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {})
   mocks.post.mockReset()
@@ -210,6 +229,7 @@ beforeEach(() => {
     Object.assign(new Error("not allowed"), { name: "NotAllowedError" })
   )
   mocks.flowProps.length = 0
+  mocks.signOutUnfinished = false
   mocks.branding.signInOptions = PASSWORD_ONLY
   window.localStorage.clear()
   window.sessionStorage.clear()
@@ -244,6 +264,25 @@ describe("the first step with remembered accounts", () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(row("Ada Lovelace")).not.toHaveFocus()
     expect(document.activeElement).toBe(document.body)
+  })
+
+  it("comes after the note of an unfinished sign-out, in the list and in the form (OI-184)", () => {
+    mocks.signOutUnfinished = true
+    remember(GRACE)
+    const shown = renderPage()
+    expect(list()).toBeInTheDocument()
+    expectSignOutNoteFirst(shown.container)
+    shown.unmount()
+
+    window.localStorage.clear()
+    const form = renderPage()
+    expect(screen.getByLabelText("auth.email")).toBeInTheDocument()
+    expectSignOutNoteFirst(form.container)
+    form.unmount()
+
+    mocks.signOutUnfinished = false
+    renderPage()
+    expect(screen.queryByTestId("sign-out-unfinished-note")).toBeNull()
   })
 
   it("is the address field as before when none is remembered", () => {

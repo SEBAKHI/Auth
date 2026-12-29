@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   flowProps: [] as Array<Record<string, unknown>>,
+  signOutUnfinished: false,
   completion: { returnTo: null as string | null, reason: null as SignInReason | null },
   branding: {
     staySignedInOffered: true as boolean | null,
@@ -53,7 +54,11 @@ vi.mock("@authsystem/api/client", () => ({
   api: { POST: (...args: unknown[]) => mocks.post(...args) },
 }))
 vi.mock("@authsystem/auth/auth-context", () => ({
-  useAuth: () => ({ login: mocks.login, loginWithPasskey: mocks.loginWithPasskey }),
+  useAuth: () => ({
+    login: mocks.login,
+    loginWithPasskey: mocks.loginWithPasskey,
+    signOutUnfinished: mocks.signOutUnfinished,
+  }),
 }))
 vi.mock("../login-completion", () => ({
   useLoginCompletion: () => ({
@@ -326,6 +331,7 @@ beforeEach(() => {
   mocks.loadWebAuthn.mockReset().mockResolvedValue(HELPER)
   mocks.startAuthentication.mockReset().mockResolvedValue(CREDENTIAL)
   mocks.flowProps.length = 0
+  mocks.signOutUnfinished = false
   mocks.completion.returnTo = null
   mocks.completion.reason = null
   mocks.branding.staySignedInOffered = true
@@ -823,6 +829,20 @@ describe("the passkey screen (OI-280, T-A7)", () => {
     expect(precedes(note, screen.getByTestId("address-chip"))).toBe(true)
     // T-B14: while the note shows, the window does not open by itself; the person reads first.
     expect(mocks.startAuthentication).not.toHaveBeenCalled()
+  })
+
+  it("says that a sign-out is not finished yet, above the address, as the first screen does (OI-184)", async () => {
+    mocks.signOutUnfinished = true
+    serverWithLookup()
+    mocks.branding.signInOptions = PASSKEYS_PASSWORD_ONLY
+    renderPage()
+    expect(screen.getByTestId("sign-out-unfinished-note")).toBeInTheDocument()
+
+    await onPasskeyScreen()
+
+    const note = screen.getByTestId("sign-out-unfinished-note")
+    expect(note).toHaveTextContent("auth.signOutUnfinishedBody")
+    expect(precedes(note, screen.getByTestId("address-chip"))).toBe(true)
   })
 
   it("signs in through the completion rule from the button's click, with no proof, no method remembered, and saying it was a passkey (T-C2, T-C6, OI-280 PR B)", async () => {

@@ -52,6 +52,7 @@ vi.mock("@authsystem/ui/common/theme-toggle", () => ({
 
 import { CreateOrganizationPage } from "./create-organization"
 import { DelegationConsentPage } from "./delegation-consent"
+import { LogoutConfirmPage } from "./logout"
 import { AccountsLoginPage } from "./auth/login"
 import { RegisterPage } from "./auth/register"
 import { RegisterVerifyPage } from "./auth/register-verify"
@@ -72,7 +73,10 @@ interface StepPage {
   setup?: () => void
 }
 
-/** The pages design item 8 lists: sign-in, sign-up and its code, the second factor, the organization. */
+/**
+ * The pages design item 8 lists: sign-in, sign-up and its code, the second factor, the
+ * organization. After them the delegation consent and the sign-out page.
+ */
 const PAGES: StepPage[] = [
   {
     name: "sign-in",
@@ -117,6 +121,13 @@ const PAGES: StepPage[] = [
     path: "/delegation-consent",
     element: <DelegationConsentPage />,
     search: HANDLE_QUERY,
+  },
+  {
+    // OI-184: left with its button pressed, it would come back unable to finish.
+    name: "sign-out",
+    path: "/logout",
+    element: <LogoutConfirmPage />,
+    search: "?client_id=crm",
   },
 ]
 
@@ -180,6 +191,7 @@ describe("a sign-in step brought back by the Back button", () => {
       "/two-factor",
       "/create-organization",
       "/delegation-consent",
+      "/logout",
     ])
   })
 

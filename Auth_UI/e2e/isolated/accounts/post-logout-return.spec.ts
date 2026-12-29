@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto"
 
+import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page, type Route } from "@playwright/test"
 
+import { ar } from "../../../packages/i18n/src/locales/ar"
+import { en } from "../../../packages/i18n/src/locales/en"
+import { WCAG_TAGS, actionable, describeViolations } from "../axe-known-gaps"
+import { expectWholeOnScreen } from "../layout-overflow"
 import {
   fulfillJson,
   installAnonymousApi,
@@ -180,32 +185,85 @@ test("confirm: the final navigation is the end-session return by the hash, after
   expect(accountsQueryValuesWithAnAddress(navigations)).toEqual([])
 })
 
-test("confirm answered with a failure: the signed-out page, never the registered address", async ({
+test("confirm answered with a failure: the page stays and says so, and leaves once the server confirmed (OI-184)", async ({
   page,
 }) => {
   const seen: SeenRequest[] = []
   const navigations = recordNavigations(page)
-  await installEndSession(page, seen, { confirmation: 429 })
+  const server = { confirmation: 429 }
+  await installEndSession(page, seen, server)
 
   await page.goto(relyingPartyStart())
   await page
     .getByRole("button", { name: "End sign-in on this browser" })
     .click()
 
+  await expect(
+    page.getByRole("heading", { name: en.auth.signOutUnfinishedTitle })
+  ).toBeVisible()
+  await expect(page.getByText(en.auth.signOutUnfinishedBody)).toBeVisible()
+  await expect(page.getByRole("main").getByRole("link")).toHaveCount(0)
   await expect(page).toHaveURL(
-    `${ACCOUNTS}/signed-out?client_id=SHOP&state=xyz`
+    `${ACCOUNTS}/logout?client_id=SHOP&state=xyz&plr=${HASH}`
   )
-  expect(navigations.some((url) => url.startsWith(RETURN))).toBe(false)
+  const pageReturn = `${API}/api/v1/auth/end-session?client_id=SHOP&state=xyz&plr=${HASH}`
+  expect(navigations).not.toContain(pageReturn)
+
+  server.confirmation = 204
+  await page.getByRole("button", { name: "Try again" }).click()
+
+  await expect(page).toHaveURL(pageReturn)
+  expect(seen).toEqual([
+    { method: "POST", path: "/api/v1/auth/end-session", body: undefined },
+    { method: "POST", path: "/api/v1/auth/end-session", body: undefined },
+  ])
+  // Never on the way: neither the signed-out page nor the registered address.
   expect(
-    navigations.some(
-      (url) =>
-        url.includes("plr=") &&
-        url.startsWith(API) &&
-        url !== relyingPartyStart()
-    )
+    navigations.some((url) => new URL(url).pathname === "/signed-out")
   ).toBe(false)
   expect(accountsQueryValuesWithAnAddress(navigations)).toEqual([])
 })
+
+for (const width of [1440, 390]) {
+  for (const [language, words] of [
+    ["en", en],
+    ["ar", ar],
+  ] as const) {
+    test(`a sign-out that is not finished is whole on screen and passes WCAG AA at ${width} in ${language}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await page.addInitScript(
+        (value) => localStorage.setItem("auth.language", value),
+        language
+      )
+      await installEndSession(page, [], { confirmation: 503 })
+
+      await page.goto("/logout?client_id=SHOP&state=xyz")
+      await page
+        .getByRole("button", { name: words.auth.signOutConfirm })
+        .click()
+
+      const title = page.getByRole("heading", {
+        name: words.auth.signOutUnfinishedTitle,
+      })
+      const again = page.getByRole("button", {
+        name: words.errors.feedback.retry,
+      })
+      await expect(title).toBeVisible()
+      await expect(again).toBeEnabled()
+      await expectWholeOnScreen(
+        page,
+        [title, page.getByText(words.auth.signOutUnfinishedBody), again],
+        `${language} at ${width}px`
+      )
+      const results = await new AxeBuilder({ page })
+        .withTags(WCAG_TAGS)
+        .analyze()
+      expect(actionable(results), describeViolations(results)).toEqual([])
+    })
+  }
+}
 
 test("Cancel: the profile, never the registered address and nothing posted", async ({
   page,

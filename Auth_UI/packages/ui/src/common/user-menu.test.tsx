@@ -1,18 +1,23 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 
 import "@authsystem/i18n"
 
+const { logout, toastSuccess } = vi.hoisted(() => ({
+  logout: vi.fn(),
+  toastSuccess: vi.fn(),
+}))
+vi.mock("sonner", () => ({ toast: { success: toastSuccess } }))
 vi.mock("@authsystem/api/client", () => ({
   api: { GET: vi.fn().mockResolvedValue({ data: {}, error: undefined }) },
 }))
 vi.mock("@authsystem/auth/auth-context", () => ({
   useAuth: () => ({
     user: { firstName: "Jane", lastName: "Doe", email: "jane@example.com" },
-    logout: vi.fn(),
+    logout,
   }),
 }))
 
@@ -25,7 +30,10 @@ async function openMenu(props: Parameters<typeof UserMenu>[0]) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <UserMenu {...props} />
+        <Routes>
+          <Route path="/" element={<UserMenu {...props} />} />
+          <Route path="/login" element={<h1>Sign in</h1>} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -58,6 +66,26 @@ describe("UserMenu", () => {
       screen.queryByRole("menuitem", { name: "Profile" })
     ).not.toBeInTheDocument()
     expect(screen.getAllByRole("menuitem")).toHaveLength(1)
+  })
+
+  it('opens the sign-in page at once, and says "signed out" only once the server confirmed it (OI-184)', async () => {
+    // Deliberate break, verified red: the message at the click.
+    logout.mockResolvedValue(undefined)
+    await openMenu({})
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }))
+
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" })
+    ).toBeInTheDocument()
+    expect(toastSuccess).not.toHaveBeenCalled()
+
+    const [{ onConfirmed }] = logout.mock.calls[0] as [
+      { onConfirmed: () => void },
+    ]
+    onConfirmed()
+
+    expect(toastSuccess.mock.calls).toEqual([["You have been signed out."]])
   })
 
   it("draws its avatar as large as the header's buttons", () => {

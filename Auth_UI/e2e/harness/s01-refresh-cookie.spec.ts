@@ -543,6 +543,40 @@ test("B11: a sign-out that fails on the network is finished on the next load wit
   await expect(page).toHaveURL(/\/login(\?|$)/)
 })
 
+test("B11 (OI-184): a sign-out lost on the network is finished by the open page, without a reload", async ({
+  page,
+  context,
+  api,
+}) => {
+  test.setTimeout(60_000)
+  await api.useAuthenticated([])
+  api.firstParty.dropLogout = true
+
+  await page.goto(`${ORIGINS.console}/`)
+  await expect(page).not.toHaveURL(/\/login(\?|$)/)
+  let loads = 0
+  page.on("load", () => (loads += 1))
+  await signOutFromTheUserMenu(page)
+
+  // The sign-in page opens at once, and says what is true: not signed out yet.
+  await expect(page).toHaveURL(/\/login(\?|$)/)
+  const note = page.getByTestId("sign-out-unfinished-note")
+  const signedOut = page.getByText("You have been signed out.")
+  await expect(note).toBeVisible()
+  await expect(signedOut).toHaveCount(0)
+  expect(await refreshCookie(context, CONSOLE_COOKIE)).toBeDefined()
+
+  api.firstParty.dropLogout = false
+
+  // At the page's next turn, 15 seconds after the last one failed.
+  await expect(signedOut).toBeVisible({ timeout: 20_000 })
+  await expect(note).toHaveCount(0)
+  expect(await refreshCookie(context, CONSOLE_COOKIE)).toBeUndefined()
+  expect(await page.evaluate(() => localStorage.getItem("auth.logoutPending"))).toBeNull()
+  expect(api.firstParty.sequence.at(-1)).toBe(`cookie-logout ${ORIGINS.console}`)
+  expect(loads).toBe(0)
+})
+
 test("B11 negative control: a sign-out the server answers writes no marker", async ({ page, api }) => {
   await api.useAuthenticated([])
 

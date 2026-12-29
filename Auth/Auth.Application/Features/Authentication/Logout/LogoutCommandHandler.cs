@@ -46,12 +46,6 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
 
     public async Task<ErrorOr<Success>> Handle(LogoutCommand request, CancellationToken cancellationToken)
     {
-        if (!request.LogoutAllDevices)
-        {
-            // Blacklist the access token to immediately invalidate it
-            BlacklistAccessToken(request.AccessToken, request.UserId);
-        }
-
         // The sessions the sweep below ended, told to their applications once this sign-out's
         // writes are done (back-channel logout, OI-155 PR B2, D-B2-5 (a)).
         IReadOnlyList<SessionEnded> endedEverywhere = [];
@@ -83,8 +77,8 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
         else if (!string.IsNullOrEmpty(request.RefreshToken))
         {
             // Look the token up by every fingerprint it may be stored under. Without the request's token, as from here on
-            // nothing must stop a sign-out the person asked for (OI-155): this branch runs
-            // outside the best-effort blocks below, so a cancellation here would skip them all.
+            // nothing must stop a sign-out the person asked for (OI-155): a cancellation here
+            // would skip the two endings below.
             var candidates = _credentialHasher.Candidates(CredentialPurpose.RefreshToken, request.RefreshToken);
             var token = await _refreshTokenRepository.GetByTokenHashAsync(candidates, CancellationToken.None);
 
@@ -102,11 +96,14 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
             _logger.LogInformation("User {UserId} logout acknowledged (no token to revoke)", request.UserId);
         }
 
-        // End the session of a sign-out from one device; the sweep above ended every row of a
-        // sign-out from all of them. Best-effort: never fail logout.
-        try
+        if (!request.LogoutAllDevices)
         {
-            if (!request.LogoutAllDevices && request.SessionId.HasValue)
+            // The act of a sign-out from one device (OI-184): its session, then this browser's
+            // single sign-on, so that future authorize requests require a fresh interactive
+            // login. If either cannot be ended the caller hears it, and no sign-out is recorded.
+            // The same token can ask again while the session has not ended. After that it is
+            // refused, and the browser's cookies end what is left (LogoutWithRefreshCookie).
+            if (request.SessionId.HasValue)
             {
                 // Not TerminateAsync. Ending the row stops the session renewing and
                 // does nothing else, and the branch above only revokes a refresh
@@ -117,34 +114,19 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand, ErrorOr<Succe
                 await _credentialRevocation.TerminateSessionAsync(
                     request.SessionId.Value, request.UserId, request.UserId, "logout", cancellationToken);
             }
-        }
-        catch (Exception ex)
-        {
-            // Above Warning on purpose: the caller has been told it is signed out
-            // and its refresh token may still be live, which is the one outcome
-            // this path exists to prevent.
-            _logger.LogError(ex,
-                "Failed to revoke session credentials on logout for user {UserId}; the refresh token may still be usable",
-                request.UserId);
-        }
 
-        // End the IdP SSO session so future authorize requests require a fresh
-        // interactive login; a sign-out from every device ended them all above.
-        // Best-effort: never fail logout.
-        try
-        {
-            if (!request.LogoutAllDevices)
+            // The signed-in user, so that a console tab left open by someone else does not
+            // end the applications of the person whose cookie the browser now holds.
+            await _credentialRevocation.RevokeIdpSessionAsync(
+                request.IdpSessionToken, request.UserId, cancellationToken);
+
+            // Only after both: refused by its own id earlier, the token could not ask again for
+            // a session that has not ended.
+            await AfterCommit.RunAsync(_logger, request.UserId, "reject the access token of this device", () =>
             {
-                // The signed-in user, so that a console tab left open by someone else does not
-                // end the applications of the person whose cookie the browser now holds.
-                await _credentialRevocation.RevokeIdpSessionAsync(
-                    request.IdpSessionToken, request.UserId, cancellationToken);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex,
-                "Failed to revoke IdP session on logout for user {UserId}", request.UserId);
+                BlacklistAccessToken(request.AccessToken, request.UserId);
+                return Task.CompletedTask;
+            });
         }
 
         // Never throws. The single-device branch tells its session through TerminateSessionAsync.

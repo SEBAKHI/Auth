@@ -11,14 +11,17 @@ import "@authsystem/i18n"
 /**
  * The sign-out confirmation and the return to the relying party (OI-151).
  *
- * The page ends its own session, posts the confirmation, and leaves. It goes
- * back to the application, through the end-session endpoint and by the hash of
- * the registered address, only on a 204 and only when the URL named a return.
- * Every other outcome is the signed-out page, as before; Cancel is the profile.
+ * The page ends its own session, posts the confirmation, and leaves on a 204
+ * alone: back to the application, through the end-session endpoint and by the
+ * hash of the registered address, when the URL named a return; else to the
+ * signed-out page. Until a 204 it stays, says so, and asks again (OI-184).
+ * Cancel is the profile.
+ *
+ * The real API client, with the network stubbed: what counts as the server's
+ * confirmation is part of what is under test.
  */
 
-const { post, auth } = vi.hoisted(() => ({
-  post: vi.fn(),
+const { auth } = vi.hoisted(() => ({
   auth: {
     status: "authenticated" as
       "authenticated" | "unauthenticated" | "unavailable",
@@ -26,9 +29,6 @@ const { post, auth } = vi.hoisted(() => ({
   },
 }))
 
-vi.mock("@authsystem/api/client", () => ({
-  api: { POST: (...args: unknown[]) => post(...args) },
-}))
 vi.mock("@authsystem/auth/auth-context", () => ({ useAuth: () => auth }))
 // The header has its own tests (flow-branding.test.tsx).
 vi.mock("@authsystem/auth/flow-branding", () => ({
@@ -54,11 +54,17 @@ vi.mock("@authsystem/ui/auth-layout", () => ({
 }))
 
 import { API_BASE_URL } from "@authsystem/api/env"
+import { dropSignOuts } from "@authsystem/api/token-store"
 
 import { LogoutConfirmPage } from "./logout"
 
 const HASH = "a".repeat(64)
+const RETURN = `/logout?client_id=SHOP&state=xyz&plr=${HASH}`
+const RETURN_URL = `${API_BASE_URL}/api/v1/auth/end-session?client_id=SHOP&state=xyz&plr=${HASH}`
 const assign = vi.fn()
+const reload = vi.fn()
+/** The confirmation is the only request of the page: its own session is `auth`'s. */
+const post = vi.fn<typeof fetch>()
 
 function Where() {
   const location = useLocation()
@@ -78,20 +84,34 @@ function renderAt(url: string) {
   )
 }
 
+const answered = (status: number) => async () => new Response(null, { status })
 function answer(status: number) {
-  post.mockResolvedValue({ response: new Response(null, { status }) })
+  post.mockImplementation(answered(status))
 }
+const lost = async () => {
+  throw new TypeError("Failed to fetch")
+}
+/** Answers only when the request is given up on. */
+const givenUpOn: typeof fetch = (_, init) =>
+  new Promise((_resolve, reject) =>
+    init?.signal?.addEventListener("abort", () =>
+      reject(init.signal?.reason as Error)
+    )
+  )
 
 beforeEach(() => {
   vi.stubGlobal("location", {
     assign,
+    reload,
     href: "https://accounts.example.com/logout",
   })
+  vi.stubGlobal("fetch", post)
   auth.status = "authenticated"
   auth.logout.mockResolvedValue(undefined)
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.clearAllMocks()
@@ -115,9 +135,11 @@ describe("LogoutConfirmPage", () => {
 
     const destination = await confirm()
 
-    expect(post).toHaveBeenCalledWith("/api/v1/Auth/end-session", {
-      fetch: expect.any(Function) as unknown,
-    })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith(
+      `${API_BASE_URL}/api/v1/Auth/end-session`,
+      expect.objectContaining({ method: "POST" })
+    )
     // Its own session first: over in this browser whatever comes of the request.
     expect(auth.logout).toHaveBeenCalledTimes(1)
     expect(auth.logout.mock.invocationCallOrder[0]).toBeLessThan(
@@ -157,9 +179,9 @@ describe("LogoutConfirmPage", () => {
 
   it("goes back only once its own sign-out was answered", async () => {
     // Deliberate break, verified red: the return without that wait.
-    let answered: () => void = () => {}
+    let ownAnswer: () => void = () => {}
     auth.logout.mockReturnValue(
-      new Promise<void>((resolve) => (answered = resolve))
+      new Promise<void>((resolve) => (ownAnswer = resolve))
     )
     answer(204)
     renderAt(`/logout?client_id=SHOP&state=xyz&plr=${HASH}`)
@@ -168,84 +190,22 @@ describe("LogoutConfirmPage", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect(assign).not.toHaveBeenCalled()
 
-    await act(async () => answered())
+    await act(async () => ownAnswer())
     expect(String(assign.mock.calls[0]?.[0])).toContain(
       "/api/v1/auth/end-session?"
     )
   })
 
-  it("any other answer: leaves at once, the signed-out page finishes what is pending", async () => {
+  it("without a return named: leaves on the 204, and the signed-out page finishes its own", async () => {
     // Deliberate break, verified red: its own sign-out waited for in every case.
     auth.logout.mockReturnValue(new Promise<void>(() => {}))
-    answer(503)
-    renderAt(`/logout?client_id=SHOP&state=xyz&plr=${HASH}`)
+    answer(204)
+    renderAt("/logout?client_id=SHOP&state=xyz")
 
     expect(await confirm()).toBe("/signed-out?client_id=SHOP&state=xyz")
   })
 
-  it("a server that never answers: the signed-out page after 20 seconds, never the return", async () => {
-    // Deliberate break, verified red: the confirmation without a limit.
-    vi.spyOn(console, "error").mockImplementation(() => {})
-    auth.logout.mockReturnValue(new Promise<void>(() => {}))
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        (_: unknown, init?: RequestInit) =>
-          new Promise<Response>((_resolve, reject) =>
-            init?.signal?.addEventListener("abort", () =>
-              reject(init.signal?.reason as Error)
-            )
-          )
-      )
-    )
-    post.mockImplementation(
-      async (
-        _: string,
-        init: { fetch?: (request: Request) => Promise<Response> }
-      ) => ({
-        response: await (init.fetch ?? fetch)(
-          new Request("https://api.example.com/api/v1/Auth/end-session")
-        ),
-      })
-    )
-    renderAt(`/logout?client_id=SHOP&state=xyz&plr=${HASH}`)
-    vi.useFakeTimers()
-    try {
-      press()
-      expect(auth.logout).toHaveBeenCalledTimes(1)
-      await act(() => vi.advanceTimersByTimeAsync(19_900))
-      expect(assign).not.toHaveBeenCalled()
-
-      await act(() => vi.advanceTimersByTimeAsync(200))
-      expect(assign.mock.calls).toEqual([
-        ["/signed-out?client_id=SHOP&state=xyz"],
-      ])
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  for (const status of [400, 403, 429, 500]) {
-    it(`confirmed but answered ${status}: the signed-out page, never the return`, async () => {
-      answer(status)
-      renderAt(`/logout?client_id=SHOP&state=xyz&plr=${HASH}`)
-
-      expect(await confirm()).toBe("/signed-out?client_id=SHOP&state=xyz")
-    })
-  }
-
-  it("confirmed but the request failed outright: the signed-out page, never the return", async () => {
-    const reported = vi.spyOn(console, "error").mockImplementation(() => {})
-    post.mockRejectedValue(new TypeError("Failed to fetch"))
-    renderAt(`/logout?client_id=SHOP&state=xyz&plr=${HASH}`)
-
-    expect(await confirm()).toBe("/signed-out?client_id=SHOP&state=xyz")
-    expect(reported).toHaveBeenCalledTimes(1)
-    // This app's own session does not depend on that request.
-    expect(auth.logout).toHaveBeenCalledTimes(1)
-  })
-
-  it("a 204 but ending this app's own session failed: the signed-out page, never the return", async () => {
+  it("a 204 but this app's own sign-out threw in this browser: the signed-out page, never the return", async () => {
     answer(204)
     const reported = vi.spyOn(console, "error").mockImplementation(() => {})
     auth.logout.mockRejectedValue(new Error("offline"))
@@ -316,6 +276,192 @@ describe("LogoutConfirmPage", () => {
     expect(await confirm()).toBe(
       `${API_BASE_URL}/api/v1/auth/end-session?client_id=SHOP&plr=${HASH}`
     )
+  })
+
+  describe("until the server has confirmed it (OI-184)", () => {
+    const TITLE = "Sign-out isn't finished yet"
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+    const theButton = () => screen.getByRole("button", { name: "Try again" })
+
+    /** The page says it, offers one button and no way out, and went nowhere. */
+    function expectUnfinished() {
+      expect(screen.getByRole("heading")).toHaveTextContent(TITLE)
+      const text = screen.getByText(
+        /^The server hasn't confirmed the sign-out yet\./
+      )
+      // A title that changes is not read aloud.
+      expect(text).toHaveAttribute("aria-live", "polite")
+      expect(screen.getAllByRole("button")).toEqual([theButton()])
+      expect(screen.queryByRole("link")).toBeNull()
+      expect(assign).not.toHaveBeenCalled()
+    }
+
+    // Deliberate break, verified red: the page leaving on a 429.
+    it.each<[string, () => Promise<Response>]>([
+      ["a 503", answered(503)],
+      ["a 429", answered(429)],
+      ["a 403", answered(403)],
+      ["a 400", answered(400)],
+      ["a request lost on the network", lost],
+    ])(
+      "%s: the page stays, says so, and asks again after 15 seconds",
+      async (_, given) => {
+        post.mockImplementation(given)
+        vi.useFakeTimers()
+        renderAt(RETURN)
+
+        press()
+        await pass(0)
+        expectUnfinished()
+        expect(theButton()).toBeEnabled()
+        // Its own session does not depend on that request, and ends once.
+        expect(auth.logout).toHaveBeenCalledTimes(1)
+
+        for (const asked of [2, 3, 4]) {
+          await pass(14_900)
+          expect(post).toHaveBeenCalledTimes(asked - 1)
+          await pass(200)
+          expect(post).toHaveBeenCalledTimes(asked)
+          expectUnfinished()
+        }
+        expect(auth.logout).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it("no answer: says so after 3 seconds, and asks again 15 seconds after giving up", async () => {
+      post.mockImplementation(givenUpOn)
+      vi.useFakeTimers()
+      renderAt(RETURN)
+
+      press()
+      await pass(2_900)
+      expect(screen.getByRole("heading")).not.toHaveTextContent(TITLE)
+      await pass(200)
+      expectUnfinished()
+      // One request at a time: this one is still on its way.
+      expect(theButton()).toBeDisabled()
+
+      await pass(17_000)
+      expect(theButton()).toBeEnabled()
+      await pass(14_800)
+      expect(post).toHaveBeenCalledTimes(1)
+      await pass(300)
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(theButton()).toBeDisabled()
+      expectUnfinished()
+    })
+
+    it("Try again asks at once, and cannot be pressed twice", async () => {
+      answer(503)
+      vi.useFakeTimers()
+      renderAt(RETURN)
+      press()
+      await pass(5_000)
+      post.mockImplementation(givenUpOn)
+
+      fireEvent.click(theButton())
+
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(theButton()).toBeDisabled()
+      fireEvent.click(theButton())
+      // The turn that was due is this request's.
+      await pass(15_000)
+      expect(post).toHaveBeenCalledTimes(2)
+      expectUnfinished()
+    })
+
+    it.each([
+      ["with a return named: back to the application", RETURN, RETURN_URL],
+      [
+        "without one: the signed-out page",
+        "/logout?client_id=SHOP&state=xyz",
+        "/signed-out?client_id=SHOP&state=xyz",
+      ],
+    ])(
+      "a 204 at a later turn, %s, by itself",
+      async (_, address, destination) => {
+        post.mockImplementationOnce(answered(429)).mockImplementation(givenUpOn)
+        vi.useFakeTimers()
+        renderAt(address)
+        press()
+        await pass(0)
+        await pass(15_100)
+        expect(post).toHaveBeenCalledTimes(2)
+        expectUnfinished()
+
+        answer(204)
+        await pass(20_000)
+        await pass(15_100)
+
+        expect(assign.mock.calls).toEqual([[destination]])
+        await pass(60_000)
+        expect(post).toHaveBeenCalledTimes(3)
+        expect(assign).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it("from the click on, neither button can be pressed", () => {
+      post.mockImplementation(givenUpOn)
+      renderAt(RETURN)
+
+      press()
+
+      // In the same step as the click: closing the page now does not stop it.
+      expect(post).toHaveBeenCalledTimes(1)
+      const buttons = screen.getAllByRole("button")
+      expect(buttons).toHaveLength(2)
+      for (const button of buttons) expect(button).toBeDisabled()
+      expect(buttons[1]).toHaveTextContent("Keep me signed in on this browser")
+      expect(screen.queryByRole("link")).toBeNull()
+    })
+
+    it.each([
+      ["while a request is on its way", givenUpOn],
+      ["between two requests", answered(503)],
+      // Deliberate break, verified red: the page not asking again before it leaves.
+      ["while only its own sign-out is unanswered", answered(204)],
+    ])(
+      "somebody signed in here since, %s: the page starts again, and their session is not ended",
+      async (_, given) => {
+        let ownAnswer: () => void = () => {}
+        auth.logout.mockReturnValue(
+          new Promise<void>((resolve) => (ownAnswer = resolve))
+        )
+        post.mockImplementation(given)
+        vi.useFakeTimers()
+        renderAt(RETURN)
+        press()
+        await pass(5_000)
+        expect(reload).not.toHaveBeenCalled()
+
+        // What a sign-in in any tab of this app does.
+        act(() => dropSignOuts())
+
+        expect(reload).toHaveBeenCalledTimes(1)
+        ownAnswer()
+        await pass(60_000)
+        expect(post).toHaveBeenCalledTimes(1)
+        expect(assign).not.toHaveBeenCalled()
+      }
+    )
+
+    it("stores nothing, and asks no more once the page is left", async () => {
+      window.localStorage.clear()
+      window.sessionStorage.clear()
+      answer(503)
+      vi.useFakeTimers()
+      const page = renderAt(RETURN)
+      press()
+      await pass(5_000)
+      expectUnfinished()
+      expect(window.localStorage).toHaveLength(0)
+      expect(window.sessionStorage).toHaveLength(0)
+
+      page.unmount()
+      await pass(60_000)
+
+      expect(post).toHaveBeenCalledTimes(1)
+    })
   })
 
   it("names the parameter exactly as the server reads it", () => {

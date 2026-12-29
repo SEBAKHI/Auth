@@ -279,7 +279,8 @@ export function isCookieSession(): boolean {
  * REFRESH_SENTINEL. A refresh supplies the generation it started in: when that
  * is over, the session was torn down or replaced while it was in flight and the
  * result is dropped; the return value says whether the pair was stored. A
- * sign-in supplies none (noteSignIn).
+ * sign-in supplies none (noteSignIn), and ends a sign-out that is still asked for:
+ * the cookie that one was for is gone, and its mark would speak for a new session.
  */
 export function setTokens(
   access: string,
@@ -289,6 +290,7 @@ export function setTokens(
   if (expectedGeneration === undefined) {
     noteSignIn()
     forgetRenewal()
+    clearLogoutPending()
   } else if (expectedGeneration !== generation) return false
 
   accessToken = access

@@ -21,6 +21,7 @@ const RESUME = `https://api.example.com/api/v1/auth/authorize/resume?client_id=a
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   flowProps: [] as Array<Record<string, unknown>>,
+  signOutUnfinished: false,
   completion: {
     returnTo: null as string | null,
     reason: null as SignInReason | null,
@@ -44,7 +45,10 @@ vi.mock("@authsystem/api/client", () => ({
   api: { POST: (...args: unknown[]) => mocks.post(...args) },
 }))
 vi.mock("@authsystem/auth/auth-context", () => ({
-  useAuth: () => ({ login: vi.fn() }),
+  useAuth: () => ({
+    login: vi.fn(),
+    signOutUnfinished: mocks.signOutUnfinished,
+  }),
 }))
 vi.mock("../login-completion", () => ({
   useLoginCompletion: () => ({
@@ -120,6 +124,7 @@ describe("LoginPage under a sign-in reason (S23)", () => {
     window.sessionStorage.clear()
     mocks.post.mockReset()
     mocks.flowProps = []
+    mocks.signOutUnfinished = false
     mocks.completion.returnTo = null
     mocks.completion.reason = null
     mocks.branding.signInOptions = CODE_FIRST
@@ -143,6 +148,16 @@ describe("LoginPage under a sign-in reason (S23)", () => {
     expect(alert.querySelector('[data-slot="alert-description"]')).toHaveTextContent(body)
     const group = container.querySelector('form [data-slot="field-group"]')
     expect(group?.firstElementChild).toBe(alert)
+  })
+
+  it("comes after the note of an unfinished sign-out (OI-184)", () => {
+    mocks.signOutUnfinished = true
+    underReason("mfa_step_up", "password")
+    renderPage()
+
+    expect(
+      screen.getAllByRole("alert").map((alert) => alert.dataset.testid)
+    ).toEqual(["sign-out-unfinished-note", "sign-in-reason"])
   })
 
   it("says nothing without a reason", () => {

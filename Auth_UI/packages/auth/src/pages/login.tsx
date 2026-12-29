@@ -182,7 +182,7 @@ export function LoginPage({
   recoveryPath?: string
 } = {}) {
   const { t, i18n } = useTranslation()
-  const { login, loginWithPasskey, status } = useAuth()
+  const { login, loginWithPasskey, signOutUnfinished, status } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const state = location.state as LocationState | null
@@ -939,6 +939,18 @@ export function LoginPage({
     </StaySignedInProvider>
   )
 
+  // A sign-out the server has not confirmed yet (OI-184): said first on both
+  // screens, above the list of accounts too, until it is settled or somebody signs in.
+  const signOutUnfinishedNote = signOutUnfinished ? (
+    <Alert data-testid="sign-out-unfinished-note">
+      <Info />
+      <AlertTitle className="line-clamp-none">
+        {t("auth.signOutUnfinishedTitle")}
+      </AlertTitle>
+      <AlertDescription>{t("auth.signOutUnfinishedBody")}</AlertDescription>
+    </Alert>
+  ) : null
+
   // The last session ended because the browser withheld the sign-in cookie: said
   // on the first screen and on the passkey screen, whose sign-in needs the same
   // cookie (REVIEW 159 F5).
@@ -977,6 +989,7 @@ export function LoginPage({
               FieldGroup, and the bot check's widget stays one widget across them (S13, D4). */}
           <form onSubmit={(event) => event.preventDefault()}>
             <FieldGroup>
+              {signOutUnfinishedNote}
               {cookiesBlockedNote}
               {addressField}
               {staySignedInField}
@@ -1119,6 +1132,7 @@ export function LoginPage({
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup>
+            {signOutUnfinishedNote}
             {reason ? (
               // Why the application sent the person back (S23). The words
               // say what to do next; the server decides again on the resume.

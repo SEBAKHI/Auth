@@ -55,7 +55,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Common/PasswordResetLinkIssuer.cs:82 Hash PasswordReset",
         // OI-293: moved down by the revocation check's extraction and the act reader; same call.
         App + "Authentication/IntrospectToken/IntrospectTokenQueryHandler.cs:209 Candidates RefreshToken",
-        App + "Authentication/Logout/LogoutCommandHandler.cs:88 Candidates RefreshToken",
+        App + "Authentication/Logout/LogoutCommandHandler.cs:82 Candidates RefreshToken",
         App + "Authentication/LogoutWithRefreshCookie/LogoutWithRefreshCookieCommandHandler.cs:48 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:79 Candidates RefreshToken",
         App + "Authentication/RefreshToken/RefreshTokenCommandHandler.cs:407 Hash RefreshToken",

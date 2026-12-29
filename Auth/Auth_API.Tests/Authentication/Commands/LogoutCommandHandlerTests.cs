@@ -120,6 +120,78 @@ public class LogoutCommandHandlerTests
             Times.Once());
     }
 
+    /// <summary>
+    /// OI-184: "signed out" is the server's word. A session or a browser's single sign-on that could not be ended is
+    /// not said to be, by any part of the act, and a second call ends what is left. Whether a token gets that far is
+    /// not the handler's part: once its session has ended it is refused before it.
+    /// </summary>
+    /// <remarks>Deliberate break, verified red: either failure swallowed.</remarks>
+    [Theory]
+    [InlineData("the session")]
+    [InlineData("the single sign-on")]
+    public async Task Handle_SingleDeviceLogout_WhenOneOfTheTwoCannotBeEnded_TheCallerHearsIt_AndASecondCallEndsBoth(string which)
+    {
+        var userId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+        var command = new LogoutCommand(userId, null, "access.jwt.token", "127.0.0.1", false, sessionId, "sso");
+        _jwtTokenServiceMock.Setup(s => s.GetTokenId("access.jwt.token")).Returns("jti-123");
+        var endsSession = _credentialRevocationMock.SetupSequence(c => c.TerminateSessionAsync(
+            sessionId, userId, userId, It.IsAny<string>(), It.IsAny<CancellationToken>()));
+        var endsSingleSignOn = _credentialRevocationMock.SetupSequence(c => c.RevokeIdpSessionAsync(
+            "sso", userId, It.IsAny<CancellationToken>()));
+        (which == "the session" ? endsSession : endsSingleSignOn)
+            .ThrowsAsync(new TimeoutException("database")).Returns(Task.CompletedTask);
+        (which == "the session" ? endsSingleSignOn : endsSession)
+            .Returns(Task.CompletedTask).Returns(Task.CompletedTask);
+
+        var act = () => _handler.Handle(command, CancellationToken.None);
+
+        await act.Should().ThrowAsync<TimeoutException>("one of the two is still alive");
+        _publisherMock.Invocations.Should().BeEmpty("no sign-out is recorded");
+        _tokenBlacklistServiceMock.Invocations.Should().BeEmpty("the token is not refused by its own id before both have ended");
+
+        _credentialRevocationMock.Invocations.Clear();
+        var second = await _handler.Handle(command, CancellationToken.None);
+
+        second.IsError.Should().BeFalse();
+        _credentialRevocationMock.Verify(c => c.TerminateSessionAsync(
+            sessionId, userId, userId, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once());
+        _credentialRevocationMock.Verify(c => c.RevokeIdpSessionAsync(
+            "sso", userId, It.IsAny<CancellationToken>()), Times.Once());
+        _tokenBlacklistServiceMock.Verify(s => s.BlacklistToken("jti-123", It.IsAny<DateTime>()), Times.Once());
+        _publisherMock.Verify(p => p.Publish(
+            It.Is<UserLoggedOutEvent>(e => e.UserId == userId && !e.AllDevices), CancellationToken.None), Times.Once());
+    }
+
+    /// <summary>OI-184: both have ended, so nothing after them turns the answer into a failure.</summary>
+    /// <remarks>Deliberate break, verified red: a step let through.</remarks>
+    [Theory]
+    [InlineData("the access token")]
+    [InlineData("the record")]
+    public async Task Handle_SingleDeviceLogout_AStepThatFailsAfterIt_DoesNotFailIt(string step)
+    {
+        var userId = Guid.NewGuid();
+        var log = new CapturingLogger<LogoutCommandHandler>();
+        _jwtTokenServiceMock.Setup(s => s.GetTokenId("access.jwt.token")).Returns("jti-123");
+        if (step == "the access token")
+        {
+            _tokenBlacklistServiceMock.Setup(s => s.BlacklistToken("jti-123", It.IsAny<DateTime>())).Throws(new TimeoutException());
+        }
+        else
+        {
+            _publisherMock.Setup(p => p.Publish(It.IsAny<UserLoggedOutEvent>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+        }
+
+        var result = await Handler(log).Handle(CreateCommand(userId: userId, refreshToken: null), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _tokenBlacklistServiceMock.Verify(s => s.BlacklistToken("jti-123", It.IsAny<DateTime>()), Times.Once());
+        _publisherMock.Verify(p => p.Publish(
+            It.Is<UserLoggedOutEvent>(e => e.UserId == userId && !e.AllDevices), CancellationToken.None), Times.Once());
+        log.Entries.Where(entry => entry.Level == LogLevel.Error).Should().ContainSingle()
+            .Which.Values.Should().Contain(userId.ToString());
+    }
+
     [Fact]
     public async Task Handle_LogoutAllDevices_RevokesAllTokensAndBlacklistsAllUserTokens()
     {
