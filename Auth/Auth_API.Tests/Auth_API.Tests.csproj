@@ -23,8 +23,8 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <!-- OI-332 (review of #232, R2-6): the gateway's own YARP, for one test that runs the gateway's request
-         transforms through YARP's transform builder. A test-only reference to the version API_Gateway pins: no
+    <!-- OI-332 (review of #232, R2-6) and S14: the gateway's own YARP, for the tests that run the gateway's request
+         transforms and its routes through YARP itself. A test-only reference to the version API_Gateway pins: no
          new package or version in the solution, and ForwardedForProofStampTests holds the two versions equal. -->
     <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
   </ItemGroup>

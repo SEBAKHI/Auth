@@ -16,7 +16,7 @@ namespace Auth_API.Tests.HealthChecks;
 /// The two probes, mapped by <see cref="HealthProbeEndpoints"/> since OI-326 moved them out of
 /// Program.cs so the rate-limit classification can build them: <c>/health</c> runs the checks
 /// tagged <c>live</c>, <c>/ready</c> those tagged <c>ready</c>, each report goes to the writer the
-/// host passes, and both carry the public-surface ceiling, as when Program.cs mapped them inline.
+/// host passes, and both carry the public-surface policy, as when Program.cs mapped them inline.
 /// </summary>
 public sealed class HealthProbeEndpointsTests : IAsyncLifetime
 {

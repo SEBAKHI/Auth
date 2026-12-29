@@ -128,7 +128,8 @@ public static class ServiceCollectionExtensions
         // The machine client's own named client (OI-128): the same base address and gateway
         // token, and NO TokenRefreshHandler. That handler attaches the stored user token to every
         // request; the machine token request authenticates with its signed assertion alone, and a
-        // user's bearer token must never ride along on it.
+        // user's bearer token must never ride along on it. The password sign-in goes out on it for
+        // the same reason: a stored token whose session has ended would have it refused.
         services.AddHttpClient(AuthSystemConstants.MachineHttpClientName, (sp, client) =>
         {
             var current = sp.GetRequiredService<IOptions<AuthSystemOptions>>().Value;
@@ -142,7 +143,8 @@ public static class ServiceCollectionExtensions
                     current.GatewayToken);
             }
         })
-        // A 307 or 308 would re-post the assertion and the gateway token to wherever it points.
+        // A 307 or 308 would re-post the assertion, or the password, and the gateway token to wherever
+        // it points.
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 
         // The credential checks' own named client (SDK 2.0): the same base address and gateway

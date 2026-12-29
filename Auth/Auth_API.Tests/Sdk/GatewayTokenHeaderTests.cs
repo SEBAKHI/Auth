@@ -9,8 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace Auth_API.Tests.Sdk;
 
 // LoginAsync is obsolete since S13 (the password sign-in carries a bot check the SDK cannot
-// answer). It still sends the gateway header like every call of the main client, and the
-// header is all these tests read, so they keep it as their call.
+// answer). It is still there to be called, so what it sends is still held.
 #pragma warning disable CS0618
 
 /// <summary>
@@ -53,7 +52,7 @@ public class GatewayTokenHeaderTests
         }
     }
 
-    private static (AuthSystemClient Client, CapturingHandler Handler) Build(string token)
+    private static (IServiceProvider Services, CapturingHandler Handler) Build(string token)
     {
         var handler = new CapturingHandler();
 
@@ -71,17 +70,43 @@ public class GatewayTokenHeaderTests
         // registration delegate under test stay exactly as configured.
         services.AddHttpClient(AuthSystemConstants.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => handler);
+        services.AddHttpClient(AuthSystemConstants.MachineHttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
 
-        var provider = services.BuildServiceProvider();
-        return (provider.GetRequiredService<AuthSystemClient>(), handler);
+        return (services.BuildServiceProvider(), handler);
+    }
+
+    /// <summary>One call of the application's own on the main client, resolved from the factory as it would.</summary>
+    private static Task CallAsync(IServiceProvider services) =>
+        services.GetRequiredService<IHttpClientFactory>().CreateClient(AuthSystemConstants.HttpClientName).GetAsync("/api/v1/users/me");
+
+    /// <summary>
+    /// S14: the password sign-in goes out without the stored token. The AuthSystem refuses a token whose
+    /// session has ended on every endpoint, so a stored one would stand in the way of the sign-in that
+    /// replaces it.
+    /// </summary>
+    [Fact]
+    public async Task TheSignIn_CarriesTheGatewayTokenOnce_AndNoStoredToken()
+    {
+        var (services, handler) = Build(Token);
+        var client = services.GetRequiredService<AuthSystemClient>();
+        await client.SetTokensAsync("stored-access", "stored-refresh", 3600);
+
+        await client.LoginAsync("user1@example.com", "password", "app");
+
+        var sent = handler.Requests.Should().ContainSingle().Subject;
+        sent.RequestUri!.AbsolutePath.Should().Be("/api/v1/auth/login");
+        sent.Headers.GetValues(AuthSystemConstants.GatewayTokenHeaderName)
+            .Should().ContainSingle().Which.Should().Be(Token);
+        sent.Headers.Authorization.Should().BeNull();
     }
 
     [Fact]
     public async Task MainClient_SendsGatewayTokenExactlyOnce()
     {
-        var (client, handler) = Build(Token);
+        var (services, handler) = Build(Token);
 
-        await client.LoginAsync("user1@example.com", "password", "app");
+        await CallAsync(services);
 
         var values = handler.Requests.Single()
             .Headers.GetValues(AuthSystemConstants.GatewayTokenHeaderName)
@@ -94,10 +119,10 @@ public class GatewayTokenHeaderTests
     public async Task RepeatedCalls_DoNotAccumulateTheHeader()
     {
         // The defect's actual mechanism: one add per CreateClient, forever.
-        var (client, handler) = Build(Token);
+        var (services, handler) = Build(Token);
 
-        await client.LoginAsync("user1@example.com", "password", "app");
-        await client.LoginAsync("user2@example.com", "password", "app");
+        await CallAsync(services);
+        await CallAsync(services);
 
         handler.Requests.Should().HaveCount(2);
         foreach (var request in handler.Requests)
@@ -175,9 +200,9 @@ public class GatewayTokenHeaderTests
     {
         // An empty header is not the same as no header to a validating gateway:
         // it fails the comparison instead of skipping it.
-        var (client, handler) = Build(string.Empty);
+        var (services, handler) = Build(string.Empty);
 
-        await client.LoginAsync("user1@example.com", "password", "app");
+        await CallAsync(services);
 
         handler.Requests.Single()
             .Headers.Contains(AuthSystemConstants.GatewayTokenHeaderName)

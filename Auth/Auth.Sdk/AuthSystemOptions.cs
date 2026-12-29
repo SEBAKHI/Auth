@@ -36,14 +36,16 @@ public class AuthSystemOptions
     public TimeSpan WebhookKeyCacheDuration { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Enable automatic token refresh when access tokens are near expiry.
-    /// Default: true. Follows the MSAL/Auth0 SDK pattern.
+    /// Attach the stored user token to every request of the named HTTP client
+    /// <see cref="AuthSystemConstants.HttpClientName"/>, and refresh it near its expiry and when it is
+    /// refused. Default: true. Set to false, neither happens: a request goes out as the application
+    /// wrote it, with a token of its own if it attached one.
     /// </summary>
     public bool EnableAutoRefresh { get; set; } = true;
 
     /// <summary>
     /// Seconds before token expiry to trigger a proactive refresh.
-    /// Default: 120 (2 minutes). Set to 0 to only refresh on 401 responses.
+    /// Default: 120 (2 minutes). Set to 0 to refresh at the expiry itself, and on a 401 response.
     /// </summary>
     public int RefreshBufferSeconds { get; set; } = 120;
 

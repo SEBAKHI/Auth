@@ -20,8 +20,8 @@ namespace Auth_API.Controllers;
 [ApiController]
 [ApiVersionNeutral]  // Excludes from API versioning - OIDC spec requires fixed paths
 [AllowAnonymous]
-// Gateway-token exempt and anonymous, so it shares the process-wide public-surface
-// concurrency ceiling with /health and /ready. See the policy in Program.cs.
+// Gateway-token exempt and anonymous, so it carries the policy of /health and /ready. Each
+// document has a ceiling of its own: see PublicSurfaceCeiling.
 [EnableRateLimiting("public-surface")]
 // Public documents any site may link to (OI-326 B3, row 475 (d)).
 [NavigableFromOtherSites]

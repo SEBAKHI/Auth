@@ -12,16 +12,45 @@ namespace Auth.Sdk.TokenManagement;
 /// Follows the same pattern as Microsoft MSAL and Auth0 SDKs.
 /// </summary>
 /// <remarks>
+/// <para>
+/// What the token store holds decides. A token near its expiry is refreshed first, and the request
+/// then carries what the store holds, for as long as that has not expired: the new token, or the one
+/// that was there when the refresh failed. The store is emptied only by an answer after which its
+/// refresh token never works again, and a store the application emptied stays empty.
+/// </para>
+/// <para>
+/// A refresh that has begun is finished, whoever began it. The AuthSystem replaces the refresh token
+/// before its answer arrives, so a request that is given up meanwhile ends at once, and its refresh
+/// still stores the new pair for the next one.
+/// </para>
+/// <para>
 /// A token can be refused before it expires: its signing key was withdrawn, or its session ended.
 /// So a 401 is answered by one refresh whatever the token's expiry says (SDK 2.1), once per refused
 /// value: concurrent requests refused on the same token share one refresh, a refused token whose
 /// refresh produced nothing is not refreshed again for a refusal, and a token that a forced refresh
 /// produced is not force-refreshed again until a request with it succeeds (<see cref="ForcedRefreshGuard"/>).
+/// </para>
 /// </remarks>
 public class TokenRefreshHandler : DelegatingHandler
 {
     private static readonly SemaphoreSlim RefreshLock = new(1, 1);
     private static readonly TimeSpan RefreshLockWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The refusals after which the refresh token can never work again, by their code: a copy of the
+    /// list the AuthSystem goes by itself, held equal to it by a test. Any other failure (a rate limit,
+    /// an outage, an answer without one of these codes) says nothing about the session, so the pair stays.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> FinalRefreshRejections =
+    [
+        "Auth.TokenRevoked",
+        "Auth.RefreshTokenRevoked",
+        "Auth.RefreshTokenNotFound",
+        "Auth.RefreshTokenExpired",
+        "User.NotFound",
+        "User.AccountLocked",
+        "User.AccountLockedUntil",
+    ];
 
     private readonly ITokenStore _tokenStore;
     private readonly AuthSystemOptions _options;
@@ -74,10 +103,13 @@ public class TokenRefreshHandler : DelegatingHandler
         var buffer = TimeSpan.FromSeconds(_options.RefreshBufferSeconds);
         if (DateTimeOffset.UtcNow.Add(buffer) >= tokens.ExpiresAt)
         {
-            tokens = await TryRefreshAsync(tokens.RefreshToken, cancellationToken);
-            if (tokens is null)
+            await TryRefreshAsync(cancellationToken);
+
+            // Whatever became of the refresh, the store decides: the new token, the one that was there
+            // for as long as it is good, or none when the session has ended or the application signed out.
+            tokens = await _tokenStore.GetAsync(cancellationToken);
+            if (tokens is null || DateTimeOffset.UtcNow >= tokens.ExpiresAt)
             {
-                // Refresh failed — send with current (possibly expired) token
                 return await base.SendAsync(request, cancellationToken);
             }
         }
@@ -133,9 +165,18 @@ public class TokenRefreshHandler : DelegatingHandler
                 : null;
         }
 
+        return await ReplaceUnderLockAsync(refused).WaitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The part of <see cref="ReplaceRefusedAsync"/> that holds <see cref="RefreshLock"/>. It takes no
+    /// cancellation token, runs to its end and gives the lock back itself: the caller may have left.
+    /// </summary>
+    private async Task<TokenSet?> ReplaceUnderLockAsync(string refused)
+    {
         try
         {
-            var current = await _tokenStore.GetAsync(cancellationToken);
+            var current = await _tokenStore.GetAsync();
             if (current?.RefreshToken is null)
             {
                 return null;
@@ -162,7 +203,7 @@ public class TokenRefreshHandler : DelegatingHandler
                 return null;
             }
 
-            var refreshed = await RefreshAsync(current.RefreshToken, cancellationToken);
+            var refreshed = await RefreshAsync(current.RefreshToken);
             if (refreshed is not null)
             {
                 _forcedRefreshes.Produced(refreshed.AccessToken);
@@ -180,27 +221,33 @@ public class TokenRefreshHandler : DelegatingHandler
         }
     }
 
-    private async Task<TokenSet?> TryRefreshAsync(string refreshToken, CancellationToken cancellationToken)
+    /// <summary>Refreshes the stored pair when it is still near its expiry once this request's turn comes.</summary>
+    private async Task TryRefreshAsync(CancellationToken cancellationToken)
     {
         // Use semaphore to prevent concurrent refresh calls (thundering herd)
         var acquired = await RefreshLock.WaitAsync(RefreshLockWait, cancellationToken);
         if (!acquired)
         {
             _logger.LogWarning("Token refresh lock timeout — skipping refresh");
-            return await _tokenStore.GetAsync(cancellationToken);
+            return;
         }
 
+        await RefreshUnderLockAsync().WaitAsync(cancellationToken);
+    }
+
+    /// <summary>The part of <see cref="TryRefreshAsync"/> that holds the lock, as <see cref="ReplaceUnderLockAsync"/> does.</summary>
+    private async Task RefreshUnderLockAsync()
+    {
         try
         {
-            // Double-check: another thread may have already refreshed
-            var current = await _tokenStore.GetAsync(cancellationToken);
+            // The pair the store holds now, not the one this request read before it waited: another
+            // request may have spent that one's refresh token, or the application signed out.
+            var current = await _tokenStore.GetAsync();
             var buffer = TimeSpan.FromSeconds(_options.RefreshBufferSeconds);
-            if (current is not null && DateTimeOffset.UtcNow.Add(buffer) < current.ExpiresAt)
+            if (current is not null && DateTimeOffset.UtcNow.Add(buffer) >= current.ExpiresAt)
             {
-                return current;
+                await RefreshAsync(current.RefreshToken);
             }
-
-            return await RefreshAsync(refreshToken, cancellationToken);
         }
         finally
         {
@@ -208,8 +255,12 @@ public class TokenRefreshHandler : DelegatingHandler
         }
     }
 
-    /// <summary>Spends <paramref name="refreshToken"/> for a new pair and stores it. Called only under <see cref="RefreshLock"/>.</summary>
-    private async Task<TokenSet?> RefreshAsync(string refreshToken, CancellationToken cancellationToken)
+    /// <summary>
+    /// Spends <paramref name="refreshToken"/> for a new pair, stores it and returns what the store then
+    /// holds, or null when there is none to go on with. Called only under <see cref="RefreshLock"/>, and
+    /// on no caller's cancellation token: the refresh client's own timeout bounds it.
+    /// </summary>
+    private async Task<TokenSet?> RefreshAsync(string refreshToken)
     {
         try
         {
@@ -218,32 +269,39 @@ public class TokenRefreshHandler : DelegatingHandler
             using var httpClient = _refreshClient();
             httpClient.DefaultRequestHeaders.Add(AuthSystemConstants.GatewayTokenHeaderName, _options.GatewayToken);
 
-            var response = await httpClient.PostAsJsonAsync(
-                "/api/v1/auth/refresh",
-                new { refreshToken },
-                cancellationToken);
+            var response = await httpClient.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken });
+
+            // The application signed out, or in again, while the answer was on its way: what the store
+            // holds now stands, and this answer is about a pair it no longer holds. ITokenStore has no
+            // write that depends on what it holds, so the instant between this look and the write stays.
+            var stored = await _tokenStore.GetAsync();
+            if (stored?.RefreshToken != refreshToken)
+            {
+                return stored;
+            }
 
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Token refresh failed with status {StatusCode}", response.StatusCode);
-                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                var code = await AuthSystemClient.ReadProblemCodeAsync(response, CancellationToken.None);
+                if (FinalRefreshRejections.Contains(code))
                 {
-                    await _tokenStore.ClearAsync(cancellationToken);
+                    await _tokenStore.ClearAsync();
                 }
                 return null;
             }
 
-            var result = await response.Content.ReadFromJsonAsync<TokenRefreshResponse>(cancellationToken);
+            var result = await response.Content.ReadFromJsonAsync<TokenRefreshResponse>();
             if (result is null)
             {
                 _logger.LogWarning("Token refresh returned null response");
                 return null;
             }
 
-            await _tokenStore.SetAsync(result.AccessToken, result.RefreshToken, result.ExpiresIn, cancellationToken);
+            await _tokenStore.SetAsync(result.AccessToken, result.RefreshToken, result.ExpiresIn);
             _logger.LogDebug("Access token refreshed successfully");
 
-            return await _tokenStore.GetAsync(cancellationToken);
+            return await _tokenStore.GetAsync();
         }
         catch (Exception ex)
         {

@@ -1834,32 +1834,10 @@ builder.Services.AddRateLimiter(options =>
                 builder.Configuration.GetValue("RateLimiting:AppReadAddressPermitLimit", 60),
                 builder.Configuration.GetValue("RateLimiting:AppReadAddressWindowSeconds", 60))));
 
-    // The gateway-exempt public surface: /health, /ready and the three
-    // /.well-known discovery documents answer without the gateway token, so
-    // they are the one place this process meets anonymous traffic it cannot
-    // attribute — under Legacy a direct caller still chooses its forwarded
-    // address (OI-332), and a per-client partition here would hand every
-    // request a fresh bucket.
-    // Hence a SINGLE process-wide partition and a concurrency ceiling rather
-    // than a window: the number bounds how many of these requests are in
-    // flight at once, which is what shields the thread pool and, behind
-    // /ready, the cached single-flight database probe. Sixteen is generous
-    // for any real probe cadence (monitors ask every ten to thirty seconds)
-    // and is a constant rather than a setting because it sizes this process's
-    // own headroom, not tenant demand. Rejections are 429 like every other
-    // policy; a monitor that sees one during a flood is seeing the truth.
-    // The version stamp is kept even though nothing here is read from settings
-    // today: every named policy in this process is stamped, the guard test
-    // enforces it, and it costs nothing — if the ceiling ever becomes a
-    // setting, the hot-reload path is already in place.
-    options.AddPolicy("public-surface", _ =>
-        RateLimitPartition.GetConcurrencyLimiter(
-            partitionKey: $"v{settingsVersion()}:public-surface",
-            factory: _ => new ConcurrencyLimiterOptions
-            {
-                PermitLimit = 16,
-                QueueLimit = 0
-            }));
+    // The gateway-exempt public surface: /health, /ready and the three /.well-known
+    // discovery documents, sixteen requests in flight for each (see the class).
+    options.AddPolicy("public-surface", httpContext =>
+        PublicSurfaceCeiling.Partition(httpContext, settingsVersion()));
 
     // The one refusal of this host: the rejection line, the status and the wait. The sign-in
     // allowance's refusals decided after the limiter answer through the same writer
@@ -2100,8 +2078,9 @@ Task WriteHealthResponse(HttpContext httpContext, HealthReport report)
     return httpContext.Response.WriteAsync(HealthCheckJsonFormatter.Serialize(report, exposeHealthErrors));
 }
 
-// Both probes carry the public-surface concurrency ceiling (see the policy):
-// they are exempt from the gateway token and answer anonymous callers directly.
+// Both probes carry the public-surface policy, each with a ceiling of its own
+// (PublicSurfaceCeiling): they are exempt from the gateway token and answer anonymous
+// callers directly.
 // Mapped in HealthProbeEndpoints, where the rate-limit classification test builds
 // them too (OI-326); this file maps nothing else outside the controllers.
 app.MapHealthProbes(WriteHealthResponse);

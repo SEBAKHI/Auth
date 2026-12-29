@@ -1677,7 +1677,7 @@ The gateway is a separate program that sits in front of the API and forwards req
 | **Routing** | 24 routes, all forwarding to one cluster named `auth-cluster` |
 | **Rate limiting** | Four policies — see below |
 | **Header injection** | Adds `X-Gateway-Token`; sets `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` to what it determined, and adds `X-Gateway-Forwarded-For-Proof`, the proof of that `X-Forwarded-For`; removes `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Forwarded` and `X-Forwarded-Prefix` whatever the caller sent, and `X-Edge-Proof`, the proof a proxy in front adds, under both modes; and adds an `X-Correlation-ID` it generates when the caller did not send one (`Auth/API_Gateway/Forwarding/GatewayRequestTransforms.cs`) |
-| **Health monitoring** | Probes the API every 30 seconds and takes a destination out of rotation after consecutive failures |
+| **Health monitoring** | Probes the API every 30 seconds and marks a destination unhealthy after consecutive failures. A healthy destination is preferred; when there is none, as with one API behind the gateway, requests still go on to it (`AvailableDestinationsPolicy`: `HealthyOrPanic`) |
 | **Security headers** | The same OWASP response headers as the API |
 
 *In configuration:* `Auth/API_Gateway/appsettings.json`, section `ReverseProxy`.
@@ -2557,8 +2557,8 @@ These are not part of the list above and have no permission gate. They are liste
 
 | Method | Path | What it does |
 |---|---|---|
-| GET | `/health` | Liveness. Answers as long as the process is running. Carries the process-wide `public-surface` concurrency ceiling (16 in flight), shared with `/ready` and the discovery documents |
-| GET | `/ready` | Readiness. Runs the SQL Server probe and the signing-key, revocation and retention-sweep checks. The probe result is cached for 5 seconds and only one probe runs at a time, so a burst of requests costs one pooled connection, not one per request. Same `public-surface` ceiling |
+| GET | `/health` | Liveness. Answers as long as the process is running. Carries the `public-surface` concurrency ceiling: 16 requests in flight, for this endpoint alone. `/ready` and each discovery document have their own 16, so requests waiting on one of them refuse no other |
+| GET | `/ready` | Readiness. Runs the SQL Server probe and the signing-key, revocation and retention-sweep checks. The probe result is cached for 5 seconds and only one probe runs at a time, so a burst of requests costs one pooled connection, not one per request. Same `public-surface` policy, with its own 16 |
 | GET | `/uploads/images/**` | Serves uploaded images as static files |
 | GET | the OpenAPI document | A JSON description of the API, **registered only in Development** — production serves no API document at all. It is a JSON file, not a browsable page: this system ships no interactive API explorer in any environment |
 

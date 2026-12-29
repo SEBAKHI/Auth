@@ -45,13 +45,15 @@ public static class AuthSystemConstants
     public const string GatewayTokenHeaderName = "X-Gateway-Token";
 
     /// <summary>
-    /// Named HTTP client for AuthSystem API calls.
+    /// Named HTTP client for the application's own calls to the AuthSystem's API as its signed-in
+    /// user: it carries the gateway token and the user's token from the token store
+    /// (<see cref="AuthSystemOptions.EnableAutoRefresh"/>).
     /// </summary>
     public const string HttpClientName = "AuthSystem";
 
     /// <summary>
-    /// Named HTTP client for the machine token request. It carries the gateway token and nothing
-    /// else: no user's bearer token is ever attached to it.
+    /// Named HTTP client for the machine token request and for the password sign-in. It carries the
+    /// gateway token and nothing else: no user's bearer token is ever attached to it.
     /// </summary>
     public const string MachineHttpClientName = "AuthSystem.Machine";
 
