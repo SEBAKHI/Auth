@@ -258,6 +258,13 @@ test("draws inside a linked application, opens both panels, and signs out throug
   await page.waitForURL(`${POST_LOGOUT}?state=s1`)
 
   expect(seen.endSession).toBe(1)
+  // OI-184: it left with the click. The browser had nothing to ask the server first.
+  const endSession = requests
+    .to(HOSTS.api)
+    .filter((entry) => entry.path.toLowerCase() === "/api/v1/auth/end-session")
+    .map((entry) => entry.method)
+  expect(endSession).toContain("POST")
+  expect(endSession).not.toContain("OPTIONS")
   const cookies = await page.context().cookies(ORIGINS.api)
   expect(cookies.find((cookie) => cookie.name === "auth_idp")).toBeUndefined()
 

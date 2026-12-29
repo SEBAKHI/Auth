@@ -48,6 +48,7 @@ import type { paths, Schemas } from "./types"
 const REFRESH_PATH = "/api/v1/Auth/refresh"
 const LOGOUT_PATH = "/api/v1/Auth/logout"
 const COOKIE_LOGOUT_PATH = "/api/v1/Auth/logout/cookie"
+const END_SESSION_PATH = "/api/v1/Auth/end-session"
 const LOGIN_PATH = "/api/v1/Auth/login"
 const TWO_FACTOR_VERIFY_PATH = "/api/v1/auth/2fa/verify"
 // The emailed second factor's code at sign-in (S24): anonymous like verify, and
@@ -96,9 +97,8 @@ const PASSKEY_ASSERTION_RECOVER_PATH = "/api/v1/auth/passkeys/assertion/recover"
 // only spend a refresh, and its 401, were there one, says nothing about this tab's token.
 const PASSKEY_LOOKUP_PATH = "/api/v1/auth/passkeys/lookup"
 // They read nothing about the caller, so none waits for a refresh or is stopped by one: a
-// sign-out of the SSO session, a forgotten password, an invitation, what every page shows.
+// forgotten password, an invitation, what every page shows.
 const SESSIONLESS_PATHS = [
-  "/api/v1/Auth/end-session",
   "/api/v1/Auth/external-providers",
   "/api/v1/Auth/external-nonce",
   "/api/v1/Auth/external/google/code",
@@ -598,7 +598,9 @@ export type CookieSignOutOutcome =
   | "ended"
   /** The cookie belongs to another session (a newer sign-in); it was left alone. */
   | "kept"
-  /** No answer that settles it (network, rate limit, 5xx): try again later. */
+  /** The server's own refusal, which asking again does not change: nothing is confirmed. */
+  | "refused"
+  /** No answer that settles it (network, rate limit, 5xx, a proxy's page): try again later. */
   | "unknown"
 
 /**
@@ -614,11 +616,13 @@ export type CookieSignOutOutcome =
  *
  * Raw fetches: they may run under the refresh lock (completePendingLogout), where
  * the typed client's middleware would re-enter it. One limit for both, and both are
- * given up on, as "unknown", when somebody signs in.
+ * given up on, as "unknown", when somebody signs in. `keepalive` lets a request that
+ * has left outlive its page: for the click, whose page may be closed right after.
  */
 export async function endCookieSession(
   sessionId: string | null,
-  accessToken: string | null = null
+  accessToken: string | null = null,
+  keepalive = true
 ): Promise<CookieSignOutOutcome> {
   const signal = answerSignal(signOutSignal())
   const send = (path: string, body: object, headers?: HeadersInit) =>
@@ -631,6 +635,7 @@ export async function endCookieSession(
       },
       credentials: "include",
       body: JSON.stringify(body),
+      keepalive,
       signal,
     }).catch(() => null)
 
@@ -646,13 +651,37 @@ export async function endCookieSession(
   const res = await send(COOKIE_LOGOUT_PATH, sessionId ? { sessionId } : {})
   const answer = (await res?.json().catch(() => null)) as {
     ended?: boolean
+    code?: string
   } | null
   if (!res || signal.aborted) return "unknown"
   if (res.ok) return answer?.ended === false ? "kept" : "ended"
 
-  // A refusal that retrying cannot change (no first-party list: legacy mode,
-  // where the sign-out already took the token out of storage) settles it too.
-  return res.status === 429 || res.status >= 500 ? "unknown" : "ended"
+  // The server's own refusals carry a code (ADR 0001), and all but the rate limit
+  // are final (no first-party list: legacy mode, where the sign-out already took the
+  // token out of storage). One without a code comes from something in front of the
+  // server, and may pass.
+  const final = res.status < 500 && res.status !== 429 && Boolean(answer?.code)
+  return final ? "refused" : "unknown"
+}
+
+/**
+ * Ends the single sign-on session that this browser's cookie names, for the
+ * sign-out page. True once the server confirmed it (204: ended now, or none was
+ * left), and false for anything else, a sign-in since (`over`) included.
+ *
+ * Without a header or a body, so the browser asks the server nothing first: the
+ * request leaves with the click, and `keepalive` lets it outlive the page. It
+ * needs no bearer token: the cookie is all the server reads.
+ */
+export async function endBrowserSignIn(over: AbortSignal): Promise<boolean> {
+  if (over.aborted) return false
+  const res = await fetch(`${API_BASE_URL}${END_SESSION_PATH}`, {
+    method: "POST",
+    credentials: "include",
+    keepalive: true,
+    signal: answerSignal(over),
+  }).catch(() => null)
+  return res?.status === 204
 }
 
 /**
@@ -665,29 +694,34 @@ export async function endCookieSession(
  * leaves `auth.logoutPending` (with the session it was for), and this ends that
  * session with the cookie, under the refresh lock so no refresh races it. If the
  * session key is still here (the tab was closed mid sign-out) and the server
- * ended it, the local session goes too. Anything unknown keeps the marker for
- * the next time.
+ * ended it, or refused for good, the local session goes too. Anything unknown
+ * keeps the marker for the next time.
+ *
+ * Returns what came of it, or null when there was nothing to ask.
  */
-export async function completePendingLogout(): Promise<void> {
-  if (!isLogoutPending()) return
+export async function completePendingLogout(): Promise<CookieSignOutOutcome | null> {
+  if (!isLogoutPending()) return null
 
-  await withRefreshLock(async () => {
-    if (!isLogoutPending()) return
+  return withRefreshLock(async () => {
+    if (!isLogoutPending()) return null
 
     const sessionId = getLogoutPendingSession()
     const held = hasSession()
     // Without a session to bind to, a session in storage may be a newer sign-in.
     if (!sessionId && held) {
       clearLogoutPending()
-      return
+      return null
     }
 
-    const outcome = await endCookieSession(sessionId)
-    if (outcome === "unknown") return
+    // No page to outlive here, and a browser that refuses `keepalive` on a request
+    // it has to ask about first still finishes the sign-out this way.
+    const outcome = await endCookieSession(sessionId, null, false)
+    if (outcome === "unknown") return outcome
 
     clearLogoutPending()
     // One stored since is a newer sign-in's.
-    if (outcome === "ended" && held) clearTokens()
+    if (outcome !== "kept" && held) clearTokens()
+    return outcome
   })
 }
 

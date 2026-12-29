@@ -246,7 +246,14 @@ source via tsconfig paths + Vite aliases (no per-package build step).
   not end the session there, so a sign-out the API has not answered leaves
   `auth.logoutPending`. The page that is still open asks again every 15 seconds,
   and the next load finishes it (`completePendingLogout` in `client.ts`) before
-  anything signed in is shown.
+  anything signed in is shown. A sign-in ends the asking.
+- **"Signed out" is said only once the server confirmed it.** The menu opens
+  `/login` at once; the message comes with the confirmation (`onConfirmed` of
+  `logout`), at that answer or a later one. When the server refuses for now, or
+  has not answered for 3 seconds, the sign-in page says that the sign-out is not
+  finished (`signOutUnfinished`), until it is settled or somebody signs in. The
+  accounts app's `/logout` stays open the same way, with "Try again", and goes to
+  the application or to `/signed-out` only after the confirmation.
 - **The refresh token is single-use and shared by every tab of the origin.** The
   server rotates it and treats a second presentation as theft, revoking the whole
   account — so refreshing is serialised across tabs with a `navigator.locks` lock

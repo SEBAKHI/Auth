@@ -2,18 +2,31 @@ import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useSearchParams } from "react-router-dom"
 
-import { api } from "@authsystem/api/client"
+import { endBrowserSignIn } from "@authsystem/api/client"
 import { API_BASE_URL } from "@authsystem/api/env"
-import { fetchWithinLimit } from "@authsystem/api/tab-sync"
+import {
+  SIGN_OUT_ANSWER_AWAITED_MS,
+  SIGN_OUT_RETRY_MS,
+} from "@authsystem/api/tab-sync"
+import { signOutSignal } from "@authsystem/api/token-store"
 import { useAuth } from "@authsystem/auth/auth-context"
 import { useFlowBranding } from "@authsystem/auth/flow-branding"
+import { useReloadOnRestore } from "@authsystem/auth/reload-on-restore"
 import { AuthLayout } from "@authsystem/ui/auth-layout"
 import { Button } from "@authsystem/ui/button"
 import { Spinner } from "@authsystem/ui/spinner"
 
+/** A sign-out under way, from the click on. */
+interface SignOut {
+  /** Aborted when somebody signs in here, in this tab or another. */
+  over: AbortSignal
+  /** This app's own sign-out, once it is answered: false when it failed. */
+  ownSession: Promise<boolean>
+}
+
 /**
  * Asks whether to end the single sign-on session, after a relying party sent
- * the browser here.
+ * the browser here, and stays until the server has confirmed that it ended.
  *
  * The confirmation is not politeness. Ending the session on the incoming GET
  * would mean any page anywhere could sign our users out by putting that URL in
@@ -30,9 +43,12 @@ import { Spinner } from "@authsystem/ui/spinner"
  * `plr`, and never carries it: a web application firewall may refuse a page
  * whose query holds a whole address. Only once the server has confirmed the
  * session ended does the browser go back, through the end-session endpoint,
- * which resolves the hash against the application's own list. Anything short of
- * that confirmation lands on the signed-out page, so the application is never
- * told the session ended when it did not; Cancel never goes back.
+ * which resolves the hash against the application's own list; without such an
+ * address it goes to the signed-out page. Cancel never goes back.
+ *
+ * Until that confirmation neither the application nor the person is told that the
+ * session ended (OI-184): the page says that the sign-out is not finished, asks
+ * again by itself and at the button, and leaves when it is done.
  *
  * If the confirmation answered 204 but ended nothing, the server sends the
  * browser back here WITHOUT the hash, so the next confirmation ends on the
@@ -47,12 +63,51 @@ export function LogoutConfirmPage() {
   const returnHash = readReturnHash(params)
   const { layout } = useFlowBranding({ clientId })
   const { status, logout } = useAuth()
-  const [pending, setPending] = React.useState(false)
+  const [signOut, setSignOut] = React.useState<SignOut | null>(null)
+  const [asking, setAsking] = React.useState(false)
+  const [unfinished, setUnfinished] = React.useState(false)
+  // How many requests ended without the confirmation. Counted, not flagged: the
+  // next one is due after each of them, also when it failed too soon to be drawn.
+  const [refusals, setRefusals] = React.useState(0)
+  useReloadOnRestore()
 
   const appName = layout.appName
 
-  const signOut = React.useCallback(async () => {
-    setPending(true)
+  /** Asks the server to end the SSO session, and leaves once it has confirmed it. */
+  const ask = React.useCallback(
+    async ({ over, ownSession }: SignOut) => {
+      setAsking(true)
+      const timer = window.setTimeout(
+        () => setUnfinished(true),
+        SIGN_OUT_ANSWER_AWAITED_MS
+      )
+      const ended = await endBrowserSignIn(over)
+      window.clearTimeout(timer)
+      if (over.aborted) return
+      if (!ended) {
+        setUnfinished(true)
+        setAsking(false)
+        setRefusals((count) => count + 1)
+        return
+      }
+
+      // Back to the application only on the server's word that the session
+      // ended. The end-session endpoint checks that again before it redirects.
+      // Only then is the answer to this app's own sign-out waited for: a request
+      // still on its way may go with the page, and the signed-out page, of this same
+      // app, finishes it (completePendingLogout) where the application would not.
+      const returnUrl =
+        clientId && returnHash && (await ownSession)
+          ? endSessionReturnUrl(clientId, state, returnHash)
+          : null
+      if (over.aborted) return
+      window.location.assign(returnUrl ?? signedOutPath(clientId, state))
+    },
+    [clientId, state, returnHash]
+  )
+
+  const confirm = () => {
+    const over = signOutSignal()
     // First this account app's OWN session, whenever there is one: it is over in
     // this browser at the click, whatever comes of the requests. Ending only the
     // SSO session would leave the visitor signed in right here while being told
@@ -69,56 +124,75 @@ export function LogoutConfirmPage() {
             }
           )
 
-    // Leave regardless of the outcome. A failure means a session survived, but
-    // the signed-out page is still where the user asked to go, and the next
-    // authorize request discovers the truth either way.
-    let destination = signedOutPath(clientId, state)
-    try {
-      // Carries the SSO cookie and no bearer token: the browser arrived here
-      // from another site and holds none. Same-site, so the Lax cookie rides
-      // along — and a cross-site page could not have made this call at all.
-      const { response } = await api.POST("/api/v1/Auth/end-session", {
-        fetch: fetchWithinLimit,
-      })
+    // In the same step as the click, and waiting for neither: closing the page
+    // right after does not stop it.
+    const begun = { over, ownSession }
+    setSignOut(begun)
+    void ask(begun)
+  }
 
-      // Back to the application only on the server's word that the session
-      // ended. The end-session endpoint checks that again before it redirects.
-      // Only then is the answer to this app's own sign-out waited for: a request
-      // still on its way goes with the page, and the signed-out page, of this same
-      // app, finishes it (completePendingLogout) where the application would not.
-      if (
-        response.status === 204 &&
-        clientId &&
-        returnHash &&
-        (await ownSession)
-      ) {
-        destination = endSessionReturnUrl(clientId, state, returnHash)
-      }
-    } catch (error) {
-      // Reported, not hidden: the browser still leaves for the signed-out page.
-      console.error("[auth] sign-out confirmation failed", error)
-    } finally {
-      window.location.assign(destination)
-    }
-  }, [clientId, state, returnHash, status, logout])
+  // Asked again while the page is open, one request at a time.
+  React.useEffect(() => {
+    if (!signOut || asking || refusals === 0) return
+    const timer = window.setTimeout(() => void ask(signOut), SIGN_OUT_RETRY_MS)
+    return () => window.clearTimeout(timer)
+  }, [signOut, asking, refusals, ask])
+
+  // Somebody signed in here since: their session is not the one to end. The page
+  // starts again, and asks the question about the session that is there now.
+  React.useEffect(() => {
+    if (!signOut) return
+    const again = () => window.location.reload()
+    signOut.over.addEventListener("abort", again)
+    return () => signOut.over.removeEventListener("abort", again)
+  }, [signOut])
 
   return (
     <AuthLayout
       title={
-        appName
-          ? t("auth.signOutTitle", { name: appName })
-          : t("auth.signOutTitleNoApp")
+        unfinished
+          ? t("auth.signOutUnfinishedTitle")
+          : appName
+            ? t("auth.signOutTitle", { name: appName })
+            : t("auth.signOutTitleNoApp")
       }
       {...layout}
     >
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-muted-foreground">{t("auth.signOutBody")}</p>
-        <Button onClick={signOut} disabled={pending} className="w-full">
-          {pending ? <Spinner /> : t("auth.signOutConfirm")}
-        </Button>
-        <Button asChild variant="outline" className="w-full">
-          <Link to="/profile">{t("auth.signOutCancel")}</Link>
-        </Button>
+        {/* A title that changes is not read aloud: this says it all by itself. */}
+        <p aria-live="polite" className="text-sm text-muted-foreground">
+          {unfinished ? t("auth.signOutUnfinishedBody") : t("auth.signOutBody")}
+        </p>
+        {signOut && unfinished ? (
+          <Button
+            onClick={() => void ask(signOut)}
+            disabled={asking}
+            className="w-full"
+          >
+            {/* Hidden, or it would be announced at every turn. */}
+            {asking ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+            {t("errors.feedback.retry")}
+          </Button>
+        ) : (
+          <>
+            <Button
+              onClick={confirm}
+              disabled={signOut !== null}
+              className="w-full"
+            >
+              {signOut ? <Spinner /> : t("auth.signOutConfirm")}
+            </Button>
+            {signOut ? (
+              <Button variant="outline" disabled className="w-full">
+                {t("auth.signOutCancel")}
+              </Button>
+            ) : (
+              <Button asChild variant="outline" className="w-full">
+                <Link to="/profile">{t("auth.signOutCancel")}</Link>
+              </Button>
+            )}
+          </>
+        )}
       </div>
     </AuthLayout>
   )

@@ -7,6 +7,7 @@ import {
   completePendingLogout,
   endCookieSession,
   SESSION_EXPIRED_EVENT,
+  type CookieSignOutOutcome,
 } from "@authsystem/api/client"
 import { getErrorStatus } from "@authsystem/api/errors"
 import { claimToArray, decodeJwt } from "@authsystem/api/jwt"
@@ -20,6 +21,8 @@ import {
   fetchWithinLimit,
   hasFreshAccessToken,
   publishAccountChanged,
+  SIGN_OUT_ANSWER_AWAITED_MS,
+  SIGN_OUT_RETRY_MS,
 } from "@authsystem/api/tab-sync"
 import {
   REFRESH_SENTINEL,
@@ -34,6 +37,7 @@ import {
   markCookieUnconfirmed,
   markLogoutPending,
   setTokens,
+  signOutSignal,
 } from "@authsystem/api/token-store"
 import i18n, {
   applyLanguage,
@@ -67,9 +71,6 @@ import { clearSignInMarker } from "./sign-in-marker"
  */
 type AuthStatus =
   "loading" | "authenticated" | "unauthenticated" | "unavailable"
-
-/** How often a sign-out the server has not confirmed yet is asked for again. */
-const PENDING_LOGOUT_RETRY_MS = 15_000
 
 /** The signed-in account, or why it could not be read: never a rejection. */
 async function readAccount(): Promise<
@@ -283,9 +284,17 @@ interface AuthContextValue {
   /**
    * Signs this browser out. Settles once nothing is signed in here; with
    * `untilAnswered`, once the server has answered too (20 seconds at most), for
-   * a page that leaves the app right after.
+   * a page that leaves the app right after. `onConfirmed` is called once, when the
+   * server says that the session ended: at that answer or a later one, and never
+   * after a sign-in. Only then may a page say "signed out".
    */
-  logout: (options?: { untilAnswered?: boolean }) => Promise<void>
+  logout: (options?: LogoutOptions) => Promise<void>
+  /**
+   * A sign-out of this browser that the server has not confirmed (OI-184): asked
+   * for by this tab, and refused for now or without an answer for 3 seconds. It is
+   * asked for again until it is settled, and over as soon as somebody signs in.
+   */
+  signOutUnfinished: boolean
   /** Reads the account again. A failure ends nothing: see "unavailable". */
   refreshUser: () => Promise<void>
   /**
@@ -295,6 +304,11 @@ interface AuthContextValue {
    * client's 401 path. For a page that says "try again" itself.
    */
   rereadUser: () => Promise<boolean>
+}
+
+interface LogoutOptions {
+  untilAnswered?: boolean
+  onConfirmed?: () => void
 }
 
 const AuthContext = React.createContext<AuthContextValue | undefined>(undefined)
@@ -410,6 +424,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     applyProfilePreferences(read.user)
   }, [applyProfilePreferences, queryClient])
 
+  // While a sign-out is unfinished: the signal of the sign-ins since. The first of
+  // them, here or in another tab, aborts it, and the sign-out is no longer spoken of.
+  const [unfinishedUntil, setUnfinishedUntil] =
+    React.useState<AbortSignal | null>(null)
+  const signOutUnfinished = React.useSyncExternalStore(
+    React.useCallback(
+      (changed) => {
+        unfinishedUntil?.addEventListener("abort", changed)
+        return () => unfinishedUntil?.removeEventListener("abort", changed)
+      },
+      [unfinishedUntil]
+    ),
+    () => unfinishedUntil?.aborted === false
+  )
+  // Who asked to be told that the sign-out is confirmed, unless somebody signs in first.
+  const toTellRef = React.useRef<{
+    confirmed: () => void
+    over: AbortSignal
+  } | null>(null)
+
+  /**
+   * Follows one request of this tab that finishes a sign-out: what the page may
+   * say about it, from the answer, or from its missing for 3 seconds.
+   */
+  const followSignOut = React.useCallback(
+    async (asked: Promise<CookieSignOutOutcome | null>) => {
+      const over = signOutSignal()
+      // Nothing to say once the mark is gone (another tab got the answer), or
+      // while a session is held here.
+      const notSettled = () =>
+        setUnfinishedUntil(isLogoutPending() && !hasSession() ? over : null)
+
+      const timer = window.setTimeout(notSettled, SIGN_OUT_ANSWER_AWAITED_MS)
+      const outcome = await asked
+      window.clearTimeout(timer)
+      if (outcome === "unknown") {
+        notSettled()
+        return
+      }
+
+      setUnfinishedUntil(null)
+      const toTell = toTellRef.current
+      toTellRef.current = null
+      if (
+        outcome === "ended" &&
+        toTell &&
+        !toTell.over.aborted &&
+        !hasSession()
+      )
+        toTell.confirmed()
+    },
+    []
+  )
+
   // Bootstrap an existing session on first load (silent refresh via middleware).
   // A sign-out that never reached the server left the refresh cookie valid, and
   // may even have left the session key (a tab closed mid sign-out). It is
@@ -421,7 +489,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // cascading render from the effect that installed it.
     const timer = window.setTimeout(() => {
       void (async () => {
-        await completePendingLogout()
+        await followSignOut(completePendingLogout())
         if (!active) return
         if (!hasSession()) {
           setStatus("unauthenticated")
@@ -434,10 +502,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       active = false
       window.clearTimeout(timer)
     }
-  }, [loadCurrentUser])
+  }, [followSignOut, loadCurrentUser])
 
   // A sign-out the server has not confirmed, and nobody signed in here since: the
-  // screen has said "signed out", so the server is asked again until it answers.
+  // server is asked again until it answers, and the page says so meanwhile.
   React.useEffect(() => {
     if (status !== "unauthenticated" || !isLogoutPending()) return
 
@@ -445,17 +513,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true
     const schedule = () => {
       timer = window.setTimeout(() => {
-        void completePendingLogout().then(() => {
+        void followSignOut(completePendingLogout()).then(() => {
           if (active && isLogoutPending()) schedule()
         })
-      }, PENDING_LOGOUT_RETRY_MS)
+      }, SIGN_OUT_RETRY_MS)
     }
     schedule()
     return () => {
       active = false
       window.clearTimeout(timer)
     }
-  }, [status])
+  }, [followSignOut, status])
 
   // React to a non-recoverable session loss raised by the API client.
   React.useEffect(() => {
@@ -896,7 +964,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [adoptLoginResponse]
   )
 
-  const logout = React.useCallback(async (options?: { untilAnswered?: boolean }) => {
+  const logout = React.useCallback(async (options?: LogoutOptions) => {
     // Written first: clearing local state below does not end a cookie session on
     // the server, so a sign-out that never reaches it is asked for again
     // (completePendingLogout), for this session only.
@@ -923,15 +991,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // This browser first, in the same step as the click, and the server after it:
     // whatever becomes of the request, the page and the next load are signed out.
     clearTokens()
-    let answered: Promise<void> | null = null
-    if (confirmed) {
-      clearLogoutPending()
-    } else {
-      // The marker stays until the server has settled it.
-      answered = endCookieSession(sessionId, accessToken).then((outcome) => {
+    toTellRef.current = options?.onConfirmed
+      ? { confirmed: options.onConfirmed, over: signOutSignal() }
+      : null
+    const asked = confirmed
+      ? Promise.resolve<CookieSignOutOutcome>("ended")
+      : endCookieSession(sessionId, accessToken)
+    const answered = followSignOut(
+      asked.then((outcome) => {
+        // The marker stays until the server has settled it.
         if (outcome !== "unknown") clearLogoutPending()
+        return outcome
       })
-    }
+    )
     // The sign-in marker (OI-275) belongs to the session that just ended.
     clearSignInMarker()
     setUser(null)
@@ -946,7 +1018,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // that would otherwise land after the removal.
     await resetUserScopedCache(queryClient)
     if (options?.untilAnswered) await answered
-  }, [queryClient])
+  }, [followSignOut, queryClient])
 
   const hasPermission = React.useCallback(
     (permission: string | undefined) => {
@@ -987,6 +1059,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loginWithPasskey,
       recoverWithPasskey,
       logout,
+      signOutUnfinished,
       refreshUser: loadCurrentUser,
       rereadUser,
     }),
@@ -1012,6 +1085,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loginWithPasskey,
       recoverWithPasskey,
       logout,
+      signOutUnfinished,
       loadCurrentUser,
       rereadUser,
     ]

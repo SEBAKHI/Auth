@@ -488,6 +488,9 @@ export const tr: TranslationResources = {
       "Bu, bu tarayıcıdaki çoklu oturum açma (single sign-on, SSO) oturumunuzu sonlandırır; yani parolanızı yeniden yazmadan uygulamalara girmenizi sağlayan oturumu. Bundan sonra her uygulama parolanızı ister. Ayrıca buradaki hesap sayfalarınızdan da sizi çıkarır. Diğer cihazlardaki oturumlarınızı etkilemez ve hâlâ içinde olduğunuz diğer uygulamalardan sizi çıkarmaz.",
     signOutConfirm: "Bu tarayıcıda oturumu sonlandır",
     signOutCancel: "Bu tarayıcıda oturumum açık kalsın",
+    signOutUnfinishedTitle: "Oturum kapatma henüz tamamlanmadı",
+    signOutUnfinishedBody:
+      "Sunucu oturumun kapatıldığını henüz onaylamadı. Onaylayana kadar bu tarayıcıdaki çoklu oturum açma (SSO) oturumu, uygulamaları oturum açmanızı istemeden açabilir. Bu sayfayı açık tutun: tamamlanana kadar yeniden deniyoruz.",
     signedOutTitle: "Bu tarayıcıdaki oturumunuz sona erdi",
     signedOutBody:
       "Bu tarayıcıdaki çoklu oturum açma (SSO) oturumunuz sona erdi; bu nedenle her uygulama, yeniden girdiğinizde parolanızı isteyecek.",

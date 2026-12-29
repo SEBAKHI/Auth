@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
 
 /**
  * The element that actually decides whether a page overflows.
@@ -90,6 +90,41 @@ export async function expectNoCrushedContent(page: Page, where: string) {
         .map((c) => `${c.slot}${c.label ? ` "${c.label}"` : ""} ${c.rendered}px of ${c.natural}px`)
         .join("; ")
   ).toEqual([])
+}
+
+/**
+ * A page without the shell (the sign-in and sign-out pages) is no wider than the
+ * window, and each of `texts` is shown whole: no clamp, no ellipsis, no clipping.
+ */
+export async function expectWholeOnScreen(
+  page: Page,
+  texts: Locator[],
+  where: string
+) {
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth
+  )
+  expect(
+    sideways,
+    `${where}: the page is ${sideways}px too wide`
+  ).toBeLessThanOrEqual(0)
+
+  for (const text of texts) {
+    await expect(text).toBeInViewport({ ratio: 1 })
+    const cut = await text.evaluate((el) => ({
+      width: el.scrollWidth - el.clientWidth,
+      height: el.scrollHeight - el.clientHeight,
+    }))
+    expect(
+      cut.width,
+      `${where}: ${String(text)} is cut at the side`
+    ).toBeLessThanOrEqual(0)
+    expect(
+      cut.height,
+      `${where}: ${String(text)} is cut below`
+    ).toBeLessThanOrEqual(1)
+  }
+  await expectNoCrushedContent(page, where)
 }
 
 /**

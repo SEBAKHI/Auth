@@ -109,6 +109,9 @@ function Where() {
 
 type Auth = ReturnType<typeof import("./auth-context").useAuth>
 
+/** What the page was told of an unfinished sign-out, each change once (OI-184). */
+let told: boolean[]
+
 async function open(address = "/profile?tab=security") {
   vi.resetModules()
   await import("@authsystem/i18n")
@@ -124,7 +127,13 @@ async function open(address = "/profile?tab=security") {
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[address]}>
         <AuthProvider>
-          <Probe onAuth={(auth) => (seen.auth = auth)} />
+          <Probe
+            onAuth={(auth) => {
+              seen.auth = auth
+              if (told.at(-1) !== auth.signOutUnfinished)
+                told.push(auth.signOutUnfinished)
+            }}
+          />
           <Where />
           <Routes>
             <Route element={<RequireAuth />}>
@@ -163,6 +172,7 @@ beforeEach(() => {
   // A tab an earlier test left behind would hand this one its token.
   vi.stubGlobal("BroadcastChannel", undefined)
   sent = []
+  told = []
   server = {
     me: [() => json(200, JANE)],
     refresh: [
@@ -181,6 +191,8 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: unknown, init?: RequestInit) => {
+      // As in a browser: one given up on before it is made is not sent.
+      if (init?.signal?.aborted) throw init.signal.reason as Error
       const url = input instanceof Request ? input.url : String(input)
       const path = new URL(url).pathname.toLowerCase()
       sent.push({
@@ -617,5 +629,230 @@ describe("a sign-out while the server does not answer", () => {
     expect(count("cookieLogout")).toBe(2)
     expect(auth().user?.email).toBe(SAM.email)
     expect(window.localStorage.getItem(REFRESH_KEY)).toBe(SENTINEL)
+  })
+})
+
+/**
+ * OI-184: "signed out" is the server's word. Until it came the page may say that the
+ * sign-out is not finished, and the caller hears of it once, when it is.
+ */
+describe("what a page is told of a sign-out", () => {
+  const ended = () => json(200, { ended: true })
+  const kept = () => json(200, { ended: false })
+  const refused = () => json(403, { code: "Auth.FirstPartyOriginRequired" })
+  /** Holds a request until the test answers it. */
+  function held() {
+    let answer: (response: Response) => void = () => {}
+    return {
+      request: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve
+        }),
+      answer: (response: Response) => act(async () => answer(response)),
+    }
+  }
+
+  /** Signed in, with no live access token: a sign-out is the cookie's request alone. */
+  async function signedIn() {
+    server.refresh = [unavailable]
+    const auth = await open()
+    await theScreen()
+    const confirmed = vi.fn()
+    vi.useFakeTimers()
+    return {
+      auth,
+      confirmed,
+      signOut: () =>
+        act(async () => void auth().logout({ onConfirmed: confirmed })),
+    }
+  }
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const markIsKept = () =>
+    window.localStorage.getItem(LOGOUT_PENDING_KEY) !== null
+
+  it("confirmed at once: the caller is told once, and nothing was ever unfinished", async () => {
+    const { confirmed, signOut } = await signedIn()
+
+    await signOut()
+    await pass(60_000)
+
+    expect(confirmed).toHaveBeenCalledTimes(1)
+    expect(told).toEqual([false])
+  })
+
+  it.each([
+    ["503", unavailable],
+    ["429", rateLimited],
+    ["nothing at all", noAnswer],
+    ["a proxy's 403 page", () => new Response("<h1>No</h1>", { status: 403 })],
+  ])(
+    "answered %s: not finished from then on, through later requests, until the server confirms",
+    async (_, answer) => {
+      const second = held()
+      server.cookieLogout = [answer, second.request, ended]
+      const { confirmed, signOut } = await signedIn()
+
+      await signOut()
+      expect(told).toEqual([false, true])
+      expect(markIsKept()).toBe(true)
+
+      await pass(15_000)
+      expect(count("cookieLogout")).toBe(2)
+      await second.answer(answer === noAnswer ? unavailable() : answer())
+      expect(told).toEqual([false, true])
+      expect(confirmed).not.toHaveBeenCalled()
+
+      await pass(15_000)
+      expect(told).toEqual([false, true, false])
+      expect(confirmed).toHaveBeenCalledTimes(1)
+      expect(markIsKept()).toBe(false)
+
+      await pass(60_000)
+      expect(count("cookieLogout")).toBe(3)
+      expect(confirmed).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("without an answer: not finished after 3 seconds, and no sooner", async () => {
+    const first = held()
+    server.cookieLogout = [first.request]
+    const { confirmed, signOut } = await signedIn()
+
+    await signOut()
+    await pass(2_900)
+    expect(told).toEqual([false])
+    await pass(200)
+    expect(told).toEqual([false, true])
+    expect(confirmed).not.toHaveBeenCalled()
+
+    await first.answer(ended())
+    expect(told).toEqual([false, true, false])
+    expect(confirmed).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["another session's cookie", kept],
+    ["the server's own refusal", refused],
+  ])(
+    "settled by %s: no longer spoken of, and nobody is told that it ended",
+    async (_, answer) => {
+      server.cookieLogout = [unavailable, answer]
+      const { confirmed, signOut } = await signedIn()
+
+      await signOut()
+      await pass(15_000)
+
+      expect(told).toEqual([false, true, false])
+      expect(markIsKept()).toBe(false)
+      expect(confirmed).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each<[string, Answer]>([
+    ["answered 503", unavailable],
+    ["without an answer for 3 seconds", givenUpOn],
+  ])(
+    "a load that finds a sign-out to finish, %s: not finished either",
+    async (_, answer) => {
+      window.localStorage.removeItem(REFRESH_KEY)
+      window.localStorage.setItem(
+        LOGOUT_PENDING_KEY,
+        JSON.stringify({ at: Date.now(), sid: "S1" })
+      )
+      server.cookieLogout = [answer, ended]
+      vi.useFakeTimers()
+      await open("/login")
+
+      await pass(3_100)
+      expect(told).toEqual([false, true])
+
+      await pass(35_000)
+      expect(count("cookieLogout")).toBe(2)
+      expect(told).toEqual([false, true, false])
+    }
+  )
+
+  it("is not spoken of while a session is held here", async () => {
+    // Deliberate break, verified red: the session not asked about. A tab closed mid
+    // sign-out with a body token: both are still here, and the server refuses for now.
+    window.localStorage.setItem(REFRESH_KEY, "R0")
+    window.localStorage.setItem(
+      LOGOUT_PENDING_KEY,
+      JSON.stringify({ at: Date.now(), sid: "S1" })
+    )
+    server.cookieLogout = [unavailable]
+
+    await open()
+
+    await screen.findByRole("heading", { name: /^Profile/ })
+    expect(count("cookieLogout")).toBe(1)
+    expect(told).toEqual([false])
+  })
+
+  it("is over when somebody signs in, and the end of that session is a sign-out of its own", async () => {
+    // Deliberate break, verified red: the mark left behind by the sign-in.
+    const late = held()
+    server.cookieLogout = [unavailable, late.request]
+    const { auth, confirmed, signOut } = await signedIn()
+    await signOut()
+    await pass(15_000)
+    expect(told).toEqual([false, true])
+
+    await act(async () => {
+      await auth().login(SAM.email, "pw")
+    })
+    expect(told).toEqual([false, true, false])
+    expect(markIsKept()).toBe(false)
+    await late.answer(ended())
+    await pass(60_000)
+    expect(confirmed).not.toHaveBeenCalled()
+    expect(auth().user?.email).toBe(SAM.email)
+
+    // The session is lost, not signed out of: nothing of the old one comes back.
+    const { emitSessionExpired } = await import("@authsystem/api/tab-sync")
+    act(() => emitSessionExpired())
+    await pass(60_000)
+    expect(auth().status).toBe("unauthenticated")
+    expect(count("cookieLogout")).toBe(2)
+    expect(told).toEqual([false, true, false])
+  })
+
+  it("is over when somebody signs in in another tab", async () => {
+    server.cookieLogout = [unavailable]
+    const { confirmed, signOut } = await signedIn()
+    await signOut()
+    expect(told).toEqual([false, true])
+
+    await act(async () => {
+      window.localStorage.removeItem(LOGOUT_PENDING_KEY)
+      window.localStorage.setItem(REFRESH_KEY, SENTINEL)
+      window.dispatchEvent(
+        Object.assign(new Event("storage"), {
+          key: REFRESH_KEY,
+          oldValue: null,
+          newValue: SENTINEL,
+          storageArea: window.localStorage,
+        })
+      )
+    })
+
+    expect(told).toEqual([false, true, false])
+    await pass(60_000)
+    expect(count("cookieLogout")).toBe(1)
+    expect(confirmed).not.toHaveBeenCalled()
+  })
+
+  it("is over when another tab settled it", async () => {
+    server.cookieLogout = [unavailable]
+    const { confirmed, signOut } = await signedIn()
+    await signOut()
+    expect(told).toEqual([false, true])
+
+    window.localStorage.removeItem(LOGOUT_PENDING_KEY)
+    await pass(15_000)
+
+    expect(told).toEqual([false, true, false])
+    expect(count("cookieLogout")).toBe(1)
+    expect(confirmed).not.toHaveBeenCalled()
   })
 })

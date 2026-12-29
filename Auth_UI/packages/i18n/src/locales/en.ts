@@ -496,6 +496,9 @@ export const en = {
       "This ends your single sign-on (SSO) session on this browser, the one that lets you into applications without typing your password again, so every application will ask for your password. It also signs you out of your account pages here. It does not affect your sign-in on other devices, and it does not sign you out of other applications you are still inside.",
     signOutConfirm: "End sign-in on this browser",
     signOutCancel: "Keep me signed in on this browser",
+    signOutUnfinishedTitle: "Sign-out isn't finished yet",
+    signOutUnfinishedBody:
+      "The server hasn't confirmed the sign-out yet. Until it does, the single sign-on (SSO) session on this browser may still open applications without asking for a sign-in. Keep this page open: we keep trying until it's done.",
     signedOutTitle: "Your sign-in on this browser has ended",
     signedOutBody:
       "Your single sign-on (SSO) session on this browser has ended, so every application will ask for your password when you sign in again.",

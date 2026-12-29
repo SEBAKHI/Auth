@@ -408,6 +408,7 @@ function serverList(): { method: string; path: string }[] {
 const EXCUSED = new Map([
   ["/api/v1/Auth/authorize", "a page the browser opens"],
   ["/api/v1/Auth/authorize/resume", "a page the browser opens"],
+  ["/api/v1/Auth/end-session", "a plain fetch (endBrowserSignIn)"],
   ["/api/v1/Auth/end-session/server", "no request of these apps"],
   ["/api/v1/Auth/logout/cookie", "a plain fetch (endCookieSession)"],
   ["/api/v1/Auth/refresh", "a plain fetch (sendRefresh)"],

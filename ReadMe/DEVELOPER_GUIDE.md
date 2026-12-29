@@ -3227,7 +3227,7 @@ Terminate the current session and revoke tokens.
 | `refreshToken` | Optional; if provided, the specific refresh token is revoked |
 | `logoutAllDevices` | If `true`, revokes all sessions and tokens for the user |
 
-**Response:** 204 No Content
+**Response:** 204 No Content, once the session and this browser's SSO session have ended. If either could not be ended, the answer is a 5xx, and the same request can be sent again.
 
 #### POST `/api/v1/auth/change-password`
 

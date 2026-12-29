@@ -47,9 +47,10 @@ export function UserMenu({
 
   const name = fullName(user?.firstName, user?.lastName, user?.email ?? "")
 
+  // The sign-in page opens at once; "signed out" is said on the server's word
+  // only, and until then that page says that the sign-out is not finished.
   const handleLogout = async () => {
-    await logout()
-    toast.success(t("auth.signedOut"))
+    await logout({ onConfirmed: () => toast.success(t("auth.signedOut")) })
     navigate("/login", { replace: true })
   }
 
