@@ -3626,7 +3626,7 @@ A client that assumes 204 will break on the first path, and a client that assume
 
 **What a refused code answers:** `400 EmailVerification.InvalidOrExpiredOtp` for a wrong or expired code and where there is no live one; `400 EmailVerification.TooManyAttempts` once the code's own five tries are spent, where a new code helps; `400 EmailVerification.WrongCodeLimitReached` once the account's wrong codes for the day are reached, where a new code does not.
 
-**The wrong codes of a day (OI-346).** Every wrong code entered here counts against the **account**, on both paths alike and over every code issued to it; the tries of a code count until 24 hours after it expired. A new code never resets the count. Once it reaches `Email:MaxWrongCodesPerDay` (default 20, 5–100), the account's codes are refused here, a right one too, before any comparison. The count belongs to this step alone: the password, a provider and "forgot password" stay open.
+**The wrong codes of a day (OI-346).** Every wrong code entered here counts against the **account**, on both paths alike and over every code issued to it; the tries of a code count until 24 hours after it expired. A new code never resets the count. Once it reaches `Email:MaxWrongCodesPerDay` (default 20, 5–100), the account's codes are refused here, a right one too, before any comparison. The count belongs to this step alone: a password reset link, a sign-in code and a provider that verified the same address still confirm it.
 *In code:* `Auth/Auth_API/Modules/Authentication/Controllers/AuthController.cs:721-751`; the request contract is `Auth/Auth_API/Modules/Authentication/Contracts/VerifyEmailRequest.cs`.
 
 #### POST `/api/v1/auth/resend-verification-email`
