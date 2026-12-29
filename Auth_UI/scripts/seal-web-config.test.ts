@@ -403,6 +403,32 @@ describe("seal-web-config.mjs email preview image origins", () => {
     expect(run.stderr).toContain('<location path="email-preview.html"> has no Content-Security-Policy of its own')
   })
 
+  it("refuses a host that an earlier seal wrote and the setting no longer names", () => {
+    const dir = consoleApp(IMAGES)
+    expect(seal(dir).status).toBe(0)
+    // The same setting again, with no new build between, is no fault.
+    const again = seal(dir)
+    expect(again.status, again.stderr).toBe(0)
+    writeFileSync(join(dir, ".env.production.local"), "VITE_EMAIL_IMAGE_ORIGINS=\n")
+    const run = seal(dir)
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain(`img-src of Content-Security-Policy for email-preview.html allows ${IMAGES}`)
+  })
+
+  it.each([
+    ["no host", null],
+    ["another host", "https://cdn.example.com"],
+  ])("refuses a host written into web.config by hand while the setting names %s", (_, line) => {
+    const dir = consoleApp(line)
+    const file = join(dir, "dist", "web.config")
+    writeFileSync(file, readFileSync(file, "utf8").replace(PREVIEW, PREVIEW.replace("data:", `data: ${IMAGES}`)))
+    const run = seal(dir)
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain(
+      `img-src of Content-Security-Policy for email-preview.html allows ${IMAGES}, which VITE_EMAIL_IMAGE_ORIGINS does not name`
+    )
+  })
+
   it("is not read in an app that has no email preview (one shell may build both apps)", () => {
     const dir = app(REAL)
     writeFileSync(join(dir, ".env.production.local"), `VITE_EMAIL_IMAGE_ORIGINS=${IMAGES}\n`)

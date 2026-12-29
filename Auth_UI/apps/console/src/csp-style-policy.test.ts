@@ -117,6 +117,10 @@ describe("console CSP: inline styles (card S02)", () => {
     ])
   })
 
+  it("(d) both notes on the preview's pictures send the reader to the build setting, not to this file", () => {
+    expect(webConfig.split("VITE_EMAIL_IMAGE_ORIGINS")).toHaveLength(3)
+  })
+
   it("(e) floor: the inventory is not empty (at least four texts reach the console)", () => {
     expect(inventory.styles.length).toBeGreaterThanOrEqual(4)
   })
