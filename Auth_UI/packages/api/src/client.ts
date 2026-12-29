@@ -9,6 +9,7 @@ import { MFA_REQUIRED_EVENT } from "@authsystem/api/mfa-requirement"
 import { retryAfterSeconds } from "@authsystem/api/retry-after"
 import i18n from "@authsystem/i18n"
 import {
+  answerSignal,
   emitSessionExpired,
   hasFreshAccessToken,
   publishAccessToken,
@@ -20,10 +21,11 @@ import {
   REFRESH_SENTINEL,
   clearLogoutPending,
   clearRefreshPending,
-  clearRefreshSpending,
   clearTokens,
   confirmCookie,
   currentGeneration,
+  finishRenewal,
+  generationSignal,
   getAccessToken,
   getLogoutPendingSession,
   getRefreshToken,
@@ -34,15 +36,17 @@ import {
   legacyRefreshToken,
   markForcedRefresh,
   markRefreshPending,
-  markRefreshSpending,
   noteCookieMissing,
   noteTokenAccepted,
   recordRefusedRefresh,
+  renewalId,
   setTokens,
+  signOutSignal,
 } from "@authsystem/api/token-store"
 import type { paths, Schemas } from "./types"
 
 const REFRESH_PATH = "/api/v1/Auth/refresh"
+const LOGOUT_PATH = "/api/v1/Auth/logout"
 const COOKIE_LOGOUT_PATH = "/api/v1/Auth/logout/cookie"
 const LOGIN_PATH = "/api/v1/Auth/login"
 const TWO_FACTOR_VERIFY_PATH = "/api/v1/auth/2fa/verify"
@@ -91,6 +95,29 @@ const PASSKEY_ASSERTION_RECOVER_PATH = "/api/v1/auth/passkeys/assertion/recover"
 // Asked by someone who has no session yet, and anonymous on the server: a bearer would
 // only spend a refresh, and its 401, were there one, says nothing about this tab's token.
 const PASSKEY_LOOKUP_PATH = "/api/v1/auth/passkeys/lookup"
+// They read nothing about the caller, so none waits for a refresh or is stopped by one: a
+// sign-out of the SSO session, a forgotten password, an invitation, what every page shows.
+const SESSIONLESS_PATHS = [
+  "/api/v1/Auth/end-session",
+  "/api/v1/Auth/external-providers",
+  "/api/v1/Auth/external-nonce",
+  "/api/v1/Auth/external/google/code",
+  "/api/v1/Auth/external-login",
+  "/api/v1/Auth/forgot-password",
+  "/api/v1/Auth/reset-password",
+  "/api/v1/Auth/verify-email",
+  "/api/v1/Auth/resend-verification-email",
+  "/api/v1/Auth/deletion/request",
+  "/api/v1/Auth/deletion/confirm",
+  "/api/v1/Auth/deletion/recover",
+  "/api/v1/Auth/deletion/recover-external",
+  "/api/v1/Invitations/preview",
+  "/api/v1/Invitations/register",
+  "/api/v1/Platform/branding",
+  "/api/v1/Platform/password-policy",
+  "/api/v1/Platform/bot-defense",
+  "/api/v1/privacy-policy/published",
+] as const satisfies readonly (keyof paths)[]
 
 export { SESSION_EXPIRED_EVENT } from "@authsystem/api/tab-sync"
 
@@ -119,17 +146,22 @@ export type RefreshResult =
   /** A usable access token is stored: refreshed now, or adopted from another tab or request. */
   | { status: "fresh" }
   /**
-   * No new token. The session is over only when the server said so with a code
-   * from FINAL_REFRESH_REJECTIONS, which already cleared it (hasSession() is
-   * false then); after anything else it is kept as it was.
+   * No session is held here any more: the server said it is over, with a code
+   * from FINAL_REFRESH_REJECTIONS, or it was signed out.
    */
-  | { status: "failed" }
+  | { status: "ended" }
   /**
-   * The server is rate-limiting refreshes (429). Nothing was spent, ended or
-   * cleared, and the access token this tab holds stays until it expires; the
-   * caller may try again after `retryAfterSeconds`, when the server said.
+   * No new token, and nothing said about the session, which stays as it was.
+   * `answer` is what the server said when that is a 429 or a 5xx; null stands for
+   * no answer at all, and for one that is not the server's word (a proxy's 403, a
+   * 200 nobody can read). Shared by every caller: read it through {@link failureOf}.
    */
-  | { status: "deferred"; retryAfterSeconds: number | null }
+  | { status: "unavailable"; answer: Response | null }
+  /**
+   * Not asked: the refused token is itself the product of a forced refresh, so
+   * its refusal is not about its age. The session stays.
+   */
+  | { status: "refused" }
 
 export interface RefreshOptions {
   /**
@@ -142,44 +174,50 @@ export interface RefreshOptions {
    * succeeds.
    */
   rejected?: string | null
+  /** The generation this is asked for, when the call comes later than it: see {@link sharedRefresh}. */
+  generation?: number
 }
 
+type UnavailableRefresh = Extract<RefreshResult, { status: "unavailable" }>
+
 const FRESH: RefreshResult = { status: "fresh" }
-const FAILED: RefreshResult = { status: "failed" }
+const ENDED: RefreshResult = { status: "ended" }
+const NO_ANSWER: RefreshResult = { status: "unavailable", answer: null }
+
+/**
+ * What the caller of a refresh that is not available is given: the server's
+ * answer, a copy of its own (a body is read once, and a refresh has many
+ * callers), or else the throw a request without an answer makes.
+ */
+export function failureOf({ answer }: UnavailableRefresh): Response {
+  if (!answer) throw new TypeError("The session could not be refreshed")
+  return answer.clone()
+}
 
 /** How long a 429 on a forced refresh holds the next attempt off when it names no wait. */
 const DEFAULT_RETRY_AFTER_SECONDS = 30
 
 /**
- * The outcome recorded for a refused token whose forced refresh already failed
- * or was deferred, or null when a forced refresh may go ahead (S12, one forced
- * refresh per refused value). After a failure, none: the ordinary refresh at
- * the token's expiry takes over. After a 429, exactly one more, no earlier than
- * the wait the server asked for.
+ * The wait the server asked for when `rejected` was last refreshed for (S12),
+ * as the answer it gave then; null once it is over, or when there was none.
  */
-function recordedRefusal(rejected: string, now = Date.now()): RefreshResult | null {
-  const record = getRefusedRefresh(rejected)
-  if (!record) return null
-  if (record.outcome === "failed") return FAILED
-  if (now < record.notBefore) {
-    return { status: "deferred", retryAfterSeconds: Math.ceil((record.notBefore - now) / 1000) }
-  }
-  return record.retried ? { status: "deferred", retryAfterSeconds: null } : null
-}
+function recordedWait(
+  rejected: string,
+  now = Date.now()
+): RefreshResult | null {
+  const notBefore = getRefusedRefresh(rejected)
+  if (notBefore === null || now >= notBefore) return null
 
-/** Records what a forced refresh of `rejected` came to, when it produced no new token. */
-function recordForcedOutcome(rejected: string, result: RefreshResult, now = Date.now()): void {
-  // A final refusal cleared the session, and the record with it.
-  if (!hasSession()) return
-  if (result.status === "failed") {
-    recordRefusedRefresh(rejected, { outcome: "failed" })
-  } else if (result.status === "deferred") {
-    const previous = getRefusedRefresh(rejected)
-    recordRefusedRefresh(rejected, {
-      outcome: "deferred",
-      notBefore: now + (result.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS) * 1000,
-      retried: previous?.outcome === "deferred",
-    })
+  const code: PublishedErrorCode = "Http.RateLimited"
+  return {
+    status: "unavailable",
+    answer: new Response(JSON.stringify({ status: 429, code }), {
+      status: 429,
+      headers: {
+        "Content-Type": "application/problem+json",
+        "Retry-After": String(Math.ceil((notBefore - now) / 1000)),
+      },
+    }),
   }
 }
 
@@ -200,12 +238,15 @@ async function finalRejectionCode(response: Response): Promise<PublishedErrorCod
 }
 
 /**
- * The raw refresh request. `legacyToken` goes in the body when the session still
- * holds a real token (legacy mode, or a session about to migrate); otherwise the
- * body is `{}` and the browser attaches the app's HttpOnly refresh cookie, which
- * `credentials: "include"` makes it send and store across origins.
+ * The raw refresh request. The body holds the real token of a session that still
+ * has one (legacy mode, or a session about to migrate); otherwise only the
+ * renewal's name, and the browser attaches the app's HttpOnly refresh cookie,
+ * which `credentials: "include"` makes it send and store across origins.
  */
-function sendRefresh(legacyToken: string | null): Promise<Response> {
+function sendRefresh(
+  body: Schemas["RefreshTokenRequest"],
+  signal: AbortSignal
+): Promise<Response> {
   return fetch(`${API_BASE_URL}${REFRESH_PATH}`, {
     method: "POST",
     headers: {
@@ -213,7 +254,8 @@ function sendRefresh(legacyToken: string | null): Promise<Response> {
       "Accept-Language": i18n.language,
     },
     credentials: "include",
-    body: JSON.stringify(legacyToken ? { refreshToken: legacyToken } : {}),
+    body: JSON.stringify(body),
+    signal,
   })
 }
 
@@ -271,82 +313,98 @@ async function announceBotDefenseRefusal(failure: Response): Promise<void> {
  * Refreshes the session for a new pair. Only ever called while holding the
  * cross-tab refresh lock. The mode is read from storage HERE, inside the lock,
  * on every refresh — never cached — so a tab whose session another tab just
- * migrated sends `{}` rather than a token that is already spent:
+ * migrated sends no token rather than one that is already spent:
  *   - a real token stored: send it in the body (legacy mode, or the one-time
  *     migration of a session stored before the cookie);
- *   - the sentinel, or storage unreadable: send `{}` and let the cookie ride.
+ *   - the sentinel, or storage unreadable: name the renewal and let the cookie ride.
+ *
+ * Its answer is about the session it was asked for. Once a sign-out or a sign-in
+ * has begun another generation, it is given up on, and neither stores a token nor
+ * clears one.
  */
-async function performRefresh(generation: number, forced: boolean): Promise<RefreshResult> {
+async function performRefresh(forced: boolean): Promise<RefreshResult> {
+  const generation = currentGeneration()
   const legacyToken = legacyRefreshToken()
   const viaCookie = legacyToken === null
 
-  // Recorded before the request so that a context which dies mid-flight can
-  // tell, on its next load, that it spent the session without learning the
-  // outcome — see reconcilePendingRefresh(). The cookie marker holds no secret.
-  if (legacyToken) markRefreshPending(legacyToken)
-  else markRefreshSpending()
+  const end = (): RefreshResult => {
+    if (generation === currentGeneration()) clearTokens()
+    return ENDED
+  }
+  // Nothing was said about the session, so it stays. A body token does not: the
+  // server may have spent it, and it is given no second answer.
+  const unavailable = (answer: Response | null): RefreshResult =>
+    viaCookie ? { status: "unavailable", answer } : end()
 
-  let res: Response | null = null
-  try {
-    res = await sendRefresh(legacyToken)
-  } catch {
-    // Transport failure: the network failed, not the credential. In cookie mode
-    // try once more, straight away and still inside the lock: either the first
-    // attempt never reached the server, or it did and this one arrives within
-    // the server's replay grace window (or loses the race to it and is given a
-    // sibling token). A body token is never re-sent: if the first request
+  let res: Response | null
+  let renewal: string | null = null
+  if (legacyToken) {
+    // Recorded before the request so that a context which dies mid-flight can
+    // tell, on its next load, that it spent the token without learning the
+    // outcome — see reconcilePendingRefresh(). Never re-sent: if this request
     // rotated it, the replay would be reported as theft.
-    if (viaCookie) {
-      try {
-        res = await sendRefresh(null)
-      } catch {
-        res = null
-      }
-    }
-  } finally {
+    markRefreshPending(legacyToken)
+    res = await sendRefresh(
+      { refreshToken: legacyToken },
+      generationSignal()
+    ).catch(() => null)
     // Any settled fetch means this context is alive and has handled the
-    // outcome. The markers exist only for the case where no handler ever ran.
+    // outcome. The marker exists only for the case where no handler ever ran.
     clearRefreshPending()
-    clearRefreshSpending()
+  } else {
+    // Named, so an answer that never arrives can be asked for again: here once,
+    // straight away and still inside the lock, and by any later refresh of this
+    // browser. One limit for both sends; a refresh that never settled would hold
+    // the lock, and every tab behind it.
+    renewal = renewalId()
+    const named = { renewalId: renewal }
+    const signal = answerSignal(generationSignal())
+    res = await sendRefresh(named, signal)
+      .catch(() => sendRefresh(named, signal))
+      .catch(() => null)
   }
 
-  // Still no answer: keep the session, fail this refresh.
-  if (!res) return FAILED
+  if (!res) return unavailable(null)
 
   if (!res.ok) {
-    // Rate-limited: the server spent nothing, so neither does this tab. Said as
-    // such, so no caller reads it as a reason to end the session.
-    if (res.status === 429) {
-      return { status: "deferred", retryAfterSeconds: retryAfterSeconds(res) }
-    }
+    const answer = await withTransportStatus(res)
+    // Rate-limited: the server spent nothing, a body token included.
+    if (answer.status === 429) return { status: "unavailable", answer }
 
-    const code = await finalRejectionCode(res)
+    const code = await finalRejectionCode(answer.clone())
     if (code) {
       // The first refresh of a cookie sign-in found no cookie: the browser
       // refused to store or send it. Remembered so the login page can say so.
-      if (viaCookie && code === "Auth.RefreshTokenNotFound") noteCookieMissing()
-      clearTokens()
+      if (
+        viaCookie &&
+        code === "Auth.RefreshTokenNotFound" &&
+        generation === currentGeneration()
+      ) {
+        noteCookieMissing()
+      }
+      return end()
     }
-    return FAILED
+    return unavailable(answer.status >= 500 ? answer : null)
   }
 
   let data: Schemas["TokenResponse"]
   try {
     data = (await res.json()) as Schemas["TokenResponse"]
   } catch {
-    return FAILED
+    return unavailable(null)
   }
-  if (!data?.accessToken || !data?.refreshToken) return FAILED
+  if (!data?.accessToken || !data?.refreshToken) return unavailable(null)
 
-  // Drops the result if the session was torn down while we held the lock,
-  // rather than resurrecting a session the user just ended. The refresh value
-  // is stored as delivered: the sentinel (cookie mode, including a migration
-  // that just moved a stored token into the cookie) or a real token (legacy).
-  if (!setTokens(data.accessToken, data.refreshToken, generation)) return FAILED
+  // The refresh value is stored as delivered: the sentinel (cookie mode,
+  // including a migration that just moved a stored token into the cookie) or a
+  // real token (legacy).
+  if (!setTokens(data.accessToken, data.refreshToken, generation)) return ENDED
   if (viaCookie && data.refreshToken === REFRESH_SENTINEL) confirmCookie()
 
   if (forced) markForcedRefresh(data.accessToken)
   publishAccessToken(data.accessToken, forced)
+  // Stored, and told to every tab: the next refresh is another renewal.
+  if (renewal) finishRenewal(renewal)
   return FRESH
 }
 
@@ -370,9 +428,13 @@ function holdsReplacementFor(rejected: string | null): boolean {
  * withRefreshLock() collapses the tabs.
  *
  * With `rejected` (S12) it refreshes although the access token has not
- * expired, once per refused value across the origin: whoever holds the lock
- * first refreshes, and every other caller refused on the same token adopts the
- * result instead. See RefreshOptions.
+ * expired: whoever holds the lock first refreshes, and every other caller
+ * refused on the same token adopts the result instead. See RefreshOptions.
+ *
+ * What it comes to is about the session it was asked for. When that one was
+ * signed out or replaced before the end of the wait, the caller gets no token,
+ * whatever this browser holds by then: a request that waited must not go out for
+ * the next person.
  */
 export function sharedRefresh(options: RefreshOptions = {}): Promise<RefreshResult> {
   return refreshFor(options, true)
@@ -387,20 +449,38 @@ function refreshFor(options: RefreshOptions, honourRecord: boolean): Promise<Ref
   const forced = options.rejected !== undefined
   const rejected = options.rejected ?? null
 
+  // Noted before the wait: see sharedRefresh.
+  const generation = options.generation ?? currentGeneration()
+  const forItsSession = (result: RefreshResult): RefreshResult => {
+    if (generation === currentGeneration()) return result
+    return hasSession() ? NO_ANSWER : ENDED
+  }
+
   if (refreshPromise) {
-    // An ordinary caller shares the refresh under way. A forced one waits for it
-    // and decides again: it may have replaced the refused token (adopted below),
-    // or been an ordinary refresh that found that token still "fresh".
-    if (!forced) return refreshPromise
-    return refreshPromise.catch(() => FAILED).then(() => refreshFor(options, honourRecord))
+    // The refresh under way is shared, except where its outcome says nothing of
+    // this caller. A forced one shares only that no refresh is available, and
+    // otherwise decides again: the refused token may have been replaced (adopted
+    // below), or found still "fresh" by an ordinary refresh. An ordinary one does
+    // not share that another caller's token was not worth a refresh.
+    return refreshPromise.then((result) => {
+      const shared = forced
+        ? result.status === "unavailable"
+        : result.status !== "refused"
+      return shared
+        ? forItsSession(result)
+        : refreshFor({ ...options, generation }, honourRecord)
+    })
   }
 
   // Captured before queueing so that, once we hold the lock, we can tell
   // whether another context rotated while we waited.
   const observed = getRefreshToken()
-  const generation = currentGeneration()
 
   refreshPromise = withRefreshLock(async (): Promise<RefreshResult> => {
+    // Nothing is asked for a session that is over, and whoever shares this for
+    // the one that is here now decides again.
+    if (generation !== currentGeneration()) return { status: "refused" }
+
     // A tab that rotated while we queued broadcasts its access token; adopting
     // it is what makes concurrent tabs cost one network refresh, not N.
     if (forced) {
@@ -409,17 +489,17 @@ function refreshFor(options: RefreshOptions, honourRecord: boolean): Promise<Ref
       // request has succeeded with: its refusal is not about its age, and
       // forcing again would spend a refresh per request. The session stays; it
       // refreshes as usual once that token expires.
-      if (rejected !== null && isForcedRefresh(rejected)) return FAILED
-      // One forced refresh per refused value: this one already failed or was
-      // deferred, in this tab or another. Answered as it was, with no request.
-      if (honourRecord && rejected !== null) {
-        const recorded = recordedRefusal(rejected)
-        if (recorded) return recorded
-      }
+      if (rejected !== null && isForcedRefresh(rejected))
+        return { status: "refused" }
+      // The server asked to wait before this value is refreshed for again, in
+      // this tab or another: answered as it was, with no request.
+      const wait =
+        honourRecord && rejected !== null ? recordedWait(rejected) : null
+      if (wait) return wait
     } else if (hasFreshAccessToken()) {
       return FRESH
     }
-    if (!hasSession()) return FAILED
+    if (!hasSession()) return ENDED
 
     if (getRefreshToken() !== observed) {
       // Someone rotated under us, so their access token is already in flight.
@@ -429,17 +509,26 @@ function refreshFor(options: RefreshOptions, honourRecord: boolean): Promise<Ref
       // cookie in its jar, so this branch is legacy mode's alone.)
       await waitForBroadcastAccessToken()
       if (forced ? holdsReplacementFor(rejected) : hasFreshAccessToken()) return FRESH
-      if (!hasSession()) return FAILED
+      if (!hasSession()) return ENDED
     }
 
-    const result = await performRefresh(generation, forced)
-    if (forced && honourRecord && rejected !== null) recordForcedOutcome(rejected, result)
+    const result = await performRefresh(forced)
+    if (
+      honourRecord &&
+      rejected !== null &&
+      result.status === "unavailable" &&
+      result.answer?.status === 429
+    ) {
+      const seconds =
+        retryAfterSeconds(result.answer) ?? DEFAULT_RETRY_AFTER_SECONDS
+      recordRefusedRefresh(rejected, Date.now() + seconds * 1000)
+    }
     return result
   }).finally(() => {
     refreshPromise = null
   })
 
-  return refreshPromise
+  return refreshPromise.then(forItsSession)
 }
 
 /**
@@ -463,14 +552,18 @@ function refreshFor(options: RefreshOptions, honourRecord: boolean): Promise<Ref
  * token it had, and resolves false: the caller may try again.
  */
 export async function refreshSessionNow(): Promise<boolean> {
+  const generation = currentGeneration()
   if (refreshPromise) {
-    await refreshPromise.catch(() => FAILED)
+    await refreshPromise.catch(() => NO_ANSWER)
   }
 
-  const result = await refreshFor({ rejected: getAccessToken() }, false)
+  const result = await refreshFor(
+    { rejected: getAccessToken(), generation },
+    false
+  )
   if (result.status === "fresh") return true
 
-  if (result.status === "failed" && !hasSession()) emitSessionExpired()
+  if (!hasSession()) emitSessionExpired()
   return false
 }
 
@@ -480,25 +573,28 @@ export async function refreshSessionNow(): Promise<boolean> {
  * this instead of reading the token store directly, or they will send stale
  * tokens after the access-token lifetime.
  *
- * Ends the session when the refresh fails, instead of returning null and
- * leaving the caller to fire an unauthenticated request whose 401 would trigger
- * a second refresh with the same dead token.
+ * When no refresh is available the session stays, and the request that needed
+ * the token is not to be sent: resolves with the server's answer, for the caller
+ * to give as its own, or throws as a request without an answer does. Null means
+ * that there is no session.
  */
-export async function ensureFreshAccessToken(): Promise<string | null> {
+export async function ensureFreshAccessToken(): Promise<
+  string | Response | null
+> {
   if (hasFreshAccessToken()) return getAccessToken()
   if (!hasSession()) return null
 
-  if ((await sharedRefresh()).status !== "fresh") {
-    emitSessionExpired()
-    return null
-  }
+  const result = await sharedRefresh()
+  if (result.status === "unavailable") return failureOf(result)
+  if (result.status === "fresh") return getAccessToken()
 
-  return getAccessToken()
+  if (!hasSession()) emitSessionExpired()
+  return null
 }
 
-/** What a cookie sign-out did (see endCookieSession). */
+/** What a sign-out did on the server (see endCookieSession). */
 export type CookieSignOutOutcome =
-  /** The cookie's session is over: ended now, or already dead. */
+  /** The session is over: ended now, or already dead. */
   | "ended"
   /** The cookie belongs to another session (a newer sign-in); it was left alone. */
   | "kept"
@@ -506,41 +602,53 @@ export type CookieSignOutOutcome =
   | "unknown"
 
 /**
- * Signs this browser out with its HttpOnly refresh cookie alone, no bearer.
+ * Tells the server that a cookie session is signed out, after this browser has let
+ * go of it.
  *
- * The bearer sign-out answers 401 before anything runs once the access token
- * has expired or was refused (an idle tab whose last refresh failed), and the
- * cookie would then outlive a sign-out the screen reports as done. `sessionId`
- * binds it to the session the user meant to end: when the cookie now belongs to
+ * With `accessToken`, the one this tab held until then, while it is valid. Without
+ * one, or when the server does not take it (it answers 401 before anything runs
+ * once the token was refused), with the HttpOnly refresh cookie alone: it would
+ * otherwise outlive a sign-out the screen reports as done. `sessionId` binds the
+ * cookie's to the session the user meant to end: when the cookie now belongs to
  * another session, the server keeps it.
  *
- * A raw fetch: it may run under the refresh lock (completePendingLogout), where
- * the typed client's middleware would re-enter it.
+ * Raw fetches: they may run under the refresh lock (completePendingLogout), where
+ * the typed client's middleware would re-enter it. One limit for both, and both are
+ * given up on, as "unknown", when somebody signs in.
  */
-export async function endCookieSession(sessionId: string | null): Promise<CookieSignOutOutcome> {
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE_URL}${COOKIE_LOGOUT_PATH}`, {
+export async function endCookieSession(
+  sessionId: string | null,
+  accessToken: string | null = null
+): Promise<CookieSignOutOutcome> {
+  const signal = answerSignal(signOutSignal())
+  const send = (path: string, body: object, headers?: HeadersInit) =>
+    fetch(`${API_BASE_URL}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Accept-Language": i18n.language,
+        ...headers,
       },
       credentials: "include",
-      body: JSON.stringify(sessionId ? { sessionId } : {}),
-    })
-  } catch {
-    return "unknown"
+      body: JSON.stringify(body),
+      signal,
+    }).catch(() => null)
+
+  if (accessToken) {
+    const res = await send(
+      LOGOUT_PATH,
+      { logoutAllDevices: false },
+      { Authorization: `Bearer ${accessToken}` }
+    )
+    if (res?.ok) return "ended"
   }
 
-  if (res.ok) {
-    try {
-      const body = (await res.json()) as { ended?: boolean }
-      return body?.ended === false ? "kept" : "ended"
-    } catch {
-      return "ended"
-    }
-  }
+  const res = await send(COOKIE_LOGOUT_PATH, sessionId ? { sessionId } : {})
+  const answer = (await res?.json().catch(() => null)) as {
+    ended?: boolean
+  } | null
+  if (!res || signal.aborted) return "unknown"
+  if (res.ok) return answer?.ended === false ? "kept" : "ended"
 
   // A refusal that retrying cannot change (no first-party list: legacy mode,
   // where the sign-out already took the token out of storage) settles it too.
@@ -549,7 +657,8 @@ export async function endCookieSession(sessionId: string | null): Promise<Cookie
 
 /**
  * Finishes a sign-out whose request never reached the server, before the app
- * shows anything signed in (AuthProvider awaits it ahead of its bootstrap).
+ * shows anything signed in (AuthProvider awaits it ahead of its bootstrap), and
+ * again every few seconds while nobody is signed in there.
  *
  * In cookie mode, clearing local state no longer ends a session: the refresh
  * cookie lives on in the browser. So a sign-out that failed on the network
@@ -557,7 +666,7 @@ export async function endCookieSession(sessionId: string | null): Promise<Cookie
  * session with the cookie, under the refresh lock so no refresh races it. If the
  * session key is still here (the tab was closed mid sign-out) and the server
  * ended it, the local session goes too. Anything unknown keeps the marker for
- * the next load.
+ * the next time.
  */
 export async function completePendingLogout(): Promise<void> {
   if (!isLogoutPending()) return
@@ -566,8 +675,9 @@ export async function completePendingLogout(): Promise<void> {
     if (!isLogoutPending()) return
 
     const sessionId = getLogoutPendingSession()
+    const held = hasSession()
     // Without a session to bind to, a session in storage may be a newer sign-in.
-    if (!sessionId && hasSession()) {
+    if (!sessionId && held) {
       clearLogoutPending()
       return
     }
@@ -576,12 +686,17 @@ export async function completePendingLogout(): Promise<void> {
     if (outcome === "unknown") return
 
     clearLogoutPending()
-    if (outcome === "ended" && hasSession()) clearTokens()
+    // One stored since is a newer sign-in's.
+    if (outcome === "ended" && held) clearTokens()
   })
 }
 
 /**
- * The endpoints that establish a session and therefore carry no bearer token.
+ * The endpoints that need no session: those that establish one, those that the
+ * single sign-on cookie authenticates, and those that read nothing about the
+ * caller. They carry no bearer token and wait for no refresh. Held to the
+ * server's own list of the paths that need no sign-in by
+ * client-refresh-deferred.test.ts.
  *
  * Matched on the whole path, case-insensitively — NOT as a substring. A
  * substring test made "/api/v1/Auth/login-history" an auth-flow request because
@@ -616,6 +731,7 @@ const ANONYMOUS_PATHS = new Set(
     PASSKEY_ASSERTION_VERIFY_PATH,
     PASSKEY_ASSERTION_RECOVER_PATH,
     PASSKEY_LOOKUP_PATH,
+    ...SESSIONLESS_PATHS,
   ].map((path) => path.toLowerCase())
 )
 
@@ -682,7 +798,10 @@ const authMiddleware: Middleware = {
     if (isAuthFlow(request.url)) return request
 
     // Proactively refresh an expired/missing access token so requests rarely 401.
+    // Without one the request is not sent, and the server's answer to the refresh
+    // is the answer of the request.
     const token = await ensureFreshAccessToken()
+    if (token instanceof Response) return token
 
     if (token) {
       request.headers.set("Authorization", `Bearer ${token}`)
@@ -704,26 +823,31 @@ const authMiddleware: Middleware = {
     if (response.status === 400) await announceBotDefenseRefusal(failure)
     if (response.status !== 401 || isAuthFlow(request.url)) return failure
 
-    // We presented no token, so this 401 was a foregone conclusion and there is
-    // nothing to retry. Refreshing here would spend the same dead token a
-    // second time — the exact pattern the server reports as reuse, and the
-    // reason a single failed refresh used to produce two "reuse" warnings.
-    if (!request.headers.has("Authorization")) {
+    if (!hasSession()) {
       emitSessionExpired()
+      return failure
+    }
+
+    // A 401 on a request that presented no token was a foregone conclusion, and
+    // refreshing on it would spend the same dead token a second time, which the
+    // server reports as reuse. A sign-out's goes on with the cookie
+    // (endCookieSession) and waits for no refresh.
+    const rejected = bearerOf(request)
+    if (
+      rejected === null ||
+      lowerCasePathname(request.url) === LOGOUT_PATH.toLowerCase()
+    ) {
       return failure
     }
 
     // The token was refused, perhaps before it expired: its signing key was
     // withdrawn, or its session ended (S12). Force one refresh for that value so
-    // a query retry succeeds. Only the refresh's own answer ends the session —
-    // a final code there has already cleared it; an unknown outcome, a rate
-    // limit, or a refused token this origin already force-refreshed keeps it.
-    if (!hasSession()) {
-      emitSessionExpired()
-      return failure
-    }
-    const result = await sharedRefresh({ rejected: bearerOf(request) })
-    if (result.status === "failed" && !hasSession()) emitSessionExpired()
+    // a query retry succeeds. Only a final code there ends the session, and it
+    // has already cleared it. When no refresh is available, that is what the
+    // caller is told: nobody has said that its session is no longer valid.
+    const result = await sharedRefresh({ rejected })
+    if (result.status === "unavailable") return failureOf(result)
+    if (!hasSession()) emitSessionExpired()
     return failure
   },
 }

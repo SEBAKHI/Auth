@@ -8,10 +8,11 @@
  * account holds. Two tabs refreshing at the same moment therefore log the user
  * out of everything, and because the mass revocation kills the other tabs'
  * tokens too, each of them reports "reuse" on its next refresh: a
- * self-sustaining cascade. (Cookie mode adds two server-side cushions — an
- * atomic rotation whose loser gets a sibling token, and a short replay grace
- * window for a cookie whose rotation response was lost — but the lock below is
- * still what keeps the tabs from racing in the first place.)
+ * self-sustaining cascade. (Cookie mode adds server-side cushions — a renewal
+ * asked again under its name gets the answer it was given (token-store.ts,
+ * renewalId), an atomic rotation whose loser gets a sibling token, and a short
+ * replay grace window — but the lock below is still what keeps the tabs from
+ * racing in the first place.)
  *
  * Three primitives fix that, all origin-scoped exactly like localStorage and
  * the cookie:
@@ -38,14 +39,14 @@ import { decodeJwt, isTokenExpired } from "@authsystem/api/jwt"
 import {
   adoptForcedRefresh,
   clearRefreshPending,
-  clearRefreshSpending,
   clearTokens,
+  dropSignOuts,
   getAccessToken,
   getPendingRefresh,
-  getRefreshSpendingSince,
   getRefreshToken,
   hasSession,
   isForcedRefresh,
+  noteSignIn,
   setAccessToken,
 } from "@authsystem/api/token-store"
 
@@ -69,15 +70,8 @@ const BROADCAST_WAIT_MS = 150
  */
 const LOCK_WAIT_TIMEOUT_MS = 10_000
 
-/**
- * How old a cookie-spend marker may be and still be resumed from. The server
- * answers a just-rotated cookie once more within its replay grace window (15 s
- * at the lowest setting, 30 s by default), so a context that died within this
- * long of starting its refresh left nothing the next refresh cannot recover.
- * Older than this, the next presentation could fall outside the window and be
- * taken for theft, so the session is ended locally instead.
- */
-export const SPENDING_MARKER_MAX_AGE_MS = 10_000
+/** How long a cookie's renewal, the account's read and a sign-out wait for the server's answer. */
+const SESSION_ANSWER_TIMEOUT_MS = 20_000
 
 /** Event dispatched when the session can no longer be refreshed. */
 export const SESSION_EXPIRED_EVENT = "auth:session-expired"
@@ -95,12 +89,12 @@ type TabMessage =
   /** A context ended the session. */
   | { kind: "cleared" }
   /**
-   * A sign-in replaced this origin's session with another account's. The token
-   * and the cookie now belong to that account, while this tab still holds the
-   * old one's user and cached rows: it reloads. Unknown to older bundles, which
-   * ignore it.
+   * A sign-in replaced the session this origin held; `account` is whose it is
+   * now. The token and the cookie belong to that account, so a tab that holds
+   * another one's user and cached rows reloads. Absent from older bundles, which
+   * send it only for another account.
    */
-  | { kind: "account-changed" }
+  | { kind: "account-changed"; account?: string }
 
 let channel: BroadcastChannel | null = null
 let started = false
@@ -131,12 +125,12 @@ export function publishAccessToken(token: string, forced = false): void {
 }
 
 /**
- * Tells the other tabs of this origin that a sign-in replaced the session with
- * another account's. Not `emitSessionExpired`: clearing would remove the session
- * the new account has just stored, which every tab of the origin shares.
+ * Tells the other tabs of this origin that a sign-in replaced the session, and
+ * whose account it is now. Not `emitSessionExpired`: clearing would remove the
+ * session just stored, which every tab of the origin shares.
  */
-export function publishAccountChanged(): void {
-  publish({ kind: "account-changed" })
+export function publishAccountChanged(account: string | undefined): void {
+  publish({ kind: "account-changed", account })
 }
 
 function resolveAccessTokenWaiters(token: string | null): void {
@@ -190,6 +184,7 @@ export function emitSessionExpired(options?: { broadcast?: boolean }): void {
   }
 }
 
+/** A signal that gives up after `ms`, or none where the browser has no such signal. */
 function timeoutSignal(ms: number): AbortSignal | undefined {
   try {
     return AbortSignal.timeout(ms)
@@ -197,6 +192,29 @@ function timeoutSignal(ms: number): AbortSignal | undefined {
     return undefined
   }
 }
+
+/**
+ * A signal that gives up after 20 seconds, or as soon as `over` is aborted. The two
+ * are joined by hand: Safari before 17.4 has no AbortSignal.any.
+ */
+export function answerSignal(over?: AbortSignal): AbortSignal {
+  const abort = new AbortController()
+  const giveUp = () => {
+    clearTimeout(timer)
+    abort.abort()
+  }
+  const timer = setTimeout(() => {
+    over?.removeEventListener("abort", giveUp)
+    // The name a request without an answer goes by (errors.ts).
+    abort.abort(new DOMException("No answer", "TimeoutError"))
+  }, SESSION_ANSWER_TIMEOUT_MS)
+  over?.addEventListener("abort", giveUp)
+  return abort.signal
+}
+
+/** Sends a request that waits no longer than 20 seconds for its answer, counted from when it leaves. */
+export const fetchWithinLimit = (request: Request) =>
+  fetch(request, { signal: answerSignal() })
 
 /**
  * Both names matter. A signal cancelled by hand rejects with AbortError, but
@@ -243,12 +261,13 @@ export function withRefreshLock<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Recovers from a refresh whose context died mid-flight. startTabSync runs it
- * while holding the refresh lock, so a marker that a LIVE context is still
- * working under is never mistaken for an abandoned one: that context holds the
- * lock until it settles.
+ * Recovers from a legacy refresh whose context died mid-flight; in cookie mode
+ * there is nothing to recover from, the next refresh asks the same renewal
+ * again. startTabSync runs it while holding the refresh lock, so a marker that a
+ * LIVE context is still working under is never mistaken for an abandoned one:
+ * that context holds the lock until it settles.
  *
- * Legacy mode: the server rotates and revokes the presented token before it
+ * The server rotates and revokes the presented token before it
  * answers, so if the document was destroyed between the request and
  * `setTokens` the stored token is already dead — replaying it is precisely what
  * gets reported as theft, and it takes every other device down with it. When
@@ -257,24 +276,23 @@ export function withRefreshLock<T>(run: () => Promise<T>): Promise<T> {
  * the user out for nothing. That needs the process to die inside a window of a
  * few hundred milliseconds, and the alternative signs them out of every device
  * via the mass revocation — so this is strictly the better of the two outcomes.
- *
- * Cookie mode: the marker holds only a time. Within SPENDING_MARKER_MAX_AGE_MS
- * the next refresh simply goes ahead, because the server's replay grace window
- * answers a cookie whose rotation response was lost. Older than that, the
- * session ends locally, as in legacy mode.
  */
-export function reconcilePendingRefresh(now = Date.now()): void {
+export function reconcilePendingRefresh(): void {
   const pending = getPendingRefresh()
   if (pending) {
     clearRefreshPending()
     if (pending === getRefreshToken()) clearTokens()
   }
+}
 
-  const spendingSince = getRefreshSpendingSince()
-  if (spendingSince !== null) {
-    clearRefreshSpending()
-    if (now - spendingSince > SPENDING_MARKER_MAX_AGE_MS) clearTokens()
-  }
+/** Whether the access token this tab holds, expired or not, is of `account`. */
+function holdsTokenOf(account: string | undefined): boolean {
+  const token = getAccessToken()
+  const holder = token ? decodeJwt(token)?.sub : undefined
+  return (
+    typeof holder === "string" &&
+    holder.toLowerCase() === account?.toLowerCase()
+  )
 }
 
 function handleMessage(message: TabMessage): void {
@@ -297,6 +315,12 @@ function handleMessage(message: TabMessage): void {
       emitSessionExpired({ broadcast: false })
       break
     case "account-changed":
+      // The same person signed in again: what they typed here stays, and only
+      // what was asked for the session that was replaced no longer counts.
+      if (holdsTokenOf(message.account)) {
+        noteSignIn()
+        break
+      }
       // Before anything here can read or write as the new account under the old
       // one's page: a Save could put the old name on the new account (query.ts).
       // The reload starts this tab again with the account the session now holds.
@@ -315,6 +339,9 @@ function handleStorage(event: StorageEvent): void {
     emitSessionExpired({ broadcast: false })
     return
   }
+
+  // A session where there was none: another tab signed in.
+  if (event.oldValue === null) dropSignOuts()
 
   // A rotation landed. The refresh token is read from storage on every use, so
   // nothing needs adopting here — but a context queued on the lock is waiting

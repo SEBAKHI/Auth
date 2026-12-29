@@ -658,7 +658,7 @@ export function SecretsPage() {
     onError: (error) => toast.error(getErrorMessage(error)),
   })
 
-  if (statusQuery.isError) {
+  if (statusQuery.isLoadingError) {
     // 403 is the only status that means what this screen used to claim for every
     // failure: the admin API is switched off for this environment, or the caller
     // lacks secrets.manage. Anything else is a fault — a secrets file this host

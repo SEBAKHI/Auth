@@ -233,7 +233,7 @@ function ReauthenticateWindow({
               <div className="flex justify-center">
                 <Spinner />
               </div>
-            ) : options.isError ? (
+            ) : options.isLoadingError ? (
               <Alert variant="destructive" data-testid="reauthenticate-options-failed">
                 <AlertDescription>
                   <p>{getErrorMessage(options.error)}</p>

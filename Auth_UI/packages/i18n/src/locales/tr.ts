@@ -588,6 +588,7 @@ export const tr: TranslationResources = {
     mfaRequiredStepUp: "Devam etmek için doğrulayıcı uygulamanızdaki kodu veya bir kurtarma kodunu girin.",
     mfaRequiredReauthenticate: "Bu oturum için nasıl giriş yaptığınız kaydedilmedi. Devam etmek için parolanız ve ikinci faktörünüzle siz olduğunuzu doğrulayın.",
     mfaRequiredReauthenticateBody: "Parolanız ve ikinci faktörünüzle siz olduğunuzu doğrulayın.",
+    accountUnavailableTitle: "Hesabınız şu anda açılamıyor",
     mfaRequiredCheckFailedTitle: "Oturumunuz denetlenemedi",
     mfaRequiredCheckFailed: "Sunucu yanıt vermedi. Bağlantınızı kontrol edip yeniden deneyin ya da oturumu kapatın.",
     signInReasonStepUpTitle: "İkinci faktörünüz gerekli",
@@ -2908,7 +2909,7 @@ export const tr: TranslationResources = {
       refreshReplayGraceSeconds:
         "Yenileme tekrar toleransı (saniye)",
       refreshReplayGraceSecondsHint:
-        "Bir oturum yenileme yanıtı tarayıcıya dönerken kaybolursa, aynı yenileme çerezi hırsızlık sayılmak yerine bu süre içinde bir kez daha kabul edilir. Yalnızca uygulamaların HttpOnly çerezine uygulanır, bir betiğin gönderdiği belirtece asla uygulanmaz. Önerilen: 30.",
+        "Uygulamalar her yenilemeye bir ad verir; bu yüzden yanıtı kaybolan bir yenileme her zaman yeniden yanıtlanır. Bu süre, güncellemeden önce açılmış bir sayfadan geldiği gibi, o ad olmadan geri gelen yenileme çerezi içindir: çerez hırsızlık sayılmak yerine bu süre içinde bir kez daha kabul edilir. Bir betiğin gönderdiği belirtece asla uygulanmaz. Önerilen: 30.",
       applicationRefreshReplayGraceSeconds:
         "Uygulama yenileme tekrar toleransı (saniye)",
       applicationRefreshReplayGraceSecondsHint:

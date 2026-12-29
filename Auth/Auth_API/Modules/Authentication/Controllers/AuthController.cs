@@ -543,7 +543,7 @@ public class AuthController : ApiController
     /// The token is read from the body when the body carries one — every non-browser
     /// client, and a session an older app bundle stored — and otherwise from the
     /// refresh cookie of the first-party app the Origin names. The platform's own
-    /// apps send <c>{}</c>: their token lives in an HttpOnly cookie no script reads.
+    /// apps send <c>{ "renewalId": "&lt;uuid&gt;" }</c>: their token lives in an HttpOnly cookie no script reads.
     /// </remarks>
     /// <param name="request">Refresh token, optional for the first-party apps.</param>
     /// <param name="credentialReader">Reads the token from the body or the cookie.</param>
@@ -571,18 +571,21 @@ public class AuthController : ApiController
             return Problem([Auth.Domain.Errors.AuthErrors.RefreshTokenNotFound]);
         }
 
+        // The grace window and the named renewal exist for the cookie delivery. With the
+        // switch off the cookie is still read (the rollback path) but earns neither: a
+        // non-browser client can forge a listed Origin and the cookie header.
+        var fromDeliveredCookie = credential.Channel == RefreshCredentialChannel.Cookie
+            && _idpSettings.SpaRefreshCookieEnabled;
+
         var command = new RefreshTokenCommand(
             credential.Value,
             GetClientIpAddress(),
             GetUserAgent(),
-            // The grace window exists for the cookie delivery. With the switch off
-            // the cookie is still read (the rollback path) but earns no grace: a
-            // non-browser client can forge a listed Origin and the cookie header.
-            ReplayGraceEligible: credential.Channel == RefreshCredentialChannel.Cookie
-                && _idpSettings.SpaRefreshCookieEnabled,
+            ReplayGraceEligible: fromDeliveredCookie,
             // This answer writes the browser's cookies, so a refresh that confirmed its session
             // gives back its rate-limit identity (OI-326 PR D).
-            IssuesRateLimitIdentity: true);
+            IssuesRateLimitIdentity: true,
+            RenewalId: fromDeliveredCookie ? request.RenewalId : null);
 
         var result = await _sender.Send(command, cancellationToken);
 

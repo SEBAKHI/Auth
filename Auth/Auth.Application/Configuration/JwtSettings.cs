@@ -86,9 +86,10 @@ public class JwtSettings
     /// <summary>
     /// Gets or sets how long, in seconds, a just-rotated refresh token presented
     /// again FROM THE FIRST-PARTY REFRESH COOKIE is answered once more instead of
-    /// being treated as theft. It covers a rotation whose response was lost on the
-    /// way back to the browser: the browser still holds the old cookie and has no
-    /// way to know. One use per token, never for a token sent in a request body.
+    /// being treated as theft. It covers a cookie that comes back without the name of
+    /// the renewal that spent it, as from a page opened before an update: a renewal
+    /// asked again under its own name is answered at any time, without this window.
+    /// One use per token, never for a token sent in a request body.
     /// </summary>
     public int RefreshReplayGraceSeconds { get; set; } = 30;
 

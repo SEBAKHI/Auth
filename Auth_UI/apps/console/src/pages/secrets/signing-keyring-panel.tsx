@@ -93,7 +93,7 @@ export function SigningKeyringPanel({
   }
 
   const keyring = query.data?.rsa
-  if (query.isError || !keyring || !keyring.available) {
+  if (query.isLoadingError || !keyring || !keyring.available) {
     // PlainText mode answers the whole read with Secret.KeyringUnavailable; a key
     // from another source, or a ring the file cannot give, says so inside `rsa`.
     const unavailable =

@@ -1,10 +1,25 @@
-import { ensureFreshAccessToken, sharedRefresh } from "@authsystem/api/client"
+import {
+  ensureFreshAccessToken,
+  failureOf,
+  sharedRefresh,
+} from "@authsystem/api/client"
 import { prepareImageForUpload } from "@authsystem/api/image-downscale"
 import { emitSessionExpired } from "@authsystem/api/tab-sync"
-import { hasSession, noteTokenAccepted } from "@authsystem/api/token-store"
+import {
+  currentGeneration,
+  hasSession,
+  noteTokenAccepted,
+} from "@authsystem/api/token-store"
 import { API_BASE_URL } from "@authsystem/api/env"
 import { readProblem } from "@authsystem/api/errors"
 import i18n from "@authsystem/i18n"
+
+/** The token to send, or null without a session. Throws when no refresh is available for one. */
+async function accessTokenToSend(): Promise<string | null> {
+  const token = await ensureFreshAccessToken()
+  if (token instanceof Response) throw await readProblem(token)
+  return token
+}
 
 /**
  * Uploads an image to the generic image endpoint and returns its storage key +
@@ -12,8 +27,9 @@ import i18n from "@authsystem/i18n"
  * with the current bearer token. Because this bypasses the openapi-fetch
  * middleware, it must mirror its handling itself: refresh a stale token before
  * sending, force one refresh and retry once if the server still refuses the
- * token it carried (revoked, or its signing key withdrawn: S12), and throw a
- * failure as the same problem the middleware would ({@link readProblem}), so
+ * token it carried (revoked, or its signing key withdrawn: S12), fail with the
+ * refresh's own failure when none is available, and throw every failure as the
+ * same problem the middleware would ({@link readProblem}), so
  * `getErrorMessage` shows the API's sentence (Image.FileTooLarge,
  * Image.QuotaExceeded) rather than generic copy.
  */
@@ -42,13 +58,14 @@ export async function uploadImage(
     fetch(`${API_BASE_URL}/api/v1/Images${options.purpose ? `?purpose=${options.purpose}` : ""}`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${token ?? ""}`,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         "Accept-Language": i18n.language,
       },
       body,
     })
 
-  let presented = await ensureFreshAccessToken()
+  let presented = await accessTokenToSend()
+  const generation = currentGeneration()
   let res = await send(presented)
 
   // Retry only when we actually presented a token. A 401 on a request that
@@ -56,11 +73,13 @@ export async function uploadImage(
   // same dead refresh token a second time — which the server reports as reuse
   // and answers by revoking every session the account has.
   if (res.status === 401 && presented && hasSession()) {
-    const result = await sharedRefresh({ rejected: presented })
+    const result = await sharedRefresh({ rejected: presented, generation })
+    if (result.status === "unavailable")
+      throw await readProblem(failureOf(result))
     if (result.status === "fresh") {
-      presented = await ensureFreshAccessToken()
+      presented = await accessTokenToSend()
       res = await send(presented)
-    } else if (result.status === "failed" && !hasSession()) {
+    } else if (!hasSession()) {
       emitSessionExpired()
     }
   }

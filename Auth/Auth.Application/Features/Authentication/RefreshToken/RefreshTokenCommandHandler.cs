@@ -138,12 +138,20 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
         var storedToken = presentedToken;
         var answeredFromGrace = false;
 
+        // The renewal as the browser named it (S14), and the token it was already answered
+        // with, once this request turns out to be that renewal asked again.
+        var renewal = NamedRenewal.Of(request, presentedToken, _credentialHasher);
+        string? tokenGivenBefore = null;
+
         // Check if token is revoked
         if (presentedToken.IsRevoked)
         {
-            var graceReplacement = await FindReplayGraceReplacementAsync(
-                request, presentedToken, clientConfirmed, clientAuthenticated, cancellationToken);
-            if (graceReplacement is not null)
+            if (await FindEarlierAnswerAsync(renewal, presentedToken, cancellationToken) is { } earlier)
+            {
+                (storedToken, tokenGivenBefore) = earlier;
+            }
+            else if (await FindReplayGraceReplacementAsync(
+                request, presentedToken, clientConfirmed, clientAuthenticated, cancellationToken) is { } graceReplacement)
             {
                 storedToken = graceReplacement;
                 answeredFromGrace = true;
@@ -376,23 +384,27 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             user, claims.Permissions, claims.RoleCodes, authentication, storedToken.SessionId,
             claims.OrganizationPermissions, audience, scope, claims.Organization);
 
-        string newRefreshToken;
-        int refreshExpiresIn;
+        // Rotated when rotation is on, unless this same renewal was answered before (S14).
+        // What is not rotated is given back as it is: that answer's token, or the presented one.
+        var rotates = _jwtSettings.RotateRefreshTokens && tokenGivenBefore is null;
+        var newRefreshToken = tokenGivenBefore ?? request.RefreshToken;
+        var refreshExpiresIn = (int)_jwtSettings.RefreshTokenLifetime.TotalSeconds;
 
-        // Rotate refresh token if enabled
-        if (_jwtSettings.RotateRefreshTokens)
+        if (rotates)
         {
-            var newToken = _jwtTokenService.GenerateRefreshToken();
-            var newTokenHash = _credentialHasher.Hash(CredentialPurpose.RefreshToken, newToken);
+            // A named renewal's token is derived, so that asking again finds it. A grace answer's
+            // never is: the spent token does not name it, so nothing could ever find it.
+            newRefreshToken = renewal is not null && !answeredFromGrace
+                ? renewal.NewToken()
+                : _jwtTokenService.GenerateRefreshToken();
             var newJwtId = _jwtTokenService.GetTokenId(accessToken) ?? Guid.NewGuid().ToString();
-            newRefreshToken = newToken;
 
             // Create new token (only hash is stored, not plain token). It carries
             // the narrowed grant and the IdP session of its chain, and so does a
-            // race sibling built from it.
-            var newRefreshTokenEntity = RefreshTokenEntity.Create(
+            // race sibling.
+            RefreshTokenEntity RowOf(string token) => RefreshTokenEntity.Create(
                 user.Id,
-                newTokenHash,
+                _credentialHasher.Hash(CredentialPurpose.RefreshToken, token),
                 newJwtId,
                 storedToken.ApplicationId,
                 _jwtSettings.RefreshTokenLifetime,
@@ -402,9 +414,11 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                 scope,
                 storedToken.IdpSessionId,
                 // Bound once bound, and bound from the first authenticated refresh of a
-                // chain that started public (OI-171, CA5). A race sibling built from this
-                // entity inherits it.
+                // chain that started public (OI-171, CA5). A race sibling is bound the
+                // same way.
                 requiresClientAuthentication: storedToken.RequiresClientAuthentication || clientAuthenticated);
+
+            var newRefreshTokenEntity = RowOf(newRefreshToken);
 
             // Revoke the rotated token and create its replacement in one
             // transaction. A grace answer names no replacement: that is what
@@ -413,7 +427,7 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             storedToken.Revoke(
                 user.Id,
                 TokenRevocationReasons.Rotated,
-                answeredFromGrace ? null : newTokenHash);
+                answeredFromGrace ? null : newRefreshTokenEntity.TokenHash);
 
             // The session's row is written first in that transaction, and it is what
             // decides (OI-114): a session that has ended renews nothing. Its expiry
@@ -429,11 +443,27 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
 
             if (rotation == RefreshRotationOutcome.AlreadyRevoked)
             {
-                var refusal = await ResolveLostRotationAsync(
-                    storedToken, newRefreshTokenEntity, answeredFromGrace, clientAuthenticated, request.IpAddress, cancellationToken);
-                if (refusal is { } error)
+                // The same renewal twice at one instant: the other one won, and its answer is
+                // this one's too. Asked of the row as the winner left it, never of storedToken,
+                // which already names the token this request failed to store.
+                if (!answeredFromGrace && renewal is not null
+                    && await _refreshTokenRepository.GetByIdAsync(presentedToken.Id, cancellationToken) is { } spent
+                    && await FindEarlierAnswerAsync(renewal, spent, cancellationToken) is { } earlier)
                 {
-                    return error;
+                    (storedToken, newRefreshToken) = earlier;
+                    rotates = false;
+                }
+                else
+                {
+                    // Random, never derived: the spent token does not name a sibling either, and the
+                    // same renewal may have lost here twice.
+                    newRefreshToken = _jwtTokenService.GenerateRefreshToken();
+                    var refusal = await ResolveLostRotationAsync(
+                        storedToken, RowOf(newRefreshToken), answeredFromGrace, clientAuthenticated, request.IpAddress, cancellationToken);
+                    if (refusal is { } error)
+                    {
+                        return error;
+                    }
                 }
             }
             else if (answeredFromGrace && storedToken.ApplicationId is { } applicationId)
@@ -448,15 +478,17 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                     "RefreshToken.ReplayGraceUsed: a just-rotated refresh token was presented again from the first-party cookie within the grace window and answered once for user {UserId}, session {SessionId}. IP: {IpAddress}",
                     user.Id, storedToken.SessionId, request.IpAddress);
             }
+        }
 
-            refreshExpiresIn = (int)_jwtSettings.RefreshTokenLifetime.TotalSeconds;
-
+        if (rotates)
+        {
             _logger.LogDebug("Rotated refresh token for user {UserId}", user.Id);
         }
         else
         {
             // Nothing is rotated, so the write on the session's row is the whole
             // condition of the answer (OI-114): no live row, no new access token.
+            // An answer to a renewal asked again is no exception (S14).
             if (storedToken.SessionId is not { } sessionId
                 || !await _sessionRepository.TouchOnRefreshAsync(
                     sessionId, user.Id, DateTime.UtcNow, storedToken.ExpiresAt, cancellationToken))
@@ -464,8 +496,13 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
                 return await RefuseEndedSessionAsync(storedToken, request.IpAddress);
             }
 
-            // Return the same refresh token
-            newRefreshToken = request.RefreshToken;
+            if (storedToken.Id != presentedToken.Id)
+            {
+                _logger.LogInformation(
+                    "RefreshToken.RenewalAskedAgain: a renewal was asked again from the first-party cookie under the same id and given the token it was answered with, for user {UserId}, session {SessionId}. IP: {IpAddress}",
+                    user.Id, sessionId, request.IpAddress);
+            }
+
             refreshExpiresIn = (int)(storedToken.ExpiresAt - DateTime.UtcNow).TotalSeconds;
         }
 
@@ -849,21 +886,47 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, E
             return null;
         }
 
-        // The replacement as STORED, never re-derived: it may sit under another key than
-        // the presented token's (a rotation in between), and only the stored value is sure.
-        var replacement = await _refreshTokenRepository.GetByStoredTokenHashAsync(
-            presented.ReplacementTokenHash!, cancellationToken);
-
         // A bound replacement is never handed to a request that did not authenticate (OI-171):
         // the rotation that bound the chain proved the key, and a grace answer must not let an
         // unauthenticated holder of the token before it mint from a bound chain.
-        return replacement is { IsRevoked: false } &&
-               !replacement.IsExpired() &&
-               replacement.UserId == presented.UserId &&
+        return await FindLiveReplacementAsync(presented, cancellationToken) is { } replacement &&
                (clientAuthenticated || !replacement.RequiresClientAuthentication)
             ? replacement
             : null;
     }
+
+    /// <summary>
+    /// The token a spent one was replaced with, while it is still live; <c>null</c> otherwise.
+    /// </summary>
+    private async Task<RefreshTokenEntity?> FindLiveReplacementAsync(
+        RefreshTokenEntity spent,
+        CancellationToken cancellationToken)
+    {
+        // The replacement as STORED, never re-derived: it may sit under another key than
+        // the presented token's (a rotation in between), and only the stored value is sure.
+        var replacement = await _refreshTokenRepository.GetByStoredTokenHashAsync(
+            spent.ReplacementTokenHash!, cancellationToken);
+
+        return replacement is { IsRevoked: false } &&
+               !replacement.IsExpired() &&
+               replacement.UserId == spent.UserId
+            ? replacement
+            : null;
+    }
+
+    /// <summary>
+    /// What <paramref name="renewal"/> was already answered with when it spent <paramref name="spent"/>
+    /// (S14): the stored row, and the token itself. <c>null</c> when another renewal spent it, or when the
+    /// answer has been used or has ended since; the request is then judged like any other.
+    /// </summary>
+    private async Task<(RefreshTokenEntity Stored, string Token)?> FindEarlierAnswerAsync(
+        NamedRenewal? renewal,
+        RefreshTokenEntity spent,
+        CancellationToken cancellationToken) =>
+        renewal?.TokenGivenFor(spent) is { } token &&
+        await FindLiveReplacementAsync(spent, cancellationToken) is { } stored
+            ? (stored, token)
+            : null;
 
     /// <summary>
     /// The grace window this presentation may be answered in, or null for none. A

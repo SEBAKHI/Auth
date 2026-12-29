@@ -594,6 +594,7 @@ export const fr: TranslationResources = {
     mfaRequiredStepUp: "Saisissez le code de votre application d'authentification, ou un code de récupération, pour continuer.",
     mfaRequiredReauthenticate: "La façon dont vous vous êtes connecté n'a pas été enregistrée pour cette session. Confirmez que c'est bien vous avec votre mot de passe et votre second facteur pour continuer.",
     mfaRequiredReauthenticateBody: "Confirmez que c'est bien vous avec votre mot de passe et votre second facteur.",
+    accountUnavailableTitle: "Impossible d'ouvrir votre compte pour le moment",
     mfaRequiredCheckFailedTitle: "Impossible de vérifier votre session",
     mfaRequiredCheckFailed: "Le serveur n'a pas répondu. Vérifiez votre connexion et réessayez, ou déconnectez-vous.",
     signInReasonStepUpTitle: "Votre second facteur est requis",
@@ -2952,7 +2953,7 @@ export const fr: TranslationResources = {
       refreshReplayGraceSeconds:
         "Délai de grâce de rejeu du jeton d'actualisation (secondes)",
       refreshReplayGraceSecondsHint:
-        "Si la réponse d'un renouvellement de session se perd en revenant au navigateur, le même cookie de renouvellement est accepté une fois de plus pendant ce nombre de secondes au lieu d'être traité comme un vol. S'applique uniquement au cookie HttpOnly des applications, jamais à un jeton envoyé par un script. Recommandé : 30.",
+        "Les applications nomment chaque renouvellement : celui dont la réponse s'est perdue la reçoit de nouveau à tout moment. Ce délai concerne un cookie de renouvellement qui revient sans ce nom, par exemple depuis une page ouverte avant une mise à jour : il est accepté une fois de plus pendant ce nombre de secondes au lieu d'être traité comme un vol. Ne s'applique jamais à un jeton envoyé par un script. Recommandé : 30.",
       applicationRefreshReplayGraceSeconds:
         "Délai de grâce de rejeu pour les applications (secondes)",
       applicationRefreshReplayGraceSecondsHint:

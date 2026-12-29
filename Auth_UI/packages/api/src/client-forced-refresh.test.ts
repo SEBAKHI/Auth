@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { RefreshResult } from "@authsystem/api/client"
+
 /**
  * S12: a token the server refuses before it expires — its signing key was
  * withdrawn, its session ended — is refreshed once, instead of every request
@@ -211,6 +213,13 @@ async function openTab(holding: string | null = accessToken(0)): Promise<Tab> {
 
 const me = (tab: Tab) => tab.client.api.GET("/api/v1/Auth/me")
 
+/** The status and the wait a refresh that is not available carries for its callers. */
+const waitOf = (result: RefreshResult) =>
+  result.status === "unavailable" && [
+    result.answer?.status,
+    result.answer?.headers.get("Retry-After"),
+  ]
+
 beforeEach(() => {
   storage = installLocalStorage()
   storage.set(REFRESH_KEY, SENTINEL)
@@ -305,14 +314,14 @@ describe("a 401 on a token that has not expired", () => {
 })
 
 describe("a 429 on a forced refresh", () => {
-  it("is deferred with the server's wait, and clears or ends nothing", async () => {
+  it("is given with the server's wait, and clears or ends nothing", async () => {
     const server = installServer()
     const tab = await openTab()
     server.refreshAnswers.push(() => json(429, { code: "Http.RateLimited" }, { "Retry-After": "7" }))
 
     const result = await tab.client.sharedRefresh({ rejected: accessToken(0) })
 
-    expect(result).toEqual({ status: "deferred", retryAfterSeconds: 7 })
+    expect(waitOf(result)).toEqual([429, "7"])
     expect(tab.tokenStore.getAccessToken()).toBe(accessToken(0))
     expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
     expect(tab.expired()).toBe(0)
@@ -332,7 +341,7 @@ describe("a 429 on a forced refresh", () => {
   })
 })
 
-describe("one forced refresh per refused value", () => {
+describe("what is kept about a refused value", () => {
   /** Moves Date.now() forward by `ms` from now on; the timers stay real. */
   function advanceClock(ms: number) {
     const now = Date.now()
@@ -343,35 +352,33 @@ describe("one forced refresh per refused value", () => {
     vi.restoreAllMocks()
   })
 
-  it("after a forced refresh that failed, a second 401 on the same token costs no /refresh", async () => {
+  it("nothing after a forced refresh that failed: the next 401 on the same token asks again", async () => {
     const server = installServer()
     const tab = await openTab()
     server.refused.add(accessToken(0))
     server.refreshAnswers.push(() => json(500, { code: "Http.InternalError" }))
 
-    await me(tab)
-    await me(tab)
+    expect((await me(tab)).response.status).toBe(500)
+    expect(storage.has("auth.refusedRefresh")).toBe(false)
     await me(tab)
 
-    expect(server.refreshes()).toBe(1)
-    expect(server.presented).toEqual([accessToken(0), accessToken(0), accessToken(0)])
-    expect(tab.tokenStore.getAccessToken()).toBe(accessToken(0))
+    expect(server.refreshes()).toBe(2)
+    expect((await me(tab)).response.status).toBe(200)
     expect(tab.expired()).toBe(0)
   })
 
-  it("after a 429, waits out Retry-After, then allows one more forced refresh", async () => {
+  it("after a 429, waits out Retry-After, then asks again", async () => {
     const server = installServer()
     const tab = await openTab()
     server.refused.add(accessToken(0))
     server.refreshAnswers.push(() => json(429, { code: "Http.RateLimited" }, { "Retry-After": "7" }))
 
     await me(tab)
-    await me(tab)
-    expect(server.refreshes()).toBe(1)
-    expect(await tab.client.sharedRefresh({ rejected: accessToken(0) })).toEqual({
-      status: "deferred",
-      retryAfterSeconds: 7,
-    })
+    const meanwhile = await me(tab)
+    expect(meanwhile.error).toEqual({ status: 429, code: "Http.RateLimited" })
+    expect(
+      waitOf(await tab.client.sharedRefresh({ rejected: accessToken(0) }))
+    ).toEqual([429, "7"])
     expect(server.refreshes()).toBe(1)
 
     advanceClock(7_500)
@@ -397,7 +404,7 @@ describe("one forced refresh per refused value", () => {
     expect(server.refreshes()).toBe(2)
   })
 
-  it("allows exactly one more forced refresh after a 429, not one per wait", async () => {
+  it("asks once per wait while the server keeps answering 429", async () => {
     const server = installServer()
     const tab = await openTab()
     server.refused.add(accessToken(0))
@@ -409,23 +416,24 @@ describe("one forced refresh per refused value", () => {
     await me(tab)
     advanceClock(7_500)
     await me(tab)
-    advanceClock(15_500)
     await me(tab)
-    advanceClock(60_000)
-    await me(tab)
-
     expect(server.refreshes()).toBe(2)
     expect(tab.tokenStore.getAccessToken()).toBe(accessToken(0))
     expect(storage.get(REFRESH_KEY)).toBe(SENTINEL)
     expect(tab.expired()).toBe(0)
+
+    advanceClock(15_500)
+    await me(tab)
+    expect(server.refreshes()).toBe(3)
+    expect(tab.tokenStore.getAccessToken()).toBe(accessToken(1))
   })
 
-  it("a tab refused on the value another tab's failed forced refresh recorded sends no /refresh", async () => {
+  it("a tab refused on the value another tab was told to wait for sends no /refresh", async () => {
     const server = installServer()
     const tabA = await openTab()
     const tabB = await openTab()
     server.refused.add(accessToken(0))
-    server.refreshAnswers.push(() => json(500, { code: "Http.InternalError" }))
+    server.refreshAnswers.push(() => json(429, { code: "Http.RateLimited" }))
 
     await me(tabA)
     await me(tabB)
@@ -438,7 +446,7 @@ describe("one forced refresh per refused value", () => {
     const server = installServer()
     const tab = await openTab()
     server.refused.add(accessToken(0))
-    server.refreshAnswers.push(() => json(500, { code: "Http.InternalError" }))
+    server.refreshAnswers.push(() => json(429, { code: "Http.RateLimited" }))
 
     await me(tab)
     expect(storage.has("auth.refusedRefresh")).toBe(true)

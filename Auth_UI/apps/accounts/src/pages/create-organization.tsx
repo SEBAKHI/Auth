@@ -204,7 +204,7 @@ function OrganizationSetup({
       <div className="flex flex-col gap-6">
         {stateQuery.isPending ? (
           <Skeleton className="h-24 w-full" />
-        ) : stateQuery.isError ? (
+        ) : stateQuery.isLoadingError ? (
           // Refused by policy (the application cannot create organizations, an
           // unconfirmed address) or broken: say which, and keep the way back.
           <Alert variant="destructive">

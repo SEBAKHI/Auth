@@ -89,6 +89,21 @@ public class RefreshCredentialSourceTests
         command()!.ReplayGraceEligible.Should().Be(eligible);
     }
 
+    [Theory]
+    [InlineData("""{"renewalId":"0f8fad5b-d9cb-469f-a165-70867728950e"}""", true, "0f8fad5b-d9cb-469f-a165-70867728950e")]
+    [InlineData("{}", true, null)] // an older page names nothing
+    [InlineData("""{"renewalId":"0f8fad5b-d9cb-469f-a165-70867728950e"}""", false, null)] // the delivery is off
+    [InlineData("""{"refreshToken":"body-token","renewalId":"0f8fad5b-d9cb-469f-a165-70867728950e"}""", true, null)]
+    public async Task TheNameOfARenewal_IsReadOnlyWithTheDeliveredCookie(string body, bool cookieEnabled, string? expected)
+    {
+        await using var host = await StartAsync([ConsoleApp], cookieEnabled);
+        var command = Capture(host);
+
+        await host.PostAsync("/api/v1/auth/refresh", body, origin: ConsoleApp, cookies: [$"{ConsoleCookie}=cookie-token"]);
+
+        command()!.RenewalId.Should().Be(expected is null ? null : Guid.Parse(expected));
+    }
+
     [Fact]
     public async Task TheCookieIsReadWithTheDeliverySwitchedOff_SoTurningItOffSignsNoOneOut()
     {

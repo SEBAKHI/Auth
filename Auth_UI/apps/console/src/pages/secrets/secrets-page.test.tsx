@@ -95,13 +95,14 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
-  return render(
+  const page = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <SecretsPage />
       </MemoryRouter>
     </QueryClientProvider>
   )
+  return { ...page, client }
 }
 
 /**
@@ -402,6 +403,37 @@ describe("SecretsPage — storing the credential secrets", () => {
       await screen.findByLabelText("RSA private key (PEM)")
     ).toBeInTheDocument()
     expect(screen.queryByRole("combobox")).toBeNull()
+  })
+
+  it("keeps the open dialog, and what is typed in it, when a later read of the status fails", async () => {
+    const user = userEvent.setup()
+    const { client } = renderPage()
+    await screen.findByText("JwtPrivateKeyPem")
+    await user.click(
+      within(rowFor("JwtPrivateKeyPem")).getByRole("button", {
+        name: "Replace",
+      })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "Stage a signing key you supply",
+      })
+    )
+    await user.type(
+      await screen.findByLabelText("RSA private key (PEM)"),
+      "half a key"
+    )
+
+    get.mockResolvedValue({ error: { status: 503, code: "Http.Unavailable" } })
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["secrets", "status"] })
+      // The page hears of it a tick later.
+      await new Promise((done) => setTimeout(done, 10))
+    })
+
+    expect(screen.getByLabelText("RSA private key (PEM)")).toHaveValue(
+      "half a key"
+    )
   })
 
   /**

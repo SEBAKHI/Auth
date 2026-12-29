@@ -59,8 +59,8 @@ internal sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
             return Task.FromResult(RefreshRotationOutcome.AlreadyRevoked);
         }
 
+        Insert(replacement);
         _rows[revokedOld.Id] = Copy(revokedOld);
-        _rows[replacement.Id] = Copy(replacement);
         return Task.FromResult(RefreshRotationOutcome.Rotated);
     }
 
@@ -71,8 +71,19 @@ internal sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
             return Task.FromResult(false);
         }
 
-        _rows[sibling.Id] = Copy(sibling);
+        Insert(sibling);
         return Task.FromResult(true);
+    }
+
+    // IX_RefreshTokens_TokenHash is unique.
+    private void Insert(RefreshToken token)
+    {
+        if (_rows.Values.Any(r => r.TokenHash == token.TokenHash))
+        {
+            throw new InvalidOperationException("Cannot insert duplicate key row with unique index 'IX_RefreshTokens_TokenHash'.");
+        }
+
+        _rows[token.Id] = Copy(token);
     }
 
     private bool SessionIsLive(RefreshToken token) =>

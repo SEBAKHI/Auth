@@ -191,8 +191,9 @@ describe("a sign-out refused with 401 (the bearer expired or was refused)", () =
 
 describe("the next load after an unfinished sign-out", () => {
   it("is finished first: the cookie sign-out, never a signed-in render, never the profile", async () => {
-    // A tab closed mid sign-out: the session key AND the marker are still here.
-    window.localStorage.setItem("auth.refreshToken", SENTINEL)
+    // A tab closed mid sign-out: the session key AND the marker are still here. A
+    // body token's, whose sign-out waits for the server before it clears them.
+    window.localStorage.setItem("auth.refreshToken", "R0")
     window.localStorage.setItem(LOGOUT_PENDING_KEY, marker("S1"))
     const server = installServer({ cookieSession: "S1" })
     const statuses: string[] = []

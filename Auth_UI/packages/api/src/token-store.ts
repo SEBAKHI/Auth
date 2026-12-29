@@ -53,12 +53,14 @@ export const REFRESH_SENTINEL = "__cookie__"
 const PENDING_REFRESH_KEY = "auth.refreshPending"
 
 /**
- * COOKIE mode: the same record without a secret — only WHEN a context started
- * spending the cookie. The server answers a just-rotated cookie once more within
- * its replay grace window, so a young marker is harmless and an old one ends the
- * session locally. See reconcilePendingRefresh().
+ * COOKIE mode: the name of the renewal under way, a random id (S14). A renewal
+ * whose answer never arrived is asked again under the same name, by whichever tab
+ * or load comes next, and the server gives it the same answer: the browser still
+ * holds the cookie the first one spent, and has no way to know. No secret: it
+ * says nothing without that cookie. See renewalId().
  */
-const SPENDING_REFRESH_KEY = "auth.refreshSpending"
+const RENEWAL_ID_KEY = "auth.renewalId"
+const RENEWAL_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 /**
  * A sign-out whose request never reached the server. The cookie it should have
@@ -95,13 +97,14 @@ const COOKIE_CHECK_KEY = "auth.cookieCheck"
 const FORCED_REFRESH_KEY = "auth.forcedRefresh"
 
 /**
- * A refused access token whose forced refresh did not produce a new one (S12):
- * the refresh failed without ending the session, or the server asked to wait
- * (429). Without it, every request still carrying that token would meet its 401
- * and spend another forced refresh — one /refresh per failing request, exactly
- * when the server is busiest. Origin-wide like FORCED_REFRESH_KEY, holding the
- * token's `jti` and never the token; cleared with the session and by any newly
- * stored pair.
+ * A refused access token whose forced refresh the server answered with a wait
+ * (429, S12): until when no other is asked for it. Without it, every request
+ * still carrying that token would meet its 401 and ask again, exactly when the
+ * server is busiest. The wait is all it keeps: after any other failure the next
+ * refused request asks again, or "Try again" could do nothing for as long as
+ * that token lives. Origin-wide like FORCED_REFRESH_KEY, holding the token's
+ * `jti` and never the token; cleared with the session and by any newly stored
+ * pair.
  */
 const REFUSED_REFRESH_KEY = "auth.refusedRefresh"
 
@@ -114,18 +117,11 @@ let accessToken: string | null = null
  */
 let forcedInMemory: string | null = null
 
-/** What a refused token's forced refresh came to, as REFUSED_REFRESH_KEY records it. */
-export type RefusedRefresh =
-  /** The refresh failed without ending the session: no further forced attempt for this token. */
-  | { outcome: "failed" }
-  /**
-   * The server asked to wait: one more forced attempt is allowed from
-   * `notBefore` (epoch ms), unless `retried` says it was already made.
-   */
-  | { outcome: "deferred"; notBefore: number; retried: boolean }
-
 /** This tab's copy of the refused-refresh record, for when localStorage cannot be read. */
 let refusedInMemory: string | null = null
+
+/** This tab's copy of the renewal's name, for when localStorage cannot be read. */
+let renewalInMemory: string | null = null
 
 /**
  * Where localStorage cannot be read at all (a locked-down private mode), the
@@ -136,12 +132,18 @@ let refusedInMemory: string | null = null
 let memorySession = true
 
 /**
- * Bumped whenever the session is torn down. A refresh that started before the
- * teardown must not write its result afterwards, or it would resurrect a
- * session the user just ended — a real window now that refreshes queue behind
- * a cross-tab lock and can wait seconds before storing anything.
+ * Bumped whenever the session is torn down or replaced by a sign-in. A refresh
+ * that started before must not write its result afterwards, or it would
+ * resurrect a session the user just ended, or put the old session's token over
+ * the new one's; nor may its refusal clear the session that came after it.
  */
 let generation = 0
+
+/** Gives up on what was asked for this generation, when it is over. */
+let generationOver = new AbortController()
+
+/** Gives up on the sign-outs the server has not answered, when somebody signs in. */
+let signOutsOver = new AbortController()
 
 function read(key: string): string | null | undefined {
   try {
@@ -206,6 +208,40 @@ export function currentGeneration(): number {
 }
 
 /**
+ * Aborted when this generation is over, for a renewal: its late answer would write
+ * the cookie of a session that was signed out, over the one of whoever came next.
+ */
+export function generationSignal(): AbortSignal {
+  return generationOver.signal
+}
+
+/**
+ * Aborted when a sign-in stores a session, for a sign-out: its late answer removes
+ * the browser's cookies, which are the new session's by then.
+ */
+export function signOutSignal(): AbortSignal {
+  return signOutsOver.signal
+}
+
+function startNewGeneration(): void {
+  generation += 1
+  generationOver.abort()
+  generationOver = new AbortController()
+}
+
+/** Gives up on the sign-outs still on their way: a session was stored since. */
+export function dropSignOuts(): void {
+  signOutsOver.abort()
+  signOutsOver = new AbortController()
+}
+
+/** A sign-in replaced the session: what was asked for the one before no longer counts. */
+export function noteSignIn(): void {
+  startNewGeneration()
+  dropSignOuts()
+}
+
+/**
  * The raw value of the session key: REFRESH_SENTINEL, a legacy token, or null.
  * For comparisons only — use legacyRefreshToken() for anything you would SEND.
  */
@@ -240,18 +276,20 @@ export function isCookieSession(): boolean {
 
 /**
  * Stores a token pair — `refresh` as the API delivered it, real or
- * REFRESH_SENTINEL. When `expectedGeneration` is supplied and no longer
- * matches, the session was torn down while this refresh was in flight and the
- * result is dropped; the return value says whether the pair was stored.
+ * REFRESH_SENTINEL. A refresh supplies the generation it started in: when that
+ * is over, the session was torn down or replaced while it was in flight and the
+ * result is dropped; the return value says whether the pair was stored. A
+ * sign-in supplies none (noteSignIn).
  */
 export function setTokens(
   access: string,
   refresh: string,
   expectedGeneration?: number
 ): boolean {
-  if (expectedGeneration !== undefined && expectedGeneration !== generation) {
-    return false
-  }
+  if (expectedGeneration === undefined) {
+    noteSignIn()
+    forgetRenewal()
+  } else if (expectedGeneration !== generation) return false
 
   accessToken = access
   memorySession = true
@@ -263,14 +301,14 @@ export function setTokens(
 }
 
 export function clearTokens(): void {
-  generation += 1
+  startNewGeneration()
   accessToken = null
   memorySession = false
   forcedInMemory = null
   refusedInMemory = null
   remove(REFRESH_TOKEN_KEY)
   remove(PENDING_REFRESH_KEY)
-  remove(SPENDING_REFRESH_KEY)
+  forgetRenewal()
   remove(FORCED_REFRESH_KEY)
   remove(REFUSED_REFRESH_KEY)
 }
@@ -309,31 +347,28 @@ export function isForcedRefresh(token: string): boolean {
   return stored === undefined ? forcedInMemory === record.id : stored === record.id
 }
 
-/** Records what the forced refresh of the refused `token` came to, for every tab of the origin. */
-export function recordRefusedRefresh(token: string, refusal: RefusedRefresh): void {
+/** No other forced refresh for the refused `token` before `notBefore` (epoch ms), in any tab of the origin. */
+export function recordRefusedRefresh(token: string, notBefore: number): void {
   const record = forcedRecordOf(token)
-  const value = JSON.stringify({ id: record.id, ...refusal })
+  const value = JSON.stringify({ id: record.id, notBefore })
   refusedInMemory = value
   if (record.persist) write(REFUSED_REFRESH_KEY, value)
 }
 
-/** What was recorded about the forced refresh of the refused `token`, or null. */
-export function getRefusedRefresh(token: string): RefusedRefresh | null {
+/** From when a forced refresh may be asked again for the refused `token` (epoch ms), or null when no wait was recorded. */
+export function getRefusedRefresh(token: string): number | null {
   const record = forcedRecordOf(token)
   const stored = record.persist ? read(REFUSED_REFRESH_KEY) : undefined
   const value = stored === undefined ? refusedInMemory : stored
   if (!value) return null
   try {
-    const parsed = JSON.parse(value) as { id?: unknown } & Partial<RefusedRefresh>
-    if (parsed.id !== record.id) return null
-    if (parsed.outcome === "failed") return { outcome: "failed" }
-    if (parsed.outcome === "deferred" && typeof parsed.notBefore === "number") {
-      return { outcome: "deferred", notBefore: parsed.notBefore, retried: parsed.retried === true }
-    }
+    const parsed = JSON.parse(value) as { id?: unknown; notBefore?: unknown }
+    return parsed.id === record.id && typeof parsed.notBefore === "number"
+      ? parsed.notBefore
+      : null
   } catch {
-    /* unreadable: nothing recorded */
+    return null // unreadable: nothing recorded
   }
-  return null
 }
 
 /** A request carrying `token` succeeded: a later refusal of it is worth a forced refresh again. */
@@ -359,23 +394,32 @@ export function getPendingRefresh(): string | null {
   return read(PENDING_REFRESH_KEY) ?? null
 }
 
-/** COOKIE: records that this context started spending the cookie at `now`. */
-export function markRefreshSpending(now = Date.now()): void {
-  write(SPENDING_REFRESH_KEY, String(now))
+/** The name on record, or null: anything that is not one would be refused with every renewal. */
+function knownRenewal(): string | null {
+  const stored = read(RENEWAL_ID_KEY)
+  const id = stored === undefined ? renewalInMemory : stored
+  return id && RENEWAL_ID.test(id) ? id : null
 }
 
-export function clearRefreshSpending(): void {
-  remove(SPENDING_REFRESH_KEY)
+/** COOKIE: the name to renew under: the unfinished renewal's, or a new one, kept for every tab. */
+export function renewalId(): string {
+  const known = knownRenewal()
+  if (known) return known
+
+  const id = crypto.randomUUID()
+  renewalInMemory = id
+  write(RENEWAL_ID_KEY, id)
+  return id
 }
 
-/** When the cookie-spend marker was written (epoch ms), or null when none. */
-export function getRefreshSpendingSince(): number | null {
-  const value = read(SPENDING_REFRESH_KEY)
-  if (value === null || value === undefined) return null
-  const since = Number(value)
-  // An unreadable marker is treated as ancient: the safe side is to end the
-  // session locally rather than replay a cookie of unknown age.
-  return Number.isFinite(since) ? since : 0
+/** COOKIE: the renewal `id` has its answer. A later one, begun meanwhile by another tab, keeps its name. */
+export function finishRenewal(id: string): void {
+  if (knownRenewal() === id) forgetRenewal()
+}
+
+function forgetRenewal(): void {
+  renewalInMemory = null
+  remove(RENEWAL_ID_KEY)
 }
 
 /**

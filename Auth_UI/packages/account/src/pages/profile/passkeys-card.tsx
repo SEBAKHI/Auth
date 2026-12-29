@@ -169,7 +169,9 @@ export function PasskeysCard({
               </Button>
             </AlertDescription>
           </Alert>
-        ) : list && list.passkeys.length > 0 ? (
+        ) : null}
+        {/* A later read that failed leaves the list: a name may be being typed in it. */}
+        {list === undefined ? null : list.passkeys.length > 0 ? (
           <ItemGroup>
             {list.passkeys.map((passkey) => (
               <PasskeyRow
@@ -213,7 +215,7 @@ export function PasskeysCard({
             ref={addButtonRef}
             variant="outline"
             className="w-fit"
-            disabled={addition.starting || passkeys.isError}
+            disabled={addition.starting || passkeys.isLoadingError}
             onClick={() => void addition.begin()}
           >
             {addition.starting ? <Spinner data-icon="inline-start" /> : <Plus data-icon="inline-start" />}

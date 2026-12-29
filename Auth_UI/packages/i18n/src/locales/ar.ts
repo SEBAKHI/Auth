@@ -584,6 +584,7 @@ export const ar: TranslationResources = {
     mfaRequiredStepUp: "أدخل الرمز من تطبيق المصادقة، أو رمز استرداد، للمتابعة.",
     mfaRequiredReauthenticate: "لم تُسجَّل لهذه الجلسة طريقة دخولك. أكّد أنك أنت بكلمة المرور والعامل الثاني للمتابعة.",
     mfaRequiredReauthenticateBody: "أكّد أنك أنت بكلمة المرور والعامل الثاني.",
+    accountUnavailableTitle: "لا يمكن فتح حسابك الآن",
     mfaRequiredCheckFailedTitle: "تعذّر التحقّق من جلستك",
     mfaRequiredCheckFailed: "لم يُجب الخادم. تحقّق من اتصالك ثم أعد المحاولة، أو سجّل الخروج.",
     signInReasonStepUpTitle: "مطلوب عاملك الثاني",
@@ -2858,7 +2859,7 @@ export const ar: TranslationResources = {
       refreshReplayGraceSeconds:
         "مهلة إعادة تقديم رمز التحديث (بالثواني)",
       refreshReplayGraceSecondsHint:
-        "إذا ضاع ردّ تجديد الجلسة في طريق عودته إلى المتصفح، يُقبل ملف تعريف الارتباط (cookie) نفسه مرة واحدة أخرى خلال هذه الثواني بدل أن يُعدّ سرقة. يسري على ملف تعريف الارتباط من نوع HttpOnly الخاص بالتطبيقين فقط، ولا يسري أبدًا على رمز يرسله سكربت. الموصى به: 30.",
+        "يسمّي التطبيقان كل تجديد للجلسة، فالتجديد الذي ضاع ردّه يُجاب من جديد في أي وقت. وهذه المهلة لملف تعريف ارتباط (cookie) التجديد إذا عاد بلا ذلك الاسم، كما من صفحة فُتحت قبل تحديث: يُقبل مرة واحدة أخرى خلال هذه الثواني بدل أن يُعدّ سرقة. ولا تسري أبدًا على رمز يرسله سكربت. الموصى به: 30.",
       applicationRefreshReplayGraceSeconds:
         "مهلة إعادة تقديم رمز التحديث للتطبيقات (بالثواني)",
       applicationRefreshReplayGraceSecondsHint:

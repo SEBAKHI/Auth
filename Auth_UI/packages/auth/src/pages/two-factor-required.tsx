@@ -96,7 +96,7 @@ function ApplicationTwoFactorRequired({ returnTo }: { returnTo: string }) {
   const {
     data: me,
     isPending,
-    isError,
+    isLoadingError,
     refetch,
   } = useQuery({
     queryKey: ["me"],
@@ -156,7 +156,7 @@ function ApplicationTwoFactorRequired({ returnTo }: { returnTo: string }) {
         <div className="flex justify-center">
           <Spinner />
         </div>
-      ) : isError ? (
+      ) : isLoadingError ? (
         <Alert variant="destructive">
           <AlertTitle>{t("auth.mfaRequiredCheckFailedTitle")}</AlertTitle>
           <AlertDescription>

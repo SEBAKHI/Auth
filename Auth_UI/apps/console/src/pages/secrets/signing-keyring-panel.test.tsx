@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, within } from "@testing-library/react"
+import { act, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -92,7 +92,7 @@ function renderPanel() {
       <SigningKeyringPanel busy={false} onChange={onChange} onStageImport={onStageImport} />
     </QueryClientProvider>
   )
-  return { onChange, onStageImport }
+  return { onChange, onStageImport, client }
 }
 
 function rowOf(kid: string) {
@@ -118,6 +118,24 @@ describe("SigningKeyringPanel", () => {
     expect(screen.getByText("No key is staged.")).toBeInTheDocument()
     expect(screen.getByText(/An emergency promotes a staged key: stage a new key first/)).toBeInTheDocument()
     expect(within(rowOf("auth-key-1")).getByText("Signs every token")).toBeInTheDocument()
+  })
+
+  it("keeps the keys, and what is open over them, when a later read fails", async () => {
+    get.mockResolvedValueOnce(read([current("auth-key-1", true)]))
+    const { client } = renderPanel()
+    await screen.findByRole("button", { name: "Stage a key" })
+
+    get.mockResolvedValue({ error: { status: 503, code: "Http.Unavailable" } })
+    await act(async () => {
+      await client.refetchQueries()
+      // The page hears of it a tick later.
+      await new Promise((done) => setTimeout(done, 10))
+    })
+
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(
+      screen.getByRole("button", { name: "Stage a key" })
+    ).toBeInTheDocument()
   })
 
   it("asks for the restart while the staged key is not loaded, then for the 24 hours, naming the time", async () => {

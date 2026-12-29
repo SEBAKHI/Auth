@@ -91,16 +91,17 @@ export function ProfileDangerZone({ me }: { me: Schemas["UserDto"] }) {
     },
     onSuccess: async (data) => {
       setConfirmOpen(false)
-      // flushSync commits the route swap BEFORE logout flips auth state —
-      // otherwise the still-mounted RequireAuth guard around the profile can
-      // observe "unauthenticated" first and win the race with a /login
-      // redirect, losing the grace deadline carried in navigation state.
-      navigate("/deletion-scheduled", {
+      // The route swap must not commit after logout flips auth state — otherwise
+      // the still-mounted RequireAuth guard around the profile observes
+      // "unauthenticated" first and wins the race with a /login redirect, losing
+      // the grace deadline carried in navigation state. The page is a chunk still
+      // to be loaded, so it is waited for; the router then commits it in a
+      // transition, and logout, which is over here at once, joins that commit.
+      await navigate("/deletion-scheduled", {
         replace: true,
         state: { graceEndsAtUtc: data.graceEndsAtUtc },
-        flushSync: true,
       })
-      await logout()
+      React.startTransition(() => void logout())
     },
     onError: (error) => {
       // A verified code is single-use, and a rejected one must not strand the

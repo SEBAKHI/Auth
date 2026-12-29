@@ -89,7 +89,7 @@ export function KeyringPanel({
     )
   }
 
-  if (query.isError || !query.data) {
+  if (query.isLoadingError || !query.data) {
     const unavailable = getErrorCodes(query.error).includes(
       "Secret.KeyringUnavailable"
     )

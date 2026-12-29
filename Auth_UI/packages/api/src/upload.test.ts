@@ -86,6 +86,27 @@ describe("uploadImage in a cookie session", () => {
     expect(uploads[1]).toMatch(/^Bearer /)
   })
 
+  it("does not send it again for whoever signed in meanwhile", async () => {
+    // Deliberate break, verified red: the generation noted after the refusal.
+    window.localStorage.setItem("auth.refreshToken", SENTINEL)
+    let refuse: (response: Response) => void = () => undefined
+    const fetchMock = vi.fn(
+      () => new Promise<Response>((resolve) => (refuse = resolve))
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    const { tokenStore, upload } = await load()
+    tokenStore.setAccessToken(accessToken(0))
+
+    const uploaded = upload.uploadImage(file())
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    tokenStore.clearTokens()
+    tokenStore.setTokens(accessToken(1), SENTINEL)
+    refuse(json(401, { code: "Http.Unauthenticated" }))
+
+    await expect(uploaded).rejects.toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it("does not retry when there is no session at all", async () => {
     installServer({ rejectFirstUpload: true })
     const { tokenStore, upload } = await load()
