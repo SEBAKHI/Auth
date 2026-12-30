@@ -1007,6 +1007,9 @@
   <data name="PrivacyPolicy.UnsupportedLanguage" xml:space="preserve">
     <value>یہ زبان رازداری کی پالیسی کے لیے معاون نہیں ہے۔</value>
   </data>
+  <data name="PrivacyPolicy.ChangeNoteTooLong" xml:space="preserve">
+    <value>تبدیلی کا نوٹ 1000 حروف سے زیادہ نہیں ہونا چاہیے۔</value>
+  </data>
   <data name="PrivacyPolicy.ControllerDetailsIncomplete" xml:space="preserve">
     <value>ڈیٹا کنٹرولر کی تفصیلات مکمل ہوئے بغیر رازداری کی پالیسی شائع نہیں کی جا سکتی۔</value>
   </data>

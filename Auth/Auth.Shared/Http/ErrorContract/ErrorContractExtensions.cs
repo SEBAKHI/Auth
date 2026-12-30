@@ -7,8 +7,8 @@ using Microsoft.Extensions.Options;
 namespace Auth.Shared.Http.ErrorContract;
 
 /// <summary>
-/// Wires the error contract of ADR 0001 into a host: one problem-details writer, one exception
-/// handler, and problem bodies for the framework's empty error responses.
+/// Wires the error contract of ADR 0001 into a host: one author of the problem, the page a person's own window reads
+/// it on, one exception handler, and problem bodies for the framework's empty error responses.
 /// </summary>
 public static class ErrorContractExtensions
 {
@@ -27,6 +27,8 @@ public static class ErrorContractExtensions
         services.TryAddSingleton<ProblemText>();
 
         services.AddProblemDetails();
+        // Before every writer that is here already: the first that can write does, and MVC's writes for every request.
+        services.Insert(0, ServiceDescriptor.Singleton<IProblemDetailsWriter, ProblemPageWriter>());
         services.AddOptions<ProblemDetailsOptions>()
             .Configure<ProblemText, IOptions<OutageOptions>>((options, text, outage) =>
                 options.CustomizeProblemDetails = context => ProblemCustomization.Apply(context, text, outage.Value));

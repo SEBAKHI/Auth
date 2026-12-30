@@ -187,4 +187,7 @@
   <data name="PolicyLanguageFallbackNotice" xml:space="preserve">
     <value>یہ رازداری کی پالیسی ابھی آپ کی زبان میں دستیاب نہیں ہے۔ آپ انگریزی نسخہ پڑھ رہے ہیں۔</value>
   </data>
+  <data name="TryAgain" xml:space="preserve">
+    <value>دوبارہ کوشش کریں</value>
+  </data>
 </root>

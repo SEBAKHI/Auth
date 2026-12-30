@@ -187,4 +187,7 @@
   <data name="PolicyLanguageFallbackNotice" xml:space="preserve">
     <value>This privacy policy is not available in your language yet. You are reading the English version.</value>
   </data>
+  <data name="TryAgain" xml:space="preserve">
+    <value>Try again</value>
+  </data>
 </root>

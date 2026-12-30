@@ -550,6 +550,7 @@ public sealed class RateLimitIdentityCountingTests : IAsyncLifetime, IDisposable
             Refuse = BrowserRequestBarrier.RecordRefusal,
         },
         new OneCorsPolicy(new CorsPolicyBuilder().WithOrigins(FirstPartyHost.ConsoleApp).Build()),
+        TestRefusalTally.New(),
         NullLogger<BrowserRequestBarrierMiddleware>.Instance);
 
     private static HttpContext BrowserRequest(string method, string path, string mode, string site, string dest, string? identity)

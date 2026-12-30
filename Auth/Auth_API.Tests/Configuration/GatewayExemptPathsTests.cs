@@ -145,6 +145,7 @@ public sealed class GatewayExemptPathsTests
         var passed = false;
         var check = new GatewayTokenValidationMiddleware(
             _ => { passed = true; return Task.CompletedTask; },
+            TestRefusalTally.New(),
             NullLogger<GatewayTokenValidationMiddleware>.Instance);
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();

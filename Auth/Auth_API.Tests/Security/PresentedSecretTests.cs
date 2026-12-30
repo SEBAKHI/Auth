@@ -45,6 +45,7 @@ public sealed class PresentedSecretTests
                     passed = true;
                     return Task.CompletedTask;
                 },
+                Auth_API.Tests.Helpers.TestRefusalTally.New(),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<Auth_API.Common.Middleware.GatewayTokenValidationMiddleware>.Instance);
             var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
             context.Request.Path = "/api/v1/users";

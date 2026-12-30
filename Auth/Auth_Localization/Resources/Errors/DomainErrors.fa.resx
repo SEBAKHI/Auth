@@ -1007,6 +1007,9 @@
   <data name="PrivacyPolicy.UnsupportedLanguage" xml:space="preserve">
     <value>این زبان برای سیاست حریم خصوصی پشتیبانی نمی‌شود.</value>
   </data>
+  <data name="PrivacyPolicy.ChangeNoteTooLong" xml:space="preserve">
+    <value>یادداشت تغییر نباید از 1000 نویسه بیشتر باشد.</value>
+  </data>
   <data name="PrivacyPolicy.ControllerDetailsIncomplete" xml:space="preserve">
     <value>تا زمانی که اطلاعات کنترل‌کننده داده تکمیل نشود، سیاست حریم خصوصی منتشر نمی‌شود.</value>
   </data>

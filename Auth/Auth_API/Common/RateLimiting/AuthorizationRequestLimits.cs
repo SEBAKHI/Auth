@@ -72,7 +72,7 @@ public sealed class AuthorizationRequestLimits(
         var context = Request();
         return codes.TryTake(BrowserRequestBarrier.PartitionPrefix(string.Empty, context), userId, out var retryAfter)
             ? Result.Success
-            : Refuse(CodeLimiter + Apart(context), retryAfter);
+            : Refuse(CodeLimiter + Apart(context), retryAfter, userId.ToString());
     }
 
     /// <inheritdoc />
@@ -92,9 +92,9 @@ public sealed class AuthorizationRequestLimits(
     private static string Apart(HttpContext context) =>
         BrowserRequestBarrier.CountedApart(context) is { } apart ? ":" + apart : "";
 
-    private Error Refuse(string limiter, TimeSpan retryAfter)
+    private Error Refuse(string limiter, TimeSpan retryAfter, string? person = null)
     {
-        Refusal = new SignInRefusal(limiter, retryAfter);
+        Refusal = new SignInRefusal(limiter, retryAfter, person);
         return SignInRefusal.Placeholder;
     }
 

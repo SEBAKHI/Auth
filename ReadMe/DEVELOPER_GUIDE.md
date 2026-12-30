@@ -1305,7 +1305,7 @@ ErrorOr<T> Error    → application/problem+json (RFC 9457), through Problem(err
 | `Error.Unauthorized` | 401 Unauthorized |
 | `Error.Failure`, `Error.Unexpected` | 500 Internal Server Error |
 
-**One error contract covers the API and the gateway.** The decision and its reasons are in [ADR 0001](../docs/adr/0001-error-contract.md). Every code a client can receive is listed in [`docs/api/error-codes.json`](../docs/api/error-codes.json), and a listed code is never renamed, removed or reused. Every error body is `application/problem+json` with these members:
+**One error contract covers the API and the gateway.** The decision and its reasons are in [ADR 0001](../docs/adr/0001-error-contract.md). Every code a client can receive is listed in [`docs/api/error-codes.json`](../docs/api/error-codes.json), and a listed code is never renamed, removed or reused. Every error body is `application/problem+json` with these members. The one exception is for a person, not for a program: their own browser window reads a page for a 429 or a 5xx ([ADR 0001, section 8](../docs/adr/0001-error-contract.md#8-the-page-a-person-reads-2026-12-31)).
 
 | Member | What it holds |
 |---|---|
@@ -1523,7 +1523,8 @@ Request
  3. SecurityHeadersMiddleware      — adds the OWASP response headers, removes the Server header
   │
   ▼
- 4. UseSerilogRequestLogging       — one structured log line per request
+ 4. UseSerilogRequestLogging       — one structured log line per request that the rate limits let
+  │                                  through; the line of any other is at Debug
   │
   ▼
  5. UseAuthLocalization            — picks the response language for this request

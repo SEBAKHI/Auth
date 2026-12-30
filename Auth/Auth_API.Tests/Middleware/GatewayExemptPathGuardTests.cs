@@ -19,7 +19,7 @@ public class GatewayExemptPathGuardTests
     private readonly Mock<ILogger<GatewayTokenValidationMiddleware>> _loggerMock = new();
 
     private GatewayTokenValidationMiddleware CreateMiddleware(RequestDelegate next)
-        => new(next, _loggerMock.Object);
+        => new(next, TestRefusalTally.New(), _loggerMock.Object);
 
     private static TestHelpers.TestOptions<GatewaySettings> Settings(params string[] exemptPaths)
         => TestHelpers.CreateOptions(new GatewaySettings

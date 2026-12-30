@@ -13,6 +13,10 @@ namespace Auth.Infrastructure.Persistence;
 /// </summary>
 public class WebhookKeyRepository : IWebhookKeyRepository
 {
+    // The column width of [RevokeReason] in WebhookKeys.sql: a reason is cut to fit, never refused, so that
+    // the revocation it explains always happens.
+    private const int RevokeReasonMaxLength = 200;
+
     private readonly IDbConnectionFactory _connectionFactory;
 
     public WebhookKeyRepository(IDbConnectionFactory connectionFactory)
@@ -139,7 +143,7 @@ public class WebhookKeyRepository : IWebhookKeyRepository
                 webhookKey.LastUsedAt,
                 webhookKey.RevokedAt,
                 webhookKey.RevokedBy,
-                webhookKey.RevokeReason
+                RevokeReason = ColumnText.Truncate(webhookKey.RevokeReason, RevokeReasonMaxLength)
             });
     }
 

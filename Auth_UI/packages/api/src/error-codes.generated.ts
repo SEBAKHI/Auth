@@ -413,6 +413,7 @@ export const PUBLISHED_ERROR_CODES = {
   "PhoneNumber.Required": "catalog",
   "PhoneNumber.TooFewDigits": "catalog",
   "PhoneNumber.TooLong": "#/phoneNumber",
+  "PrivacyPolicy.ChangeNoteTooLong": "#/changeNote",
   "PrivacyPolicy.ControllerDetailsIncomplete": "catalog",
   "PrivacyPolicy.DuplicateVersion": "catalog",
   "PrivacyPolicy.InvalidContent": "catalog",

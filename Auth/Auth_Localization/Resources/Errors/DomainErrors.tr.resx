@@ -1007,6 +1007,9 @@
   <data name="PrivacyPolicy.UnsupportedLanguage" xml:space="preserve">
     <value>Bu dil gizlilik politikası için desteklenmiyor.</value>
   </data>
+  <data name="PrivacyPolicy.ChangeNoteTooLong" xml:space="preserve">
+    <value>Değişiklik notu 1000 karakteri aşmamalıdır.</value>
+  </data>
   <data name="PrivacyPolicy.ControllerDetailsIncomplete" xml:space="preserve">
     <value>Veri sorumlusu bilgileri doldurulmadan gizlilik politikası yayımlanamaz.</value>
   </data>

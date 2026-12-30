@@ -14,6 +14,10 @@ namespace Auth.Infrastructure.Persistence;
 /// </summary>
 public class ApiKeyRepository : IApiKeyRepository
 {
+    // The column width of [RevokeReason] in ApiKeys.sql: a reason is cut to fit, never refused, so that
+    // the revocation it explains always happens.
+    private const int RevokeReasonMaxLength = 200;
+
     private readonly IDbConnectionFactory _connectionFactory;
 
     public ApiKeyRepository(IDbConnectionFactory connectionFactory)
@@ -240,7 +244,7 @@ public class ApiKeyRepository : IApiKeyRepository
                 apiKey.LastUsedAt,
                 apiKey.RevokedAt,
                 apiKey.RevokedBy,
-                apiKey.RevokeReason
+                RevokeReason = ColumnText.Truncate(apiKey.RevokeReason, RevokeReasonMaxLength)
             });
     }
 

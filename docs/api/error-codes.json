@@ -2266,6 +2266,12 @@
       "pointer": "#/phoneNumber"
     },
     {
+      "code": "PrivacyPolicy.ChangeNoteTooLong",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/changeNote"
+    },
+    {
       "code": "PrivacyPolicy.ControllerDetailsIncomplete",
       "status": 400,
       "source": "catalog",

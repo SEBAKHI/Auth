@@ -1534,7 +1534,7 @@ ErrorOr<T> Error    → application/problem+json (RFC 9457), through Problem(err
 | ‏401 Unauthorized | ‏`Error.Unauthorized` |
 | ‏500 Internal Server Error | ‏`Error.Failure` و`Error.Unexpected` |
 
-**‏عقد أخطاء واحد يشمل الـ API والبوابة معاً.** ‏القرار وأسبابه في [ADR 0001](../docs/adr/0001-error-contract.md). وكل `code` يمكن أن يصل إلى العميل مدرَج في [`docs/api/error-codes.json`](../docs/api/error-codes.json)، والرمز المدرَج هناك لا تُغيَّر تسميته ولا يُحذف ولا يُعاد استعماله أبداً. وكل جسم خطأ هو `application/problem+json` بهذه الحقول:
+**‏عقد أخطاء واحد يشمل الـ API والبوابة معاً.** ‏القرار وأسبابه في [ADR 0001](../docs/adr/0001-error-contract.md). وكل `code` يمكن أن يصل إلى العميل مدرَج في [`docs/api/error-codes.json`](../docs/api/error-codes.json)، والرمز المدرَج هناك لا تُغيَّر تسميته ولا يُحذف ولا يُعاد استعماله أبداً. وكل جسم خطأ هو `application/problem+json` بهذه الحقول. والاستثناء الوحيد للإنسان لا للبرنامج: نافذةُ متصفّحه نفسُها تقرأ صفحةً عند 429 أو 5xx ([ADR 0001، القسم 8](../docs/adr/0001-error-contract.md#8-the-page-a-person-reads-2026-12-31)).
 
 | ‏ما يحمله | ‏الحقل |
 |---|---|
@@ -1762,7 +1762,8 @@ Request
  3. SecurityHeadersMiddleware      — adds the OWASP response headers, removes the Server header
   │
   ▼
- 4. UseSerilogRequestLogging       — one structured log line per request
+ 4. UseSerilogRequestLogging       — one structured log line per request that the rate limits let
+  │                                  through; the line of any other is at Debug
   │
   ▼
  5. UseAuthLocalization            — picks the response language for this request

@@ -5,6 +5,7 @@ using Auth.Shared.Http;
 using Auth.Shared.RateLimiting;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Tests.Authentication.FirstParty;
+using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Http;
 
@@ -111,7 +112,7 @@ public sealed class BrowserRequestBarrierGuardTests
     #region One rule
 
     [Fact]
-    public void BothHosts_RunTheOneRule_AndNothingElseReadsFetchMetadata()
+    public void BothHosts_RunTheOneRule_AndNothingElseJudgesByFetchMetadata()
     {
         ReadSource("Auth_API", "Common", "Middleware", "ApiBrowserRequestBarrier.cs")
             .Should().Contain("app.UseBrowserRequestBarrier(new BrowserRequestBarrierOptions");
@@ -122,8 +123,13 @@ public sealed class BrowserRequestBarrierGuardTests
             .ToList();
         sources.Should().HaveCountGreaterThan(100, "the scan must reach both hosts' sources");
 
-        sources.Where(file => file.Source.Contains("Sec-Fetch-", StringComparison.OrdinalIgnoreCase)).Select(file => file.Name)
-            .Should().Equal(["BrowserRequestRule.cs"], "the rule alone reads Fetch Metadata");
+        // The names of the headers stand in the rule alone, so every other reader takes them from there.
+        var readers = new Regex(@"\bBrowserRequestRule\.(?:Mode|Site|Dest|Purpose)Header\b");
+        sources.Where(file => Regex.IsMatch(CodeOnly(file.Source), "Sec-Fetch-", RegexOptions.IgnoreCase)).Select(file => file.Name)
+            .Should().Equal(["BrowserRequestRule.cs"], "the rule alone names the Fetch Metadata headers");
+        sources.Where(file => readers.IsMatch(CodeOnly(file.Source))).Select(file => file.Name).Order(StringComparer.Ordinal)
+            .Should().Equal(["BrowserRequestBarrier.cs", "ProblemPageWriter.cs"],
+                "beside the rule, the barrier's line writes them, and the page of an answer that is already decided asks one of them");
         sources.Where(file => file.Source.Contains("BrowserRequestRule.Judge(", StringComparison.Ordinal)).Select(file => file.Name)
             .Should().Equal(["BrowserRequestBarrier.cs"], "the one middleware alone applies it");
     }
@@ -226,6 +232,7 @@ public sealed class BrowserRequestBarrierGuardTests
                 },
                 new Microsoft.AspNetCore.Cors.Infrastructure.DefaultCorsPolicyProvider(
                     Microsoft.Extensions.Options.Options.Create(new Microsoft.AspNetCore.Cors.Infrastructure.CorsOptions())),
+                TestRefusalTally.New(),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<BrowserRequestBarrierMiddleware>.Instance)
             .InvokeAsync(context);
 

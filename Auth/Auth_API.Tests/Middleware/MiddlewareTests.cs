@@ -108,7 +108,7 @@ public class GatewayTokenValidationMiddlewareTests
 
     private GatewayTokenValidationMiddleware CreateMiddleware(RequestDelegate next)
     {
-        return new GatewayTokenValidationMiddleware(next, _loggerMock.Object);
+        return new GatewayTokenValidationMiddleware(next, TestRefusalTally.New(), _loggerMock.Object);
     }
 
     private static TestHelpers.TestOptions<GatewaySettings> CreateSettings(

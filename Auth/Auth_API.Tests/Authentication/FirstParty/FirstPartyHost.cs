@@ -7,6 +7,7 @@ using Asp.Versioning;
 using Auth.Application.Configuration;
 using Auth.Application.DTOs;
 using Auth.Application.Interfaces;
+using Auth.Shared.Diagnostics;
 using Auth.Shared.Http.ErrorContract;
 using Auth_API.Common;
 using Auth_API.Common.Authentication;
@@ -15,6 +16,7 @@ using Auth_API.Common.FirstParty;
 using Auth_API.Common.Middleware;
 using Auth_API.Common.RateLimiting;
 using Auth_API.Modules.Authentication.Controllers;
+using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
 using Auth_Localization.Extensions;
 using MediatR;
@@ -52,15 +54,18 @@ public sealed class FirstPartyHost : IAsyncDisposable
     public const string UploadsPath = "/uploads/images";
 
     private readonly IHost _host;
+    private readonly SteppingTimerClock _refusalMinute;
 
     private FirstPartyHost(
         IHost host,
+        SteppingTimerClock refusalMinute,
         Mock<ISender> sender,
         Mock<IIdpSessionReader> idpSessions,
         Mock<ICredentialRevocationService> revocation,
         WarningCollector warnings)
     {
         _host = host;
+        _refusalMinute = refusalMinute;
         Sender = sender;
         IdpSessions = idpSessions;
         Revocation = revocation;
@@ -86,6 +91,12 @@ public sealed class FirstPartyHost : IAsyncDisposable
 
     /// <summary>Every Warning-or-higher message the host logged, rendered.</summary>
     public IReadOnlyCollection<string> Warnings { get; }
+
+    /// <summary>
+    /// Ends the minute in which the host counts its refusals (<see cref="RefusalTally"/>), so it writes the counts:
+    /// that minute never ends by itself here.
+    /// </summary>
+    public void EndTheRefusalMinute() => _refusalMinute.Advance(RefusalTally.Interval);
 
     /// <param name="cookieEnabled">
     /// The refresh-cookie switch; null leaves the settings class's shipped default.
@@ -166,6 +177,7 @@ public sealed class FirstPartyHost : IAsyncDisposable
         var idpSessions = new Mock<IIdpSessionReader>();
         var revocation = new Mock<ICredentialRevocationService>();
         var warnings = new WarningCollector();
+        var refusalMinute = new SteppingTimerClock(DateTimeOffset.UnixEpoch);
         var cors = corsOrigins ?? [ConsoleApp, AccountsApp, Apex];
 
         var host = await new HostBuilder()
@@ -211,6 +223,8 @@ public sealed class FirstPartyHost : IAsyncDisposable
                     // BearerSchemeRegistration builds from the same key and issuer (OI-326 PR D).
                     services.AddSingleton<IJwtTokenService>(Signer);
                     services.AddSingleton(TimeProvider.System);
+                    services.AddSingleton(provider => new RefusalTally(
+                        refusalMinute, provider.GetRequiredService<ILogger<RefusalTally>>()));
                     services.AddSingleton(new RateLimitIdentityVerifier(AccessTokenValidation.IdentityCookie(SignerSettings, Signer.SigningKeys)));
                     services.AddScoped<IFirstPartyOriginResolver>(provider =>
                         FirstPartyOriginResolver.From(provider.GetRequiredService<IOptionsSnapshot<IdentityProviderSettings>>()));
@@ -351,7 +365,7 @@ public sealed class FirstPartyHost : IAsyncDisposable
                 }))
             .StartAsync();
 
-        return new FirstPartyHost(host, sender, idpSessions, revocation, warnings);
+        return new FirstPartyHost(host, refusalMinute, sender, idpSessions, revocation, warnings);
     }
 
     /// <summary>A POST as a browser page on <paramref name="origin"/> would send it.</summary>
@@ -532,6 +546,8 @@ public sealed class FirstPartyHost : IAsyncDisposable
             // OI-326 B3: what a browser reaches from other sites, behind the barrier.
             feature.Controllers.Add(typeof(Auth_API.Controllers.DiscoveryController).GetTypeInfo());
             feature.Controllers.Add(typeof(Auth_API.Modules.NotificationManagement.Controllers.PublicPolicyController).GetTypeInfo());
+            // OI-288: the upload, which the process's own ceiling bounds; no test here reaches its action.
+            feature.Controllers.Add(typeof(Auth_API.Modules.Media.Controllers.ImagesController).GetTypeInfo());
         }
     }
 

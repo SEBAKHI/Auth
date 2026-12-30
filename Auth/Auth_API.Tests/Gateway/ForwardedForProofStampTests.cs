@@ -220,7 +220,7 @@ public sealed class ForwardedForProofStampTests
         var stamp = File.ReadAllText(files.Single(file => Path.GetFileName(file) == "ForwardedForProofStamp.cs"));
 
         stamp.Should().NotContain("ILogger").And.NotContain("Log.");
-        // A call on anything named ...Log or ...Logger: Log.Warning, _logger.LogWarning, RateLimitRejectionLog.Write.
+        // A call on anything named ...Log or ...Logger: Log.Warning, _logger.LogWarning, Log.Information.
         var calls = files
             .SelectMany(file => Regex.Matches(File.ReadAllText(file), @"\b\w*(?:Log|Logger)\.\w+\([^;]*\);", RegexOptions.IgnoreCase)
                 .Select(call => (File: Path.GetFileName(file), Call: call.Value)))

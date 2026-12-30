@@ -1009,6 +1009,9 @@
   <data name="PrivacyPolicy.UnsupportedLanguage" xml:space="preserve">
     <value>هذه اللغة غير مدعومة في سياسة الخصوصية.</value>
   </data>
+  <data name="PrivacyPolicy.ChangeNoteTooLong" xml:space="preserve">
+    <value>يجب ألا تتجاوز ملاحظة التغيير 1000 حرف.</value>
+  </data>
   <data name="PrivacyPolicy.ControllerDetailsIncomplete" xml:space="preserve">
     <value>لا يمكن نشر سياسة الخصوصية قبل استكمال بيانات المتحكم بالبيانات.</value>
   </data>

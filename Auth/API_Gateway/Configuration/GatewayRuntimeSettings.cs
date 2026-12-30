@@ -8,8 +8,9 @@ namespace API_Gateway.Configuration;
 /// </summary>
 /// <param name="Version">
 /// The API's settings-layer version at the time these values were fetched.
-/// <c>-1</c> means "never fetched" — the values are this process's own file
-/// layer.
+/// <c>int.MaxValue</c> means "never fetched" — the values are this process's own file
+/// layer. Never a negative number: it stands in every counting key, a key reads the same in
+/// every language, and a minus sign does not.
 /// </param>
 /// <param name="PlatformTokens">
 /// How the API verifies a platform access token (OI-326 PR C); null while this process holds no key,
@@ -87,7 +88,7 @@ public sealed class GatewayRuntimeSettingsProvider
     public GatewayRuntimeSettingsProvider(IConfiguration configuration)
     {
         _current = new GatewayRuntimeSettings(
-            Version: -1,
+            Version: int.MaxValue,
             CorsAllowedOrigins: configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [],
             CorsAllowCredentials: configuration.GetValue("Cors:AllowCredentials", false),
             HealthChecksExposeErrorDetails: configuration.GetValue("HealthChecks:ExposeErrorDetails", false),

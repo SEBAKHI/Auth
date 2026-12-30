@@ -187,4 +187,7 @@
   <data name="PolicyLanguageFallbackNotice" xml:space="preserve">
     <value>本隐私政策尚无您所用语言的版本。您正在阅读英文版。</value>
   </data>
+  <data name="TryAgain" xml:space="preserve">
+    <value>重试</value>
+  </data>
 </root>

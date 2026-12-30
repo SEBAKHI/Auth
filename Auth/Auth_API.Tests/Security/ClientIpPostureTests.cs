@@ -301,6 +301,7 @@ public sealed class ClientIpPostureTests
                     marked = context.Features.Get<GatewayTokenVerified>() is not null;
                     return Task.CompletedTask;
                 },
+                TestRefusalTally.New(),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayTokenValidationMiddleware>.Instance);
             var context = new DefaultHttpContext();
             context.Request.Path = path;
@@ -341,6 +342,7 @@ public sealed class ClientIpPostureTests
                 context.ResolveClientAddress();
                 return Task.CompletedTask;
             },
+            TestRefusalTally.New(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayTokenValidationMiddleware>.Instance);
         async Task Arrive(string path, string? token)
         {

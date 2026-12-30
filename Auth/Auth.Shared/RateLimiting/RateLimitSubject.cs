@@ -131,7 +131,10 @@ public sealed class RateLimitSubject
     /// <see cref="SubjectClaim"/> of a verified principal, or the account whose secret a sign-in
     /// proved (OI-326 B1).
     /// </summary>
-    public static RateLimitSubject Person(string subject) => new($"sub:{subject}", null);
+    public static RateLimitSubject Person(string subject) => new($"sub:{subject}", null) { PersonId = subject };
+
+    /// <summary>The person this counts on, as the refusal's line names them; null when it counts on a network.</summary>
+    public string? PersonId { get; private init; }
 
     /// <summary>
     /// Counted on the signed-in person when the endpoint requires one and the request proved it;

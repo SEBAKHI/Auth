@@ -187,4 +187,7 @@
   <data name="PolicyLanguageFallbackNotice" xml:space="preserve">
     <value>Cette politique de confidentialité n'est pas encore disponible dans votre langue. Vous lisez la version anglaise.</value>
   </data>
+  <data name="TryAgain" xml:space="preserve">
+    <value>Réessayer</value>
+  </data>
 </root>

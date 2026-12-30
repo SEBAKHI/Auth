@@ -12,11 +12,10 @@ namespace Auth_API.Common.Logging;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The main log cannot serve the gate: the request log writes every request path there decoded, so
-/// an anonymous request whose path carries a percent-encoded line break writes a whole forged
-/// verdict line, with a timestamp its sender chose (seen with Kestrel; IIS's http.sys refuses such
-/// a URL by default). Here only the recorder's events arrive, so a line is the recorder's or it is
-/// not a verdict, and the counter reads any other line as INVALID.
+/// The main log cannot serve the gate: it holds every other line of the host, and the text of an
+/// exception has lines of its own. Here only the recorder's events arrive, so a line is the
+/// recorder's or it is not a verdict, and the counter reads any other line as INVALID. In both files
+/// an event's values stay on its line (<see cref="Auth.Shared.Diagnostics.OneLineValues"/>).
 /// </para>
 /// <para>
 /// Configured in code, after <c>ReadFrom.Configuration</c>, so that no deployment's Serilog

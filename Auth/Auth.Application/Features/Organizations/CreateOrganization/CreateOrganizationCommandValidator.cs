@@ -26,6 +26,10 @@ public class CreateOrganizationCommandValidator : AbstractValidator<CreateOrgani
             .MaximumLength(1000).WithErrorCode(OrganizationErrors.DescriptionTooLong.Code)
             .When(x => x.Description is not null);
 
+        RuleFor(x => x.LogoUrl)
+            .MaximumLength(500).WithErrorCode(OrganizationErrors.LogoUrlTooLong.Code)
+            .When(x => x.LogoUrl is not null);
+
         RuleFor(x => x.Website)
             .MaximumLength(500).WithErrorCode(OrganizationErrors.WebsiteTooLong.Code)
             .When(x => x.Website is not null);

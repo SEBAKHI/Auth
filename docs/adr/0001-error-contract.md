@@ -18,7 +18,7 @@ The repository skills make one contract mandatory: `/dotnet-architecture` P7 and
 
 ### 1. The body
 
-Every error response is `application/problem+json` (RFC 9457):
+Every error response is `application/problem+json` (RFC 9457), but for the page a person reads ([section 8](#8-the-page-a-person-reads-2026-12-31)):
 
 | Member | Rule in this API |
 |---|---|
@@ -38,6 +38,7 @@ Every error response is `application/problem+json` (RFC 9457):
   - `detail` is that code's sentence from `DomainErrors`, which holds one sentence per published code, transport codes included, in the request's culture (`ProblemText`), with `Content-Language`. A request that acts on several accounts and is refused for some of them succeeds (200) and lists each refusal as the same `code` and `detail`, written by the same `ProblemText` (`BulkAssignmentResponse`).
   - A 503 without `Retry-After` gets `ErrorContract:Outage:RetryAfterSeconds` (default 30).
   - It never touches `type` or `title`, and replaces a minimal-API validation problem with a plain one, so there is no dictionary-shaped `errors`.
+- A second writer of the same problem, never a second author: the page of [section 8](#8-the-page-a-person-reads-2026-12-31) runs that one customization, and then writes a page.
 - `UseExceptionHandler` with **one** `IExceptionHandler` (`ErrorContractExceptionHandler`). A host translates a driver exception through an `IExceptionProblemTranslator` keyed by the exception type (the SQL translator lives in `Auth_API`, since `Auth.Shared` references no driver). `ExceptionHandlingMiddleware` and `GatewayExceptionMiddleware` are removed.
 - `UseStatusCodePages` writes every empty 4xx/5xx body: authentication challenges, authorization denials, unmatched routes, wrong methods and media types, the rate limiter's 429 and YARP's 502/504.
 - The rate limiters, `JwtBlacklistValidationMiddleware`, `GatewayTokenValidationMiddleware` and `RequireAdminApiEnabledAttribute` set a status (and, where it adds meaning, a reason code) and write no body of their own.
@@ -108,11 +109,21 @@ The `Token-Expired: true` header on a 401 for an expired token stays, beside the
 
 **In `Auth_UI`:** the client middleware passes every failed response through `readProblem`, so a failure carries the transport status even with an empty or non-JSON body. Codes are checked against a map generated from the published list (`pnpm gen:error-codes`, held to the list by `error-codes.test.ts`), and the `PublishedErrorCode` type makes every code a page branches on a compile-time check. The map is a chunk of its own, loaded on the first failure and failing closed (an unknown code reads by its status): inline, it added about 20 kB to every entry and pushed `/` and `/users` past their payload budgets.
 
+### 8. The page a person reads (2026-12-31)
+
+The one exception to section 1. A person whose own browser window is told to come back later reads a page, not JSON.
+
+- **When:** the status is 429 or 5xx, the method is GET, and the request carries `Sec-Fetch-Dest: document`, which a browser says of a navigation of the window itself and no page can set. The rule behind it: the request is fine and the server cannot answer it now, so the same request may succeed later. A 400, a 403 or a 404 would fail again behind the page's link, and a POST would lose its form.
+- **What:** one sentence, the problem's `detail`, in the language and the direction of the request's culture, and one link that sends the same request again (an empty `href`, which is the address the window is at). The page holds no value of the request. Its policy allows nothing but its own style, by its hash, so nothing runs in it. The wait stays in `Retry-After`, and nothing reloads by itself: that would take the page away from a person who is reading it.
+- **A second writer, not a second author:** `ProblemPageWriter` stands in front of the framework's `IProblemDetailsWriter`s and runs the one `CustomizeProblemDetails` of section 2, so `code`, `detail`, `Content-Language` and `Retry-After` keep their one author.
+- **`Accept` is not read.** It says what a client can take, not that a person is looking: a program that accepts HTML, or anything, is still a program.
+- **What a program reads does not change:** every other request and every other status gets the JSON of section 1. So do a frame, and a browser that sends no Fetch Metadata.
+
 ## Consequences
 
 ### Positive
 
-- One read path for the code: `body.code`, on every error response from either host.
+- One read path for the code: `body.code`, on every error response from either host that a program reads (the page of [section 8](#8-the-page-a-person-reads-2026-12-31) is for a person).
 - A code means one rule; clients branch and translate on it safely.
 - Empty bodies are gone, so the SPA classifies 401/403/404/405/502 correctly.
 - Validation limits now match their columns (appendix), turning five latent truncation 500s into 400s.

@@ -187,4 +187,7 @@
   <data name="PolicyLanguageFallbackNotice" xml:space="preserve">
     <value>این سیاست حریم خصوصی هنوز به زبان شما در دسترس نیست. شما نسخه انگلیسی را می‌خوانید.</value>
   </data>
+  <data name="TryAgain" xml:space="preserve">
+    <value>تلاش دوباره</value>
+  </data>
 </root>

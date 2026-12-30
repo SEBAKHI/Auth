@@ -175,7 +175,8 @@ request or rejects it.
    address is read only by `IClientAddressResolver`, which takes `X-Forwarded-For` with the gateway's
    proof alone (OI-332).
 3. **`SecurityHeadersMiddleware`** — writes the response security headers listed in section 3.
-4. **`UseSerilogRequestLogging`** — one structured log line per request.
+4. **`UseSerilogRequestLogging`** — one structured log line per request that the rate limits let through;
+   the line of any other is at Debug.
 5. **`UseAuthLocalization`** — picks the response language.
 6. **`UseErrorContract`** — `UseExceptionHandler`, then `UseStatusCodePages`: turns an unhandled exception
    or an empty 4xx/5xx into `application/problem+json` with its `code`. It sits ahead of the gateway check,
@@ -2211,7 +2212,9 @@ endpoint. **Page size is capped between 1 and 100; anything larger returns 400.*
 
 **Every error from the API and from the gateway is `application/problem+json`, and `code` is always
 present.** The decision is [ADR 0001](../docs/adr/0001-error-contract.md); every code a client can receive
-is published in [`docs/api/error-codes.json`](../docs/api/error-codes.json).
+is published in [`docs/api/error-codes.json`](../docs/api/error-codes.json). The one exception is for a
+person, not for a program: their own browser window reads a page for a 429 or a 5xx
+([ADR 0001, section 8](../docs/adr/0001-error-contract.md#8-the-page-a-person-reads-2026-12-31)).
 
 ```json
 {

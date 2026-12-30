@@ -17,5 +17,6 @@ public class RegisterWithInvitationCommandValidator : AbstractValidator<Register
         RuleFor(x => x.Password).IsOptionalPassword();
         RuleFor(x => x.FirstName).IsValidOptionalFirstName();
         RuleFor(x => x.LastName).IsValidOptionalLastName();
+        RuleFor(x => x.TimeZone).IsValidTimeZone(UserErrors.TimeZoneInvalid);
     }
 }

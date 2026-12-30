@@ -129,7 +129,7 @@
 1. **‏`UseHsts`** — يرسل رأس أمان النقل الصارم (HSTS — HTTP Strict Transport Security). **يُتخطى في بيئة التطوير.**
 2. **‏`UseForwardedHeaders`** — لا يقرأ إلا `X-Forwarded-Proto`، أي البروتوكول الذي رأته البوابة. ‏أمّا عنوان العميل فلا يقرؤه إلا `IClientAddressResolver`، الذي لا يأخذ `X-Forwarded-For` إلا مع إثبات البوابة (OI-332).
 3. **‏`SecurityHeadersMiddleware`** — يكتب رؤوس أمان الاستجابة المذكورة في القسم 3.
-4. **‏`UseSerilogRequestLogging`** — سطر سجل منظَّم واحد لكل طلب.
+4. **‏`UseSerilogRequestLogging`** — سطر سجل منظَّم واحد لكل طلب سمحت به حدود المعدل؛ وسطر ما عداه بالمستوى Debug.
 5. **‏`UseAuthLocalization`** — يختار لغة الاستجابة.
 6. **‏`UseErrorContract`** — ‏`UseExceptionHandler` ثم `UseStatusCodePages`: يحوّل الاستثناء غير المعالَج، أو الـ 4xx/5xx ذات الجسم الفارغ، إلى `application/problem+json` مع الـ `code` الخاص به. ويقع قبل فحص رمز البوابة والمصادقة وتحديد المعدل، ليكتب جسم الـ 403 والـ 401 والـ 429 الفارغة التي تنتجها.
 7. **‏`GatewayTokenValidationMiddleware`** — يرفض بالرمز **403** أي طلب لم يصل عبر البوابة. والقسم 2 يشرح المصافحة واستثناءاتها.
@@ -1567,7 +1567,7 @@ newly minted pepper material, in memory (only on the boot that mints it)
 
 ### عقد الأخطاء
 
-**كل خطأ من واجهة API ومن البوابة هو `application/problem+json`، والحقل `code` موجود فيه دائماً.** والقرار في [ADR 0001](../docs/adr/0001-error-contract.md)؛ وكل رمز يمكن أن يصل إلى العميل منشور في [`docs/api/error-codes.json`](../docs/api/error-codes.json).
+**كل خطأ من واجهة API ومن البوابة هو `application/problem+json`، والحقل `code` موجود فيه دائماً.** والقرار في [ADR 0001](../docs/adr/0001-error-contract.md)؛ وكل رمز يمكن أن يصل إلى العميل منشور في [`docs/api/error-codes.json`](../docs/api/error-codes.json). والاستثناء الوحيد للإنسان لا للبرنامج: نافذةُ متصفّحه نفسُها تقرأ صفحةً عند 429 أو 5xx ([ADR 0001، القسم 8](../docs/adr/0001-error-contract.md#8-the-page-a-person-reads-2026-12-31)).
 
 </div>
 

@@ -1,16 +1,15 @@
-using System.Globalization;
 using System.Threading.RateLimiting;
 using Auth.Shared.Diagnostics;
 using Auth.Shared.Http;
-using Auth.Shared.Http.ErrorContract;
 using Auth.Shared.RateLimiting;
+using Auth_API.Common.Middleware;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace Auth_API.Common.RateLimiting;
 
 /// <summary>
-/// The one answer this host gives a request its rate limiting refused: the rejection line, the
-/// status and the wait. The rate limiter's own rejection handler and the sign-in allowance's
+/// The one answer this host gives a request its rate limiting refused, through the refusal both hosts
+/// share (<see cref="RateLimitRejection"/>). The rate limiter's own rejection handler and the
 /// refusals decided after it (<see cref="SignInAllowanceResultFilter"/>) both answer through it, so
 /// a client and an operator see one refusal however it was decided (OI-326 B1).
 /// </summary>
@@ -27,9 +26,8 @@ public static class RateLimitRefusal
         // clock), so their rejections land on the fallback. A few seconds is the
         // honest hint there — sixty would tell a console user to wait a minute
         // for a queue that drains in one.
-        var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
-            ? retryAfter.TotalSeconds
-            : 5;
+        var hasClock = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter);
+        var retryAfterSeconds = hasClock ? retryAfter.TotalSeconds : 5;
 
         // Name the allowance that ran out. Unambiguous in this process, and only
         // here: there is no GlobalLimiter in this host (see the note at the top
@@ -41,42 +39,41 @@ public static class RateLimitRefusal
         Answer(
             context.HttpContext,
             // A refusal by a /48 bucket says so: a neighbour's traffic may have spent it (OI-326).
-            (RateLimitRejectionLog.PolicyOf(context.HttpContext) ?? "unnamed")
+            (RateLimitRejection.PolicyOf(context.HttpContext) ?? "unnamed")
                 // A partition the barrier counts apart says so (OI-326 B3), as at the gateway: its
                 // refusal is not the network's.
                 + (BrowserRequestBarrier.CountedApart(context.HttpContext) is { } apart ? ":" + apart : "")
                 + (RateLimitWideLayer.Refused(context.Lease) ? "/48" : ""),
-            retryAfterSeconds);
+            retryAfterSeconds,
+            // Those concurrency policies are the process's own ceiling: somebody else's uploads may have filled it,
+            // so nobody is named there.
+            hasClock ? CountedPerson(context.HttpContext) : null);
 
         return ValueTask.CompletedTask;
     }
 
     /// <summary>
-    /// Refuses <paramref name="context"/> as the rate limiter does: writes the rejection line, sets
-    /// the status and the wait, and writes no body.
+    /// The person a window policy counted this request on, as its partition did: the one a rate-limit identity names
+    /// on the token policy, or the subject every other policy counts. Null when it counted a network or an application.
+    /// </summary>
+    private static string? CountedPerson(HttpContext context) =>
+        RateLimitIdentityHolder.Of(context)
+        ?? RateLimitSubject.Caller(context, RateLimitAddress.Parse(context.ResolveClientAddress().Address)).PersonId;
+
+    /// <summary>
+    /// Refuses <paramref name="context"/> as the rate limiter does, naming the client by the address
+    /// this host resolved for it.
     /// </summary>
     /// <param name="context">The refused request; nothing of its response may be written yet.</param>
     /// <param name="limiter">The allowance that ran out, as the rejection line names it.</param>
-    /// <param name="retryAfterSeconds">What the client is told to wait.</param>
-    public static void Answer(HttpContext context, string limiter, double retryAfterSeconds)
-    {
-        RateLimitRejectionLog.Write(
-            context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(LoggerCategory),
+    /// <param name="retryAfterSeconds">What the limiter says is left to wait.</param>
+    /// <param name="person">The person whose own allowance ran out; null when it was nobody's own.</param>
+    public static void Answer(HttpContext context, string limiter, double retryAfterSeconds, string? person) =>
+        RateLimitRejection.Refuse(
             context,
+            LoggerCategory,
             limiter,
-            // The network, as the gateway logs it: one string finds a client in both hosts' lines.
-            RateLimitAddress.Parse(context.ResolveClientAddress().Address).Network,
+            RateLimitAddress.Parse(context.ResolveClientAddress().Address),
+            person,
             retryAfterSeconds);
-
-        // No body of its own (ADR 0001): the status-code pages write the problem, with
-        // Http.RateLimited and the status, like the gateway's refusal of the same request.
-        // The wait travels only in Retry-After, rounded up so a client never retries early.
-        // A refusal decided inside a handler arrives with the handler's placeholder recorded
-        // for the problem's code: a refusal of the limiter carries the transport code alone.
-        context.Items.Remove(ProblemItems.Code);
-        context.Items.Remove(ProblemItems.Args);
-        context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        context.Response.Headers.RetryAfter =
-            ((int)Math.Ceiling(retryAfterSeconds)).ToString(CultureInfo.InvariantCulture);
-    }
 }

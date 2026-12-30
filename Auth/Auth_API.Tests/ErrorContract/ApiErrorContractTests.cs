@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -38,15 +39,26 @@ public sealed class ApiErrorContractTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _host = await new HostBuilder()
+        _host = await StartHostAsync();
+        _client = _host.GetTestClient();
+    }
+
+    /// <summary>
+    /// The API's wiring, with MVC's own problem writer registered before the contract, as in Program.cs;
+    /// <see cref="ProblemPageTests"/> asks the same host, with <paramref name="services"/> and
+    /// <paramref name="endpoints"/> of its own.
+    /// </summary>
+    internal static Task<IHost> StartHostAsync(
+        Action<IServiceCollection>? services = null, Action<IEndpointRouteBuilder>? endpoints = null) =>
+        new HostBuilder()
             .ConfigureWebHost(web => web
                 .UseTestServer()
-                .ConfigureServices(services =>
+                .ConfigureServices(host =>
                 {
-                    services.AddRouting();
-                    services.AddAuthLocalization();
-                    services.Configure<SecretManagementSettings>(settings => settings.EnableAdminApi = false);
-                    services.AddControllers()
+                    host.AddRouting();
+                    host.AddAuthLocalization();
+                    host.Configure<SecretManagementSettings>(settings => settings.EnableAdminApi = false);
+                    host.AddControllers()
                         .AddJsonOptions(options => options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase)
                         .AddApiErrorContract()
                         .ConfigureApplicationPartManager(parts =>
@@ -54,7 +66,7 @@ public sealed class ApiErrorContractTests : IAsyncLifetime
                             parts.ApplicationParts.Clear();
                             parts.FeatureProviders.Add(new ProbeControllerOnly());
                         });
-                    services.AddApiVersioning(options =>
+                    host.AddApiVersioning(options =>
                     {
                         options.DefaultApiVersion = new ApiVersion(1, 0);
                         options.AssumeDefaultVersionWhenUnspecified = true;
@@ -64,18 +76,20 @@ public sealed class ApiErrorContractTests : IAsyncLifetime
                             new HeaderApiVersionReader("X-Api-Version"),
                             new QueryStringApiVersionReader("api-version"));
                     }).AddMvc();
+                    services?.Invoke(host);
                 })
                 .Configure(app =>
                 {
                     app.UseAuthLocalization();
                     app.UseErrorContract();
                     app.UseRouting();
-                    app.UseEndpoints(endpoints => endpoints.MapControllers());
+                    app.UseEndpoints(routes =>
+                    {
+                        routes.MapControllers();
+                        endpoints?.Invoke(routes);
+                    });
                 }))
             .StartAsync();
-
-        _client = _host.GetTestClient();
-    }
 
     public async Task DisposeAsync()
     {

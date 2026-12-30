@@ -385,12 +385,15 @@ public sealed class RateLimitSubjectGuardTests
         // The API refuses through one writer, which its OnRejected names (OI-326 B1).
         ApiProgram().Should().Contain("options.OnRejected = RateLimitRefusal.OnRejected;");
         var api = ReadSource("Auth_API", "Common", "RateLimiting", "RateLimitRefusal.cs");
-        api.Should().Contain("RateLimitAddress.Parse(context.ResolveClientAddress().Address).Network");
+        api.Should().Contain("RateLimitAddress.Parse(context.ResolveClientAddress().Address),");
         api.Should().Contain("RateLimitWideLayer.Refused(context.Lease)");
 
         var gateway = GatewayProgram();
-        gateway.Should().Contain("ClientId(context.HttpContext).Network");
+        gateway.Should().Contain("ClientId(context.HttpContext),");
         gateway.Should().Contain("RateLimitWideLayer.Refused(context.Lease)");
+
+        // Both hand the address over, and the one method they refuse through writes its network.
+        ReadSource("Auth.Shared", "RateLimiting", "RateLimitRejection.cs").Should().Contain("                client.Network,");
     }
 
     #endregion

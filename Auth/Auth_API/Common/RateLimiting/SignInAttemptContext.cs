@@ -123,8 +123,9 @@ public sealed class SignInAttemptContext(SignInSuccessWindows successes, Passkey
 
 /// <summary>A refusal to answer with the rate limiter's 429: the allowance it names, and the wait.</summary>
 /// <param name="Limiter">What the rejection log names: the policy, and the layer that refused.</param>
-/// <param name="RetryAfter">What the client is told to wait.</param>
-public sealed record SignInRefusal(string Limiter, TimeSpan RetryAfter)
+/// <param name="RetryAfter">What is left to wait.</param>
+/// <param name="Person">The person whose own allowance ran out; null when it was a network's or the server's capacity.</param>
+public sealed record SignInRefusal(string Limiter, TimeSpan RetryAfter, string? Person = null)
 {
     /// <summary>
     /// What a request refused so returns in place of its handler's result: <see cref="UserErrors.AccountLockedUntil"/>

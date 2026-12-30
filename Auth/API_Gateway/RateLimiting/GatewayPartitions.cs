@@ -182,6 +182,16 @@ public static class GatewayPartitions
                 QueueLimit = 0
             });
 
+    /// <summary>
+    /// The person whose own partition of <paramref name="bucket"/> counted this request; null when the bucket counted
+    /// a network, as the policies that are not built here always do, and <see cref="Token"/> outside the identity's
+    /// endpoints. The refusal's line names them.
+    /// </summary>
+    public static string? PersonCountedIn(string bucket, HttpContext context) =>
+        bucket is "global" or "auth" or "api" or "admin" || (bucket is "token" && RateLimitIdentity.IsReadOn(context.Request))
+            ? GatewayCaller.Of(context).Person
+            : null;
+
     /// <summary>The settings version first, then the barrier's partition when the request has one.</summary>
     private static string Prefix(int settingsVersion, HttpContext context) =>
         BrowserRequestBarrier.PartitionPrefix($"v{settingsVersion}:", context);
