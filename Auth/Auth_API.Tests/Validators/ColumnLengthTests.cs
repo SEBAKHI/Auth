@@ -13,6 +13,7 @@ using Auth.Domain.Entities;
 using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Domain.ValueObjects;
 using Auth.Infrastructure.Persistence;
 using Auth_API.Tests.Helpers;
 using FluentValidation;
@@ -27,8 +28,8 @@ namespace Auth_API.Tests.Validators;
 /// cut to their columns instead, so no revocation and no message fails on them.
 /// </summary>
 /// <remarks>
-/// Deliberate breaks, each seen red here: each rule taken out; a rule longer than its column; a reason or a subject
-/// written uncut.
+/// Deliberate breaks, each seen red here: each rule taken out; a rule or the permission code itself longer than the
+/// column; an application's code of any format; a reason or a subject written uncut.
 /// </remarks>
 public sealed class ColumnLengthTests
 {
@@ -118,10 +119,22 @@ public sealed class ColumnLengthTests
         Codes(new CreateApplicationCommandValidator(), new(new string('A', length), "Shop")).Should().Equal(codes);
 
     [Theory]
+    [InlineData("", "Code.Required", "Code.InvalidFormat")]
+    [InlineData("MY SHOP", "Code.InvalidFormat")]
+    public void AnApplicationsCode_HasTheFormatOfEveryCode(string code, params string[] codes) =>
+        Codes(new CreateApplicationCommandValidator(), new(code, "Shop")).Should().Equal(codes);
+
+    /// <summary>By the rule of the request, and by the permission code itself.</summary>
+    [Theory]
     [InlineData(100)]
     [InlineData(101, "PermissionCode.TooLong")]
-    public void APermissionsCode_IsAtMostItsColumnsLength(int length, params string[] codes) =>
-        Codes(new CreatePermissionCommandValidator(), new(Guid.NewGuid(), new string('a', length), "Read")).Should().Equal(codes);
+    public void APermissionsCode_IsAtMostItsColumnsLength(int length, params string[] codes)
+    {
+        var code = new string('a', length);
+
+        Codes(new CreatePermissionCommandValidator(), new(Guid.NewGuid(), code, "Read")).Should().Equal(codes);
+        PermissionCode.Create(code).ErrorsOrEmptyList.ConvertAll(error => error.Code).Should().Equal(codes);
+    }
 
     [Theory]
     [InlineData(20)]
