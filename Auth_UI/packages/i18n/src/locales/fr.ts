@@ -3498,7 +3498,7 @@ export const fr: TranslationResources = {
         "Nombre maximal de codes de vérification qu'une même adresse peut demander par fenêtre. Recommandé : 3 — stoppe le bombardement d'e-mails.",
       maxWrongCodesPerDay: "Codes erronés par adresse et par jour",
       maxWrongCodesPerDayHint:
-        "Nombre de codes erronés qu’une adresse peut saisir en 24 heures, sur tous les codes qui lui sont envoyés et à chaque étape qui en demande un (inscription, connexion par code, récupération du compte). Une fois atteint, tout code de cette adresse est refusé jusqu’à 24 heures après son premier code erroné ; le mot de passe, Google ou Apple et « Mot de passe oublié ? » restent disponibles. Un nouveau code ne le remet pas à zéro. Recommandé : 20.",
+        "Nombre de codes erronés qu’une adresse peut saisir en 24 heures aux étapes qui ne demandent pas de connexion : inscription, connexion par code et récupération du compte ensemble, confirmation d’une adresse, et suppression d’un compte depuis la page publique, chacune des trois ayant son propre compteur. Une fois atteint, ses codes y sont refusés jusqu’à ce que les 24 heures soient passées ; le mot de passe, Google ou Apple et « Mot de passe oublié ? » restent disponibles. Un nouveau code ne le remet pas à zéro. La suppression du compte depuis le profil s’arrête au double de ce nombre. Recommandé : 20.",
     },
     notificationsSection: {
       newDeviceAlertEnabled:
@@ -4050,6 +4050,8 @@ export const fr: TranslationResources = {
     publicEmailBody:
       "Saisissez l'adresse e-mail du compte à supprimer. S'il existe, nous lui enverrons un code de vérification.",
     publicCodeBody: "Saisissez le code à 6 chiffres envoyé à {{email}}.",
+    publicCodeHelp:
+      "Si aucun code n’arrive ou s’il n’est pas accepté, vérifiez vos courriers indésirables, réessayez plus tard, ou connectez-vous et supprimez votre compte depuis votre profil.",
     publicDoneTitle: "Demande reçue",
     publicDoneBody:
       "Si un compte existe pour {{email}}, sa suppression a été programmée. Consultez la boîte de réception pour la confirmation et les instructions de récupération.",

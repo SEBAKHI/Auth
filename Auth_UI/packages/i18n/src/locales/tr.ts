@@ -3442,7 +3442,7 @@ export const tr: TranslationResources = {
         "Bir adresin pencere başına isteyebileceği en fazla doğrulama kodu. Önerilen: 3 — posta bombardımanını durdurur.",
       maxWrongCodesPerDay: "Adres başına günlük yanlış kod",
       maxWrongCodesPerDayHint:
-        "Bir adresin 24 saat içinde, kendisine gönderilen tüm kodlarda ve kod isteyen her adımda (kayıt, kodla giriş, hesap kurtarma) girebileceği yanlış kod sayısı. Sınıra ulaşıldığında, o adresin ilk yanlış kodundan 24 saat geçene kadar her kodu reddedilir; parola, Google veya Apple ve “Parolanızı mı unuttunuz?” çalışmaya devam eder. Yeni bir kod sayacı sıfırlamaz. Önerilen: 20.",
+        "Bir adresin 24 saat içinde, oturum açmayı gerektirmeyen adımlarda girebileceği yanlış kod sayısı: kayıt, kodla giriş ve hesap kurtarma birlikte, adres doğrulama ve herkese açık sayfadan hesap silme; üçünün de kendi sayacı vardır. Sınıra ulaşıldığında, 24 saat geçene kadar o adresin kodları orada reddedilir; parola, Google veya Apple ve “Parolanızı mı unuttunuz?” çalışmaya devam eder. Yeni bir kod sayacı sıfırlamaz. Hesabı profilden silme bu sayının iki katında durur. Önerilen: 20.",
     },
     notificationsSection: {
       newDeviceAlertEnabled: "Yeni cihazdan girişte uyar",
@@ -3984,6 +3984,8 @@ export const tr: TranslationResources = {
     publicEmailBody:
       "Silinmesini istediğiniz hesabın e-posta adresini girin. Hesap varsa adrese bir doğrulama kodu göndereceğiz.",
     publicCodeBody: "{{email}} adresine gönderdiğimiz 6 haneli kodu girin.",
+    publicCodeHelp:
+      "Kod gelmezse veya kabul edilmezse istenmeyen posta klasörünüzü kontrol edin, daha sonra yeniden deneyin ya da oturum açıp hesabınızı profilinizden silin.",
     publicDoneTitle: "Talep alındı",
     publicDoneBody:
       "{{email}} için bir hesap varsa silinmesi planlandı. Onay ve kurtarma talimatları için gelen kutusunu kontrol edin.",

@@ -578,7 +578,7 @@
     <value>Too many verification attempts. Please request a new code.</value>
   </data>
   <data name="EmailVerification.WrongCodeLimitReached" xml:space="preserve">
-    <value>Too many wrong codes were entered for this address in the last 24 hours. Sign in with your password, reset it with “Forgot password?”, or try again later.</value>
+    <value>Too many wrong codes were entered for this address in the last 24 hours. Sign in another way, reset your password with “Forgot password?”, or try again later.</value>
   </data>
   <data name="EmailVerification.TooManyRequests" xml:space="preserve">
     <value>Too many verification code requests. Please try again later.</value>

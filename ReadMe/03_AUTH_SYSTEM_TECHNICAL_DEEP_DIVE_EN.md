@@ -732,6 +732,16 @@ too, until the window passes; the password, a provider and "forgot password" sta
 for every address, with an account or without, so it tells a guesser nothing about the address. The price,
 accepted: whoever spends an address's twenty keeps a passwordless person on "forgot password" for a day.
 
+**Confirming an address and deleting an account from the public page have a count of their own each** (OI-346).
+Both take an emailed code without a sign-in, and both stop at `Email:MaxWrongCodesPerDay` wrong codes for one
+account, over every code issued to it. The count is read from the codes' own rows, until 24 hours after each
+expired, under a lock on the account that also holds the reservation of the attempt: codes that arrive together
+cannot pass the number, and a new code does not reset it. A right code is refused too once the number is reached.
+The confirmation answers with `EmailVerification.WrongCodeLimitReached`; the deletion keeps its one answer for
+every refusal, and the log names the reason. Deleting from inside the app reads the deletion's count and stops at
+twice the number, so nothing entered at the page can use up the app's part. The price: whoever spends an account's
+number closes that one step for it for a day, while the password reset and the deletion inside the app stay open.
+
 **The emailed code is a first factor only for an account without a password** (D-215-1). The session records
 `EmailCode` for any sign-in the code opened, and adds `EmailCodeFirstFactor` (bit 128) when the account had
 no password at that moment. That bit is a primary method, never proves a password, and has no `amr` value

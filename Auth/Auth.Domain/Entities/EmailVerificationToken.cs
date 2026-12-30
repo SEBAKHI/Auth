@@ -21,7 +21,7 @@ public class EmailVerificationToken : EntityBase
     public Guid UserId { get; private set; }
 
     /// <summary>
-    /// Gets the Argon2id hash of the 6-digit OTP.
+    /// Gets the keyed hash (HMAC) of the 6-digit OTP.
     /// The actual OTP is sent to the user; only the hash is stored.
     /// </summary>
     public string OtpHash { get; private set; } = string.Empty;
@@ -98,7 +98,7 @@ public class EmailVerificationToken : EntityBase
     /// Creates a new email verification token.
     /// </summary>
     /// <param name="userId">The user ID.</param>
-    /// <param name="otpHash">The Argon2id hash of the OTP.</param>
+    /// <param name="otpHash">The keyed hash of the OTP.</param>
     /// <param name="email">The email address.</param>
     /// <param name="expirationMinutes">Token expiration in minutes (default 15).</param>
     public static EmailVerificationToken Create(

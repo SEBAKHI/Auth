@@ -19,10 +19,14 @@ namespace Auth_API.Tests.AccountDeletion;
 
 /// <summary>
 /// Unit tests for the public no-login deletion flow: absolute anti-enumeration
-/// on the request step, generic OTP errors and idempotent confirmation.
+/// on the request step, one live code at a time, generic OTP errors, the number of
+/// wrong codes an account may take there in a day, and idempotent confirmation.
 /// </summary>
 public class PublicDeletionFlowTests
 {
+    // The setting's number, and not the one it ships with.
+    private const int WrongCodesPerDay = 12;
+
     private readonly Mock<IUserRepository> _userRepositoryMock = new();
     private readonly Mock<IAccountDeletionRequestRepository> _requestRepositoryMock = new();
     private readonly Mock<IOrganizationRepository> _organizationRepositoryMock = new();
@@ -49,11 +53,10 @@ public class PublicDeletionFlowTests
             .Setup(r => r.TryCreateAsync(It.IsAny<AccountDeletionRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _otpGeneratorMock.Setup(g => g.GenerateNumericOtp(6)).Returns("123456");
-        // No outstanding codes unless a test arranges some — the repository
-        // contract is an empty list, never null.
+        // No code is live unless a test arranges one, and the store takes a new one.
         _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<AccountDeletionVerification>());
+            .Setup(r => r.TryCreateAsync(It.IsAny<AccountDeletionVerification>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         _notificationServiceMock
             .Setup(s => s.SendAsync(It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success);
@@ -67,7 +70,7 @@ public class PublicDeletionFlowTests
             settings,
             // Email off, as in Development: the OTP-in-the-log gate is what these
             // tests pin. Explicit, because the class ships with email on (OI-78).
-            TestHelpers.CreateOptions(new EmailSettings { Enabled = false }),
+            TestHelpers.CreateOptions(new EmailSettings { Enabled = false, MaxWrongCodesPerDay = WrongCodesPerDay }),
             _environmentInfoMock.Object,
             _otpLoggerMock.Object);
         _userRepositoryMock.SetupAuthorityChange();
@@ -91,6 +94,30 @@ public class PublicDeletionFlowTests
 
     private ConfirmPublicDeletionCommandHandler CreateConfirmHandler() => new(
         _userRepositoryMock.Object, _requestRepositoryMock.Object, _otpService, _requestor, _signInAllowance);
+
+    /// <summary>The account is found by its address, waiting for its deletion or not, and holds one live code.</summary>
+    private AccountDeletionVerification ArrangeLiveCode(User user, bool matches = true)
+    {
+        var live = AccountDeletionVerification.Create(user.Id, user.Email, "otp-hash");
+        _userRepositoryMock
+            .Setup(r => r.GetByEmailIncludeDeletedAsync(user.Email, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _verificationRepositoryMock
+            .Setup(r => r.GetLiveAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(live);
+        _verificationRepositoryMock
+            .Setup(r => r.TryReserveAttemptAsync(live, WrongCodesPerDay, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+        _otpHasherMock.Setup(h => h.Verify(user.Id.ToString(), "123456", "otp-hash")).Returns(matches);
+        _verificationRepositoryMock
+            .Setup(r => r.TryConsumeAsync(live.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return live;
+    }
+
+    private void VerifyNothingIsDeleted() =>
+        _requestRepositoryMock.Verify(
+            r => r.TryCreateAsync(It.IsAny<AccountDeletionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
 
     [Fact]
     public async Task Request_UnknownEmail_AcknowledgesGenericallyWithoutSendingAnything()
@@ -116,9 +143,66 @@ public class PublicDeletionFlowTests
 
         result.IsError.Should().BeFalse();
         _verificationRepositoryMock.Verify(
-            r => r.CreateAsync(It.IsAny<AccountDeletionVerification>(), It.IsAny<CancellationToken>()), Times.Once);
+            r => r.TryCreateAsync(
+                It.Is<AccountDeletionVerification>(code => code.UserId == user.Id), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _verificationRepositoryMock.Verify(
+            r => r.InvalidateAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
+            "anybody can ask here, so asking ends no code");
         _notificationServiceMock.Verify(
             s => s.SendAsync(It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Request_WhileACodeIsLive_SendsNothing_AndTheCodeInTheInboxStillWorks()
+    {
+        // OI-346: anybody who knows an address can ask here. The code its owner holds stays the one that works, the
+        // answer is the one a new code gets, and nothing is printed for a code that was not stored.
+        _environmentInfoMock.Setup(e => e.IsDevelopment).Returns(true);
+        var user = TestHelpers.CreateUser(email: "known@example.com");
+        var held = ArrangeLiveCode(user);
+        _userRepositoryMock
+            .Setup(r => r.GetByEmailAsync("known@example.com", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _verificationRepositoryMock
+            .Setup(r => r.TryCreateAsync(It.IsAny<AccountDeletionVerification>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var asked = await CreateRequestHandler().Handle(
+            new PublicRequestDeletionCommand("known@example.com"), CancellationToken.None);
+
+        asked.IsError.Should().BeFalse();
+        _notificationServiceMock.Verify(
+            s => s.SendAsync(It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _verificationRepositoryMock.Verify(
+            r => r.InvalidateAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyOtpLogged(Times.Never());
+
+        var confirmed = await CreateConfirmHandler().Handle(
+            new ConfirmPublicDeletionCommand("known@example.com", "123456"), CancellationToken.None);
+
+        confirmed.IsError.Should().BeFalse();
+        _verificationRepositoryMock.Verify(r => r.TryConsumeAsync(held.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Request_AMailThatIsNotHandedOver_EndsTheCode_AndAnswersTheSame()
+    {
+        // OI-346: a live code nobody received would hold every new one back until it expired.
+        var user = TestHelpers.CreateUser(email: "known@example.com");
+        _userRepositoryMock
+            .Setup(r => r.GetByEmailAsync("known@example.com", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+        _notificationServiceMock
+            .Setup(s => s.SendAsync(It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ErrorOr<Success>)NotificationErrors.SendFailed);
+
+        var result = await CreateRequestHandler().Handle(
+            new PublicRequestDeletionCommand("known@example.com"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        _verificationRepositoryMock.Verify(
+            r => r.InvalidateAllForUserAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -129,7 +213,7 @@ public class PublicDeletionFlowTests
             .Setup(r => r.GetByEmailAsync("known@example.com", It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
         _verificationRepositoryMock
-            .Setup(r => r.GetRecentCountAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetRecentCountAsync(user.Id, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(int.MaxValue);
 
         var result = await CreateRequestHandler().Handle(
@@ -183,8 +267,8 @@ public class PublicDeletionFlowTests
 
     /// <summary>
     /// Matches the message, not the level alone: this service writes two other
-    /// Warnings - the issuance rate limit and the code-bound-to-another-account
-    /// refusal - so the level on its own does not identify the OTP line.
+    /// Warnings - the issuance rate limit and the refused attempt - so the level
+    /// on its own does not identify the OTP line.
     /// </summary>
     private void VerifyOtpLogged(Times times) =>
         _otpLoggerMock.Verify(
@@ -197,37 +281,124 @@ public class PublicDeletionFlowTests
             times);
 
     [Theory]
-    [InlineData("unknownEmail")]
-    [InlineData("wrongCode")]
-    public async Task Confirm_EveryOtpFailureShape_ReturnsIdenticalInvalidOtp(string shape)
+    [InlineData("unknownEmail", null)]
+    [InlineData("noLiveCode", "no live code")]
+    [InlineData("wrongCode", "wrong code")]
+    [InlineData("codeOutOfAttempts", "EmailVerification.InvalidOrExpiredOtp")]
+    [InlineData("codeUsedByAnotherRequest", "code used or replaced")]
+    [InlineData("fullDay", "EmailVerification.WrongCodeLimitReached")]
+    public async Task Confirm_EveryOtpFailureShape_ReturnsIdenticalInvalidOtp_AndDeletesNothing_AndTheLogNamesTheReason(
+        string shape, string? reason)
     {
-        if (shape == "wrongCode")
+        var user = TestHelpers.CreateUser(email: "a@b.com");
+        var live = ArrangeLiveCode(user, matches: shape != "wrongCode");
+        switch (shape)
         {
-            var verification = AccountDeletionVerification.Create(Guid.NewGuid(), "a@b.com", "otp-hash");
-            _verificationRepositoryMock
-                .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new[] { verification });
-            _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>())).Returns(false);
+            case "unknownEmail":
+                _userRepositoryMock
+                    .Setup(r => r.GetByEmailIncludeDeletedAsync("a@b.com", It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((User?)null);
+                break;
+            case "noLiveCode":
+                _verificationRepositoryMock
+                    .Setup(r => r.GetLiveAsync(user.Id, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((AccountDeletionVerification?)null);
+                break;
+            case "codeOutOfAttempts":
+                ArrangeRefusedAttempt(live, EmailVerificationErrors.InvalidOrExpiredOtp);
+                break;
+            case "codeUsedByAnotherRequest":
+                _verificationRepositoryMock
+                    .Setup(r => r.TryConsumeAsync(live.Id, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(false);
+                break;
+            case "fullDay":
+                ArrangeRefusedAttempt(live, EmailVerificationErrors.WrongCodeLimitReached);
+                break;
         }
 
         var result = await CreateConfirmHandler().Handle(
-            new ConfirmPublicDeletionCommand("a@b.com", "000000"), CancellationToken.None);
+            new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
 
-        result.FirstError.Should().Be(AccountDeletionErrors.InvalidOtp);
+        result.Errors.Should().Equal(AccountDeletionErrors.InvalidOtp);
+        VerifyNothingIsDeleted();
+        if (reason is not null)
+        {
+            VerifyTheLogNames(user, reason);
+        }
+    }
+
+    private void ArrangeRefusedAttempt(AccountDeletionVerification live, Error reason) =>
+        _verificationRepositoryMock
+            .Setup(r => r.TryReserveAttemptAsync(live, WrongCodesPerDay, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reason);
+
+    [Theory]
+    [InlineData("EmailVerification.WrongCodeLimitReached")]
+    [InlineData("EmailVerification.InvalidOrExpiredOtp")]
+    public async Task Confirm_ARefusedAttempt_ComparesNothing_AndTheLogNamesTheReasonAndTheAccount(string reason)
+    {
+        var user = TestHelpers.CreateUser(email: "a@b.com");
+        ArrangeRefusedAttempt(ArrangeLiveCode(user), Error.Validation(reason));
+
+        await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
+
+        _otpHasherMock.Verify(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        VerifyTheLogNames(user, reason);
+    }
+
+    private void VerifyTheLogNames(User user, string reason) =>
+        _otpLoggerMock.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains(reason) && v.ToString()!.Contains(user.Id.ToString())),
+                null,
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+
+    [Fact]
+    public async Task Confirm_CountsTheAttempt_ThenCompares_ThenUsesTheCode()
+    {
+        var user = TestHelpers.CreateUser(email: "a@b.com");
+        var live = ArrangeLiveCode(user);
+        var acts = new List<string>();
+        _verificationRepositoryMock
+            .Setup(r => r.TryReserveAttemptAsync(live, WrongCodesPerDay, It.IsAny<CancellationToken>()))
+            .Callback(() => acts.Add("counted")).ReturnsAsync(1);
+        _otpHasherMock.Setup(h => h.Verify(user.Id.ToString(), "123456", "otp-hash"))
+            .Callback(() => acts.Add("compared")).Returns(true);
+        _verificationRepositoryMock
+            .Setup(r => r.TryConsumeAsync(live.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => acts.Add("used")).ReturnsAsync(true);
+
+        var result = await CreateConfirmHandler().Handle(
+            new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        acts.Should().Equal("counted", "compared", "used");
+    }
+
+    [Fact]
+    public async Task Confirm_StopsAtTheSettingsNumber()
+    {
+        var user = TestHelpers.CreateUser(email: "a@b.com");
+        var live = ArrangeLiveCode(user);
+
+        await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
+
+        _verificationRepositoryMock.Verify(
+            r => r.TryReserveAttemptAsync(live, WrongCodesPerDay, It.IsAny<CancellationToken>()), Times.Once);
+        _verificationRepositoryMock.Verify(
+            r => r.TryReserveAttemptAsync(It.IsAny<AccountDeletionVerification>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
     public async Task Confirm_ValidOtp_SchedulesDeletionViaTheSharedPipeline()
     {
         var user = TestHelpers.CreateUser(email: "a@b.com");
-        var verification = AccountDeletionVerification.Create(user.Id, "a@b.com", "otp-hash");
-        _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { verification });
-        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), "123456", "otp-hash")).Returns(true);
-        _userRepositoryMock
-            .Setup(r => r.GetByIdIncludeDeletedAsync(user.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(user);
+        ArrangeLiveCode(user);
 
         var result = await CreateConfirmHandler().Handle(
             new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
@@ -244,14 +415,7 @@ public class PublicDeletionFlowTests
     public async Task Confirm_AccountAlreadyPendingDeletion_IsIdempotentSuccess()
     {
         var user = TestHelpers.CreateUser(email: "a@b.com", isDeleted: true, deletedAt: DateTime.UtcNow);
-        var verification = AccountDeletionVerification.Create(user.Id, "a@b.com", "otp-hash");
-        _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { verification });
-        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), "123456", "otp-hash")).Returns(true);
-        _userRepositoryMock
-            .Setup(r => r.GetByIdIncludeDeletedAsync(user.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(user);
+        ArrangeLiveCode(user);
         _requestRepositoryMock
             .Setup(r => r.GetActiveByUserIdAsync(user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(AccountDeletionRequest.Create(
@@ -261,8 +425,7 @@ public class PublicDeletionFlowTests
             new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
 
         result.IsError.Should().BeFalse();
-        _requestRepositoryMock.Verify(
-            r => r.TryCreateAsync(It.IsAny<AccountDeletionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyNothingIsDeleted();
     }
 
     #region OI-326 B1: the sign-in allowance
@@ -271,14 +434,7 @@ public class PublicDeletionFlowTests
     public async Task Confirm_ARightCode_MarksTheSuccess_NamingItsAccount()
     {
         var user = TestHelpers.CreateUser(email: "a@b.com");
-        var verification = AccountDeletionVerification.Create(user.Id, "a@b.com", "otp-hash");
-        _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { verification });
-        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), "123456", "otp-hash")).Returns(true);
-        _userRepositoryMock
-            .Setup(r => r.GetByIdIncludeDeletedAsync(user.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(user);
+        ArrangeLiveCode(user);
 
         await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
 
@@ -286,36 +442,12 @@ public class PublicDeletionFlowTests
         _signInAllowance.Proofs.Should().Equal(SignInProof.Account(user.Id));
     }
 
-    /// <summary>
-    /// Deviation 470 (b): a code whose row names no account still names something, its own row, so
-    /// its success takes from a window like every other.
-    /// </summary>
-    [Fact]
-    public async Task Confirm_ARightCodeWhoseRowNamesNoAccount_NamesTheCodesRow()
-    {
-        var verification = new AccountDeletionVerification(
-            Guid.NewGuid(), userId: null, "a@b.com", "otp-hash", DateTime.UtcNow.AddMinutes(15), usedAt: null, attemptCount: 0, DateTime.UtcNow);
-        _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { verification });
-        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), "123456", "otp-hash")).Returns(true);
-
-        var result = await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
-
-        result.FirstError.Code.Should().Be(AccountDeletionErrors.InvalidOtp.Code);
-        _signInAllowance.Proofs.Should().Equal(SignInProof.EmailCode(verification.Id));
-    }
-
     [Fact]
     public async Task Confirm_AWrongCode_MarksNothing()
     {
-        var verification = AccountDeletionVerification.Create(Guid.NewGuid(), "a@b.com", "otp-hash");
-        _verificationRepositoryMock
-            .Setup(r => r.GetValidForEmailAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { verification });
-        _otpHasherMock.Setup(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>())).Returns(false);
+        ArrangeLiveCode(TestHelpers.CreateUser(email: "a@b.com"), matches: false);
 
-        await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "000000"), CancellationToken.None);
+        await CreateConfirmHandler().Handle(new ConfirmPublicDeletionCommand("a@b.com", "123456"), CancellationToken.None);
 
         _signInAllowance.SecretsAccepted.Should().Be(0);
     }

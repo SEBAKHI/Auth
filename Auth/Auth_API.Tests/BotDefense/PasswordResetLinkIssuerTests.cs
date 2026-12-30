@@ -101,25 +101,46 @@ public class PasswordResetLinkIssuerTests
         _issuer.VerifyNoOtherCalls();
     }
 
+    private static PasswordResetLinkIssuer IssuerOver(
+        Mock<IPasswordResetTokenRepository> tokens, Mock<INotificationService> notifications) => new(
+        tokens.Object,
+        Mock.Of<ISecureTokenGenerator>(generator => generator.Generate() == "reset-token"),
+        new FakeCredentialHasher(),
+        notifications.Object,
+        TestHelpers.CreateOptions(new EmailSettings { ResetTokenExpirationMinutes = 30, FrontendBaseUrl = "https://accounts.example.com" }),
+        new FakeEnvironment(production: false),
+        NullLogger<PasswordResetLinkIssuer>.Instance);
+
+    [Fact]
+    public async Task ALinkThatWasNotHandedOver_DoesNotStayLive()
+    {
+        // OI-346: a live link nobody received would hold every new one back until it expired.
+        var tokens = new Mock<IPasswordResetTokenRepository>();
+        var notifications = new Mock<INotificationService>();
+        var acts = new List<string>();
+        tokens.Setup(t => t.TryCreateAsync(It.Is<PasswordResetToken>(link => link.UserId == _account.Id), It.IsAny<CancellationToken>()))
+            .Callback(() => acts.Add("stored")).ReturnsAsync(true);
+        notifications.Setup(n => n.SendAsync(It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()))
+            .Callback(() => acts.Add("not handed over")).ReturnsAsync((ErrorOr<Success>)NotificationErrors.SendFailed);
+        tokens.Setup(t => t.InvalidateAllForUserAsync(_account.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => acts.Add("ended")).Returns(Task.CompletedTask);
+
+        var issue = await IssuerOver(tokens, notifications).IssueAsync(_account, CancellationToken.None);
+
+        acts.Should().Equal("stored", "not handed over", "ended");
+        issue.Issued.Should().BeFalse("the audit log names a link that was issued, and none stands");
+    }
+
     [Fact]
     public async Task TheIssuer_KeepsOneLiveLinkPerAccount()
     {
         var tokens = new Mock<IPasswordResetTokenRepository>();
         var notifications = new Mock<INotificationService>();
-        tokens.Setup(t => t.HasLiveTokenAsync(_account.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var issuer = new PasswordResetLinkIssuer(
-            tokens.Object,
-            Mock.Of<ISecureTokenGenerator>(),
-            new FakeCredentialHasher(),
-            notifications.Object,
-            TestHelpers.CreateOptions(new EmailSettings { ResetTokenExpirationMinutes = 30, FrontendBaseUrl = "https://accounts.example.com" }),
-            new FakeEnvironment(production: false),
-            NullLogger<PasswordResetLinkIssuer>.Instance);
+        tokens.Setup(t => t.TryCreateAsync(It.IsAny<PasswordResetToken>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
-        var issue = await issuer.IssueAsync(_account, CancellationToken.None);
+        var issue = await IssuerOver(tokens, notifications).IssueAsync(_account, CancellationToken.None);
 
         issue.Issued.Should().BeFalse();
-        tokens.Verify(t => t.CreateAsync(It.IsAny<PasswordResetToken>(), It.IsAny<CancellationToken>()), Times.Never);
         tokens.Verify(t => t.InvalidateAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         notifications.Verify(n => n.SendAsync(It.IsAny<NotificationRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }

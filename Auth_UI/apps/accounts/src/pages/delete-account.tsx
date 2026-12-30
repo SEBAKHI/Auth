@@ -172,6 +172,10 @@ export function DeleteAccountPage() {
             pending={requestMutation.isPending}
             onResend={() => requestMutation.mutate(email)}
           />
+          {/* Shown to everybody: the page never says whether a code was sent. */}
+          <p className="text-center text-sm text-muted-foreground">
+            {t("accountDeletion.publicCodeHelp")}
+          </p>
         </div>
       ) : null}
 

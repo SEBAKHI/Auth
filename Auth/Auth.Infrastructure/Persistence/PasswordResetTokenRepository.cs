@@ -37,26 +37,30 @@ public class PasswordResetTokenRepository : IPasswordResetTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task CreateAsync(PasswordResetToken token, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        await connection.ExecuteAsync(@"
-            INSERT INTO [dbo].[PasswordResetTokens] (
-                [Id], [UserId], [TokenHash], [ExpiresAt], [UsedAt], [CreatedAt]
-            ) VALUES (
-                @Id, @UserId, @TokenHash, @ExpiresAt, @UsedAt, @CreatedAt
-            )",
-            new
-            {
-                token.Id,
-                token.UserId,
-                token.TokenHash,
-                token.ExpiresAt,
-                token.UsedAt,
-                token.CreatedAt
-            });
-    }
+    public Task<bool> TryCreateAsync(PasswordResetToken token, CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync(_connectionFactory, token.UserId, async (connection, transaction) =>
+            await connection.ExecuteAsync(new CommandDefinition(@"
+                INSERT INTO [dbo].[PasswordResetTokens] (
+                    [Id], [UserId], [TokenHash], [ExpiresAt], [UsedAt], [CreatedAt]
+                )
+                SELECT @Id, @UserId, @TokenHash, @ExpiresAt, @UsedAt, @CreatedAt
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM [dbo].[PasswordResetTokens] WITH (FORCESEEK ([IX_PasswordResetTokens_UserId] ([UserId])))
+                    WHERE [UserId] = @UserId
+                      AND [UsedAt] IS NULL
+                      AND [ExpiresAt] > SYSUTCDATETIME())",
+                new
+                {
+                    token.Id,
+                    token.UserId,
+                    token.TokenHash,
+                    token.ExpiresAt,
+                    token.UsedAt,
+                    token.CreatedAt
+                },
+                transaction,
+                cancellationToken: cancellationToken)) == 1,
+            cancellationToken);
 
     internal const string SpendSql = @"
             UPDATE [dbo].[PasswordResetTokens] SET
@@ -75,32 +79,16 @@ public class PasswordResetTokenRepository : IPasswordResetTokenRepository
             SpendSql, new { TokenId = tokenId }, transaction, cancellationToken: cancellationToken)) == 1;
 
     /// <inheritdoc />
-    public async Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        await connection.ExecuteAsync(@"
-            UPDATE [dbo].[PasswordResetTokens] SET
-                [UsedAt] = GETUTCDATE()
-            WHERE [UserId] = @UserId
-              AND [UsedAt] IS NULL",
-            new { UserId = userId });
-    }
-
-    /// <inheritdoc />
-    public async Task<bool> HasLiveTokenAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        using var connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
-
-        // Seeks IX_PasswordResetTokens_UserId; EXISTS stops at the first row.
-        return await connection.ExecuteScalarAsync<bool>(@"
-            SELECT CAST(CASE WHEN EXISTS (
-                SELECT 1 FROM [dbo].[PasswordResetTokens]
-                WHERE [UserId] = @UserId
-                  AND [UsedAt] IS NULL
-                  AND [ExpiresAt] > GETUTCDATE()) THEN 1 ELSE 0 END AS BIT)",
-            new { UserId = userId });
-    }
+    public Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        NamedLock.RunForOwnerAsync(_connectionFactory, userId, async (connection, transaction) =>
+            await connection.ExecuteAsync(new CommandDefinition(@"
+                UPDATE t SET
+                    [UsedAt] = GETUTCDATE()
+                FROM [dbo].[PasswordResetTokens] t WITH (FORCESEEK ([IX_PasswordResetTokens_UserId] ([UserId])))
+                WHERE t.[UserId] = @UserId
+                  AND t.[UsedAt] IS NULL",
+                new { UserId = userId }, transaction, cancellationToken: cancellationToken)),
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> CleanupExpiredAsync(

@@ -1138,7 +1138,7 @@ All of these live under `"Email"` in `appsettings.Production.json`.
 | `ResetTokenExpirationMinutes` | `30` | Lifetime of a password-reset link. |
 | `RateLimitWindowSeconds` | `60` | Window for the per-user code request limit. |
 | `MaxOtpRequestsPerWindow` | `3` | How many codes one user may request per window. |
-| `MaxWrongCodesPerDay` | `20` | How many wrong sign-up or sign-in codes one address may enter in 24 hours, across every code and step; reached, its codes are refused until the window passes (the password, a provider and "forgot password" stay open). |
+| `MaxWrongCodesPerDay` | `20` | How many wrong codes one address may enter in 24 hours at the steps that need no sign-in: sign-up, sign-in by code and recovery by code together, confirming an address, and deleting an account from the public page, each of the three with a count of its own; reached, its codes are refused at that step until the 24 hours have passed (the password, a provider and "forgot password" stay open). |
 
 **`Email:FrontendBaseUrl` refuses to start the application when it is not an absolute URL — empty,
 relative, or the base file's `{{FRONTEND_BASE_URL}}` placeholder — and `Email:Enabled` is `true`,

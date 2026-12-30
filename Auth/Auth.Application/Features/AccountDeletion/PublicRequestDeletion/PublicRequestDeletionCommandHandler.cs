@@ -42,7 +42,7 @@ public class PublicRequestDeletionCommandHandler
             return Result.Success;
         }
 
-        var issueResult = await _otpService.IssueAsync(user, cancellationToken);
+        var issueResult = await _otpService.IssueAsync(user, signedIn: false, cancellationToken);
         if (issueResult.IsError)
         {
             // Rate limit or send failure — logged inside the service; the

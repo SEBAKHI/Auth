@@ -1,4 +1,5 @@
 using Auth.Domain.Entities;
+using ErrorOr;
 
 namespace Auth.Domain.Interfaces.Repositories;
 
@@ -8,59 +9,66 @@ namespace Auth.Domain.Interfaces.Repositories;
 public interface IAccountDeletionVerificationRepository
 {
     /// <summary>
-    /// Creates a new verification code.
+    /// Stores a code unless the account has a live one: unused, unexpired and with attempts left. One step decides and
+    /// stores, so requests that arrive together make one code.
     /// </summary>
-    /// <param name="verification">The verification to create.</param>
+    /// <param name="verification">The code to store.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task CreateAsync(AccountDeletionVerification verification, CancellationToken cancellationToken);
+    /// <returns>True when this code was stored; false when a live one stands and nothing was written.</returns>
+    Task<bool> TryCreateAsync(AccountDeletionVerification verification, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets the unused, unexpired codes outstanding for an email address,
-    /// newest first.
-    /// <para>
-    /// Deliberately not "the newest one": anyone who knows an address can mint
-    /// a fresh code for it through the anonymous public deletion endpoint, and
-    /// a newest-row-only lookup would let that orphan the code a legitimate
-    /// user is holding — a remote denial of the self-service deletion right.
-    /// Every outstanding code stays redeemable until it expires or is used.
-    /// </para>
+    /// Gets the account's live code: unused, unexpired and with attempts left; the newest, should there be several.
     /// </summary>
-    /// <param name="email">The email address (case-insensitive).</param>
-    /// <param name="maxCandidates">
-    /// Upper bound on rows returned. Caps the verification work one request can
-    /// provoke, since each candidate costs an Argon2id verification.
-    /// </param>
+    /// <param name="userId">The account.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The outstanding codes, newest first; empty when there are none.</returns>
-    Task<IReadOnlyList<AccountDeletionVerification>> GetValidForEmailAsync(
-        string email, int maxCandidates, CancellationToken cancellationToken);
+    /// <returns>The live code, or null when there is none.</returns>
+    Task<AccountDeletionVerification?> GetLiveAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Marks a code as used.
+    /// Reserves one attempt on a code before it is compared, under the number the account may take in a day and the
+    /// code's own cap; the cap, the expiry and single use are conditions of the statement that counts.
     /// </summary>
-    /// <param name="verificationId">The verification ID.</param>
+    /// <param name="verification">The code.</param>
+    /// <param name="maxWrongPerDay">How many wrong codes the account may take in 24 hours, across its codes.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task MarkAsUsedAsync(Guid verificationId, CancellationToken cancellationToken);
+    /// <returns>
+    /// The attempt count including this reservation; <c>EmailVerification.WrongCodeLimitReached</c> once the
+    /// account's 24 hours are full; <c>EmailVerification.InvalidOrExpiredOtp</c> when the code is used, expired or
+    /// out of attempts.
+    /// </returns>
+    Task<ErrorOr<int>> TryReserveAttemptAsync(
+        AccountDeletionVerification verification, int maxWrongPerDay, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Increments the attempt count for a code.
+    /// Consumes a code that matched, giving back the attempt that matched.
     /// </summary>
     /// <param name="verificationId">The verification ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task IncrementAttemptCountAsync(Guid verificationId, CancellationToken cancellationToken);
+    /// <returns>
+    /// True if this call consumed the code; false if it was already used, in which case the caller must act on nothing.
+    /// </returns>
+    Task<bool> TryConsumeAsync(Guid verificationId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets the count of codes created for an email in a time window (for
+    /// Ends every unused code of the account; the wrong codes they took stay counted.
+    /// </summary>
+    /// <param name="userId">The account.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task InvalidateAllForUserAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets the count of codes created for an account in a time window (for
     /// issuance rate limiting).
     /// </summary>
-    /// <param name="email">The email address.</param>
+    /// <param name="userId">The account.</param>
     /// <param name="window">The time window to check.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<int> GetRecentCountAsync(string email, TimeSpan window, CancellationToken cancellationToken);
+    Task<int> GetRecentCountAsync(Guid userId, TimeSpan window, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Deletes expired and used codes (retention sweep) and returns how many
-    /// were deleted.
+    /// Deletes the codes that expired more than a day ago, used or not (retention sweep), and returns how many were
+    /// deleted. Until then the count of the account's day reads them (<see cref="TryReserveAttemptAsync"/>).
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<int> DeleteExpiredAsync(CancellationToken cancellationToken);

@@ -14,20 +14,13 @@ namespace Auth.Application.Features.AccountDeletion.Common;
 /// <summary>
 /// Issues and verifies deletion re-authentication OTPs — the single factor
 /// behind both the in-app flow and the public no-login flow. Mirrors the email
-/// verification semantics: Argon2id-hashed 6-digit code, short expiry, capped
-/// attempts, issuance rate limiting. Every verification failure shape maps to
-/// the single generic InvalidOtp error (anti-enumeration).
+/// verification semantics: a 6-digit code stored as a keyed hash, short expiry,
+/// capped attempts for each code and each day, issuance rate limiting. Every
+/// verification failure shape maps to the single generic InvalidOtp error
+/// (anti-enumeration).
 /// </summary>
 public class DeletionOtpService
 {
-    /// <summary>
-    /// Outstanding codes examined per verification. Bounds the Argon2id work a
-    /// single request can provoke while staying well above what a legitimate
-    /// user can hold at once (issuance is rate limited per address).
-    /// </summary>
-    private const int MaxVerificationCandidates = 5;
-
-
     private readonly IAccountDeletionVerificationRepository _verificationRepository;
     private readonly INotificationService _notificationService;
     private readonly IOtpGenerator _otpGenerator;
@@ -58,12 +51,19 @@ public class DeletionOtpService
     }
 
     /// <summary>
-    /// Generates, stores and emails a deletion verification code for the user.
+    /// Generates, stores and emails a deletion verification code for the user. An account has one live code at a time.
     /// </summary>
-    public async Task<ErrorOr<Success>> IssueAsync(User user, CancellationToken cancellationToken)
+    /// <param name="user">The account.</param>
+    /// <param name="signedIn">
+    /// Whether the account itself asks, signed in: its request puts a new code in the place of the live one. Where
+    /// nobody is signed in, a request that finds a live code makes nothing, mails nothing and answers the same: that
+    /// code is in the owner's inbox, and asking again does not end it.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task<ErrorOr<Success>> IssueAsync(User user, bool signedIn, CancellationToken cancellationToken)
     {
         var recentCount = await _verificationRepository.GetRecentCountAsync(
-            user.Email, _emailSettings.RateLimitWindow, cancellationToken);
+            user.Id, _emailSettings.RateLimitWindow, cancellationToken);
         if (recentCount >= _emailSettings.MaxOtpRequestsPerWindow)
         {
             _logger.LogWarning(
@@ -71,7 +71,21 @@ public class DeletionOtpService
             return AccountDeletionErrors.TooManyRequests;
         }
 
+        if (signedIn)
+        {
+            await _verificationRepository.InvalidateAllForUserAsync(user.Id, cancellationToken);
+        }
+
+        // The store decides and writes in one step, so requests that arrive together make one code.
         var otp = _otpGenerator.GenerateNumericOtp(6);
+        var verification = AccountDeletionVerification.Create(
+            user.Id, user.Email, _otpHasher.Hash(user.Id.ToString(), otp), _settings.EffectiveOtpExpirationMinutes);
+        if (!await _verificationRepository.TryCreateAsync(verification, cancellationToken))
+        {
+            _logger.LogInformation(
+                "Deletion code requested for user {UserId} while a live code exists; not reissued", user.Id);
+            return Result.Success;
+        }
 
         // With email disabled the log is the only other place the code exists,
         // which is what makes the flow testable locally. Gated on the environment
@@ -89,12 +103,8 @@ public class DeletionOtpService
                 EmailMasking.Mask(user.Email), otp, _settings.EffectiveOtpExpirationMinutes);
         }
 
-        var verification = AccountDeletionVerification.Create(
-            user.Id, user.Email, _otpHasher.Hash(user.Id.ToString(), otp), _settings.EffectiveOtpExpirationMinutes);
-        await _verificationRepository.CreateAsync(verification, cancellationToken);
-
         var recipientName = AccountDeletionRequestor.DisplayNameOf(user);
-        var sendResult = await _notificationService.SendAsync(
+        var sendResult = await _notificationService.SendOrEndAsync(
             new NotificationRequest
             {
                 TypeCode = NotificationTypeCodes.AccountDeletionVerification,
@@ -108,6 +118,8 @@ public class DeletionOtpService
                     ["ExpirationMinutes"] = _settings.EffectiveOtpExpirationMinutes
                 }
             },
+            _logger,
+            token => _verificationRepository.InvalidateAllForUserAsync(user.Id, token),
             cancellationToken);
 
         if (sendResult.IsError)
@@ -122,73 +134,53 @@ public class DeletionOtpService
     }
 
     /// <summary>
-    /// Verifies a deletion code for an already-identified user and consumes it.
-    /// Adds the owner binding an address lookup alone cannot give: a code is
-    /// only ever valid for the account it was issued to, so a row left behind
-    /// by a hard-deleted account whose address was later re-registered can
-    /// never confirm the new owner's deletion.
+    /// Verifies a deletion code and uses it. A wrong, expired, used or replaced code, one out of attempts, and an
+    /// account whose day is full are one generic error; the log names the reason and the account.
     /// </summary>
-    public async Task<ErrorOr<AccountDeletionVerification>> VerifyForUserAsync(
-        User user, string otpCode, CancellationToken cancellationToken)
+    /// <remarks>
+    /// The wrong codes of an account count for 24 hours, wherever they were entered. The public page stops at the
+    /// day's number and the app at twice that number, over the same count: nothing entered at the page can use up the
+    /// app's part, and a session alone cannot try codes without end.
+    /// </remarks>
+    /// <param name="user">The account the code has to belong to.</param>
+    /// <param name="otpCode">The code as it was typed.</param>
+    /// <param name="signedIn">Whether the account itself is signed in (the app), or nobody is (the public page).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task<ErrorOr<Success>> VerifyAsync(
+        User user, string otpCode, bool signedIn, CancellationToken cancellationToken)
     {
-        var result = await VerifyAsync(user.Email, otpCode, cancellationToken);
-        if (result.IsError)
+        if (await _verificationRepository.GetLiveAsync(user.Id, cancellationToken) is not { } live)
         {
-            return result.Errors;
+            return Refused(user, "no live code");
         }
 
-        if (result.Value.UserId != user.Id)
+        // Count the attempt before the code is compared: a wrong code stays counted, the use of a right one gives it back.
+        var perDay = _emailSettings.EffectiveMaxWrongCodesPerDay;
+        var attempt = await _verificationRepository.TryReserveAttemptAsync(
+            live, signedIn ? 2 * perDay : perDay, cancellationToken);
+        if (attempt.IsError)
         {
-            _logger.LogWarning(
-                "Deletion code for {Email} is bound to a different account; refused",
-                EmailMasking.Mask(user.Email));
-            return AccountDeletionErrors.InvalidOtp;
+            return Refused(user, attempt.FirstError.Code);
         }
 
-        return result;
+        if (!_otpHasher.Verify(user.Id.ToString(), otpCode, live.OtpHash))
+        {
+            return Refused(user, "wrong code");
+        }
+
+        // Of two right codes arriving together, only the one that uses the row goes on.
+        if (!await _verificationRepository.TryConsumeAsync(live.Id, cancellationToken))
+        {
+            return Refused(user, "code used or replaced");
+        }
+
+        return Result.Success;
     }
 
-    /// <summary>
-    /// Verifies a deletion code for an email address and consumes it. Unknown
-    /// email, wrong code, expired code and exhausted attempts are all the same
-    /// generic error.
-    /// </summary>
-    public async Task<ErrorOr<AccountDeletionVerification>> VerifyAsync(
-        string email, string otpCode, CancellationToken cancellationToken)
+    /// <summary>One answer for every refusal; the line in the log is where they differ.</summary>
+    private Error Refused(User user, string reason)
     {
-        // Every outstanding code is redeemable, not just the newest: issuance is
-        // reachable anonymously (the public wizard), so matching the newest row
-        // alone would let anyone who knows an address orphan the code its owner
-        // is holding, simply by asking for another one.
-        var candidates = await _verificationRepository.GetValidForEmailAsync(
-            email, MaxVerificationCandidates, cancellationToken);
-
-        foreach (var candidate in candidates)
-        {
-            if (!candidate.IsValid || !_otpHasher.Verify(candidate.UserId?.ToString() ?? string.Empty, otpCode, candidate.OtpHash))
-            {
-                continue;
-            }
-
-            var used = candidate.MarkAsUsed();
-            if (used.IsError)
-            {
-                return used.Errors;
-            }
-
-            await _verificationRepository.MarkAsUsedAsync(candidate.Id, cancellationToken);
-            return candidate;
-        }
-
-        // Nothing matched. The failed attempt is charged to the newest code
-        // only — charging every candidate would let one caller's wrong guesses
-        // exhaust the attempt budget of a code someone else is holding.
-        var newest = candidates.FirstOrDefault(candidate => candidate.IsValid);
-        if (newest is not null)
-        {
-            await _verificationRepository.IncrementAttemptCountAsync(newest.Id, cancellationToken);
-        }
-
+        _logger.LogWarning("Deletion code for user {UserId} refused: {Reason}", user.Id, reason);
         return AccountDeletionErrors.InvalidOtp;
     }
 }

@@ -33,6 +33,6 @@ public class SendDeletionReauthCodeCommandHandler
             return UserErrors.NotFound(request.UserId);
         }
 
-        return await _otpService.IssueAsync(user, cancellationToken);
+        return await _otpService.IssueAsync(user, signedIn: true, cancellationToken);
     }
 }

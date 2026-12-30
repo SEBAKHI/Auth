@@ -121,13 +121,13 @@ function deletionOtpPattern(email: string): RegExp {
 }
 
 /**
- * "Would have sent" line for a template email, matched by EN subject. The
- * channel masks the recipient in that line, as every other log line does
- * (2ab6a099), so the pattern matches the masked form.
+ * "Would have sent" line for a template email, matched by the type's code: the
+ * line names no subject. The channel masks the recipient in that line, as every
+ * other log line does (2ab6a099), so the pattern matches the masked form.
  */
-function sentEmailPattern(email: string, subject: string): RegExp {
+function sentEmailPattern(email: string, typeCode: string): RegExp {
   return new RegExp(
-    `Would have sent to "?${escapeRegExp(maskEmail(email))}"? \\["?en"?\\]: "?${escapeRegExp(subject)}"?`
+    `Would have sent to "?${escapeRegExp(maskEmail(email))}"? \\["?en"?\\]: "?${escapeRegExp(typeCode)}"?`
   )
 }
 
@@ -269,6 +269,10 @@ async function createPasswordlessUser(
 
 async function signIn(page: Page, email: string): Promise<void> {
   await page.goto("/login")
+  // A browser that signed in before opens the page on the list of its accounts.
+  const another = page.getByRole("button", { name: "Use a different account" })
+  await expect(page.getByLabel("Email").or(another)).toBeVisible()
+  if (await another.isVisible()) await another.click()
   await page.getByLabel("Email").fill(email)
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD)
   await page.getByRole("button", { name: "Sign in" }).click()
@@ -367,7 +371,7 @@ test.describe("account deletion", () => {
 
     // Acknowledgment email (R6) went out at request time.
     await waitForLogMatch(
-      sentEmailPattern(email, "Your Account Deletion Has Been Scheduled")
+      sentEmailPattern(email, "account-deletion-requested")
     )
 
     // The 202 revoked every credential: the session is gone, and a fresh
@@ -375,7 +379,7 @@ test.describe("account deletion", () => {
     await recoverViaLogin(page, email)
 
     // Cancellation is confirmed by email + the account is fully usable again.
-    await waitForLogMatch(sentEmailPattern(email, "Your Account Has Been Restored"))
+    await waitForLogMatch(sentEmailPattern(email, "account-deletion-cancelled"))
   })
 
   test("journey 2: emailed-code re-auth for a passwordless (external-only) account", async ({

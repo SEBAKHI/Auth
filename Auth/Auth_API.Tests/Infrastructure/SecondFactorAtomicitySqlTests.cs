@@ -1,10 +1,12 @@
 using System.Text.RegularExpressions;
 using Auth.Domain.Entities;
 using Auth.Domain.Enums;
+using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Domain.ValueObjects;
 using Auth.Infrastructure.Persistence;
 using Auth_API.Tests.Helpers;
+using ErrorOr;
 
 namespace Auth_API.Tests.Infrastructure;
 
@@ -386,8 +388,12 @@ public class SecondFactorAtomicitySqlTests
     {
         ["EmailVerificationTokens"] = new(
             "EmailVerificationTokens",
-            (db, id) => new EmailVerificationTokenRepository(db).TryReserveAttemptAsync(id, EmailVerificationToken.MaxAttempts, CancellationToken.None),
+            (db, id) => CountOf(ReserveConfirmation(db, id, 20)),
             (db, id) => new EmailVerificationTokenRepository(db).TryConsumeAsync(id, CancellationToken.None)),
+        ["AccountDeletionVerifications"] = new(
+            "AccountDeletionVerifications",
+            (db, id) => CountOf(ReserveDeletion(db, id, 20)),
+            (db, id) => new AccountDeletionVerificationRepository(db).TryConsumeAsync(id, CancellationToken.None)),
         ["OwnershipTransferCodes"] = new(
             "OwnershipTransferCodes",
             (db, id) => new OwnershipTransferCodeRepository(db).TryReserveAttemptAsync(id, OwnershipTransferCode.MaxAttempts, CancellationToken.None),
@@ -401,8 +407,27 @@ public class SecondFactorAtomicitySqlTests
                 Guid.NewGuid(), "v2:ciphertext", "[]", 59_313_872, id, new SessionUpgrade(Guid.NewGuid(), null, AuthenticationMethods.Totp), CancellationToken.None) == LoginCommitOutcome.Committed),
     };
 
+    private static readonly Guid Owner = Guid.Parse("7d0c1a52-3b64-4f0e-9a5d-2f1e6c8b9a01");
+
+    private static Task<ErrorOr<int>> ReserveConfirmation(IDbConnectionFactory db, Guid id, int perDay) =>
+        new EmailVerificationTokenRepository(db).TryReserveAttemptAsync(
+            TestHelpers.CreateEmailVerificationToken(id: id, userId: Owner), perDay, CancellationToken.None);
+
+    private static Task<ErrorOr<int>> ReserveDeletion(IDbConnectionFactory db, Guid id, int perDay) =>
+        new AccountDeletionVerificationRepository(db).TryReserveAttemptAsync(
+            new AccountDeletionVerification(
+                id, Owner, "person@example.com", "hash", DateTime.UtcNow.AddMinutes(15), usedAt: null, attemptCount: 0, DateTime.UtcNow),
+            perDay, CancellationToken.None);
+
+    private static async Task<int?> CountOf(Task<ErrorOr<int>> reservation)
+    {
+        var counted = await reservation;
+        return counted.IsError ? null : counted.Value;
+    }
+
     [Theory]
     [InlineData("EmailVerificationTokens")]
+    [InlineData("AccountDeletionVerifications")]
     [InlineData("OwnershipTransferCodes")]
     [InlineData("TwoFactorBindCodes")]
     public async Task SiblingStatements_AreConditional(string table)
@@ -434,6 +459,103 @@ public class SecondFactorAtomicitySqlTests
 
         var lostDb = new RecordingDbConnectionFactory(affectedRows: 0);
         (await sibling.Consume(lostDb, id)).Should().BeFalse("only the request that consumed the code may act on it");
+    }
+
+    // ── OI-346: the day of the codes that need no sign-in ──────────────────
+
+    private const string DayOf = "SELECT ISNULL(SUM(AttemptCount), 0) FROM dbo.{0} WITH (FORCESEEK (IX_{0}_UserId (UserId))) WHERE UserId = @UserId AND ExpiresAt > ";
+    private const string ADayAgo = "DATEADD(HOUR, -24, SYSUTCDATETIME())";
+
+    private static readonly Dictionary<string, Func<IDbConnectionFactory, Guid, int, Task<ErrorOr<int>>>> WithinADay = new()
+    {
+        ["EmailVerificationTokens"] = ReserveConfirmation,
+        ["AccountDeletionVerifications"] = ReserveDeletion,
+    };
+
+    /// <summary>The account's rows hold <paramref name="wrong"/> rejected codes; its code may be tried unless told otherwise.</summary>
+    private static RecordingDbConnectionFactory DayWith(int wrong, bool codeMayBeTried = true) => new(
+        affectedRows: 1,
+        rowFor: _ => codeMayBeTried ? new { AttemptCount = 2 } : null,
+        scalarFor: _ => wrong);
+
+    [Theory]
+    [InlineData("EmailVerificationTokens")]
+    [InlineData("AccountDeletionVerifications")]
+    public async Task ReserveWithinADay_BelowTheNumber_CountsUnderTheOwnersLock(string table)
+    {
+        // The lock first, then the account's rejected codes, then the attempt: requests of one account are decided
+        // one after the other, so the last free place of the day is given once. The sum is compared whole: it names
+        // the account, its index and the expiry and nothing else, so a used code and an expired one count as well.
+        var id = Guid.NewGuid();
+        var db = DayWith(wrong: 19);
+
+        var counted = await WithinADay[table](db, id, 20);
+
+        counted.Value.Should().Be(2);
+        db.Commands.Should().HaveCount(3);
+        db.Commands[0].CommandText.Should().Be(NamedLock.Sql);
+        db.Commands[0].Parameters["Resource"].Should().Be(NamedLock.OfOwner(Owner));
+        Sql(db.Commands[1]).Should().Be(string.Format(DayOf, table) + ADayAgo);
+        db.Commands[1].Parameters["UserId"].Should().Be(Owner);
+        Sql(db.Commands[2]).Should().StartWith($"UPDATE dbo.{table} SET AttemptCount = AttemptCount + 1");
+        db.Commands[2].Parameters["Id"].Should().Be(id);
+        db.Commands.Should().OnlyContain(command => command.InTransaction);
+        db.Transactions.Should().ContainSingle().Which.Committed.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("EmailVerificationTokens", 20)]
+    [InlineData("EmailVerificationTokens", 21)]
+    [InlineData("AccountDeletionVerifications", 20)]
+    [InlineData("AccountDeletionVerifications", 21)]
+    public async Task ReserveWithinADay_AtTheNumber_ReservesNothing(string table, int wrong)
+    {
+        var db = DayWith(wrong);
+
+        var counted = await WithinADay[table](db, Guid.NewGuid(), 20);
+
+        counted.FirstError.Should().Be(EmailVerificationErrors.WrongCodeLimitReached);
+        db.Statements.Should().ContainSingle("a full day is refused before anything is written")
+            .Which.CommandText.Should().Contain("SUM(");
+        db.LastTransaction!.Committed.Should().BeFalse();
+        db.LastTransaction.RolledBack.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("EmailVerificationTokens")]
+    [InlineData("AccountDeletionVerifications")]
+    public async Task ReserveWithinADay_ACodeThatMayNotBeTried_IsNotTheDaysRefusal(string table)
+    {
+        var db = DayWith(wrong: 0, codeMayBeTried: false);
+
+        var counted = await WithinADay[table](db, Guid.NewGuid(), 20);
+
+        counted.FirstError.Should().Be(EmailVerificationErrors.InvalidOrExpiredOtp);
+        db.LastTransaction!.Committed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TheSweepOfTheDeletionCodes_KeepsWhatTheDayCounts()
+    {
+        // The sum counts a row, used or not, until a day after its expiry, so the sweep takes it after that and never
+        // before: its cut is the other side of the same moment.
+        var db = new RecordingDbConnectionFactory(affectedRows: 3);
+
+        (await new AccountDeletionVerificationRepository(db).DeleteExpiredAsync(CancellationToken.None)).Should().Be(3);
+
+        Sql(db.LastCommand!).Should().Be($"DELETE FROM dbo.AccountDeletionVerifications WHERE ExpiresAt < {ADayAgo}");
+    }
+
+    [Fact]
+    public async Task TheSweepOfTheConfirmationCodes_TakesARowByItsExpiryAlone()
+    {
+        // The day's sum counts the used rows as well. The cut is the caller's, and never less than a day ago
+        // (DataRetentionSettings.EffectiveEmailVerificationTokenDays).
+        var db = new RecordingDbConnectionFactory(affectedRows: 3);
+
+        await new EmailVerificationTokenRepository(db).CleanupExpiredAsync(DateTime.UtcNow, 100, CancellationToken.None);
+
+        Sql(db.LastCommand!).Should().Be("DELETE TOP (@BatchSize) FROM dbo.EmailVerificationTokens WHERE ExpiresAt < @OlderThan");
     }
 
     // ── T10: no whole-row write, no unconditional increment ────────────────
@@ -500,6 +622,7 @@ public class SecondFactorAtomicitySqlTests
     [Theory]
     [InlineData(typeof(ITwoFactorChallengeRepository))]
     [InlineData(typeof(IEmailVerificationTokenRepository))]
+    [InlineData(typeof(IAccountDeletionVerificationRepository))]
     [InlineData(typeof(IOwnershipTransferCodeRepository))]
     [InlineData(typeof(ITwoFactorBindCodeRepository))]
     public void FoldedRepos_NoUnconditionalIncrement(Type repository)

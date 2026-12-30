@@ -39,29 +39,23 @@ public class ConfirmPublicDeletionCommandHandler
     public async Task<ErrorOr<Success>> Handle(
         ConfirmPublicDeletionCommand request, CancellationToken cancellationToken)
     {
-        // Unknown email, wrong code, expired code and exhausted attempts are
-        // all the same generic error.
-        var otpResult = await _otpService.VerifyAsync(request.Email, request.OtpCode, cancellationToken);
+        // An unknown email, a wrong code, an expired code, exhausted attempts and a full day are all
+        // the same generic error. An account that waits for its deletion is found as well.
+        var user = await _userRepository.GetByEmailIncludeDeletedAsync(request.Email, cancellationToken);
+        if (user is null)
+        {
+            return AccountDeletionErrors.InvalidOtp;
+        }
+
+        var otpResult = await _otpService.VerifyAsync(user, request.OtpCode, signedIn: false, cancellationToken);
         if (otpResult.IsError)
         {
             return otpResult.Errors;
         }
 
         // The code is right: the attempt gives its place in the sign-in allowance back, whatever
-        // comes next (OI-326 B1, E4), naming the account the code belongs to; or, where that account
-        // is gone, the code's own row (deviation 470 (b): no success without a window).
-        _signInAllowance.SecretAccepted(otpResult.Value.UserId is { } owner
-            ? SignInProof.Account(owner)
-            : SignInProof.EmailCode(otpResult.Value.Id));
-
-        var userId = otpResult.Value.UserId;
-        var user = userId.HasValue
-            ? await _userRepository.GetByIdIncludeDeletedAsync(userId.Value, cancellationToken)
-            : null;
-        if (user is null)
-        {
-            return AccountDeletionErrors.InvalidOtp;
-        }
+        // comes next (OI-326 B1, E4), naming the account.
+        _signInAllowance.SecretAccepted(SignInProof.Account(user.Id));
 
         // Idempotent: a deletion is already underway for this account, so
         // confirming again is a success, not a conflict.

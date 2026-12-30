@@ -1,3 +1,4 @@
+using Auth.Application.Configuration;
 using Auth.Application.DTOs;
 using Auth.Application.Features.Authentication.Common;
 using Auth.Application.Features.Authentication.VerifyEmail;
@@ -15,6 +16,9 @@ namespace Auth_API.Tests.Authentication.Commands;
 
 public class VerifyEmailCommandHandlerTests
 {
+    // The setting's number, and not the one it ships with.
+    private const int WrongCodesPerDay = 12;
+
     private readonly Mock<IUserRepository> _userRepositoryMock;
     private readonly Mock<IEmailVerificationTokenRepository> _tokenRepositoryMock;
     private readonly Mock<IOtpHasher> _otpHasherMock;
@@ -39,7 +43,8 @@ public class VerifyEmailCommandHandlerTests
     }
 
     /// <summary>The handler over the given refusal of a passkey-only administrator, every other part as <c>_handler</c>.</summary>
-    private VerifyEmailCommandHandler HandlerWith(PasskeyOnlyAdministratorRule passkeyOnlyAdministrator) => new(
+    private VerifyEmailCommandHandler HandlerWith(
+        PasskeyOnlyAdministratorRule passkeyOnlyAdministrator, int wrongCodesPerDay = WrongCodesPerDay) => new(
         _userRepositoryMock.Object,
         _tokenRepositoryMock.Object,
         _otpHasherMock.Object,
@@ -49,6 +54,7 @@ public class VerifyEmailCommandHandlerTests
         TestHelpers.CreateAccountLockout(_userRepositoryMock.Object),
         passkeyOnlyAdministrator,
         _signInAllowance,
+        TestHelpers.CreateOptions(new EmailSettings { MaxWrongCodesPerDay = wrongCodesPerDay }),
         _loggerMock.Object);
 
     [Theory]
@@ -288,11 +294,10 @@ public class VerifyEmailCommandHandlerTests
     }
 
     // The reservation and the consumption each answer whether THIS request won.
-    // A loose mock answers null and false, which reads as a lost race.
     private void SetupCodeWins(EmailVerificationToken token)
     {
         _tokenRepositoryMock
-            .Setup(r => r.TryReserveAttemptAsync(token.Id, EmailVerificationToken.MaxAttempts, It.IsAny<CancellationToken>()))
+            .Setup(r => r.TryReserveAttemptAsync(token, WrongCodesPerDay, It.IsAny<CancellationToken>()))
             .ReturnsAsync(token.AttemptCount + 1);
         _tokenRepositoryMock
             .Setup(r => r.TryConsumeAsync(token.Id, It.IsAny<CancellationToken>()))
@@ -327,7 +332,7 @@ public class VerifyEmailCommandHandlerTests
         result.IsError.Should().BeFalse();
         result.Value.Login.Should().BeNull();
         _tokenRepositoryMock.Verify(
-            r => r.TryReserveAttemptAsync(token.Id, EmailVerificationToken.MaxAttempts, It.IsAny<CancellationToken>()),
+            r => r.TryReserveAttemptAsync(token, WrongCodesPerDay, It.IsAny<CancellationToken>()),
             Times.Once());
         _tokenRepositoryMock.Verify(
             r => r.TryConsumeAsync(token.Id, It.IsAny<CancellationToken>()),
@@ -498,35 +503,69 @@ public class VerifyEmailCommandHandlerTests
         result.FirstError.Code.Should().Be(EmailVerificationErrors.InvalidOrExpiredOtp.Code);
     }
 
-    [Fact]
-    public async Task Handle_MaxAttemptsExceeded_ReturnsError()
+    #region OI-346: the wrong codes of an account's day
+
+    private static VerifyEmailCommand WithTheRightCode(User user, bool byEmail) =>
+        byEmail
+            ? new VerifyEmailCommand(null, "123456", user.Email, "127.0.0.1", "agent")
+            : new VerifyEmailCommand(user.Id, "123456");
+
+    [Theory]
+    [InlineData(true, WrongCodesPerDay, WrongCodesPerDay)]
+    [InlineData(false, WrongCodesPerDay, WrongCodesPerDay)]
+    // A number below the five tries of one code counts as five.
+    [InlineData(true, 1, 5)]
+    public async Task Handle_ADayThatIsFull_RefusesARightCode_AndComparesNothing(bool byEmail, int perDay, int enforced)
     {
-        // Arrange
-        var userId = Guid.NewGuid();
-        var user = TestHelpers.CreateUser(id: userId, emailConfirmed: false);
-        var token = TestHelpers.CreateEmailVerificationToken(
-            userId: userId,
-            attemptCount: EmailVerificationToken.MaxAttempts);
-        var command = new VerifyEmailCommand(userId, "123456");
-
-        _userRepositoryMock
-            .Setup(r => r.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(user);
+        var (user, token) = ArrangeByEmail(codeIsRight: true);
         _tokenRepositoryMock
-            .Setup(r => r.GetValidTokenForUserAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(token);
+            .Setup(r => r.TryReserveAttemptAsync(token, enforced, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(EmailVerificationErrors.WrongCodeLimitReached);
 
-        // Act
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var result = await HandlerWith(TestHelpers.PasskeyOnlyAdministratorRuleOff(), perDay)
+            .Handle(WithTheRightCode(user, byEmail), CancellationToken.None);
 
-        // Assert: a sequence of wrong codes still ends in TooManyAttempts, answered
-        // by the read before any attempt is reserved.
-        result.IsError.Should().BeTrue();
-        result.FirstError.Code.Should().Be(EmailVerificationErrors.TooManyAttempts.Code);
-        _tokenRepositoryMock.Verify(
-            r => r.TryReserveAttemptAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
-            Times.Never());
+        result.FirstError.Should().Be(EmailVerificationErrors.WrongCodeLimitReached);
+        _otpHasherMock.Verify(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _tokenRepositoryMock.Verify(r => r.TryConsumeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _userRepositoryMock.Verify(
+            r => r.ConfirmEmailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _loginResponseBuilderMock.VerifyNoOtherCalls();
+        _signInAllowance.SecretsAccepted.Should().Be(0);
+        VerifyRefusalLogged(user, EmailVerificationErrors.WrongCodeLimitReached.Code);
     }
+
+    [Theory]
+    [InlineData(true, false, "EmailVerification.TooManyAttempts")]
+    [InlineData(false, false, "EmailVerification.TooManyAttempts")]
+    [InlineData(true, true, "EmailVerification.WrongCodeLimitReached")]
+    [InlineData(false, true, "EmailVerification.WrongCodeLimitReached")]
+    public async Task Handle_ACodeWithItsFiveSpent_NamesTheDayFirst(bool byEmail, bool dayIsFull, string expected)
+    {
+        // "Ask for a new code" helps while the day is open, and only then.
+        var (user, token) = ArrangeByEmail(codeIsRight: true, attemptCount: EmailVerificationToken.MaxAttempts);
+        _tokenRepositoryMock
+            .Setup(r => r.TryReserveAttemptAsync(token, WrongCodesPerDay, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(dayIsFull ? EmailVerificationErrors.WrongCodeLimitReached : EmailVerificationErrors.InvalidOrExpiredOtp);
+
+        var result = await _handler.Handle(WithTheRightCode(user, byEmail), CancellationToken.None);
+
+        result.FirstError.Code.Should().Be(expected);
+        _otpHasherMock.Verify(h => h.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        VerifyRefusalLogged(user, expected);
+    }
+
+    private void VerifyRefusalLogged(User user, string reason) =>
+        _loggerMock.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains(user.Id.ToString()) && v.ToString()!.Contains(reason)),
+                null,
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+
+    #endregion
 
     [Fact]
     public async Task Handle_InvalidOtp_IncrementsAttemptCount()
@@ -556,7 +595,7 @@ public class VerifyEmailCommandHandlerTests
         result.IsError.Should().BeTrue();
         result.FirstError.Code.Should().Be(EmailVerificationErrors.InvalidOrExpiredOtp.Code);
         _tokenRepositoryMock.Verify(
-            r => r.TryReserveAttemptAsync(token.Id, EmailVerificationToken.MaxAttempts, It.IsAny<CancellationToken>()),
+            r => r.TryReserveAttemptAsync(token, WrongCodesPerDay, It.IsAny<CancellationToken>()),
             Times.Once());
         _tokenRepositoryMock.Verify(
             r => r.TryConsumeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
@@ -587,8 +626,8 @@ public class VerifyEmailCommandHandlerTests
             .Setup(r => r.GetValidTokenForUserAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(token);
         _tokenRepositoryMock
-            .Setup(r => r.TryReserveAttemptAsync(token.Id, EmailVerificationToken.MaxAttempts, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(reservationRefused ? (int?)null : 1);
+            .Setup(r => r.TryReserveAttemptAsync(token, WrongCodesPerDay, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reservationRefused ? EmailVerificationErrors.InvalidOrExpiredOtp : (ErrorOr<int>)1);
         _tokenRepositoryMock
             .Setup(r => r.TryConsumeAsync(token.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
@@ -659,10 +698,10 @@ public class VerifyEmailCommandHandlerTests
 
     #region OI-326 B1: the sign-in allowance
 
-    private (User User, EmailVerificationToken Token) ArrangeByEmail(bool codeIsRight)
+    private (User User, EmailVerificationToken Token) ArrangeByEmail(bool codeIsRight, int attemptCount = 0)
     {
         var user = TestHelpers.CreateUser(emailConfirmed: false);
-        var token = TestHelpers.CreateEmailVerificationToken(userId: user.Id);
+        var token = TestHelpers.CreateEmailVerificationToken(userId: user.Id, attemptCount: attemptCount);
         _userRepositoryMock.Setup(r => r.GetByEmailAsync(user.Email, It.IsAny<CancellationToken>())).ReturnsAsync(user);
         _userRepositoryMock.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
         _tokenRepositoryMock.Setup(r => r.GetValidTokenForUserAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(token);

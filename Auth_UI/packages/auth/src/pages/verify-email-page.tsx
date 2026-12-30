@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next"
 import { Link, Navigate, useLocation } from "react-router-dom"
 
 import { api } from "@authsystem/api/client"
-import { getErrorMessage } from "@authsystem/api/errors"
+import { getErrorCodes, getErrorMessage } from "@authsystem/api/errors"
 import { useAuth } from "@authsystem/auth/auth-context"
 import { Alert, AlertDescription } from "@authsystem/ui/alert"
 import { AuthLayout } from "@authsystem/ui/auth-layout"
@@ -70,6 +70,9 @@ export function VerifyEmailPage() {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
   // S20: the refusal that asks for the passkey, with the way to it.
   const [passkeyNotice, setPasskeyNotice] = React.useState<string | null>(null)
+  // The account's wrong codes for the day (OI-346): a new code would be refused
+  // too, so none is offered or taken; the server's sentence names the other ways in.
+  const [limitReached, setLimitReached] = React.useState(false)
   const [submitting, setSubmitting] = React.useState(false)
   const countdown = useCountdown(expiresAt)
 
@@ -94,8 +97,8 @@ export function VerifyEmailPage() {
   })
 
   // Request a code on mount unless the caller already handed us a live one
-  // (register just sent it — resending would invalidate it and hit the rate
-  // limit). The ref keeps this to a single request across re-renders.
+  // (register just sent it, and the server makes no new one while it lives).
+  // The ref keeps this to a single request across re-renders.
   const { mutate: requestCode } = resendMutation
   const requestedRef = React.useRef(false)
   React.useEffect(() => {
@@ -126,6 +129,9 @@ export function VerifyEmailPage() {
         const notice = passkeyRequiredNotice(error)
         if (notice) setPasskeyNotice(notice)
         else setErrorMessage(getErrorMessage(error))
+        if (getErrorCodes(error).includes("EmailVerification.WrongCodeLimitReached")) {
+          setLimitReached(true)
+        }
         setOtp("")
       } finally {
         setSubmitting(false)
@@ -138,7 +144,7 @@ export function VerifyEmailPage() {
     return <Navigate to="/login" replace />
   }
 
-  const inputDisabled = !expiresAt || countdown.expired || submitting
+  const inputDisabled = !expiresAt || countdown.expired || submitting || limitReached
 
   return (
     <AuthLayout
@@ -186,7 +192,7 @@ export function VerifyEmailPage() {
           </InputOTPGroup>
         </InputOTP>
 
-        {expiresAt ? (
+        {limitReached ? null : expiresAt ? (
           countdown.expired ? (
             <p className="text-sm text-destructive">{t("auth.codeExpired")}</p>
           ) : (
@@ -235,7 +241,7 @@ export function VerifyEmailPage() {
           type="button"
           variant="link"
           className="text-muted-foreground"
-          disabled={resendMutation.isPending}
+          disabled={resendMutation.isPending || limitReached}
           onClick={() => resendMutation.mutate()}
         >
           {resendMutation.isPending ? <Spinner /> : null}
