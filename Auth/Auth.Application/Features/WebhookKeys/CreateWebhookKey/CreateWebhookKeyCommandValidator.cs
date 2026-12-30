@@ -9,6 +9,9 @@ namespace Auth.Application.Features.WebhookKeys.CreateWebhookKey;
 /// </summary>
 public class CreateWebhookKeyCommandValidator : AbstractValidator<CreateWebhookKeyCommand>
 {
+    /// <summary>The <c>WebhookKeys.Environment</c> column's size.</summary>
+    private const int EnvironmentMaxLength = 20;
+
     public CreateWebhookKeyCommandValidator()
     {
         RuleFor(x => x.Name).IsValidName();
@@ -18,7 +21,7 @@ public class CreateWebhookKeyCommandValidator : AbstractValidator<CreateWebhookK
             .MaximumLength(2000).WithErrorCode(WebhookKeyErrors.TargetUrlTooLong.Code);
         RuleFor(x => x.Environment)
             .NotEmpty().WithErrorCode(EnvironmentErrors.Required.Code)
-            .MaximumLength(50).WithErrorCode(EnvironmentErrors.TooLong.Code);
+            .MaximumLength(EnvironmentMaxLength).WithErrorCode(EnvironmentErrors.TooLong.Code);
         RuleFor(x => x.ExpiresAt)
             .GreaterThan(DateTime.UtcNow).WithErrorCode(ExpiryErrors.NotInFuture.Code)
             .When(x => x.ExpiresAt.HasValue);

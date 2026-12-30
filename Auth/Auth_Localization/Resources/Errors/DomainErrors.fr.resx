@@ -1299,7 +1299,7 @@
     <value>L'environnement est requis.</value>
   </data>
   <data name="Environment.TooLong" xml:space="preserve">
-    <value>L'environnement ne doit pas dépasser 50 caractères.</value>
+    <value>L'environnement ne doit pas dépasser 20 caractères.</value>
   </data>
   <data name="Expiry.NotInFuture" xml:space="preserve">
     <value>La date d'expiration doit être dans le futur.</value>
@@ -1554,7 +1554,7 @@
     <value>Le code d'autorisation est obligatoire.</value>
   </data>
   <data name="PermissionCode.TooLong" xml:space="preserve">
-    <value>Le code ne doit pas dépasser 200 caractères.</value>
+    <value>Le code ne doit pas dépasser 100 caractères.</value>
   </data>
   <data name="Persistence.ReferenceConflict" xml:space="preserve">
     <value>L'opération n'a pas pu être effectuée car des enregistrements liés référencent cette ressource.</value>

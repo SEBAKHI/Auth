@@ -3,6 +3,7 @@ using API_Gateway;
 using Auth.Shared.Diagnostics;
 using Auth.Shared.Http;
 using Auth.Shared.Http.ErrorContract;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common.Logging;
 using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
@@ -26,10 +27,13 @@ namespace Auth_API.Tests.Diagnostics;
 
 /// <summary>
 /// The level of each host's request line (<see cref="RequestLog"/>): what the rate limiter let through at Information,
-/// a fault or a status above 499 at Error, and everything answered before a limiter let it through at Debug, below the
-/// level the hosts ship with. On a pipeline in the hosts' order, with each host's own options.
+/// a fault or a status above 499 at Error, and at Debug, below the level the hosts ship with, everything answered before
+/// a limiter let it through and everything a later limit refuses. On a pipeline in the hosts' order, with each host's own options.
 /// </summary>
-/// <remarks>Deliberate break, seen red here: the mark before <c>UseRateLimiter</c> (the pin, and the 429 of the pipeline).</remarks>
+/// <remarks>
+/// Deliberate breaks, each seen red here: the mark before <c>UseRateLimiter</c> (the pin, and the 429 of the pipeline);
+/// the mark left on a request that a later limit refuses.
+/// </remarks>
 public sealed class RequestLogTests
 {
     private const string AppOrigin = "https://app.example.com";
@@ -42,6 +46,7 @@ public sealed class RequestLogTests
             data.Add(host, "GET", "/ok", 200, LogEventLevel.Information);
             data.Add(host, "GET", "/nowhere", 404, LogEventLevel.Information);
             data.Add(host, "GET", "/once", 429, LogEventLevel.Debug);
+            data.Add(host, "GET", "/late", 429, LogEventLevel.Debug);
             data.Add(host, "GET", "/ok?from=elsewhere", 403, LogEventLevel.Debug);
             data.Add(host, "OPTIONS", "/ok", 204, LogEventLevel.Debug);
             data.Add(host, "GET", "/ok?over=http", 307, LogEventLevel.Debug);
@@ -77,7 +82,7 @@ public sealed class RequestLogTests
             request.Headers.Add("Sec-Fetch-Dest", "empty");
         }
 
-        if (status == StatusCodes.Status429TooManyRequests)
+        if (path == "/once")
         {
             (await client.GetAsync(path)).StatusCode.Should().Be(System.Net.HttpStatusCode.OK, "the limit's one permit");
             sink.Events.Clear();
@@ -206,6 +211,9 @@ public sealed class RequestLogTests
                     {
                         endpoints.MapGet("/ok", () => "ok");
                         endpoints.MapGet("/once", () => "ok").RequireRateLimiting("once");
+                        // The limiter lets this through, and a limit behind it refuses.
+                        endpoints.MapGet("/late", (HttpContext context) => RateLimitRejection.Refuse(
+                            context, "Late", "argon2id", RateLimitAddress.Parse("203.0.113.7"), person: null, retryAfterSeconds: 1));
                         endpoints.MapGet("/fault", (HttpContext _) => { throw new InvalidOperationException("a fault"); });
                         endpoints.MapGet("/unavailable", () => Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
                     });

@@ -36,6 +36,9 @@ public sealed partial class PermissionCode : IEquatable<PermissionCode>
     /// </summary>
     public const string Pattern = @"^(\*|[a-z0-9_\-]+(:[a-z0-9_\-]+)*(:\*)?)\z";
 
+    /// <summary>The <c>Permissions.Code</c> column's size, and the longest code accepted.</summary>
+    public const int MaxLength = 100;
+
     /// <summary>Whether <see cref="Value"/> has the format <see cref="Pattern"/> describes.</summary>
     private readonly bool _isWellFormed;
 
@@ -58,7 +61,7 @@ public sealed partial class PermissionCode : IEquatable<PermissionCode>
 
         code = code.Trim().ToLowerInvariant();
 
-        if (code.Length > 200)
+        if (code.Length > MaxLength)
             return PermissionCodeErrors.TooLong;
 
         if (!CodeRegex().IsMatch(code))

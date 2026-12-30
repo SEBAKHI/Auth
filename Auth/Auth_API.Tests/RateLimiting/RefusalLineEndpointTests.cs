@@ -33,7 +33,7 @@ namespace Auth_API.Tests.RateLimiting;
 /// </summary>
 /// <remarks>
 /// Deliberate breaks, each seen red here: one of the three not asking the counter; the person left out; the person
-/// named at a ceiling of the process.
+/// named at a ceiling of the process; the token check counting an IPv6 caller by its whole address.
 /// </remarks>
 public sealed class RefusalLineEndpointTests
 {
@@ -77,16 +77,19 @@ public sealed class RefusalLineEndpointTests
     }
 
     [Theory]
-    [InlineData(null, "Missing gateway token header")]
-    [InlineData("another", "Invalid gateway token")]
-    public async Task TheGatewayTokenCheck_WritesOneLineAMinute_AndTheCountOfTheRest(string? presented, string reason)
+    [InlineData(null, "Missing gateway token header", Socket, Socket)]
+    [InlineData("another", "Invalid gateway token", Socket, Socket)]
+    // An IPv6 caller is its /64, as a limit counts it.
+    [InlineData(null, "Missing gateway token header", "2001:db8:7:1::20", "2001:db8:7:1::/64")]
+    public async Task TheGatewayTokenCheck_WritesOneLineAMinute_AndTheCountOfTheRest(
+        string? presented, string reason, string socket, string client)
     {
-        await using var host = await StartAsync(gateway: new GatewaySettings { ValidationEnabled = true, ExpectedToken = "the-expected-one" });
+        await using var host = await StartAsync(socket: socket, gateway: new GatewaySettings { ValidationEnabled = true, ExpectedToken = "the-expected-one" });
         (string, string)[] headers = presented is null ? [] : [(new GatewaySettings().TokenHeaderName, presented)];
 
         await FiveRefusalsAsync(host, HttpStatusCode.Forbidden, () => SendAsync(host, "POST", Login, headers: headers),
-            $"Request rejected: {reason}. Path: {Login}, IP: {Socket}",
-            $"Request rejected: {reason}: 4 more within a minute, client {Socket}");
+            $"Request rejected: {reason}. Path: {Login}, IP: {socket}",
+            $"Request rejected: {reason}: 4 more within a minute, client {client}");
     }
 
     #endregion
@@ -172,14 +175,14 @@ public sealed class RefusalLineEndpointTests
     private const string Socket = "198.51.100.20";
 
     private static Task<FirstPartyHost> StartAsync(
-        int loginPermits = 20, int tokenPermits = 100, GatewaySettings? gateway = null, IArgon2idGate? argon2idGate = null) =>
+        int loginPermits = 20, int tokenPermits = 100, string socket = Socket, GatewaySettings? gateway = null, IArgon2idGate? argon2idGate = null) =>
         FirstPartyHost.StartAsync(
             [FirstPartyHost.ConsoleApp, FirstPartyHost.AccountsApp],
             cookieEnabled: false,
             configureRateLimiter: options => Policies(options, loginPermits, tokenPermits),
             signInAllowance: new BotDefenseSettings(),
             browserRequestBarrier: true,
-            socket: IPAddress.Parse(Socket),
+            socket: IPAddress.Parse(socket),
             gateway: gateway,
             authorizationNumbers: () => new FixedWindowBudget(1000, 3600),
             loginNumbers: () => new FixedWindowBudget(loginPermits, 60),

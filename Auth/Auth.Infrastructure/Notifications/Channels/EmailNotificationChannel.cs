@@ -74,9 +74,14 @@ public class EmailNotificationChannel : INotificationChannel
             // would dump every outgoing secret into the production log.
             if (_environment.IsDevelopment)
             {
-                _logger.LogDebug(
-                    "Rendered email body for {Email}:\n{Body}",
-                    EmailMasking.Mask(notification.RecipientAddress), notification.BodyText);
+                // An event for each line of the body: the log keeps an event on one line and cuts a long
+                // value, and a developer copies the link or the code from here.
+                foreach (var line in notification.BodyText.ReplaceLineEndings("\n").Split('\n'))
+                {
+                    _logger.LogDebug(
+                        "Rendered email body for {Email}: {Line}",
+                        EmailMasking.Mask(notification.RecipientAddress), line);
+                }
             }
 
             return Result.Success;

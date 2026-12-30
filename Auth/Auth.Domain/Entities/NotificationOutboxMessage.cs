@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Auth.Domain.Enums;
 using Auth.Domain.Primitives;
 
@@ -18,6 +19,12 @@ public class NotificationOutboxMessage : EntityBase
     /// every email to that account failed, security notices included.
     /// </summary>
     public const int RecipientNameMaxLength = 200;
+
+    /// <summary>
+    /// The longest subject the delivery log holds (<c>NotificationOutbox.Subject</c>, NVARCHAR(500)). A design's own
+    /// subject fits it; rendered with the names it carries, it may be longer.
+    /// </summary>
+    public const int SubjectMaxLength = 500;
 
     public string NotificationTypeCode { get; private set; } = string.Empty;
     public NotificationChannelType Channel { get; private set; }
@@ -117,13 +124,13 @@ public class NotificationOutboxMessage : EntityBase
             Channel = channel,
             ApplicationId = applicationId,
             Recipient = recipient,
-            RecipientName = FitRecipientName(recipientName),
+            RecipientName = Fit(recipientName, RecipientNameMaxLength),
             RecipientUserId = recipientUserId,
             LanguageCode = languageCode,
             TemplateId = templateId,
             TemplateVersionId = templateVersionId,
             TemplateVersionNumber = templateVersionNumber,
-            Subject = subject,
+            Subject = Fit(subject, SubjectMaxLength),
             BodyHtml = bodyHtml,
             BodyText = bodyText,
             Status = NotificationDeliveryStatus.Pending,
@@ -135,18 +142,18 @@ public class NotificationOutboxMessage : EntityBase
     }
 
     /// <summary>
-    /// At most <see cref="RecipientNameMaxLength"/> characters of the name, never ending on
-    /// the first half of a surrogate pair: the name is a label in the delivery log, and a
-    /// shortened one must never cost the email itself.
+    /// At most <paramref name="length"/> characters of the text, never ending on the first half of a
+    /// surrogate pair: a name or a rendered subject longer than its column must never cost the email itself.
     /// </summary>
-    private static string? FitRecipientName(string? name)
+    [return: NotNullIfNotNull(nameof(text))]
+    private static string? Fit(string? text, int length)
     {
-        if (name is null || name.Length <= RecipientNameMaxLength)
+        if (text is null || text.Length <= length)
         {
-            return name;
+            return text;
         }
 
-        var cut = name[..RecipientNameMaxLength];
+        var cut = text[..length];
         return char.IsHighSurrogate(cut[^1]) ? cut[..^1] : cut;
     }
 }

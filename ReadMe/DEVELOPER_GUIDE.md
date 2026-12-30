@@ -5336,7 +5336,7 @@ Create a permission.
 | Field | Required | Description |
 |---|---|---|
 | `applicationId` | yes | The application the permission belongs to |
-| `code` | yes | **Stored lower-cased and trimmed.** Only lower-case letters, digits, colons and asterisks are accepted; anything else returns 400 with `PermissionCode.InvalidFormat`. Maximum 200 characters |
+| `code` | yes | **Stored lower-cased and trimmed.** Only lower-case letters, digits, colons and asterisks are accepted; anything else returns 400 with `PermissionCode.InvalidFormat`. Maximum 100 characters |
 | `name` | yes | Display name |
 | `description` | no | Free text |
 | `parentId` | no | Another permission's identifier, recorded for display in the console. It has no effect on who can call what |
@@ -5661,7 +5661,7 @@ Register an application.
 
 | Field | Required | Default if omitted | Description |
 |---|---|---|---|
-| `code` | yes | — | Unique. Also the public client identifier used by `/api/v1/auth/authorize` and by the public-branding endpoint |
+| `code` | yes | — | Unique, at most 50 characters. Also the public client identifier used by `/api/v1/auth/authorize` and by the public-branding endpoint |
 | `name` | yes | — | Display name |
 | `description`, `baseUrl`, `logoUrl`, `contactEmail` | no | null | Descriptive |
 | `logoUrlDark` | no | null | The dark-mode logo, under the same rule as `logoUrl`. Null means the one logo serves both modes |
@@ -6730,7 +6730,7 @@ Create a webhook key.
 | `name` | yes | — | Display name |
 | `targetUrl` | yes | — | Must be a valid absolute URL |
 | `description` | no | null | Free text |
-| `environment` | no | `"production"` | Up to 50 characters. `production`, `staging` and `development` give the prefixes `wk_prod_`, `wk_stag_` and `wk_dev_`; anything else gives the bare `wk_` |
+| `environment` | no | `"production"` | Up to 20 characters, the column's size. `production`, `staging` and `development` give the prefixes `wk_prod_`, `wk_stag_` and `wk_dev_`; anything else gives the bare `wk_` |
 | `expiresAt` | no | null (never expires) | Must be in the future |
 
 **Response (201).** The plain key appears here once and nowhere else. Note the field is `webhookKey`, not `apiKey`:

@@ -1299,7 +1299,7 @@
     <value>محیط الزامی است.</value>
   </data>
   <data name="Environment.TooLong" xml:space="preserve">
-    <value>محیط نباید بیش از ۵۰ کاراکتر باشد.</value>
+    <value>محیط نباید بیش از ۲۰ کاراکتر باشد.</value>
   </data>
   <data name="Expiry.NotInFuture" xml:space="preserve">
     <value>تاریخ انقضا باید در آینده باشد.</value>
@@ -1554,7 +1554,7 @@
     <value>کد مجوز الزامی است.</value>
   </data>
   <data name="PermissionCode.TooLong" xml:space="preserve">
-    <value>کد نباید بیش از ۲۰۰ کاراکتر باشد.</value>
+    <value>کد نباید بیش از ۱۰۰ کاراکتر باشد.</value>
   </data>
   <data name="Persistence.ReferenceConflict" xml:space="preserve">
     <value>عملیات کامل نشد زیرا رکوردهای مرتبطی به این منبع اشاره می‌کنند.</value>

@@ -3042,10 +3042,16 @@ Rate limit refused by limiter login: 1180 more within a minute, client 203.0.113
 
 **A refused request has no line of its own in the request log** (`HTTP GET /… responded 429 in …`).
 That line is at Information for what the rate limits let through, at Error for a fault or a status
-above 499, and at Debug for the rest: a refusal, a preflight, a redirect, a request that leaves while
-it waits in a limit's queue, and, in the API, an uploaded image, which has its line at the Gateway. To
-read those lines too, set this in the host's own settings file and restart it, and take it out again
-afterwards:
+above 499, and at Debug for the rest: a refusal, a preflight, the redirect to HTTPS, a request that
+leaves while it waits in a limit's queue, and, in the API, an uploaded image, which has its line at
+the Gateway, and the 404 of a passkey endpoint while passkeys are off.
+
+What the rate limits let through and a later check refuses is a refusal too: for example a network's
+failed sign-ins, the ceiling of sign-ins that wait, or the gate of the password hash. Only the lines
+of its command stay in the log, and the rate limits bound them.
+
+To read the request lines at Debug too, set this in the host's own settings file and restart it, and
+take it out again afterwards:
 
 ```json
 "Serilog": { "MinimumLevel": { "Override": { "Serilog.AspNetCore": "Debug" } } }

@@ -180,7 +180,7 @@
       "code": "Application.CodeTooLong",
       "status": 400,
       "source": "catalog",
-      "pointer": null
+      "pointer": "#/code"
     },
     {
       "code": "Application.CodeTooShort",
@@ -2318,7 +2318,7 @@
       "code": "PrivacyPolicy.VersionInvalidFormat",
       "status": 400,
       "source": "catalog",
-      "pointer": "#/version"
+      "pointer": null
     },
     {
       "code": "PrivacyPolicy.VersionLocked",

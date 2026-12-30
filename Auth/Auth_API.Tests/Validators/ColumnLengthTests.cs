@@ -1,11 +1,16 @@
+using Auth.Application.Features.ApiKeys.CreateApiKey;
 using Auth.Application.Features.ApiKeys.RevokeApiKey;
+using Auth.Application.Features.Applications.CreateApplication;
 using Auth.Application.Features.Authentication.Login;
 using Auth.Application.Features.Organizations.CreateOrganization;
 using Auth.Application.Features.Organizations.RegisterWithInvitation;
+using Auth.Application.Features.Permissions.CreatePermission;
 using Auth.Application.Features.PrivacyPolicy.CreatePrivacyPolicyVersion;
 using Auth.Application.Features.PrivacyPolicy.UpdatePrivacyPolicyVersion;
+using Auth.Application.Features.WebhookKeys.CreateWebhookKey;
 using Auth.Application.Features.WebhookKeys.RevokeWebhookKey;
 using Auth.Domain.Entities;
+using Auth.Domain.Enums;
 using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using Auth.Infrastructure.Persistence;
@@ -18,10 +23,13 @@ namespace Auth_API.Tests.Validators;
 
 /// <summary>
 /// No act faults because a text is longer than its column (S14): a text a person sends is accepted up to its rule's
-/// length, and answered with its own code above it; the reason of a revocation is cut to its column instead, so a
-/// revocation never fails on it.
+/// length, and answered with its own code above it; the reason of a revocation and the rendered subject of a message are
+/// cut to their columns instead, so no revocation and no message fails on them.
 /// </summary>
-/// <remarks>Deliberate breaks, each seen red here: each rule taken out; a reason written uncut.</remarks>
+/// <remarks>
+/// Deliberate breaks, each seen red here: each rule taken out; a rule longer than its column; a reason or a subject
+/// written uncut.
+/// </remarks>
 public sealed class ColumnLengthTests
 {
     private static readonly DateTime Effective = new(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -100,6 +108,46 @@ public sealed class ColumnLengthTests
     public void AVersionThatKeepsItsName_IsNotAskedForTheForm(string? newVersion) =>
         Codes(new UpdatePrivacyPolicyVersionCommandValidator(), new("the-first-one", Effective, null) { NewVersion = newVersion })
             .Should().BeEmpty();
+
+    /// <summary>An application's code is shorter than a role's, and one failure names its own length.</summary>
+    [Theory]
+    [InlineData(50)]
+    [InlineData(51, "Application.CodeTooLong")]
+    [InlineData(101, "Application.CodeTooLong")]
+    public void AnApplicationsCode_IsAtMostItsColumnsLength(int length, params string[] codes) =>
+        Codes(new CreateApplicationCommandValidator(), new(new string('A', length), "Shop")).Should().Equal(codes);
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(101, "PermissionCode.TooLong")]
+    public void APermissionsCode_IsAtMostItsColumnsLength(int length, params string[] codes) =>
+        Codes(new CreatePermissionCommandValidator(), new(Guid.NewGuid(), new string('a', length), "Read")).Should().Equal(codes);
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(21, "Environment.TooLong")]
+    public void AKeysEnvironment_IsAtMostItsColumnsLength_ForBothKindsOfKeys(int length, params string[] codes)
+    {
+        var environment = new string('e', length);
+
+        Codes(new CreateApiKeyCommandValidator(), new(Guid.NewGuid(), "key", Environment: environment, PermissionIds: [Guid.NewGuid()])).Should().Equal(codes);
+        Codes(new CreateWebhookKeyCommandValidator(), new(Guid.NewGuid(), "key", "https://example.com/hook", Environment: environment)).Should().Equal(codes);
+    }
+
+    #endregion
+
+    #region A text the server makes
+
+    /// <summary>A design's own subject fits its column; with the names it carries it may not, and the message is still sent.</summary>
+    [Theory]
+    [InlineData(500, 500)]
+    [InlineData(501, 500)]
+    [InlineData(900, 500)]
+    public void ARenderedSubject_IsCutToItsColumn(int rendered, int stored) =>
+        NotificationOutboxMessage.Create(
+                "organization-invitation", NotificationChannelType.Email, null, "ada@example.com", null, null, "en",
+                null, null, null, new string('s', rendered), "<p>Body</p>", null, null)
+            .Subject.Should().Be(new string('s', stored));
 
     #endregion
 

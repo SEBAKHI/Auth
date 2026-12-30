@@ -17,5 +17,5 @@ public static class PermissionCodeErrors
 
     public static readonly Error TooLong = Error.Validation(
         code: "PermissionCode.TooLong",
-        description: "Code must not exceed 200 characters.");
+        description: "Code must not exceed 100 characters.");
 }

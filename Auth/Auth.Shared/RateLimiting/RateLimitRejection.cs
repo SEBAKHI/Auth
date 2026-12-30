@@ -90,6 +90,7 @@ public static class RateLimitRejection
 
         context.Items.Remove(ProblemItems.Code);
         context.Items.Remove(ProblemItems.Args);
+        RequestLog.Refused(context);
         context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         context.Response.Headers.RetryAfter = wait.ToString(CultureInfo.InvariantCulture);
     }

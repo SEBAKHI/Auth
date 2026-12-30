@@ -1299,7 +1299,7 @@
     <value>ماحول لازمی ہے۔</value>
   </data>
   <data name="Environment.TooLong" xml:space="preserve">
-    <value>ماحول ۵۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
+    <value>ماحول ۲۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
   </data>
   <data name="Expiry.NotInFuture" xml:space="preserve">
     <value>میعاد ختم ہونے کی تاریخ مستقبل میں ہونی چاہیے۔</value>
@@ -1554,7 +1554,7 @@
     <value>اجازت کا کوڈ درکار ہے۔</value>
   </data>
   <data name="PermissionCode.TooLong" xml:space="preserve">
-    <value>کوڈ ۲۰۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
+    <value>کوڈ ۱۰۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
   </data>
   <data name="Persistence.ReferenceConflict" xml:space="preserve">
     <value>آپریشن مکمل نہیں ہو سکا کیونکہ متعلقہ ریکارڈ اس وسیلے کا حوالہ دیتے ہیں۔</value>

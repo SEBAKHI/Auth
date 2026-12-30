@@ -13,5 +13,5 @@ public static class EnvironmentErrors
 
     public static readonly Error TooLong = Error.Validation(
         code: "Environment.TooLong",
-        description: "Environment must not exceed 50 characters.");
+        description: "Environment must not exceed 20 characters.");
 }

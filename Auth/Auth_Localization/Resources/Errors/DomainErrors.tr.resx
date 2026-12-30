@@ -1299,7 +1299,7 @@
     <value>Ortam gereklidir.</value>
   </data>
   <data name="Environment.TooLong" xml:space="preserve">
-    <value>Ortam 50 karakteri aşmamalıdır.</value>
+    <value>Ortam 20 karakteri aşmamalıdır.</value>
   </data>
   <data name="Expiry.NotInFuture" xml:space="preserve">
     <value>Son kullanma tarihi gelecekte olmalıdır.</value>
@@ -1554,7 +1554,7 @@
     <value>İzin kodu zorunludur.</value>
   </data>
   <data name="PermissionCode.TooLong" xml:space="preserve">
-    <value>Kod 200 karakteri aşmamalıdır.</value>
+    <value>Kod 100 karakteri aşmamalıdır.</value>
   </data>
   <data name="Persistence.ReferenceConflict" xml:space="preserve">
     <value>İlişkili kayıtlar bu kaynağa başvurduğu için işlem tamamlanamadı.</value>

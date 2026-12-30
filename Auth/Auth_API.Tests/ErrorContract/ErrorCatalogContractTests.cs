@@ -1,8 +1,14 @@
+using System.Globalization;
+using System.Resources;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Auth.Application.Behaviors;
 using Auth.Application.Features.Notifications.UpdateNotificationTemplateDraft;
 using Auth.Application.Features.Users.CreateUser;
 using Auth.Domain.Errors;
 using Auth_API.Common.Errors;
+using Auth_Localization.Extensions;
+using Auth_Localization.Resources.Errors;
 using ErrorOr;
 using FluentValidation;
 using FluentValidation.Validators;
@@ -127,6 +133,51 @@ public class ErrorCatalogContractTests
         Assert.Empty(offending);
     }
 
+    /// <summary>
+    /// A length is written by hand in its rule and in seven sentences: a sentence that names a number names the rule's.
+    /// </summary>
+    /// <remarks>Deliberate break, seen red here: another number in one sentence of one language.</remarks>
+    [Fact]
+    public void ALengthInASentence_IsItsRulesLength_InEveryLanguage()
+    {
+        var sentences = new ResourceManager(typeof(DomainErrors));
+        var rules = ValidatorRuleComponents()
+            .Where(component => component.Validator is ILengthValidator { Max: > 0 })
+            .Select(component => (Code: component.ErrorCode!, ((ILengthValidator)component.Validator).Max))
+            .Distinct()
+            .ToList();
+
+        var wrong = rules
+            .SelectMany(rule => LocalizationServiceExtensions.SupportedCultures, (rule, language) =>
+                (rule.Code, rule.Max, language, Sentence: sentences.GetString(rule.Code, CultureInfo.GetCultureInfo(language))!))
+            .Where(entry => NumbersOf(entry.Sentence) is { Count: > 0 } numbers && !numbers.Contains(entry.Max))
+            .Select(entry => $"{entry.Code} ({entry.language}): the rule is {entry.Max}: {entry.Sentence}")
+            .ToList();
+
+        Assert.True(rules.Count > 50, $"The walk found only {rules.Count} lengths.");
+        Assert.Empty(wrong);
+    }
+
+    /// <summary>
+    /// The published member of a code is the member of every rule that carries it: a client places a single failure by
+    /// it. A code that serves members of two names publishes none (ADR 0001, section 4).
+    /// </summary>
+    /// <remarks>Deliberate break, seen red here: a member published for a code of two members.</remarks>
+    [Fact]
+    public void APublishedMember_IsTheMemberOfEveryRuleWithItsCode()
+    {
+        var ofSeveralMembers = ValidatorRuleComponents()
+            .Where(component => component.ErrorCode is { } code
+                && PublishedErrorCodes.All.TryGetValue(code, out var published)
+                && published.Pointer is { } pointer
+                && pointer != $"#/{JsonNamingPolicy.CamelCase.ConvertName(component.PropertyName)}")
+            .Select(component => component.ErrorCode!)
+            .Distinct()
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(PublishedWithOneOfTheirMembers, ofSeveralMembers);
+    }
+
     [Fact]
     public void ChildValidators_AppearOnlyWhereABehaviouralTestCoversThem()
     {
@@ -197,6 +248,16 @@ public class ErrorCatalogContractTests
             failures.Select(failure => (failure.PropertyName, failure.ErrorCode)).Order());
     }
 
+    /// <summary>The older codes that publish one of the members they serve. No code joins them.</summary>
+    private static readonly string[] PublishedWithOneOfTheirMembers =
+    [
+        "Password.Required",
+        "Secret.OperationInvalid",
+        "TwoFactor.CodeInvalidFormat",
+        "TwoFactor.CodeRequired",
+        "User.BulkCreationOutOfRange",
+    ];
+
     private static Dictionary<string, Error> CatalogByCode() =>
         ErrorCatalog.Members()
             .GroupBy(member => member.Error.Code, StringComparer.Ordinal)
@@ -207,6 +268,12 @@ public class ErrorCatalogContractTests
         && PublishedErrorCodes.Contains(code)
         && catalog.TryGetValue(code, out var error)
         && error.Type == ErrorType.Validation;
+
+    /// <summary>The numbers of a sentence, in the digits of its language, a separator of thousands left out.</summary>
+    private static List<int> NumbersOf(string sentence) =>
+        Regex.Matches(sentence, @"\d{1,3}(?:[ \u00A0\u202F,.\u066C]\d{3})+(?!\d)|\d+")
+            .Select(match => match.Value.Where(char.IsDigit).Aggregate(0, (number, digit) => (number * 10) + (int)char.GetNumericValue(digit)))
+            .ToList();
 
     private static IEnumerable<RuleComponent> ValidatorRuleComponents()
     {

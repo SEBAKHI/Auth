@@ -9,9 +9,15 @@ namespace Auth.Application.Features.Applications.CreateApplication;
 /// </summary>
 public class CreateApplicationCommandValidator : AbstractValidator<CreateApplicationCommand>
 {
+    /// <summary>The <c>Applications.Code</c> column's size: half of a role's code, so it has its own sentence too.</summary>
+    private const int CodeMaxLength = 50;
+
     public CreateApplicationCommandValidator()
     {
-        RuleFor(x => x.Code).IsValidCode();
+        RuleFor(x => x.Code)
+            .NotEmpty().WithErrorCode(CodeErrors.Required.Code)
+            .MaximumLength(CodeMaxLength).WithErrorCode(ApplicationErrors.CodeTooLong.Code)
+            .Matches(SharedValidationRules.CodePattern).WithErrorCode(CodeErrors.InvalidFormat.Code);
         RuleFor(x => x.Name).IsValidName();
         RuleFor(x => x.Description).IsValidDescription().When(x => x.Description is not null);
         // Both URL columns are NVARCHAR(500); the old 2048 ceiling let longer values through to a failed INSERT.
