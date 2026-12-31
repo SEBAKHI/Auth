@@ -18,7 +18,8 @@ export const SERIES = {
   /**
    * Single-measure bars, lines and areas. The mid step: `--chart-1` is too light
    * against the light surface and `--chart-5` too dark against the dark card, so
-   * the extremes of the ramp are avoided for the primary mark.
+   * the extremes of the ramp are avoided for the primary mark. A custom chart
+   * colour is this very token (build-theme.ts), so a chart is drawn in it.
    */
   primary: "var(--chart-2)",
 

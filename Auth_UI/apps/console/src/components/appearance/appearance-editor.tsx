@@ -45,6 +45,7 @@ import {
   SIZE_STEPS,
   baseReadability,
   buildThemeVars,
+  chartContrast,
   currentColorHex,
   registryTitle,
   surfaceReadability,
@@ -76,8 +77,8 @@ import { SCALES, devicesToCorrect, heightProblem, type HeightKind } from "./appe
 
 /*
  * The appearance editor: the choices of shadcn/ui's theme builder, the colours
- * of cards and of the side menu, and the two heights of each device, with a
- * preview of both modes. One editor for every appearance the
+ * of cards, of their border and of the side menu, and the two heights of each
+ * device, with a preview of both modes. One editor for every appearance the
  * console edits, the platform's (Platform settings › Appearance) and an
  * application's (an application › Appearance); the cards around it own what
  * differs: where it is saved, and what the preview paints with.
@@ -86,7 +87,7 @@ import { SCALES, devicesToCorrect, heightProblem, type HeightKind } from "./appe
 /** The colours shadcn's registry has names for. */
 type RegistryRole = "base" | "theme" | "chart"
 /** The colours that follow another until one is chosen for them. */
-type SurfaceRole = "card" | "sidebar" | "sidebarActive"
+type SurfaceRole = "card" | "cardBorder" | "sidebar" | "sidebarActive"
 type Role = RegistryRole | SurfaceRole
 
 /** The option of a colour that is left to follow another. */
@@ -276,7 +277,7 @@ function ColorChoiceField({ role, options = [], config, onChange, onFollow }: Co
             />
           </div>
         ) : null}
-        {custom ? <ReadabilityWarnings role={role} value={custom} /> : null}
+        {custom ? <ReadabilityWarnings role={role} config={config} value={custom} /> : null}
       </div>
     </Field>
   )
@@ -512,7 +513,7 @@ function AppearancePreview({
             <p className="text-xs text-muted-foreground">
               {t(mode === "light" ? "platformSettings.logoLight" : "platformSettings.logoDark")}
             </p>
-            <div className="flex flex-col gap-2 rounded-xl bg-card p-3 text-card-foreground ring-1 ring-foreground/10">
+            <div className="flex flex-col gap-2 rounded-xl bg-card p-3 text-card-foreground ring-1 [--outline-share:10%]">
               <p className="truncate font-medium">{name}</p>
               <p className="text-xs text-muted-foreground">
                 {t("platformSettings.appearance.previewText")}
@@ -586,23 +587,35 @@ function AppearancePreview({
 /**
  * A custom base, card or side menu colour is applied literally, so it can be
  * one no text reads well on. Saying so is the console's job; refusing is not —
- * the colour is the administrator's to choose. The other colours carry a text
- * of their own that reads on every one of them.
+ * the colour is the administrator's to choose. A chart colour is drawn as it was
+ * chosen, so it can be one that hardly shows on the card. The other colours carry
+ * a text of their own that reads on every one of them, or are a line.
  */
-function ReadabilityWarnings({ role, value }: { role: Role; value: ColorChoice }) {
+function ReadabilityWarnings({
+  role,
+  config,
+  value,
+}: {
+  role: Role
+  config: ThemeConfig
+  value: ColorChoice
+}) {
   const { t } = useTranslation()
+  const needed = role === "chart" ? 3 : 4.5
   const readability = (hex: string, mode: ColorMode) =>
     role === "base"
       ? baseReadability(hex, mode)
-      : role === "card" || role === "sidebar"
-        ? surfaceReadability(role, hex, mode)
-        : Infinity
+      : role === "chart"
+        ? chartContrast(config, mode)
+        : role === "card" || role === "sidebar"
+          ? surfaceReadability(role, hex, mode)
+          : Infinity
   const modes = (["light", "dark"] as const)
     .map((mode) => ({
       mode,
       ratio: readability((mode === "light" ? value.light : value.dark) ?? "", mode),
     }))
-    .filter((entry) => entry.ratio < 4.5)
+    .filter((entry) => entry.ratio < needed)
 
   if (modes.length === 0) return null
 
@@ -611,7 +624,7 @@ function ReadabilityWarnings({ role, value }: { role: Role; value: ColorChoice }
       <AlertTitle>{t("platformSettings.appearance.lowContrastTitle")}</AlertTitle>
       {modes.map((entry) => (
         <AlertDescription key={entry.mode}>
-          {t("platformSettings.appearance.lowContrast", {
+          {t(`platformSettings.appearance.${role === "chart" ? "chartLowContrast" : "lowContrast"}`, {
             mode: t(entry.mode === "light" ? "platformSettings.logoLight" : "platformSettings.logoDark"),
             // Down, never up: "4.5:1, below the 4.5:1" would explain nothing.
             ratio: (Math.floor(entry.ratio * 10) / 10).toFixed(1),
@@ -769,10 +782,14 @@ export function AppearanceEditor({
           config={value}
           onChange={(chart) => onChange((current) => ({ ...current, chart }))}
         />
-        {(offersShell ? (["card", "sidebar", "sidebarActive"] as const) : (["card"] as const)).map(
+        {(offersShell
+          ? (["card", "cardBorder", "sidebar", "sidebarActive"] as const)
+          : (["card", "cardBorder"] as const)
+        ).map(
           (role) => (
             <React.Fragment key={role}>
-              <FieldSeparator />
+              {/* The border belongs to the cards' colour: no line parts the two. */}
+              {role === "cardBorder" ? null : <FieldSeparator />}
               <ColorChoiceField
                 role={role}
                 config={value}

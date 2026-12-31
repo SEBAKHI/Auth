@@ -32,7 +32,7 @@ vi.mock("@authsystem/ui/theme-provider", () => ({
 }))
 
 // The platform's appearance: Stone and Amber, large corners, and a colour of its
-// own for cards, for the side menu and for its selected item.
+// own for cards, for their border, for the side menu and for its selected item.
 const custom = (light: string, dark: string) => ({ preset: "custom", light, dark })
 const PLATFORM = toThemeConfig({
   base: { preset: "stone" },
@@ -41,6 +41,7 @@ const PLATFORM = toThemeConfig({
   radius: "large",
   menuAccent: "subtle",
   card: custom("#dbeafe", "#1e3a8a"),
+  cardBorder: custom("#0d9488", "#f59e0b"),
   sidebar: custom("#14532d", "#dcfce7"),
   sidebarActive: custom("#b91c1c", "#facc15"),
 })

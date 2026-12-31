@@ -14,7 +14,7 @@ export const CUSTOM_PRESET = "custom"
  * its old colours forever. Bump it whenever the output for an unchanged
  * configuration changes — `build-theme.test.ts` fails until you do.
  */
-export const THEME_ENGINE_VERSION = 8
+export const THEME_ENGINE_VERSION = 9
 
 /** Base colours, in the order shadcn's picker lists them. */
 export const BASE_COLOR_NAMES = [
@@ -146,8 +146,10 @@ export type ThemeConfig = {
   tableRowHeight: SizeChoice
   /** The platform's only: an application's appearance always holds the default. */
   headerIconSize: HeaderIconSize
-  /** Everything painted as a card; null follows the base colour. */
+  /** Everything painted as a card, and what opens over the page; null follows the base colour. */
   card: ColorChoice | null
+  /** The outline of the same, and of the tables' frame; null keeps the faint line of each. */
+  cardBorder: ColorChoice | null
   /** The side menu of both sites; null follows the base colour. The platform's only. */
   sidebar: ColorChoice | null
   /** The side menu's selected item; null is the menu's hover colour. The platform's only. */
@@ -176,6 +178,7 @@ export const DEFAULT_THEME_CONFIG: ThemeConfig = {
   tableRowHeight: { preset: "default" },
   headerIconSize: "default",
   card: null,
+  cardBorder: null,
   sidebar: null,
   sidebarActive: null,
   controlSizeTablet: null,
@@ -240,6 +243,7 @@ type ThemeDto = {
   tableRowHeight?: SizeChoiceDto | null
   headerIconSize?: string | null
   card?: ColorChoiceDto | null
+  cardBorder?: ColorChoiceDto | null
   sidebar?: ColorChoiceDto | null
   sidebarActive?: ColorChoiceDto | null
   controlSizeTablet?: SizeChoiceDto | null
@@ -295,6 +299,7 @@ export function toThemeConfig(dto: ThemeDto | null | undefined): ThemeConfig {
     tableRowHeight: size(dto.tableRowHeight, TABLE_ROW_HEIGHT),
     headerIconSize: headerIconSize ?? DEFAULT_THEME_CONFIG.headerIconSize,
     card: surface(dto.card),
+    cardBorder: surface(dto.cardBorder),
     sidebar: surface(dto.sidebar),
     sidebarActive: surface(dto.sidebarActive),
     controlSizeTablet: knownSize(dto.controlSizeTablet, CONTROL_HEIGHT),
@@ -327,6 +332,7 @@ export function toThemeRequest(config: ThemeConfig) {
     tableRowHeight: sizeBody(config.tableRowHeight),
     headerIconSize: config.headerIconSize,
     card: config.card && body(config.card),
+    cardBorder: config.cardBorder && body(config.cardBorder),
     sidebar: config.sidebar && body(config.sidebar),
     sidebarActive: config.sidebarActive && body(config.sidebarActive),
     controlSizeTablet: config.controlSizeTablet && sizeBody(config.controlSizeTablet),

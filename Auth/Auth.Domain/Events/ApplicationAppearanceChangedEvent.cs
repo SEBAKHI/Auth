@@ -47,6 +47,9 @@ public sealed record ThemeSnapshot(
     /// <summary>The colour of cards; null while they follow the base colour.</summary>
     public ThemeColorSnapshot? Card { get; init; }
 
+    /// <summary>The colour of the cards' border; null while it is automatic.</summary>
+    public ThemeColorSnapshot? CardBorder { get; init; }
+
     /// <summary>The control height on a tablet; null while it follows the computer's.</summary>
     public ThemeSizeSnapshot? ControlSizeTablet { get; init; }
 
@@ -70,6 +73,7 @@ public sealed record ThemeSnapshot(
         ThemeSizeSnapshot.Of(theme.TableRowHeight))
     {
         Card = ThemeColorSnapshot.OfOrNull(theme.Optional.Card),
+        CardBorder = ThemeColorSnapshot.OfOrNull(theme.Optional.CardBorder),
         ControlSizeTablet = ThemeSizeSnapshot.OfOrNull(theme.Optional.ControlSizeTablet),
         ControlSizePhone = ThemeSizeSnapshot.OfOrNull(theme.Optional.ControlSizePhone),
         TableRowHeightTablet = ThemeSizeSnapshot.OfOrNull(theme.Optional.TableRowHeightTablet),

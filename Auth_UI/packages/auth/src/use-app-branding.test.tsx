@@ -297,6 +297,7 @@ describe("useAppTheme", () => {
         headerIconSize: "default",
         // The optional choices, none of them made.
         card: null,
+        cardBorder: null,
         sidebar: null,
         sidebarActive: null,
         controlSizeTablet: null,

@@ -300,6 +300,7 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
                         : JsonSerializer.SerializeToElement(theme.HeaderIconSize, Options))
                 {
                     Card = Element(theme.Optional.Card),
+                    CardBorder = Element(theme.Optional.CardBorder),
                     Sidebar = Element(theme.Optional.Sidebar),
                     SidebarActive = Element(theme.Optional.SidebarActive),
                     ControlSizeTablet = Element(theme.Optional.ControlSizeTablet),
@@ -365,6 +366,7 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
         private static PlatformTheme WithOptional(PlatformTheme theme, ThemeRow row)
         {
             theme = Keep(theme, theme.Optional with { Card = OptionalChoice(row.Card) });
+            theme = Keep(theme, theme.Optional with { CardBorder = OptionalChoice(row.CardBorder) });
             theme = Keep(theme, theme.Optional with { Sidebar = OptionalChoice(row.Sidebar) });
             theme = Keep(theme, theme.Optional with { SidebarActive = OptionalChoice(row.SidebarActive) });
             theme = Keep(theme, theme.Optional with { ControlSizeTablet = OptionalSize(row.ControlSizeTablet) });
@@ -471,6 +473,7 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
             JsonElement? HeaderIconSize)
         {
             public JsonElement? Card { get; init; }
+            public JsonElement? CardBorder { get; init; }
             public JsonElement? Sidebar { get; init; }
             public JsonElement? SidebarActive { get; init; }
             public JsonElement? ControlSizeTablet { get; init; }

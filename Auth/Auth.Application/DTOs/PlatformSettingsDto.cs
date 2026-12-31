@@ -275,6 +275,12 @@ public class PlatformThemeDto
     public ThemeColorChoiceDto? Card { get; set; }
 
     /// <summary>
+    /// The colour of the border of cards and of the tables' frame, custom with both modes; null
+    /// while it is automatic.
+    /// </summary>
+    public ThemeColorChoiceDto? CardBorder { get; set; }
+
+    /// <summary>
     /// The colour of the side menu, custom with both modes; null while it follows the base
     /// colour. The platform's only: an application's pages have no side menu.
     /// </summary>
@@ -309,6 +315,7 @@ public class PlatformThemeDto
         TableRowHeight = ThemeSizeChoiceDto.From(theme.TableRowHeight),
         HeaderIconSize = theme.HeaderIconSize,
         Card = ThemeColorChoiceDto.FromOrNull(theme.Optional.Card),
+        CardBorder = ThemeColorChoiceDto.FromOrNull(theme.Optional.CardBorder),
         Sidebar = ThemeColorChoiceDto.FromOrNull(theme.Optional.Sidebar),
         SidebarActive = ThemeColorChoiceDto.FromOrNull(theme.Optional.SidebarActive),
         ControlSizeTablet = ThemeSizeChoiceDto.FromOrNull(theme.Optional.ControlSizeTablet),

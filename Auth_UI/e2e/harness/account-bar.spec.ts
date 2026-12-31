@@ -553,6 +553,40 @@ test("wears the linked application's own appearance, named by client-id, with th
   await shot(page, "8-application-look-sign-in")
 })
 
+test("its panels wear the cards' colour and border of the linked application, and the frame around them no colour at all (OI-352)", async ({
+  page,
+  api,
+  attacker,
+}) => {
+  const looks = (card: string, border: string) => ({
+    card: { preset: "custom", light: card, dark: card },
+    cardBorder: { preset: "custom", light: border, dark: border },
+  })
+  await serveIdentityProvider(api, { endSession: 0 }, PERSON, {
+    branding: { theme: looks("#fef3c7", "#7e22ce") },
+    application: async () => ({ name: "Crm", logoUrl: null, theme: looks("#0f172a", "#0d9488") }),
+  })
+  await signIn(page)
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/", linkedAppPage("Crm", `client-id="crm" signout-href="${SIGN_OUT}"`), APP_CSP))
+  const bar = await frameAt(page, /\/embed\/v1\/bar\.html\?.*client=crm/)
+  const ground = (frame: Frame) =>
+    frame.evaluate(() => [document.documentElement, document.body].map((each) => getComputedStyle(each).backgroundColor))
+
+  await bar.getByRole("button", { name: "Maya Haddad" }).click()
+  const account = await frameAt(page, /\/embed\/v1\/panel\.html\?.*panel=account/)
+  await expect(account.getByText("maya@example.com")).toBeVisible()
+  await expect.poll(() => account.getByRole("menu").evaluate((menu) => getComputedStyle(menu).backgroundColor)).toBe("rgb(15, 23, 42)")
+  expect(await account.getByRole("menu").evaluate((menu) => getComputedStyle(menu).boxShadow)).toContain("rgb(13, 148, 136) 0px 0px 0px 1px")
+  await shot(page, "9-chosen-card-account-panel")
+  await page.keyboard.press("Escape")
+  await bar.getByRole("button", { name: "Applications" }).click()
+  const apps = await frameAt(page, /\/embed\/v1\/panel\.html\?.*panel=apps/)
+  await expect.poll(() => apps.getByRole("dialog").evaluate((panel) => getComputedStyle(panel).backgroundColor)).toBe("rgb(15, 23, 42)")
+  await shot(page, "10-chosen-card-apps-panel")
+
+  for (const frame of [bar, account, apps]) expect(await ground(frame)).toEqual(["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"])
+})
+
 test("keeps the computer's heights at every width of the page and of its own frame (OI-348 B)", async ({ page, api, attacker }) => {
   const px = (value: number) => ({ preset: "custom", px: value })
   await serveIdentityProvider(api, { endSession: 0 }, PERSON, {

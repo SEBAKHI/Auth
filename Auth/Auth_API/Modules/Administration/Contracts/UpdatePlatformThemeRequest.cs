@@ -20,6 +20,10 @@ namespace Auth_API.Modules.Administration.Contracts;
 /// platform's appearance only: an application's appearance ignores it.
 /// </param>
 /// <param name="Card">Colour of cards: custom, with both modes. Left out, cards follow the base colour.</param>
+/// <param name="CardBorder">
+/// Colour of the border of cards and of the tables' frame: custom, with both modes. Left out, it
+/// is automatic: the faint line of the base colour.
+/// </param>
 /// <param name="Sidebar">
 /// Colour of the side menu of the console and the account pages: custom, with both modes. Left
 /// out, it follows the base colour. The platform's appearance only.
@@ -42,6 +46,7 @@ public record UpdatePlatformThemeRequest(
     ThemeSizeChoiceRequest? TableRowHeight,
     string? HeaderIconSize = null,
     ThemeColorChoiceRequest? Card = null,
+    ThemeColorChoiceRequest? CardBorder = null,
     ThemeColorChoiceRequest? Sidebar = null,
     ThemeColorChoiceRequest? SidebarActive = null,
     ThemeSizeChoiceRequest? ControlSizeTablet = null,
@@ -85,6 +90,7 @@ public static class ThemeRequestMapping
     public static ThemeOptionalChoices ToOptional(this UpdatePlatformThemeRequest request) => new()
     {
         Card = request.Card.ToOptionalChoice(),
+        CardBorder = request.CardBorder.ToOptionalChoice(),
         Sidebar = request.Sidebar.ToOptionalChoice(),
         SidebarActive = request.SidebarActive.ToOptionalChoice(),
         ControlSizeTablet = request.ControlSizeTablet.ToOptionalSize(),

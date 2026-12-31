@@ -8,8 +8,8 @@ import { currentColorHex } from "@authsystem/ui/theme/build-theme"
 import { DEFAULT_THEME_CONFIG, type ThemeConfig } from "@authsystem/ui/theme/theme-config"
 
 /**
- * OI-348 (B): the choices added to the appearance editor, the colours of cards
- * and of the side menu, and the heights of each device. What a colour does to a
+ * OI-348 (B), OI-352: the choices added to the appearance editor, the colours of
+ * cards, of their border and of the side menu, and the heights of each device. What a colour does to a
  * page is the engine's (build-theme.test.ts) and the browser's
  * (e2e/isolated/card-and-menu-colours.spec.ts); here is what the editor writes.
  */
@@ -62,9 +62,10 @@ beforeEach(async () => {
 })
 afterEach(cleanup)
 
-describe("the colours of cards and of the side menu", () => {
+describe("the colours of cards, of their border and of the side menu", () => {
   const FIELDS = [
     ["card", "Card color", "Follows the base color"],
+    ["cardBorder", "Card border color", "Follows the base color"],
     ["sidebar", "Side menu color", "Follows the base color"],
     ["sidebarActive", "Selected side menu item color", "Follows the side menu"],
   ] as const
@@ -94,6 +95,15 @@ describe("the colours of cards and of the side menu", () => {
     expect(shown).toEqual(start)
   })
 
+  it("asks for the border's colour right under the cards'", () => {
+    for (const offersShell of [true, false]) {
+      open({}, offersShell)
+      const names = screen.getAllByRole("combobox").map((element) => element.id)
+      expect(names[names.indexOf("appearance-card") + 1]).toBe("appearance-cardBorder")
+      cleanup()
+    }
+  })
+
   it("offers no registry name for them", async () => {
     open()
     await userEvent.click(colour("Card color"))
@@ -120,9 +130,40 @@ describe("the colours of cards and of the side menu", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
+  it("says nothing of a border's colour: nothing is written in it", () => {
+    open({ cardBorder: { preset: "custom", light: "#6b7280", dark: "#335566" } })
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("says which mode's charts hardly show on the card, measured on this appearance's own card", () => {
+    const chart = { preset: "custom", light: "#fef9c3", dark: "#fef9c3" }
+    const warning = () =>
+      within(colour("Chart color").closest<HTMLElement>('[data-slot="field"]')!).queryByRole("alert")
+    open({ chart })
+    expect(warning()).toHaveTextContent(/In Light mode, charts in this color stand out from the card at 1\.0:1, below the 3:1/)
+    expect(warning()).not.toHaveTextContent("In Dark mode")
+    cleanup()
+    // An application's editor, its card dark in light mode and pale in dark mode.
+    open({ chart, card: { preset: "custom", light: "#0f172a", dark: "#dbeafe" } }, false)
+    expect(warning()).toHaveTextContent("In Dark mode")
+    expect(warning()).not.toHaveTextContent("In Light mode")
+    cleanup()
+    // Between 3:1 and the 4.5:1 of a text: enough for a mark.
+    open({ chart: { preset: "custom", light: "#808080", dark: "#6b7280" } })
+    expect(warning()).toBeNull()
+  })
+
+  it("starts a custom chart colour from the one its charts are drawn in", async () => {
+    const start = open({ chart: { preset: "rose" } })
+    await choose("Chart color", "Custom")
+    const drawn = (mode: "light" | "dark") => currentColorHex(start, "chart", mode)
+    expect(shown.chart).toEqual({ preset: "custom", light: drawn("light"), dark: drawn("dark") })
+  })
+
   it("offers an application the cards alone: its pages have no side menu and no header", () => {
     open({}, false)
     expect(colour("Card color")).toBeVisible()
+    expect(colour("Card border color")).toBeVisible()
     for (const name of ["Side menu color", "Selected side menu item color"]) {
       expect(screen.queryByRole("combobox", { name })).toBeNull()
     }

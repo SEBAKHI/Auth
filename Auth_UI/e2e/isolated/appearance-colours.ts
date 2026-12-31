@@ -6,7 +6,7 @@ import { DEFAULT_THEME_CONFIG } from "../../packages/ui/src/theme/theme-config"
 import { actionable, describeViolations } from "./axe-known-gaps"
 
 /**
- * What the two specs of the chosen colours share (OI-348 B): the appearance the
+ * What the specs of the chosen colours share (OI-348 B, OI-352): the appearance the
  * API answers with, and the colours a person sees, read from the painted
  * element. A token's value says nothing of whether anything wears it.
  */
@@ -16,6 +16,7 @@ export const PALE = { light: "#dbeafe", dark: "#fef3c7" }
 export const DARK = { light: "#0f172a", dark: "#3b0764" }
 export const MENU = { pale: { light: "#dcfce7", dark: "#fce7f3" }, dark: { light: "#14532d", dark: "#1e3a8a" } }
 export const SELECTED = { light: "#b91c1c", dark: "#facc15" }
+export const BORDER = { light: "#0d9488", dark: "#f59e0b" }
 
 export const custom = (colours: { light: string; dark: string }) => ({ preset: "custom", ...colours })
 
@@ -76,6 +77,30 @@ export function seen(locator: Locator): Promise<Seen> {
       return (high + 0.05) / (low + 0.05)
     }
     return { text: hex(text), back: hex(back), ratio: contrast(text), edge: contrast(border) }
+  })
+}
+
+/**
+ * The thin line around an element, as painted: its border, which lies on its own
+ * background, or its ring, which lies outside it, on what is behind.
+ */
+export function outline(locator: Locator): Promise<string> {
+  return locator.evaluate((element) => {
+    const draw = document.createElement("canvas").getContext("2d")!
+    const lay = (colour: string) => {
+      draw.fillStyle = colour
+      draw.fillRect(0, 0, 1, 1)
+    }
+    const style = getComputedStyle(element)
+    const bordered = style.borderTopWidth !== "0px"
+    const line = bordered ? style.borderTopColor : /(\S+\([^)]*\)|#\w+) 0px 0px 0px 1px/.exec(style.boxShadow)?.[1]
+    if (!line) throw new Error(`No line around it: ${style.boxShadow}`)
+    const behind: Element[] = []
+    for (let at = bordered ? element : element.parentElement; at; at = at.parentElement) behind.unshift(at)
+    lay("#ffffff")
+    for (const each of behind) lay(getComputedStyle(each).backgroundColor)
+    lay(line)
+    return `#${[...draw.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((each) => each.toString(16).padStart(2, "0")).join("")}`
   })
 }
 

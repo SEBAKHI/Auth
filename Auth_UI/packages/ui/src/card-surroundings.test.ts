@@ -4,10 +4,11 @@ import { join, relative, sep } from "node:path"
 import { describe, expect, it } from "vitest"
 
 /**
- * OI-348 (B): what is painted as a card gets the card's surroundings from one
- * rule of preset.css, `.bg-card`, and nothing else carries them. A chosen card
- * colour (Platform settings › Appearance) is therefore safe only while every
- * card is painted by that very class. This reads the sources of both sites.
+ * OI-348 (B), OI-352: what is painted as a card, and what opens over the page, gets
+ * the card's surroundings and its outline from one rule of preset.css each, written
+ * for `.bg-card` and `.bg-popover`, and nothing else carries them. A chosen card
+ * colour or border (Platform settings › Appearance) is therefore safe only while
+ * each is painted by that very class. This reads the sources of both sites.
  */
 
 const ROOT = existsSync(join(process.cwd(), "packages/ui/src")) ? process.cwd() : join(process.cwd(), "../..")
@@ -20,27 +21,30 @@ const sources = ["apps/console", "apps/accounts", "packages"].flatMap((folder) =
     .map((path) => ({
       path: relative(ROOT, path).split(sep).join("/"),
       // Comments name the class freely.
-      text: readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""),
+      text: readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*$/gm, ""),
     }))
 )
 
-/** The quoted strings of the sources that paint a card, with the file each is in. */
-const painted = sources
-  .filter(({ path }) => path.endsWith("x"))
-  .flatMap(({ path, text }) =>
-    [...text.matchAll(/(["'`])((?:(?!\1)[\s\S])*bg-card(?:(?!\1)[\s\S])*)\1/g)].map((match) => ({
-      path,
-      classes: match[2].split(/\s+/),
-    }))
-  )
+/** The quoted strings of the sources that name a class of paint, each on its line, with the file it is in. */
+const paintedBy = (paint: string) =>
+  sources
+    .filter(({ path }) => path.endsWith("x"))
+    .flatMap(({ path, text }) =>
+      [...text.matchAll(new RegExp(`(["'\`])((?:(?!\\1).)*${paint}(?:(?!\\1).)*)\\1`, "g"))].map((match) => ({
+        path,
+        classes: match[2].split(/\s+/),
+      }))
+    )
+const painted = paintedBy("bg-card")
 
 describe("whatever is painted as a card", () => {
-  it("is found: the card, the alert, the save bar and the editor's preview", () => {
+  it("is found: the card, the alert, the table, the save bar and the editor's preview", () => {
     expect([...new Set(painted.map(({ path }) => path))].sort()).toEqual([
       "apps/console/src/components/appearance/appearance-editor.tsx",
       "apps/console/src/pages/system-settings/components/section-form.tsx",
       "packages/ui/src/alert.tsx",
       "packages/ui/src/card.tsx",
+      "packages/ui/src/data-table/data-table.tsx",
     ])
   })
 
@@ -74,6 +78,43 @@ describe("whatever is painted as a card", () => {
   it("never sets a mode on the same element: there the card's tokens would be made of themselves", () => {
     for (const { path, classes } of painted) {
       expect(classes.filter((name) => name === "light" || name === "dark"), path).toEqual([])
+    }
+  })
+})
+
+describe("whatever opens over the page", () => {
+  // A list the browser draws and the ground of a title inside a menu name the class in a
+  // variant: they paint a part, and take their surroundings from what holds them.
+  const surfaces = paintedBy("bg-popover").filter(({ classes }) => classes.includes("bg-popover"))
+
+  it("is found: menus, lists, dialogs, side sheets and a chart's tooltip", () => {
+    expect([...new Set(surfaces.map(({ path }) => path.replace("packages/ui/src/", "")))].sort()).toEqual([
+      "alert-dialog.tsx",
+      "calendar.tsx",
+      "chart.tsx",
+      "command.tsx",
+      "dialog.tsx",
+      "dropdown-menu.tsx",
+      "menubar.tsx",
+      "popover.tsx",
+      "select.tsx",
+      "sheet.tsx",
+    ])
+  })
+
+  it("has the browser's own list of options with it", () => {
+    const [select] = paintedBy("bg-popover").filter(({ path }) => path.endsWith("/native-select.tsx"))
+    expect(select.classes).toEqual(
+      expect.arrayContaining(["[&>option]:bg-popover", "[&>option]:text-popover-foreground"])
+    )
+  })
+
+  it("sets the text colour that goes with it, and no line colour of its own, as cards do not", () => {
+    for (const { path, classes } of surfaces) {
+      if (!path.endsWith("select.tsx")) expect(classes, path).toContain("text-popover-foreground")
+    }
+    for (const { path, classes } of [...surfaces, ...painted]) {
+      expect(classes.filter((name) => /(^|:)(ring|border)-(foreground|border)\b/.test(name)), path).toEqual([])
     }
   })
 })
