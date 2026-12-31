@@ -61,14 +61,24 @@ async function install(
   page: Page,
   mode: Mode,
   theme: object,
-  { users = "all", application }: { users?: "all" | "none" | "fail" | "wait"; application?: object } = {}
+  {
+    users = "all",
+    application,
+    language = "ar",
+    permissions = ["*"],
+  }: {
+    users?: "all" | "none" | "fail" | "wait"
+    application?: object
+    language?: "ar" | "en"
+    permissions?: string[]
+  } = {}
 ) {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.addInitScript((value) => localStorage.setItem("theme", value), mode)
   const branding = { platformName: "Isolated Platform", theme, staySignedInOffered: true }
   await installAuthenticatedApi(
     page,
-    ["*"],
+    permissions,
     async (route, url) => {
       const path = url.pathname.toLowerCase()
       if (path === "/api/v1/users") {
@@ -122,7 +132,7 @@ async function install(
       }
       return true
     },
-    { preferredLanguage: "ar", branding }
+    { preferredLanguage: language, branding }
   )
 }
 
@@ -239,6 +249,24 @@ for (const mode of MODES) {
       }
     })
 
+    test(`a menu inside a menu wears the ${tone} card too, and so does a group's title (${mode})`, async ({ page }) => {
+      // The console's one: a saved view that its reader cannot open, and can still edit or delete.
+      const view = { id: ID(7), name: "Example view", query: `applicationId=${ID(5)}`, layout: "{}", isMine: true }
+      await install(page, mode, theme, { permissions: ["users:read", "users:manage"] })
+      await page.route(/\/api\/v1\/users\/views$/i, (route) => fulfillJson(route, [view]))
+      await page.goto("/users")
+      await page.getByRole("button", { name: ar.users.views.title }).click()
+      await page.getByRole("menuitem", { name: view.name }).click()
+      const inner = page.locator('[data-slot="dropdown-menu-sub-content"]')
+      await expect(inner).toBeVisible()
+      await settled(page)
+      const [text] = await tokens(page, theme, mode, "card-foreground")
+      const item = await seen(inner.getByRole("menuitem", { name: ar.users.views.edit }))
+      expect([item.back, item.text, await outline(inner)]).toEqual([card, text, BORDER[mode]])
+      expect((await seen(page.getByText(ar.users.views.mine, { exact: true }))).back, "a group's title").toBe(card)
+      await expectReadable(page, '[role="menu"]')
+    })
+
     test(`menus and lists over a ${tone} table and over the page (${mode})`, async ({ page }, testInfo) => {
       await install(page, mode, theme)
       await page.goto("/users?includeDeleted=1&status=active")
@@ -273,22 +301,13 @@ for (const mode of MODES) {
       // One that cannot be pressed keeps the card's text, fainter.
       await items.nth(2).evaluate((element) => element.setAttribute("data-disabled", ""))
       expect((await seen(items.nth(2))).text).toBe(text)
-      // What no menu of the console has today: a group's title, a shortcut, and a menu inside a menu.
-      await menu.evaluate((element) => {
-        element.insertAdjacentHTML(
-          "beforeend",
-          '<div id="title" class="px-3 py-2.5 text-xs text-muted-foreground">x</div>' +
-            '<div id="sub" class="rounded-3xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1">x</div>'
-        )
-        // The browser's own list of options, as native-select.tsx colours it.
+      // The browser's own list of options, as native-select.tsx colours it.
+      await page.evaluate(() =>
         document.body.insertAdjacentHTML(
           "beforeend",
           '<select class="[&>option]:bg-popover [&>option]:text-popover-foreground"><option id="option">x</option></select>'
         )
-      })
-      const title = await seen(page.locator("#title"))
-      expect([title.back, title.ratio >= 4.5]).toEqual([card, true])
-      expect([(await seen(page.locator("#sub"))).back, await outline(page.locator("#sub"))]).toEqual([card, BORDER[mode]])
+      )
       const option = await seen(page.locator("#option"))
       expect([option.back, option.text]).toEqual([card, text])
       await page.locator("select:has(#option)").evaluate((element) => element.remove())
@@ -378,7 +397,7 @@ for (const mode of MODES) {
       await rowOf(page, "Example hook").getByRole("cell").first().click()
       const sheet = page.locator('[data-slot="sheet-content"]')
       await expectWindow(sheet, "sheet")
-      // It has a line on the side it opens from alone.
+      // One line; the edge it stands on has a test of its own.
       const sides = await sheet.evaluate((element) => {
         const { borderLeftWidth, borderLeftColor, borderRightWidth, borderRightColor } = getComputedStyle(element)
         return [borderLeftWidth !== "0px" ? borderLeftColor : null, borderRightWidth !== "0px" ? borderRightColor : null]
@@ -446,6 +465,37 @@ for (const mode of MODES) {
   })
 
   // Written in the page's tokens, as each line was before either choice existed.
+  for (const language of ["ar", "en"] as const) for (const border of ["chosen", "unchosen"] as const) {
+    test(`a side sheet's line stands where it meets the page: ${language}, border ${border} (${mode})`, async ({ page }) => {
+      await install(page, mode, border === "chosen" ? appearance({ cardBorder: custom(BORDER) }) : appearance(), { language })
+      await page.goto("/webhook-keys")
+      await rowOf(page, "Example hook").getByRole("cell").first().click()
+      const sheet = page.locator('[data-slot="sheet-content"]')
+      await expect(sheet).toHaveAttribute("data-side", language === "ar" ? "left" : "right")
+      const line = border === "chosen" ? BORDER[mode] : await onScreen(page, { ...SHIPPED.light, ...SHIPPED[mode] }.border)
+      // A row's sheet opens on the end side and the others on the right, in every language: both sides.
+      for (const side of ["left", "right"] as const) {
+        await sheet.evaluate((element, value) => element.setAttribute("data-side", value), side)
+        await settled(page)
+        const drawn = await sheet.evaluate((element) => {
+          const { left, right } = element.getBoundingClientRect()
+          const style = getComputedStyle(element)
+          return {
+            gaps: [Math.round(left), Math.round(document.documentElement.clientWidth - right)],
+            widths: [style.borderLeftWidth, style.borderRightWidth],
+            colours: [style.borderLeftColor, style.borderRightColor],
+          }
+        })
+        // The edge with no room beside it is the window's; the other meets the page.
+        const [outer, inner] = side === "left" ? [0, 1] : [1, 0]
+        expect(drawn.gaps[outer]).toBe(0)
+        expect(drawn.gaps[inner]).toBeGreaterThan(400)
+        expect([drawn.widths[outer], drawn.widths[inner]], `the edges of a ${side} sheet`).toEqual(["0px", "1px"])
+        expect(await onScreen(page, drawn.colours[inner])).toBe(line)
+      }
+    })
+  }
+
   test(`with nothing chosen, every outline and colour is what it was (${mode})`, async ({ page }) => {
     await install(page, mode, appearance())
     const { background, foreground, border, card, popover, "popover-foreground": popoverText } = {
@@ -483,6 +533,30 @@ for (const mode of MODES) {
   })
 
   // The preview is drawn inside the console's own card, whose border is chosen.
+  for (const look of ["a chosen card", "nothing chosen"] as const) {
+    test(`the editor's table, menu and chart stand on the card's colour, as the pages' do: ${look} (${mode})`, async ({ page }) => {
+      const theme = look === "a chosen card" ? chosen("dark") : appearance()
+      await install(page, mode, theme)
+      await page.goto("/admin/platform-settings?tab=appearance")
+      for (const own of MODES) {
+        const tile = page.locator(`[data-appearance-scope] [data-mode="${own}"]`)
+        const item = tile.getByText(ar.platformSettings.appearance.previewMenuItem, { exact: true })
+        await expect(item).toBeVisible()
+        const [ground, line] = await tokens(page, theme, own, "card", "border")
+        const samples = {
+          table: [tile.locator('[data-slot="table-container"]'), frame(page).and(tile.locator("*"))],
+          menu: [item.locator("xpath=.."), item.locator("xpath=..")],
+          chart: [tile.locator(".bg-chart-2").locator("xpath=.."), tile.locator(".bg-chart-2").locator("xpath=..")],
+        }
+        for (const [name, [painted, outlined]] of Object.entries(samples)) {
+          expect((await seen(painted)).back, `${own}: the ${name}'s ground`).toBe(ground)
+          if (look === "a chosen card") expect(await outline(outlined), `${own}: the ${name}'s outline`).toBe(BORDER[own])
+        }
+        if (look === "nothing chosen" && own === "light") expect(await outline(samples.table[1]), "the table's frame").toBe(line)
+      }
+    })
+  }
+
   test(`an application's preview wears its own border, and none of the platform's (${mode})`, async ({ page }) => {
     const a = ar.platformSettings.appearance
     await install(page, mode, chosen("pale"), { application: appearance() })

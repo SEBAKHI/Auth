@@ -281,23 +281,23 @@ describe("custom colours", () => {
     }
   )
 
-  it("draws charts in the chosen colour exactly, each mode in its own, with shadcn's steps around it", () => {
+  it("draws charts in the chosen colour exactly, each mode in its own, with shadcn's steps away from the card", () => {
     const { light, dark } = buildThemeVars({
       ...DEFAULT_THEME_CONFIG,
       chart: custom("#16a34a", "#d9468f"),
     })
     expect([light["chart-2"], dark["chart-2"]]).toEqual(["#16a34a", "#d9468f"])
-    for (const vars of [light, dark]) {
+    for (const [vars, way] of [[light, -1], [dark, 1]] as const) {
       const [first, chosen, ...rest] = [1, 2, 3, 4, 5].map((i) => seenAs(vars[`chart-${i}`]).l)
-      expect(first - chosen).toBeCloseTo(0.115, 2)
-      expect(rest.map((l) => l - chosen)).toEqual([-0.105, -0.205, -0.285].map((step) => expect.closeTo(step, 2)))
+      expect(first - chosen).toBeCloseTo(-way * 0.115, 2)
+      expect(rest.map((l) => l - chosen)).toEqual([0.105, 0.205, 0.285].map((step) => expect.closeTo(way * step, 2)))
     }
   })
 
-  it("tells two neighbouring chart shades apart whatever the colour, black and white included", () => {
+  it.each(["light", "dark"] as const)("tells two neighbouring chart shades apart whatever the colour, black and white included (%s)", (mode) => {
     let turned = 0
     for (const colour of GRID) {
-      const vars = buildThemeVars({ ...DEFAULT_THEME_CONFIG, chart: custom(colour, colour) }).light
+      const vars = buildThemeVars({ ...DEFAULT_THEME_CONFIG, chart: custom(colour, colour) })[mode]
       const shades = [1, 2, 3, 4, 5].map((i) => seenAs(vars[`chart-${i}`]))
       expect(vars["chart-2"]).toBe(colour)
       for (let i = 1; i < 5; i++) {
@@ -310,7 +310,32 @@ describe("custom colours", () => {
       if (steps[0] > 0) turned++
     }
     expect(turned).toBeGreaterThan(0)
-    expect(turned).toBeLessThan(GRID.length / 2)
+    expect(turned).toBeLessThan(GRID.length)
+  })
+
+  it.each(["light", "dark"] as const)("keeps every ordered class in sight of the shipped card (%s)", (mode) => {
+    let measured = 0
+    for (const colour of GRID) {
+      const vars = buildThemeVars({ ...DEFAULT_THEME_CONFIG, chart: custom(colour, colour) })[mode]
+      const [chosen, ...rest] = [2, 3, 4, 5].map((i) => contrastRatio(seenAs(vars.card), seenAs(vars[`chart-${i}`])))
+      // Under 3:1 the editor warns of the colour itself.
+      if (chosen < 3) continue
+      measured++
+      expect(Math.min(...rest), colour).toBeGreaterThanOrEqual(1.5)
+    }
+    expect(measured).toBeGreaterThan(GRID.length / 2)
+  })
+
+  it("takes chart shades away from the card on screen: a chosen one, or the one of a custom base", () => {
+    for (const ground of ["card", "base"] as const) {
+      const vars = buildThemeVars({
+        ...DEFAULT_THEME_CONFIG,
+        [ground]: custom("#0f172a", "#fef3c7"),
+        chart: custom("#2f80c0", "#2f80c0"),
+      })
+      expect(seenAs(vars.light["chart-3"]).l, `${ground}, dark`).toBeGreaterThan(seenAs("#2f80c0").l)
+      expect(seenAs(vars.dark["chart-3"]).l, `${ground}, pale`).toBeLessThan(seenAs("#2f80c0").l)
+    }
   })
 
   it("shows a chart choice by the colour its charts draw, a shipped one too", () => {
@@ -533,7 +558,8 @@ describe("a chosen side menu", () => {
 describe("text on a chosen colour", () => {
   it.each(["light", "dark"] as const)("is readable on every colour, or reported (%s)", (mode) => {
     let reported = 0
-    for (const colour of GRID) {
+    // The last two read 4.49:1 while the red was measured on a rounded card.
+    for (const colour of [...GRID, "#ee2255", "#ee1111"]) {
       const vars = buildThemeVars({
         ...DEFAULT_THEME_CONFIG,
         card: custom(colour, colour),
@@ -720,7 +746,7 @@ describe("the engine version", () => {
   // both new values here, or visitors keep the colours of the old engine.
   const RECORDED = {
     version: 9,
-    fingerprint: "da55fad4f01ea5ea",
+    fingerprint: "45cb426ddde73812",
   }
 
   /**

@@ -17,9 +17,10 @@
  * Each of the three colours may instead be "custom": one colour per mode,
  * from which this file derives the tokens shadcn would otherwise supply.
  * A custom base is taken literally (it is the page background); a custom
- * theme is the primary colour; a custom chart colour is spread over shadcn's
- * chart lightness ladder. Text on each is chosen for WCAG AA where any colour
- * allows it, and `baseReadability` reports a base where it does not.
+ * theme is the primary colour; a custom chart colour is what charts draw, and
+ * their other shades are steps of lightness from it, away from the card. Text on
+ * each is chosen for WCAG AA where any colour allows it, and `baseReadability`
+ * reports a base where it does not.
  *
  * A chosen card or side menu colour is a custom base for that surface alone:
  * the same derivation, whose result is written to tokens of the surface.
@@ -243,8 +244,9 @@ function literalBase(
   const strong = use === "surface" && contrastRatio(bg, ink) < READABLE ? fg : ink
   const onStrong = textOn(strong, !darkText)
 
+  // A page is painted in the rounded token, a chosen card in its very colour.
   const red = errorTextOn(
-    asPainted(bg),
+    use === "page" ? asPainted(bg) : bg,
     parseOklch(vars.destructive)!,
     mode,
     use === "page" ? asPainted(card) : undefined
@@ -365,10 +367,10 @@ function customThemeVars(primary: Oklch, mode: ColorMode): ThemeVars {
 
 /**
  * The steps of lightness from chart-2, the colour a chart of one measure draws:
- * up to chart-1, and down to chart-3, 4 and 5, each from the one before it. They
- * are the averages of shadcn's colourful chart scales.
+ * one way to chart-3, 4 and 5, each from the one before it, and the other way to
+ * chart-1. They are the averages of shadcn's colourful chart scales.
  */
-const CHART_STEPS = { lighter: 0.115, darker: [0.105, 0.1, 0.08] } as const
+const CHART_STEPS = { first: 0.115, rest: [0.105, 0.1, 0.08] } as const
 
 /** The contrast that tells two neighbouring shades of a chart apart. */
 export const SHADES_APART = 1.3
@@ -394,22 +396,31 @@ function shadesFrom(color: Oklch, start: Oklch, steps: readonly number[]): Oklch
 
 /**
  * The five chart colours of a chosen one: chart-2 is that colour as it was
- * written, and the rest are steps from it. They go lighter where there is no
- * room below, and chart-1, on the other side of it, goes past chart-5 where
- * there is no room there.
+ * written, and the rest are steps from it. Chart-3, 4 and 5 go darker or lighter,
+ * whichever keeps the weakest of them further from the card they are drawn on, or
+ * the only way that has room. Chart-1 stands on the other side of chart-2, and
+ * past chart-5 where there is no room there.
  */
-function customChartVars(hex: string): ThemeVars {
+function customChartVars(hex: string, card: Oklch): ThemeVars {
   const color = hexToOklch(hex)
-  const { lighter, darker } = CHART_STEPS
-  const below = shadesFrom(color, color, darker.map((step) => -step))
-  const rest = below ?? shadesFrom(color, color, darker)!
-  const away = below ? lighter : -lighter
+  const [way, rest] = [-1, 1]
+    .flatMap((sign) => {
+      const shades = shadesFrom(color, color, CHART_STEPS.rest.map((step) => sign * step))
+      return shades ? [[sign, shades] as const] : []
+    })
+    .reduce((one, other) => (weakestOn(card, other[1]) > weakestOn(card, one[1]) ? other : one))
+  const away = -way * CHART_STEPS.first
   const [first] = shadesFrom(color, color, [away]) ?? shadesFrom(color, rest[2], [-away])!
   return {
     "chart-1": formatOklch(first),
     "chart-2": hex,
     ...Object.fromEntries(rest.map((shade, index) => [`chart-${index + 3}`, formatOklch(shade)])),
   }
+}
+
+/** The contrast of the shade that stands out least from the card. */
+function weakestOn(card: Oklch, shades: Oklch[]): number {
+  return Math.min(...shades.map((shade) => contrastRatio(card, shade)))
 }
 
 /**
@@ -475,7 +486,10 @@ function mergedVars(
   Object.assign(
     vars,
     chartColor
-      ? customChartVars(config.chart[mode]!)
+      ? customChartVars(
+          config.chart[mode]!,
+          (config.card && customColor(config.card, mode)) || asPainted(parseOklch(vars.card)!)
+        )
       : keepBaseCharts
         ? {}
         : chartVars(
@@ -746,7 +760,10 @@ export const OUTLINE_SHARE = { light: 0.05, dark: 0.1 } as const
 /**
  * The colour a custom picker starts from when the administrator switches a
  * choice to "custom": what that choice shows right now, so switching changes
- * nothing until a colour is actually picked.
+ * nothing until a colour is actually picked. The cards' border is the exception:
+ * unchosen, it is two lines, the cards' faint ring and the `--border` of tables,
+ * alerts, side sheets and the save bar. One colour cannot be both, and this is the
+ * cards', so the others become fainter with the switch.
  */
 export function currentColorHex(
   config: ThemeConfig,

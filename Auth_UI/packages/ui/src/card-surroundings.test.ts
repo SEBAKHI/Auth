@@ -37,13 +37,18 @@ const paintedBy = (paint: string) =>
     )
 const painted = paintedBy("bg-card")
 
+// One entry for each surface, not for each file: a file that holds two cannot lose one unseen.
 describe("whatever is painted as a card", () => {
   it("is found: the card, the alert, the table, the save bar and the editor's preview", () => {
-    expect([...new Set(painted.map(({ path }) => path))].sort()).toEqual([
+    expect(painted.map(({ path }) => path).sort()).toEqual([
+      "apps/console/src/components/appearance/appearance-editor.tsx",
+      "apps/console/src/components/appearance/appearance-editor.tsx",
       "apps/console/src/components/appearance/appearance-editor.tsx",
       "apps/console/src/pages/system-settings/components/section-form.tsx",
       "packages/ui/src/alert.tsx",
+      "packages/ui/src/alert.tsx",
       "packages/ui/src/card.tsx",
+      "packages/ui/src/data-table/data-table.tsx",
       "packages/ui/src/data-table/data-table.tsx",
     ])
   })
@@ -87,16 +92,21 @@ describe("whatever opens over the page", () => {
   // variant: they paint a part, and take their surroundings from what holds them.
   const surfaces = paintedBy("bg-popover").filter(({ classes }) => classes.includes("bg-popover"))
 
-  it("is found: menus, lists, dialogs, side sheets and a chart's tooltip", () => {
-    expect([...new Set(surfaces.map(({ path }) => path.replace("packages/ui/src/", "")))].sort()).toEqual([
+  it("is found: menus, lists, dialogs, side sheets, a chart's tooltip and the preview's menu", () => {
+    expect(surfaces.map(({ path }) => path.replace("packages/ui/src/", "")).sort()).toEqual([
       "alert-dialog.tsx",
+      "apps/console/src/components/appearance/appearance-editor.tsx",
       "calendar.tsx",
       "chart.tsx",
       "command.tsx",
       "dialog.tsx",
       "dropdown-menu.tsx",
+      "dropdown-menu.tsx",
+      "menubar.tsx",
       "menubar.tsx",
       "popover.tsx",
+      "select.tsx",
+      "select.tsx",
       "select.tsx",
       "sheet.tsx",
     ])
