@@ -553,6 +553,37 @@ test("wears the linked application's own appearance, named by client-id, with th
   await shot(page, "8-application-look-sign-in")
 })
 
+test("keeps the computer's heights at every width of the page and of its own frame (OI-348 B)", async ({ page, api, attacker }) => {
+  const px = (value: number) => ({ preset: "custom", px: value })
+  await serveIdentityProvider(api, { endSession: 0 }, PERSON, {
+    branding: {
+      theme: {
+        radius: "large",
+        controlSize: px(34),
+        controlSizeTablet: px(42),
+        controlSizePhone: px(50),
+        tableRowHeight: px(56),
+      },
+    },
+  })
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/", linkedAppPage("Crm"), APP_CSP))
+  const bar = await frameAt(page, /\/embed\/v1\/bar\.html/)
+  const signInButton = bar.getByRole("button", { name: "Sign in" })
+  await expect(signInButton).toBeVisible()
+  await expect.poll(() => radiusOf(bar)).toBe(PLATFORM_RADIUS)
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => signInButton.evaluate((element) => element.getBoundingClientRect().height), { message: `${width}` }).toBe(34)
+    // A frame is as narrow as a phone on any window: the media rules would reach it.
+    expect(await bar.evaluate(() => matchMedia("(width < 768px)").matches)).toBe(true)
+  }
+  // The accounts pages themselves follow the phone, so the heights did arrive.
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto(`${ORIGINS.accounts}/login`)
+  const next = page.locator('[data-slot="card"] button[type="submit"]')
+  await expect.poll(() => next.evaluate((element) => element.getBoundingClientRect().height)).toBe(50)
+})
+
 test("wears the platform's appearance without client-id, for an application without one, an unknown code, or dots (OI-324)", async ({
   page,
   api,

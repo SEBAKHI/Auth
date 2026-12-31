@@ -1062,7 +1062,7 @@
     <value>Özel bir '{0}', {1} ile {2} arasında tam piksel cinsinden bir yükseklik gerektirir.</value>
   </data>
   <data name="SystemSettings.ThemeRowHeightBelowControlHeight" xml:space="preserve">
-    <value>Tablo satırı yüksekliği ({0}px), denetim yüksekliğinden ({1}px) düşük olamaz.</value>
+    <value>Tablo satırı yüksekliği '{2}' ({0}px), aynı cihazdaki denetim yüksekliğinden ({1}px) düşük olamaz.</value>
   </data>
   <data name="SystemSettings.ThemeUnknownRadius" xml:space="preserve">
     <value>'{0}' seçilebilecek bir köşe yuvarlaklığı değil.</value>

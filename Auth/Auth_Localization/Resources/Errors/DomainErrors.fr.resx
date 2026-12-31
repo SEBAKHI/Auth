@@ -1062,7 +1062,7 @@
     <value>Une valeur « {0} » personnalisée nécessite une hauteur en pixels entiers, de {1} à {2}.</value>
   </data>
   <data name="SystemSettings.ThemeRowHeightBelowControlHeight" xml:space="preserve">
-    <value>La hauteur des lignes de tableau ({0} px) ne peut pas être inférieure à la hauteur des contrôles ({1} px).</value>
+    <value>La hauteur des lignes de tableau « {2} » ({0} px) ne peut pas être inférieure à la hauteur des contrôles ({1} px) sur le même appareil.</value>
   </data>
   <data name="SystemSettings.ThemeUnknownRadius" xml:space="preserve">
     <value>« {0} » n'est pas un arrondi disponible.</value>

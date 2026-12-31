@@ -44,6 +44,21 @@ public sealed record ThemeSnapshot(
     ThemeSizeSnapshot ControlSize,
     ThemeSizeSnapshot TableRowHeight)
 {
+    /// <summary>The colour of cards; null while they follow the base colour.</summary>
+    public ThemeColorSnapshot? Card { get; init; }
+
+    /// <summary>The control height on a tablet; null while it follows the computer's.</summary>
+    public ThemeSizeSnapshot? ControlSizeTablet { get; init; }
+
+    /// <summary>The control height on a phone; null while it follows the computer's.</summary>
+    public ThemeSizeSnapshot? ControlSizePhone { get; init; }
+
+    /// <summary>The table row height on a tablet; null while it follows the computer's.</summary>
+    public ThemeSizeSnapshot? TableRowHeightTablet { get; init; }
+
+    /// <summary>The table row height on a phone; null while it follows the computer's.</summary>
+    public ThemeSizeSnapshot? TableRowHeightPhone { get; init; }
+
     /// <summary>The snapshot of <paramref name="theme"/>.</summary>
     public static ThemeSnapshot Of(PlatformTheme theme) => new(
         ThemeColorSnapshot.Of(theme.Base),
@@ -52,7 +67,14 @@ public sealed record ThemeSnapshot(
         theme.Radius,
         theme.MenuAccent,
         ThemeSizeSnapshot.Of(theme.ControlSize),
-        ThemeSizeSnapshot.Of(theme.TableRowHeight));
+        ThemeSizeSnapshot.Of(theme.TableRowHeight))
+    {
+        Card = ThemeColorSnapshot.OfOrNull(theme.Optional.Card),
+        ControlSizeTablet = ThemeSizeSnapshot.OfOrNull(theme.Optional.ControlSizeTablet),
+        ControlSizePhone = ThemeSizeSnapshot.OfOrNull(theme.Optional.ControlSizePhone),
+        TableRowHeightTablet = ThemeSizeSnapshot.OfOrNull(theme.Optional.TableRowHeightTablet),
+        TableRowHeightPhone = ThemeSizeSnapshot.OfOrNull(theme.Optional.TableRowHeightPhone),
+    };
 }
 
 /// <summary>One colour choice: a registry name, or <c>custom</c> with a colour per mode.</summary>
@@ -60,6 +82,9 @@ public sealed record ThemeColorSnapshot(string Preset, string? Light, string? Da
 {
     /// <summary>The snapshot of <paramref name="choice"/>.</summary>
     public static ThemeColorSnapshot Of(ThemeColorChoice choice) => new(choice.Preset, choice.Light, choice.Dark);
+
+    /// <summary>The snapshot of a choice that may be unmade.</summary>
+    public static ThemeColorSnapshot? OfOrNull(ThemeColorChoice? choice) => choice is null ? null : Of(choice);
 }
 
 /// <summary>One size choice: a step, or <c>custom</c> with a height in pixels.</summary>
@@ -67,4 +92,7 @@ public sealed record ThemeSizeSnapshot(string Preset, int? Px)
 {
     /// <summary>The snapshot of <paramref name="choice"/>.</summary>
     public static ThemeSizeSnapshot Of(ThemeSizeChoice choice) => new(choice.Preset, choice.Px);
+
+    /// <summary>The snapshot of a choice that may be unmade.</summary>
+    public static ThemeSizeSnapshot? OfOrNull(ThemeSizeChoice? choice) => choice is null ? null : Of(choice);
 }

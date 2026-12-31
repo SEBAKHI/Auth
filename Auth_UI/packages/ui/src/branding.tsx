@@ -3,7 +3,7 @@ import * as React from "react"
 import { useTranslation } from "react-i18next"
 
 import { setHiddenLanguages } from "@authsystem/i18n/hidden-languages"
-import { useTheme } from "@authsystem/ui/theme-provider"
+import { useTheme, type ResolvedTheme } from "@authsystem/ui/theme-provider"
 import { LOGO_HEIGHT, resolveLogoHeight } from "@authsystem/ui/logo-mark"
 import { pickLogo } from "@authsystem/ui/theme/pick-logo"
 import { api } from "@authsystem/api/client"
@@ -36,6 +36,9 @@ interface BrandingValue {
    * logo), or null when no logo has been uploaded.
    */
   logoUrl: string | null
+  /** Each theme's own logo, for a mark that stands on something else than the page. */
+  lightLogoUrl: string | null
+  darkLogoUrl: string | null
   /**
    * The height the logo is drawn at on the sign-in pages, in pixels: the one
    * the administrator chose, else the default (60px) — also while the branding
@@ -163,6 +166,8 @@ const BrandingContext = React.createContext<BrandingValue | undefined>(
 type ThemePreviewValue = {
   /** The appearance the platform has saved. */
   savedTheme: ThemeConfig
+  /** The one its pages show now: an administrator's unsaved draft, else the saved one. */
+  shownTheme: ThemeConfig
   /**
    * Shows an unsaved appearance on this page only, until replaced or cleared
    * with null. Nothing is cached and no other visitor sees it.
@@ -275,11 +280,9 @@ export function BrandingProvider({
 
   const isPending = query.data === undefined
   const name = query.data?.platformName || t("common.appName")
-  const logoUrl = pickLogo(
-    toAbsolute(query.data?.logoUrl),
-    toAbsolute(query.data?.logoUrlDark),
-    resolvedTheme
-  )
+  const lightLogoUrl = toAbsolute(query.data?.logoUrl)
+  const darkLogoUrl = toAbsolute(query.data?.logoUrlDark)
+  const logoUrl = pickLogo(lightLogoUrl, darkLogoUrl, resolvedTheme)
   // Dedicated square favicon when uploaded; wordmark logos are illegible at
   // tab-icon size, so admins can set a distinct mark. Falls back to the logo.
   const faviconUrl = toAbsolute(query.data?.faviconUrl) ?? logoUrl
@@ -363,6 +366,8 @@ export function BrandingProvider({
     () => ({
       name,
       logoUrl,
+      lightLogoUrl,
+      darkLogoUrl,
       logoHeightPx,
       isPending,
       staySignedInOffered,
@@ -374,6 +379,8 @@ export function BrandingProvider({
     [
       name,
       logoUrl,
+      lightLogoUrl,
+      darkLogoUrl,
       logoHeightPx,
       isPending,
       staySignedInOffered,
@@ -432,8 +439,8 @@ export function BrandingProvider({
   useAppliedTheme(plan)
 
   const previewValue = React.useMemo<ThemePreviewValue>(
-    () => ({ savedTheme, setThemePreview }),
-    [savedTheme]
+    () => ({ savedTheme, shownTheme: preview ?? savedTheme, setThemePreview }),
+    [savedTheme, preview]
   )
 
   return (
@@ -477,12 +484,19 @@ export function useBranding(): BrandingValue {
 export function BrandingLogo({
   fallback,
   className,
+  on,
 }: {
   /** Shown when no logo is uploaded; a function receives the platform's name. */
   fallback: React.ReactNode | ((name: string) => React.ReactNode)
   className?: string
+  /** The mode of what the logo stands on, where that is not the page. */
+  on?: ResolvedTheme
 }) {
-  const { logoUrl, name, isPending } = useBranding()
+  const branding = useBranding()
+  const { name, isPending } = branding
+  const logoUrl = on
+    ? pickLogo(branding.lightLogoUrl, branding.darkLogoUrl, on)
+    : branding.logoUrl
 
   if (isPending) {
     return <div aria-hidden className={className ?? "size-8"} />

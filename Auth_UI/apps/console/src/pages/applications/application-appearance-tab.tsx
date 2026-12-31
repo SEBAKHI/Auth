@@ -143,7 +143,13 @@ function ApplicationAppearanceCard({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { savedTheme: platformTheme } = useThemePreview()
+  const { savedTheme } = useThemePreview()
+  // The platform's appearance as an application can have it: its sign-in pages
+  // have no side menu, so the menu's colours are the platform's alone.
+  const platformTheme = React.useMemo(
+    () => ({ ...savedTheme, sidebar: null, sidebarActive: null }),
+    [savedTheme]
+  )
   const appId = application.id as string
 
   const [saved, setSaved] = React.useState(() => ({

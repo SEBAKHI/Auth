@@ -96,7 +96,8 @@ export function AppearanceCard({
           value={draft}
           onChange={setDraft}
           previewName={settings.platformName ?? ""}
-          showHeaderIconSize
+          previewScope="platform-appearance"
+          offersShell
         />
       </CardContent>
       <CardFooter className="flex-wrap gap-2">

@@ -37,6 +37,8 @@
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
     --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-active-foreground: var(--sidebar-active-foreground);
+    --color-sidebar-active: var(--sidebar-active);
     --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
     --color-sidebar-primary: var(--sidebar-primary);
     --color-sidebar-foreground: var(--sidebar-foreground);
@@ -169,6 +171,66 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.556 0 0);
+}
+
+/*
+ * The tokens an administrator may colour apart (Platform settings ›
+ * Appearance; build-theme.ts), as they are while nobody has: a card's
+ * surroundings are the page's, and the side menu's selected item is its hover.
+ * Declared on every element that sets a mode, never on the root alone, so a
+ * `.light` element on a dark page takes its own mode's (each `var()` is resolved
+ * where it is declared).
+ */
+:root,
+.light,
+.dark {
+    --card-background: var(--background);
+    --card-primary: var(--primary);
+    --card-primary-foreground: var(--primary-foreground);
+    --card-secondary: var(--secondary);
+    --card-secondary-foreground: var(--secondary-foreground);
+    --card-muted: var(--muted);
+    --card-muted-foreground: var(--muted-foreground);
+    --card-accent: var(--accent);
+    --card-accent-foreground: var(--accent-foreground);
+    --card-destructive: var(--destructive);
+    --card-border: var(--border);
+    --card-input: var(--input);
+    --card-ring: var(--ring);
+    --popover-muted-foreground: var(--muted-foreground);
+    --sidebar-active: var(--sidebar-accent);
+    --sidebar-active-foreground: var(--sidebar-accent-foreground);
+}
+
+/*
+ * Whatever is painted as a card gives its content the card's tokens, so a
+ * component inside needs to know nothing about it. A list or a dialog opened
+ * from a card is a child of <body> and keeps the page's.
+ */
+.bg-card {
+    --background: var(--card-background);
+    --foreground: var(--card-foreground);
+    --primary: var(--card-primary);
+    --primary-foreground: var(--card-primary-foreground);
+    --secondary: var(--card-secondary);
+    --secondary-foreground: var(--card-secondary-foreground);
+    --muted: var(--card-muted);
+    --muted-foreground: var(--card-muted-foreground);
+    --accent: var(--card-accent);
+    --accent-foreground: var(--card-accent-foreground);
+    --destructive: var(--card-destructive);
+    --border: var(--card-border);
+    --input: var(--card-input);
+    --ring: var(--card-ring);
+}
+
+/*
+ * A chart's tooltip is the one popover drawn inside its card: it keeps the
+ * text of the page's popovers. For the others the two are already equal.
+ */
+.bg-popover {
+    --foreground: var(--popover-foreground);
+    --muted-foreground: var(--popover-muted-foreground);
 }
 
 @layer base {

@@ -45,7 +45,8 @@ public class UpdatePlatformThemeCommandHandler : IRequestHandler<UpdatePlatformT
             request.MenuAccent,
             request.ControlSize,
             request.TableRowHeight,
-            request.HeaderIconSize);
+            request.HeaderIconSize,
+            request.Optional);
         if (theme.IsError)
         {
             return theme.Errors;

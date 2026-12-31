@@ -1064,7 +1064,7 @@
     <value>A custom '{0}' needs a height in whole pixels from {1} to {2}.</value>
   </data>
   <data name="SystemSettings.ThemeRowHeightBelowControlHeight" xml:space="preserve">
-    <value>The table row height ({0}px) cannot be lower than the control height ({1}px).</value>
+    <value>The table row height '{2}' ({0}px) cannot be lower than the control height ({1}px) on the same device.</value>
   </data>
   <data name="SystemSettings.ThemeUnknownRadius" xml:space="preserve">
     <value>'{0}' is not a radius that can be chosen.</value>

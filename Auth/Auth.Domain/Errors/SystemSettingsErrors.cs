@@ -57,7 +57,8 @@ public static class SystemSettingsErrors
         metadata: new() { ["args"] = new object[] { detail } });
 
     // Platform appearance (PlatformTheme.Create). The slot argument is the
-    // request member the error concerns: "base", "theme" or "chart".
+    // request member the error concerns: "base", "theme" or "chart", or one of
+    // the colours that may be left out: "card", "sidebar", "sidebarActive".
 
     public static Error ThemeChoiceRequired(string slot) => Error.Validation(
         code: "SystemSettings.ThemeChoiceRequired",
@@ -94,7 +95,8 @@ public static class SystemSettingsErrors
         description: $"'{value}' is not a header icon size that can be chosen. Choose small or default.",
         metadata: new() { ["args"] = new object[] { value } });
 
-    // The size choices. The slot argument is "controlSize" or "tableRowHeight".
+    // The size choices. The slot argument is "controlSize" or "tableRowHeight",
+    // with "Tablet" or "Phone" after it for a height of that device.
 
     public static Error ThemeUnknownSize(string slot, string value) => Error.Validation(
         code: "SystemSettings.ThemeUnknownSize",
@@ -106,10 +108,10 @@ public static class SystemSettingsErrors
         description: $"A custom '{slot}' needs a height in whole pixels from {minPx} to {maxPx}.",
         metadata: new() { ["args"] = new object[] { slot, minPx, maxPx } });
 
-    public static Error ThemeRowHeightBelowControlHeight(int rowPx, int controlPx) => Error.Validation(
+    public static Error ThemeRowHeightBelowControlHeight(int rowPx, int controlPx, string rowSlot) => Error.Validation(
         code: "SystemSettings.ThemeRowHeightBelowControlHeight",
-        description: $"The table row height ({rowPx}px) cannot be lower than the control height ({controlPx}px).",
-        metadata: new() { ["args"] = new object[] { rowPx, controlPx } });
+        description: $"The table row height '{rowSlot}' ({rowPx}px) cannot be lower than the control height ({controlPx}px) on the same device.",
+        metadata: new() { ["args"] = new object[] { rowPx, controlPx, rowSlot } });
 
     // Request-validation rules (ADR 0001): validators declare these with
     // WithErrorCode, and the validation behavior carries the offending property.

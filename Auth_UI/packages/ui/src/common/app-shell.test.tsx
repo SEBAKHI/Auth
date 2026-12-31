@@ -12,6 +12,15 @@ import { TooltipProvider } from "@authsystem/ui/tooltip"
 import { crumb } from "@authsystem/ui/crumbs"
 import { AppShell, type AppNavItem } from "./app-shell"
 
+const shell = vi.hoisted(() => ({
+  theme: { base: { preset: "neutral" }, sidebar: null } as Record<string, unknown>,
+  mode: "light",
+}))
+
+vi.mock("@authsystem/ui/theme-provider", () => ({
+  useTheme: () => ({ resolvedTheme: shell.mode }),
+}))
+
 // The header's account, language and theme controls each pull an API-backed
 // context of their own and none of them take part in the navigation below.
 vi.mock("@authsystem/ui/common/user-menu", () => ({ UserMenu: () => null }))
@@ -21,17 +30,20 @@ vi.mock("@authsystem/ui/common/language-toggle", () => ({
 vi.mock("@authsystem/ui/common/theme-toggle", () => ({ ThemeToggle: () => null }))
 vi.mock("@authsystem/ui/branding", () => ({
   useBranding: () => ({ name: "Auth", logoUrl: null, isPending: false }),
+  useThemePreview: () => ({ shownTheme: shell.theme }),
   // The box the mark is given is the point of the cases at the bottom of this
   // file, so the mock has to carry the caller's classes into the DOM rather
   // than render the fallback bare.
   BrandingLogo: ({
     fallback,
     className,
+    on,
   }: {
     fallback: ReactNode
     className?: string
+    on?: string
   }) => (
-    <div data-testid="brand-mark" className={className}>
+    <div data-testid="brand-mark" data-on={on} className={className}>
       {fallback}
     </div>
   ),
@@ -317,6 +329,8 @@ describe("AppShell brand and collapse control", () => {
 
     const mark = screen.getByTestId("brand-mark")
     expect(headerBar().contains(mark)).toBe(true)
+    // It stands on the page, so the page's mode picks its logo.
+    expect(mark).not.toHaveAttribute("data-on")
     expect(mark.closest("a")).toHaveAttribute("href", "/")
   })
 
@@ -339,6 +353,34 @@ describe("AppShell brand and collapse control", () => {
       "href",
       "/profile"
     )
+  })
+
+  it.each([
+    ["no colour chosen, light page", "light", {}, "light"],
+    ["no colour chosen, dark page", "dark", {}, "dark"],
+    ["a dark menu on a light page", "light", { sidebar: ["#0f172a", "#fafafa"] }, "dark"],
+    ["a light menu on a dark page", "dark", { sidebar: ["#0f172a", "#fafafa"] }, "light"],
+    ["a menu that follows a dark base on a light page", "light", { base: ["#1e3a8a", "#0a0a0a"] }, "dark"],
+    ["a menu apart from the base it no longer follows", "light", { base: ["#1e3a8a", "#0a0a0a"], sidebar: ["#fafafa", "#0a0a0a"] }, "light"],
+  ])("picks the drawer's mark by the menu it stands on: %s", async (_, mode, colours, on) => {
+    const custom = (pair?: string[]) => pair && { preset: "custom", light: pair[0], dark: pair[1] }
+    const { base, sidebar } = colours as { base?: string[]; sidebar?: string[] }
+    const before = { ...shell }
+    Object.assign(shell, {
+      mode,
+      theme: { base: custom(base) ?? { preset: "neutral" }, sidebar: custom(sidebar) ?? null },
+    })
+    setViewportWidth(PHONE_WIDTH)
+    try {
+      const user = userEvent.setup()
+      renderShell("/")
+
+      const drawer = await openDrawer(user)
+      expect(within(drawer).getByTestId("brand-mark")).toHaveAttribute("data-on", on)
+    } finally {
+      Object.assign(shell, before)
+      setViewportWidth(DESKTOP_WIDTH)
+    }
   })
 
   it("names the control and the drawer from the catalogue", async () => {

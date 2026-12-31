@@ -334,7 +334,7 @@ public class PlatformThemeTests
 
         result.Errors.Should().ContainSingle();
         result.FirstError.Code.Should().Be("SystemSettings.ThemeRowHeightBelowControlHeight");
-        result.FirstError.Metadata!["args"].Should().BeEquivalentTo(new object[] { rowPx, controlPx });
+        result.FirstError.Metadata!["args"].Should().BeEquivalentTo(new object[] { rowPx, controlPx, "tableRowHeight" });
     }
 
     [Theory]

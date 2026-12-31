@@ -119,7 +119,8 @@ public class PlatformSettingsController : ApiController
             request.TableRowHeight.ToSize(),
             // Left out by a client that predates the setting: the default, never a refusal.
             request.HeaderIconSize ?? ThemePresets.DefaultHeaderIconSize,
-            GetUserId());
+            GetUserId(),
+            request.ToOptional());
 
         var result = await _sender.Send(command, cancellationToken);
 

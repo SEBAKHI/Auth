@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import {
   ACCENT_COLOR_NAMES,
   BASE_COLOR_NAMES,
+  CARD_TOKENS,
   CHART_LIGHTNESS,
   CONTROL_HEIGHT,
   DEFAULT_THEME_CONFIG,
@@ -20,13 +21,15 @@ import {
   buildThemeVars,
   currentColorHex,
   inkFor,
+  surfaceReadability,
   themeCss,
   themeNamesForBase,
   type ThemeConfig,
+  type ThemeVars,
 } from "./build-theme"
-import { contrastRatio, hexToOklch, oklchToHex, parseOklch } from "./oklch"
+import { blendOver, contrastRatio, hexToOklch, oklchToHex, parseOklch } from "./oklch"
 import { THEMES } from "./shadcn-themes"
-import { THEME_ENGINE_VERSION } from "./theme-config"
+import { THEME_ENGINE_VERSION, toThemeRequest } from "./theme-config"
 
 function repoFile(relative: string): string {
   let dir = process.cwd()
@@ -43,10 +46,15 @@ function repoFile(relative: string): string {
 }
 
 /** The `--name: value;` declarations of one top-level rule of preset.css. */
-function presetBlock(selector: ":root" | ".dark"): Record<string, string> {
+function presetBlock(selector: ":root" | ".dark" | "both" | ".bg-card"): Record<string, string> {
   const css = repoFile("Auth_UI/packages/ui/src/preset.css")
   // `:root` is declared together with `.light` (`:root,\n.light {`).
-  const pattern = selector === ":root" ? "^:root,\\s*\\.light \\{" : "^\\.dark \\{"
+  const pattern = {
+    ":root": "^:root,\\s*\\.light \\{",
+    ".dark": "^\\.dark \\{",
+    both: "^:root,\\s*\\.light,\\s*\\.dark \\{",
+    ".bg-card": "^\\.bg-card \\{",
+  }[selector]
   const start = css.search(new RegExp(pattern, "m"))
   expect(start, `${selector} block in preset.css`).toBeGreaterThanOrEqual(0)
   const body = css.slice(start, css.indexOf("}", start))
@@ -71,9 +79,16 @@ describe("buildThemeVars — the shadcn merge", () => {
     const root = presetBlock(":root")
     const darkBlock = presetBlock(".dark")
 
+    // The tokens nobody has chosen a colour for, named after the ones they
+    // follow, in both modes.
+    const { "popover-muted-foreground": popoverText, ...followers } = presetBlock("both")
+
     expect(Object.keys(root).length).toBeGreaterThan(30)
-    expect(light).toEqual(root)
-    expect(dark).toEqual(darkBlock)
+    expect(Object.keys(followers).length).toBeGreaterThan(10)
+    expect(light).toEqual({ ...root, ...followers })
+    expect(dark).toEqual({ ...darkBlock, ...followers })
+    // Never an administrator's choice, so preset.css alone declares it.
+    expect(popoverText).toBe("var(--muted-foreground)")
   })
 
   it("overlays the theme on the base and the chart colour on both", () => {
@@ -277,6 +292,172 @@ describe("custom colours", () => {
   })
 })
 
+describe("a chosen card colour", () => {
+  const build = (light: string, dark: string, rest: Partial<ThemeConfig> = {}) =>
+    buildThemeVars({ ...DEFAULT_THEME_CONFIG, ...rest, card: custom(light, dark) })
+
+  it("is the card exactly, and the page inside it, in each mode its own", () => {
+    const { light, dark } = build("#0f172a", "#ffffff")
+    expect([light.card, light["card-background"]]).toEqual(["#0f172a", "#0f172a"])
+    expect([dark.card, dark["card-background"]]).toEqual(["#ffffff", "#ffffff"])
+  })
+
+  it("leaves everything outside cards as it was", () => {
+    const before = buildThemeVars(DEFAULT_THEME_CONFIG)
+    const after = build("#0f172a", "#ffffff")
+    for (const mode of ["light", "dark"] as const) {
+      const outside = Object.keys(before[mode]).filter((name) => !name.startsWith("card"))
+      expect(outside.length).toBeGreaterThan(25)
+      for (const name of outside) expect(after[mode][name], `${mode} ${name}`).toBe(before[mode][name])
+    }
+  })
+
+  it("gives the card's rule a token for each of the page's it replaces", () => {
+    const rule = presetBlock(".bg-card")
+    expect(rule).toEqual({
+      ...Object.fromEntries(CARD_TOKENS.map((name) => [name, `var(--card-${name})`])),
+      foreground: "var(--card-foreground)",
+    })
+  })
+
+  it("keeps a colourful theme's own colour, and lets a gray one follow the card", () => {
+    const blue = build("#0f172a", "#0f172a", { theme: { preset: "blue" } })
+    expect(blue.light["card-primary"]).toBe(blue.light.primary)
+    const gray = build("#0f172a", "#0f172a")
+    expect(gray.light["card-primary"]).not.toBe(gray.light.primary)
+    expect(contrastRatio(hexToOklch("#0f172a"), parseOklch(gray.light["card-primary"])!)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("seeds a switch to custom with the card on screen, in both modes", () => {
+    for (const base of [DEFAULT_THEME_CONFIG.base, { preset: "mauve" }, custom("#1e3a8a", "#fef3c7")]) {
+      const config: ThemeConfig = { ...DEFAULT_THEME_CONFIG, base }
+      const vars = buildThemeVars(config)
+      for (const mode of ["light", "dark"] as const) {
+        expect(currentColorHex(config, "card", mode)).toBe(oklchToHex(parseOklch(vars[mode].card)!))
+      }
+    }
+  })
+})
+
+describe("a chosen side menu", () => {
+  const menu = { sidebar: custom("#0f172a", "#e2e8f0") }
+
+  it("is exact, with its text, border, ring and hover from it", () => {
+    const { light, dark } = buildThemeVars({ ...DEFAULT_THEME_CONFIG, ...menu })
+    const shipped = buildThemeVars(DEFAULT_THEME_CONFIG)
+    expect([light.sidebar, dark.sidebar]).toEqual(["#0f172a", "#e2e8f0"])
+    for (const name of ["foreground", "accent", "accent-foreground", "border", "ring"]) {
+      expect(light[`sidebar-${name}`], name).not.toBe(shipped.light[`sidebar-${name}`])
+    }
+    expect(light.card).toBe(shipped.light.card)
+    expect(light.background).toBe(shipped.light.background)
+  })
+
+  it("draws the selected item as the hover while nobody chose a colour for it", () => {
+    const { light } = buildThemeVars({ ...DEFAULT_THEME_CONFIG, ...menu })
+    expect(light["sidebar-active"]).toBe("var(--sidebar-accent)")
+    expect(light["sidebar-active-foreground"]).toBe("var(--sidebar-accent-foreground)")
+  })
+
+  it("keeps the selected item's colour apart from the hover's", () => {
+    const before = buildThemeVars(DEFAULT_THEME_CONFIG)
+    const { light, dark } = buildThemeVars({
+      ...DEFAULT_THEME_CONFIG,
+      sidebarActive: custom("#1d4ed8", "#fde047"),
+    })
+    expect([light["sidebar-active"], dark["sidebar-active"]]).toEqual(["#1d4ed8", "#fde047"])
+    expect(light["sidebar-accent"]).toBe(before.light["sidebar-accent"])
+    expect(dark["sidebar-accent"]).toBe(before.dark["sidebar-accent"])
+  })
+
+  it("seeds a switch to custom with what is on screen: the menu, and its hover for the item", () => {
+    for (const config of [DEFAULT_THEME_CONFIG, { ...DEFAULT_THEME_CONFIG, ...menu }]) {
+      const vars = buildThemeVars(config)
+      for (const mode of ["light", "dark"] as const) {
+        const shown = (name: string) => {
+          const value = vars[mode][name]
+          return value.startsWith("#") ? value : oklchToHex(parseOklch(value)!)
+        }
+        expect(currentColorHex(config, "sidebar", mode)).toBe(shown("sidebar"))
+        expect(currentColorHex(config, "sidebarActive", mode)).toBe(shown("sidebar-accent"))
+      }
+    }
+  })
+})
+
+describe("text on a chosen colour", () => {
+  // Eight steps a channel: 512 colours, corners and mid-tones included.
+  const STEPS = [0, 36, 73, 109, 146, 182, 219, 255]
+  const hex = (...channels: number[]) =>
+    "#" + channels.map((v) => v.toString(16).padStart(2, "0")).join("")
+  const GRID = STEPS.flatMap((r) => STEPS.flatMap((g) => STEPS.map((b) => hex(r, g, b))))
+
+  it.each(["light", "dark"] as const)("is readable on every colour, or reported (%s)", (mode) => {
+    let reported = 0
+    for (const colour of GRID) {
+      const vars = buildThemeVars({
+        ...DEFAULT_THEME_CONFIG,
+        card: custom(colour, colour),
+        sidebar: custom(colour, colour),
+        sidebarActive: custom(colour, colour),
+      })[mode]
+      const ground = hexToOklch(colour)
+      // Measured as a browser paints it: eight bits a channel.
+      const seen = (name: string) => hexToOklch(oklchToHex(parseOklch(vars[name])!))
+      const on = (name: string, under = ground) => contrastRatio(under, seen(name))
+      const muted = seen("card-muted")
+      // A field is filled with the input colour at half strength (`bg-input/50`).
+      const input = parseOklch(vars["card-input"])!
+      const field = blendOver(input, (input.alpha ?? 1) / 2, ground)
+
+      // On the colour itself: always.
+      for (const name of ["card-foreground", "card-muted-foreground", "card-destructive", "sidebar-foreground", "sidebar-active-foreground"]) {
+        expect(on(name), `${name} on ${colour}`).toBeGreaterThanOrEqual(4.5)
+      }
+
+      // On the fills within it: always, or the editor says the exact ratio.
+      const weakest = Math.min(
+        on("card-foreground"),
+        on("card-muted-foreground"),
+        on("card-foreground", muted),
+        on("card-muted-foreground", muted),
+        on("card-foreground", field),
+        on("card-muted-foreground", field)
+      )
+      const measured = surfaceReadability("card", colour, mode)
+      expect(measured, colour).toBeCloseTo(weakest, 5)
+      if (measured < 4.5) reported++
+      expect(surfaceReadability("sidebar", colour, mode), `menu ${colour}`).toBeCloseTo(
+        Math.min(
+          on("sidebar-foreground"),
+          on("sidebar-accent-foreground", seen("sidebar-accent"))
+        ),
+        5
+      )
+    }
+    // A measure that never warned, or always did, would say nothing.
+    expect(reported).toBeLessThan(GRID.length / 4)
+  })
+
+  it("measures the card itself, which the page's measure never did", () => {
+    // Its secondary text read 2.98:1 on the card while the page's measure answered 4.63.
+    const vars = buildThemeVars({ ...DEFAULT_THEME_CONFIG, card: custom("#6b7280", "#6b7280") }).light
+    expect(
+      contrastRatio(hexToOklch("#6b7280"), parseOklch(vars["card-muted-foreground"])!)
+    ).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("moves the red only where it does not read already", () => {
+    const { light, dark } = buildThemeVars({
+      ...DEFAULT_THEME_CONFIG,
+      card: custom("#ffffff", "#ffffff"),
+    })
+    const red = parseOklch(light.destructive)!
+    expect(Math.abs(parseOklch(light["card-destructive"])!.l - red.l)).toBeLessThan(0.06)
+    expect(parseOklch(dark["card-destructive"])!.l).toBeLessThan(parseOklch(dark.destructive)!.l)
+  })
+})
+
 describe("inkFor", () => {
   it("picks dark text on a light colour and light text on a dark one", () => {
     expect(inkFor({ l: 0.95, c: 0.05, h: 100 }).l).toBeLessThan(0.5)
@@ -289,6 +470,60 @@ describe("themeCss", () => {
     const css = themeCss(buildThemeVars(DEFAULT_THEME_CONFIG))
     expect(css.startsWith("html:root,html .light{--background:oklch(1 0 0);")).toBe(true)
     expect(css).toContain("}html.dark,html .dark{--background:oklch(0.145 0 0);")
+  })
+
+  const px = (value: number) => ({ preset: "custom" as const, px: value })
+
+  it("writes no rule of a device that has no heights of its own", () => {
+    expect(themeCss(buildThemeVars(DEFAULT_THEME_CONFIG))).not.toContain("@media")
+  })
+
+  it("writes a tablet's and a phone's heights after the computer's, over every width between them", () => {
+    const css = themeCss(
+      buildThemeVars({
+        ...DEFAULT_THEME_CONFIG,
+        controlSizeTablet: px(40),
+        tableRowHeightTablet: px(52),
+        controlSizePhone: px(48),
+        tableRowHeightPhone: px(56),
+      })
+    )
+    const at = "html:where(:not([data-computer-heights]))"
+    // A zoomed window can be 767.5px wide: two ranges that meet leave no gap.
+    expect(css.slice(css.indexOf("@media"))).toBe(
+      `@media (768px <= width < 1024px){${at}:root,${at} .light{--control-height:2.5rem;--table-row-height:3.25rem;}}` +
+        `@media (width < 768px){${at}:root,${at} .light{--control-height:3rem;--table-row-height:3.5rem;}}`
+    )
+    expect(css.indexOf("@media")).toBeGreaterThan(css.indexOf("html.dark,html .dark{"))
+  })
+
+  it("leaves a phone to the computer when only the tablet has heights of its own", () => {
+    const vars = buildThemeVars({ ...DEFAULT_THEME_CONFIG, controlSizeTablet: px(48) })
+    expect(vars.tablet).toEqual({ "control-height": "3rem", "table-row-height": "3rem" })
+    expect(vars.phone).toBeUndefined()
+  })
+
+  it("draws a scope at the device it is asked for, whatever the window, in both modes", () => {
+    const vars = buildThemeVars({
+      ...DEFAULT_THEME_CONFIG,
+      controlSizeTablet: px(40),
+      controlSizePhone: px(48),
+    })
+    const heights = (css: string) => [...css.matchAll(/--control-height:([^;]+);/g)].map((m) => m[1])
+    expect(heights(themeCss(vars, "preview"))).toEqual(["2.25rem", "2.25rem"])
+    expect(heights(themeCss(vars, "preview", "tablet"))).toEqual(["2.5rem", "2.5rem"])
+    expect(heights(themeCss(vars, "preview", "phone"))).toEqual(["3rem", "3rem"])
+    expect(themeCss(vars, "preview", "phone")).not.toContain("@media")
+  })
+
+  it("paints a scope with every token of the page, so a preview shows what is saved", () => {
+    const css = themeCss(buildThemeVars(DEFAULT_THEME_CONFIG), "preview")
+    for (const mode of [".light{", ".dark{"]) {
+      const rule = css.slice(css.indexOf(mode), css.indexOf("}", css.indexOf(mode)))
+      for (const name of Object.keys(presetBlock("both"))) {
+        if (name !== "popover-muted-foreground") expect(rule, `${mode} ${name}`).toContain(`--${name}:`)
+      }
+    }
   })
 
   it("drops anything that could close the rule", () => {
@@ -345,12 +580,24 @@ describe("the engine version", () => {
   // computes moved: bump THEME_ENGINE_VERSION (theme-config.ts) and record
   // both new values here, or visitors keep the colours of the old engine.
   const RECORDED = {
-    version: 6,
-    fingerprint: "ac0254bda873c897",
+    version: 7,
+    fingerprint: "993f3552ce774a9a",
   }
 
-  it("changes whenever the computed stylesheets change", () => {
-    const samples: ThemeConfig[] = [
+  /**
+   * Version 6's fingerprint, the last before cards, the side menu and the
+   * narrower devices had choices of their own (OI-348). Without the tokens they
+   * added, version 7 computes the same stylesheets to the letter: nobody's
+   * appearance changes until somebody makes one of those choices.
+   */
+  const BEFORE_THE_OPTIONAL_CHOICES = "ac0254bda873c897"
+
+  const fingerprintOf = (stylesheets: string[]) =>
+    createHash("sha256").update(stylesheets.join("\n")).digest("hex").slice(0, 16)
+
+  // The configurations version 6 was recorded with. Add a new choice's samples
+  // to `OPTIONAL` below, never here.
+  const SAMPLES: ThemeConfig[] = [
       DEFAULT_THEME_CONFIG,
       ...BASE_COLOR_NAMES.flatMap((base) =>
         themeNamesForBase(base).map((name) => ({
@@ -369,7 +616,7 @@ describe("the engine version", () => {
         controlSize: { preset: "default" as const },
         tableRowHeight: { preset: "default" as const },
         headerIconSize: "default" as const,
-      })),
+      })).map((config) => ({ ...DEFAULT_THEME_CONFIG, ...config })),
       ...SIZE_STEPS.map((step) => ({
         ...DEFAULT_THEME_CONFIG,
         controlSize: { preset: step },
@@ -382,12 +629,41 @@ describe("the engine version", () => {
       },
       ...HEADER_ICON_SIZES.map((headerIconSize) => ({ ...DEFAULT_THEME_CONFIG, headerIconSize })),
     ]
-    const fingerprint = createHash("sha256")
-      .update(samples.map((config) => themeCss(buildThemeVars(config))).join("\n"))
-      .digest("hex")
-      .slice(0, 16)
 
+  const OPTIONAL: ThemeConfig[] = [
+    ...["#ffffff", "#000000", "#1e3a5f", "#dbeafe", "#6b7280", "#aa44dd"].map((hex) => ({
+      ...DEFAULT_THEME_CONFIG,
+      card: custom(hex, hex),
+      sidebar: custom(hex, hex),
+      sidebarActive: custom(hex, hex),
+    })),
+    {
+      ...DEFAULT_THEME_CONFIG,
+      controlSizeTablet: { preset: "comfortable" },
+      tableRowHeightTablet: { preset: "comfortable" },
+      controlSizePhone: { preset: "custom", px: 48 },
+    },
+  ]
+
+  it("changes whenever the computed stylesheets change", () => {
+    const fingerprint = fingerprintOf(
+      [...SAMPLES, ...OPTIONAL].map((config) => themeCss(buildThemeVars(config)))
+    )
     expect({ version: THEME_ENGINE_VERSION, fingerprint }).toEqual(RECORDED)
+  })
+
+  it("computes what version 6 did for whoever makes none of the optional choices", () => {
+    const added = new Set([...CARD_TOKENS.map((name) => `card-${name}`), "sidebar-active", "sidebar-active-foreground"])
+    const asBefore = (vars: ThemeVars) =>
+      Object.fromEntries(Object.entries(vars).filter(([name]) => !added.has(name)))
+    const fingerprint = fingerprintOf(
+      SAMPLES.map((config) => {
+        const { light, dark, ...devices } = buildThemeVars(config)
+        expect(devices).toEqual({})
+        return themeCss({ light: asBefore(light), dark: asBefore(dark) })
+      })
+    )
+    expect(fingerprint).toBe(BEFORE_THE_OPTIONAL_CHOICES)
   })
 })
 
@@ -459,6 +735,16 @@ describe("the API's vocabulary", () => {
     expect(constant("DefaultRadius")).toBe(DEFAULT_THEME_CONFIG.radius)
     expect(constant("DefaultMenuAccent")).toBe(DEFAULT_THEME_CONFIG.menuAccent)
     expect(constant("DefaultHeaderIconSize")).toBe(DEFAULT_THEME_CONFIG.headerIconSize)
+  })
+
+  it("names the optional choices as the API does, and sends them all", () => {
+    const value = repoFile("Auth/Auth.Domain/ValueObjects/PlatformTheme.cs")
+    const slots = [...value.matchAll(/const string \w+Slot = "(\w+)";/g)].map((m) => m[1])
+    expect(slots).toEqual(expect.arrayContaining(["card", "controlSizeTablet"]))
+    expect(Object.keys(DEFAULT_THEME_CONFIG)).toEqual(expect.arrayContaining(slots))
+    expect(Object.keys(toThemeRequest(DEFAULT_THEME_CONFIG)).sort()).toEqual(
+      Object.keys(DEFAULT_THEME_CONFIG).sort()
+    )
   })
 
   it("offers a base itself and the colourful themes, as shadcn does", () => {

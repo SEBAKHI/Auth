@@ -37,7 +37,6 @@ import { useTheme } from "@authsystem/ui/theme-provider"
 import {
   ACCENT_COLOR_NAMES,
   BASE_COLOR_NAMES,
-  CONTROL_HEIGHT,
   CUSTOM_PRESET,
   HEADER_ICON_SIZES,
   HEADER_ICON_SIZE_PX,
@@ -48,7 +47,7 @@ import {
   buildThemeVars,
   currentColorHex,
   registryTitle,
-  sizePx,
+  surfaceReadability,
   swatchColor,
   themeCss,
   type ColorChoice,
@@ -59,22 +58,41 @@ import {
   type SizeChoice,
   type ThemeConfig,
 } from "@authsystem/ui/theme/build-theme"
-import { themeConfigKey, toThemeConfig } from "@authsystem/ui/theme/theme-config"
+import {
+  COMPUTER_FROM_PX,
+  DEVICES,
+  HEIGHT_SLOTS,
+  TABLET_FROM_PX,
+  heightsOn,
+  themeConfigKey,
+  toThemeConfig,
+  type Device,
+} from "@authsystem/ui/theme/theme-config"
 import { isHexColor } from "@authsystem/ui/theme/oklch"
 import { ToggleGroup, ToggleGroupItem } from "@authsystem/ui/toggle-group"
 import { cn } from "@authsystem/ui/utils"
 
-import { SCALES, sizeProblem, type SizeSlot } from "./appearance-rules"
+import { SCALES, devicesToCorrect, heightProblem, type HeightKind } from "./appearance-rules"
 
 /*
- * The appearance editor: the choices of shadcn/ui's theme builder and the two
- * heights, with a preview of both modes. One editor for every appearance the
+ * The appearance editor: the choices of shadcn/ui's theme builder, the colours
+ * of cards and of the side menu, and the two heights of each device, with a
+ * preview of both modes. One editor for every appearance the
  * console edits, the platform's (Platform settings › Appearance) and an
  * application's (an application › Appearance); the cards around it own what
  * differs: where it is saved, and what the preview paints with.
  */
 
-type Role = "base" | "theme" | "chart"
+/** The colours shadcn's registry has names for. */
+type RegistryRole = "base" | "theme" | "chart"
+/** The colours that follow another until one is chosen for them. */
+type SurfaceRole = "card" | "sidebar" | "sidebarActive"
+type Role = RegistryRole | SurfaceRole
+
+/** The option of a colour that is left to follow another. */
+const FOLLOW = "follow"
+/** The option of a device's height that is left as the computer's. */
+const AS_COMPUTER = "computer"
 
 const isBaseName = (name: string) =>
   (BASE_COLOR_NAMES as readonly string[]).includes(name)
@@ -153,26 +171,28 @@ function ColorChip({
   )
 }
 
-function ColorChoiceField({
-  role,
-  value,
-  options,
-  config,
-  onChange,
-}: {
-  role: Role
-  value: ColorChoice
-  options: readonly string[]
+type ColorChoiceFieldProps = {
   config: ThemeConfig
   onChange: (next: ColorChoice) => void
-}) {
+} & (
+  | { role: RegistryRole; options: readonly string[]; onFollow?: undefined }
+  // No registry name for these: they follow another colour, or are custom.
+  | { role: SurfaceRole; options?: undefined; onFollow: () => void }
+)
+
+function ColorChoiceField({ role, options = [], config, onChange, onFollow }: ColorChoiceFieldProps) {
   const { t } = useTranslation()
   const { resolvedTheme } = useTheme()
   const id = `appearance-${role}`
+  const value = config[role]
   const bases = options.filter(isBaseName)
   const accents = options.filter((name) => !isBaseName(name))
 
   const choose = (preset: string) => {
+    if (preset === FOLLOW) {
+      onFollow?.()
+      return
+    }
     if (preset !== CUSTOM_PRESET) {
       onChange({ preset })
       return
@@ -186,23 +206,23 @@ function ColorChoiceField({
     })
   }
 
-  const setMode = (mode: ColorMode, hex: string) =>
-    onChange({ ...value, [mode]: hex })
-
   const item = (name: string) => (
     <SelectItem key={name} value={name}>
-      <Swatch color={swatchColor(name, role, resolvedTheme)} />
+      <Swatch color={swatchColor(name, role as RegistryRole, resolvedTheme)} />
       {registryTitle(name)}
     </SelectItem>
   )
 
-  const custom = value.preset === CUSTOM_PRESET
+  const custom = value?.preset === CUSTOM_PRESET ? value : null
+  const setMode = (mode: ColorMode, hex: string) =>
+    onChange({ ...custom, preset: CUSTOM_PRESET, [mode]: hex })
 
   // A settings row, as System settings draws its rows: what it is on the
   // start side, the control on the end side, stacked when the column is narrow.
   return (
     <Field orientation="responsive">
-      <FieldContent>
+      {/* Two colour pickers side by side would leave the hint a word a line: they wrap instead. */}
+      <FieldContent className="@md/field-group:min-w-48">
         <FieldLabel htmlFor={id}>{t(`platformSettings.appearance.${role}`)}</FieldLabel>
         <FieldDescription>
           {custom
@@ -211,14 +231,26 @@ function ColorChoiceField({
         </FieldDescription>
       </FieldContent>
       <div className="flex flex-col gap-2 @md/field-group:items-end">
-        <Select value={value.preset} onValueChange={choose}>
+        <Select value={value?.preset ?? FOLLOW} onValueChange={choose}>
           <SelectTrigger id={id} className="w-full @md/field-group:w-56">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
+            {onFollow ? (
+              <SelectGroup>
+                <SelectItem value={FOLLOW}>
+                  <Swatch color={currentColorHex({ ...config, [role]: null }, role, resolvedTheme)} />
+                  {t(
+                    role === "sidebarActive"
+                      ? "platformSettings.appearance.followsSideMenu"
+                      : "platformSettings.appearance.followsBase"
+                  )}
+                </SelectItem>
+              </SelectGroup>
+            ) : null}
             {bases.length > 0 ? <SelectGroup>{bases.map(item)}</SelectGroup> : null}
             {bases.length > 0 ? <SelectSeparator /> : null}
-            <SelectGroup>{accents.map(item)}</SelectGroup>
+            {accents.length > 0 ? <SelectGroup>{accents.map(item)}</SelectGroup> : null}
             <SelectSeparator />
             <SelectGroup>
               <SelectItem value={CUSTOM_PRESET}>
@@ -232,78 +264,92 @@ function ColorChoiceField({
             <ColorChip
               id={`${id}-light`}
               mode="light"
-              value={value.light ?? "#000000"}
+              value={custom.light ?? "#000000"}
               onChange={(hex) => setMode("light", hex)}
             />
             <ColorChip
               id={`${id}-dark`}
               mode="dark"
-              value={value.dark ?? "#000000"}
+              value={custom.dark ?? "#000000"}
               onChange={(hex) => setMode("dark", hex)}
             />
           </div>
         ) : null}
-        {custom && role === "base" ? <ReadabilityWarnings value={value} /> : null}
+        {custom ? <ReadabilityWarnings role={role} value={custom} /> : null}
       </div>
     </Field>
   )
 }
 
 /**
- * One of the two heights: three steps and "custom", which opens a number
- * field. The whole console previews the draft, so the controls on this very
- * card change height as the administrator picks.
+ * One of the two heights on one device: three steps and "custom", which opens a
+ * number field; a tablet and a phone may also leave it as the computer's. The
+ * whole console previews the draft, so the controls on this very card change
+ * height as the administrator picks one for the device they are on.
  */
 function SizeChoiceField({
-  slot,
+  kind,
+  device,
   config,
   onChange,
 }: {
-  slot: SizeSlot
+  kind: HeightKind
+  device: Device
   config: ThemeConfig
-  onChange: (next: SizeChoice) => void
+  onChange: (next: SizeChoice | null) => void
 }) {
   const { t } = useTranslation()
+  const slot = HEIGHT_SLOTS[device][kind]
+  // The names and hints are of the height, whatever the device.
+  const name = HEIGHT_SLOTS.computer[kind]
   const id = `appearance-${slot}`
-  const scale = SCALES[slot]
+  const scale = SCALES[kind]
   const value = config[slot]
-  const custom = value.preset === CUSTOM_PRESET
-  const problem = sizeProblem(config, slot)
+  const px = value?.px
+  const custom = value?.preset === CUSTOM_PRESET
+  const problem = heightProblem(config, device, kind)
+  const inForce = heightsOn(config, device)
 
   // The text follows the draft, but never overwrites a number being typed
   // ("3" on the way to "34" is not yet a height).
-  const [text, setText] = React.useState(value.px == null ? "" : String(value.px))
-  const [lastPx, setLastPx] = React.useState(value.px)
-  if (value.px !== lastPx) {
-    setLastPx(value.px)
-    if (Number(text) !== value.px) setText(value.px == null ? "" : String(value.px))
+  const [text, setText] = React.useState(px == null ? "" : String(px))
+  const [lastPx, setLastPx] = React.useState(px)
+  if (px !== lastPx) {
+    setLastPx(px)
+    if (Number(text) !== px) setText(px == null ? "" : String(px))
   }
 
   const choose = (preset: string) => {
     // An empty value is the group deselecting itself on a second click.
     if (!preset) return
+    if (preset === AS_COMPUTER) {
+      onChange(null)
+      return
+    }
     if (preset !== CUSTOM_PRESET) {
       onChange({ preset: preset as SizeChoice["preset"] })
       return
     }
     // Start from the height on screen, so switching changes nothing until a
     // number is typed.
-    onChange({ preset: CUSTOM_PRESET, px: sizePx(value, scale) })
+    onChange({ preset: CUSTOM_PRESET, px: inForce[kind] })
   }
+
+  const steps = [...SIZE_STEPS, CUSTOM_PRESET] as const
 
   return (
     <Field data-invalid={problem ? true : undefined}>
-      <FieldTitle id={`${id}-label`}>{t(`platformSettings.appearance.${slot}`)}</FieldTitle>
+      <FieldTitle id={`${id}-label`}>{t(`platformSettings.appearance.${name}`)}</FieldTitle>
       <ToggleGroup
         type="single"
         spacing={0}
         variant="outline"
         className="flex-wrap"
-        value={value.preset}
+        value={value?.preset ?? AS_COMPUTER}
         aria-labelledby={`${id}-label`}
         onValueChange={choose}
       >
-        {[...SIZE_STEPS, CUSTOM_PRESET].map((step) => (
+        {(device === "computer" ? steps : ([AS_COMPUTER, ...steps] as const)).map((step) => (
           <ToggleGroupItem key={step} value={step}>
             {t(`platformSettings.appearance.sizes.${step}`)}
           </ToggleGroupItem>
@@ -322,7 +368,7 @@ function SizeChoiceField({
               max={scale.max}
               step={1}
               aria-label={t("platformSettings.appearance.customPx", {
-                name: t(`platformSettings.appearance.${slot}`),
+                name: t(`platformSettings.appearance.${name}`),
               })}
               aria-invalid={problem === "range"}
               className="w-[6ch] tabular-nums"
@@ -340,7 +386,7 @@ function SizeChoiceField({
         </div>
       ) : null}
       <FieldDescription>
-        {t(`platformSettings.appearance.${slot}Hint`, { px: sizePx(value, scale) })}
+        {t(`platformSettings.appearance.${name}Hint`, { px: inForce[kind] })}
         {custom && problem !== "range"
           ? ` ${t("platformSettings.appearance.customPxRange", { min: scale.min, max: scale.max })}`
           : null}
@@ -351,11 +397,65 @@ function SizeChoiceField({
         </FieldError>
       ) : problem === "belowControls" ? (
         <FieldError>
-          {t("platformSettings.appearance.rowBelowControls", {
-            px: sizePx(config.controlSize, CONTROL_HEIGHT),
-          })}
+          {t("platformSettings.appearance.rowBelowControls", { px: inForce.control })}
         </FieldError>
       ) : null}
+    </Field>
+  )
+}
+
+/**
+ * Which device's heights are edited below, and drawn by the preview. A height
+ * of a device that is not on screen can be what keeps the appearance from being
+ * saved, so the switch names it.
+ */
+function DeviceField({
+  value,
+  config,
+  onChange,
+}: {
+  value: Device
+  config: ThemeConfig
+  onChange: (next: Device) => void
+}) {
+  const { t } = useTranslation()
+  const hidden = devicesToCorrect(config).filter((device) => device !== value)
+
+  return (
+    <Field data-invalid={hidden.length > 0 ? true : undefined}>
+      <FieldTitle id="appearance-device">{t("platformSettings.appearance.device")}</FieldTitle>
+      <ToggleGroup
+        type="single"
+        spacing={0}
+        variant="outline"
+        className="flex-wrap"
+        value={value}
+        aria-labelledby="appearance-device"
+        onValueChange={(next) => {
+          // An empty value is the group deselecting itself on a second click.
+          if (next) onChange(next as Device)
+        }}
+      >
+        {DEVICES.map((device) => (
+          <ToggleGroupItem key={device} value={device}>
+            {t(`platformSettings.appearance.devices.${device}`)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <FieldDescription>
+        {t("platformSettings.appearance.deviceHint", {
+          tablet: TABLET_FROM_PX,
+          tabletEnd: COMPUTER_FROM_PX - 1,
+          computer: COMPUTER_FROM_PX,
+        })}
+      </FieldDescription>
+      {hidden.map((device) => (
+        <FieldError key={device}>
+          {t("platformSettings.appearance.heightsToCorrect", {
+            device: t(`platformSettings.appearance.devices.${device}`),
+          })}
+        </FieldError>
+      ))}
     </Field>
   )
 }
@@ -367,10 +467,10 @@ function SizeChoiceField({
  * (preset.css and the runtime stylesheet both honour them). Purely visual,
  * so the tiles are inert and hidden from assistive technology.
  *
- * With a `scope`, the tiles sit inside `[data-appearance-scope]`, where the
- * editor's own stylesheet paints them with the draft alone.
+ * The tiles sit inside `[data-appearance-scope]`, where the editor's own
+ * stylesheet paints them with the draft alone.
  */
-function AppearancePreview({ name, scope }: { name: string; scope?: string }) {
+function AppearancePreview({ name, scope }: { name: string; scope: string }) {
   const { t } = useTranslation()
   const bars = ["h-2/5 bg-chart-1", "h-3/5 bg-chart-2", "h-full bg-chart-3", "h-4/5 bg-chart-4", "h-1/2 bg-chart-5"]
 
@@ -461,16 +561,23 @@ function AppearancePreview({ name, scope }: { name: string; scope?: string }) {
 }
 
 /**
- * A custom base colour is applied literally, so it can be one no text reads
- * well on. Saying so is the console's job; refusing is not — the colour is
- * the administrator's to choose.
+ * A custom base, card or side menu colour is applied literally, so it can be
+ * one no text reads well on. Saying so is the console's job; refusing is not —
+ * the colour is the administrator's to choose. The other colours carry a text
+ * of their own that reads on every one of them.
  */
-function ReadabilityWarnings({ value }: { value: ColorChoice }) {
+function ReadabilityWarnings({ role, value }: { role: Role; value: ColorChoice }) {
   const { t } = useTranslation()
+  const readability = (hex: string, mode: ColorMode) =>
+    role === "base"
+      ? baseReadability(hex, mode)
+      : role === "card" || role === "sidebar"
+        ? surfaceReadability(role, hex, mode)
+        : Infinity
   const modes = (["light", "dark"] as const)
     .map((mode) => ({
       mode,
-      ratio: baseReadability((mode === "light" ? value.light : value.dark) ?? "", mode),
+      ratio: readability((mode === "light" ? value.light : value.dark) ?? "", mode),
     }))
     .filter((entry) => entry.ratio < 4.5)
 
@@ -483,7 +590,8 @@ function ReadabilityWarnings({ value }: { value: ColorChoice }) {
         <AlertDescription key={entry.mode}>
           {t("platformSettings.appearance.lowContrast", {
             mode: t(entry.mode === "light" ? "platformSettings.logoLight" : "platformSettings.logoDark"),
-            ratio: entry.ratio.toFixed(1),
+            // Down, never up: "4.5:1, below the 4.5:1" would explain nothing.
+            ratio: (Math.floor(entry.ratio * 10) / 10).toFixed(1),
           })}
         </AlertDescription>
       ))}
@@ -514,15 +622,24 @@ function withBase(config: ThemeConfig, base: ColorChoice): ThemeConfig {
 
 /**
  * The preview's own stylesheet: the appearance being edited, for the inside of
- * `[data-appearance-scope="<scope>"]` alone (build-theme.ts `themeCss`).
+ * `[data-appearance-scope="<scope>"]` alone (build-theme.ts `themeCss`), at the
+ * heights of the device being edited rather than of this window.
  */
-function ScopedAppearance({ config, scope }: { config: ThemeConfig; scope: string }) {
+function ScopedAppearance({
+  config,
+  scope,
+  device,
+}: {
+  config: ThemeConfig
+  scope: string
+  device: Device
+}) {
   // The key is the configuration itself, so a new object with the same
   // choices computes nothing again.
   const key = themeConfigKey(config)
   const css = React.useMemo(
-    () => themeCss(buildThemeVars(toThemeConfig(JSON.parse(key))), scope),
-    [key, scope]
+    () => themeCss(buildThemeVars(toThemeConfig(JSON.parse(key))), scope, device),
+    [key, scope, device]
   )
   useAdoptedStyleSheet(css)
   return null
@@ -578,29 +695,29 @@ function HeaderIconSizeField({
 /**
  * Every choice of an appearance, and the preview of both modes.
  *
- * Without `previewScope` the preview's tiles take the page's own tokens: the
- * platform's card previews by recolouring the whole console for its
- * administrator. With it, the tiles alone are painted with `value`, and the
- * console keeps its own colours: an application's appearance is never the
- * console's.
+ * The preview's tiles are painted with `value` inside `previewScope`, at the
+ * heights of the device chosen here. The platform's card also recolours the
+ * whole console for its administrator; an application's never does.
  *
- * `showHeaderIconSize` is the platform's alone: an application's sign-in pages
- * have no header, so its appearance keeps the default and offers no choice.
+ * `offersShell` is the platform's alone: an application's sign-in pages have no
+ * side menu and no header, so its appearance offers no choice for them.
  */
 export function AppearanceEditor({
   value,
   onChange,
   previewName,
   previewScope,
-  showHeaderIconSize = false,
+  offersShell = false,
 }: {
   value: ThemeConfig
   onChange: (update: (current: ThemeConfig) => ThemeConfig) => void
   previewName: string
-  previewScope?: string
-  showHeaderIconSize?: boolean
+  previewScope: string
+  offersShell?: boolean
 }) {
   const { t } = useTranslation()
+  const [device, setDevice] = React.useState<Device>("computer")
+  const set = (choice: Partial<ThemeConfig>) => onChange((current) => ({ ...current, ...choice }))
   const baseOptions = [...BASE_COLOR_NAMES]
   const themeOptions = isBaseName(value.base.preset)
     ? [value.base.preset, ...ACCENT_COLOR_NAMES]
@@ -611,7 +728,6 @@ export function AppearanceEditor({
       <FieldGroup>
         <ColorChoiceField
           role="base"
-          value={value.base}
           options={baseOptions}
           config={value}
           onChange={(base) => onChange((current) => withBase(current, base))}
@@ -619,7 +735,6 @@ export function AppearanceEditor({
         <FieldSeparator />
         <ColorChoiceField
           role="theme"
-          value={value.theme}
           options={themeOptions}
           config={value}
           onChange={(theme) => onChange((current) => ({ ...current, theme }))}
@@ -627,11 +742,23 @@ export function AppearanceEditor({
         <FieldSeparator />
         <ColorChoiceField
           role="chart"
-          value={value.chart}
           options={themeOptions}
           config={value}
           onChange={(chart) => onChange((current) => ({ ...current, chart }))}
         />
+        {(offersShell ? (["card", "sidebar", "sidebarActive"] as const) : (["card"] as const)).map(
+          (role) => (
+            <React.Fragment key={role}>
+              <FieldSeparator />
+              <ColorChoiceField
+                role={role}
+                config={value}
+                onChange={(choice) => set({ [role]: choice })}
+                onFollow={() => set({ [role]: null })}
+              />
+            </React.Fragment>
+          )
+        )}
         <FieldSeparator />
         <div className="grid gap-7 @lg/field-group:grid-cols-2">
           <Field>
@@ -686,18 +813,19 @@ export function AppearanceEditor({
         </div>
         <FieldSeparator />
         <div className="grid gap-7">
-          <SizeChoiceField
-            slot="controlSize"
-            config={value}
-            onChange={(controlSize) => onChange((current) => ({ ...current, controlSize }))}
-          />
-          <SizeChoiceField
-            slot="tableRowHeight"
-            config={value}
-            onChange={(tableRowHeight) => onChange((current) => ({ ...current, tableRowHeight }))}
-          />
+          <DeviceField value={device} config={value} onChange={setDevice} />
+          {(["control", "row"] as const).map((kind) => (
+            <SizeChoiceField
+              // A number being typed belongs to one device's height.
+              key={`${device}-${kind}`}
+              kind={kind}
+              device={device}
+              config={value}
+              onChange={(size) => set({ [HEIGHT_SLOTS[device][kind]]: size })}
+            />
+          ))}
         </div>
-        {showHeaderIconSize ? (
+        {offersShell ? (
           <>
             <FieldSeparator />
             <HeaderIconSizeField
@@ -709,7 +837,7 @@ export function AppearanceEditor({
           </>
         ) : null}
       </FieldGroup>
-      {previewScope ? <ScopedAppearance config={value} scope={previewScope} /> : null}
+      <ScopedAppearance config={value} scope={previewScope} device={device} />
       <AppearancePreview name={previewName} scope={previewScope} />
     </div>
   )
