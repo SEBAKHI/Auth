@@ -95,6 +95,8 @@ export const faint = (colour: string, percent: number) => colour.replace(")", ` 
 
 /** The suite's own measure of contrast (accessibility.spec.ts), with no exception added to it. */
 export async function expectReadable(page: Page, scope?: string) {
+  // A window that is still fading in shows its text at a part of its strength.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)))
   const axe = new AxeBuilder({ page }).withRules(["color-contrast"])
   if (scope) axe.include(scope)
   // The editor's preview is the administrator's colours, hidden from assistive technology.
