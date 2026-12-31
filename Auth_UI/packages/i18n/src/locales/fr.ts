@@ -1589,7 +1589,7 @@ export const fr: TranslationResources = {
     notFound: "Ce modèle n’existe plus. Il a peut-être été supprimé.",
     tab: "Modèles",
     cardDescription: "Le panneau à côté du formulaire de connexion sur les pages de connexion de la plateforme, et sur celles de toute application sans modèle actif. Sans modèle actif, le panneau reste vide.",
-    appDescription: "Le panneau à côté du formulaire de connexion sur les pages de connexion de cette application, affiché sur les grands écrans. Sans modèle actif, ses pages affichent le modèle de la plateforme.",
+    appDescription: "Le panneau à côté du formulaire de connexion sur les pages de connexion de cette application, affiché sur les grands écrans. Sans modèle actif, le panneau affiche le modèle de la plateforme.",
     visitorsSee: "Les visiteurs voient : {{name}}",
     visitorsSeePlatform: "Les visiteurs voient le modèle de la plateforme.",
     visitorsSeePlain: "Les visiteurs voient un panneau vide.",

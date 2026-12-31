@@ -1570,7 +1570,7 @@ export const en = {
     notFound: "This design no longer exists. It may have been deleted.",
     tab: "Templates",
     cardDescription: "The panel beside the sign-in form on the platform's own sign-in pages, and on the pages of every application without an active design of its own. With none active, the panel stays plain.",
-    appDescription: "The panel beside the sign-in form on this application's sign-in pages, shown on large screens. With none active, its pages show the platform's design.",
+    appDescription: "The panel beside the sign-in form on this application's sign-in pages, shown on large screens. With none active, it shows the platform's design.",
     visitorsSee: "Visitors see: {{name}}",
     visitorsSeePlatform: "Visitors see the platform's design.",
     visitorsSeePlain: "Visitors see a plain panel.",

@@ -1511,7 +1511,7 @@ export const zh: TranslationResources = {
     notFound: "此设计已不存在，可能已被删除。",
     tab: "模板",
     cardDescription: "平台自身登录页以及所有没有已启用设计的应用的登录页中，登录表单旁边的面板。没有启用的设计时，面板保持空白。",
-    appDescription: "此应用登录页中登录表单旁边的面板，在大屏幕上显示。没有启用的设计时，其页面显示平台的设计。",
+    appDescription: "此应用登录页中登录表单旁边的面板，在大屏幕上显示。没有启用的设计时，面板显示平台的设计。",
     visitorsSee: "访客看到：{{name}}",
     visitorsSeePlatform: "访客看到平台的设计。",
     visitorsSeePlain: "访客看到空白面板。",

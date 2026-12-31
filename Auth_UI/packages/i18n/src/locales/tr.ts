@@ -1568,7 +1568,7 @@ export const tr: TranslationResources = {
     notFound: "Bu tasarım artık yok. Silinmiş olabilir.",
     tab: "Şablonlar",
     cardDescription: "Platformun kendi oturum açma sayfalarında ve kendi etkin tasarımı olmayan her uygulamanın sayfalarında, oturum açma formunun yanındaki panel. Hiçbiri etkin değilse panel boş kalır.",
-    appDescription: "Bu uygulamanın oturum açma sayfalarında, oturum açma formunun yanında büyük ekranlarda gösterilen panel. Hiçbiri etkin değilse sayfaları platformun tasarımını gösterir.",
+    appDescription: "Bu uygulamanın oturum açma sayfalarında, oturum açma formunun yanında büyük ekranlarda gösterilen panel. Hiçbiri etkin değilse panel platformun tasarımını gösterir.",
     visitorsSee: "Ziyaretçiler görüyor: {{name}}",
     visitorsSeePlatform: "Ziyaretçiler platformun tasarımını görüyor.",
     visitorsSeePlain: "Ziyaretçiler boş bir panel görüyor.",
