@@ -13,7 +13,8 @@ import { fulfillJson, installAnonymousApi } from "./mock-anonymous-api"
  * the base style; send the platform's design on an application's page; render the panel
  * under lg; drop `loginDesign` from the organization step; put the signed-out page back on
  * its own branding call. For an application without the panel: look at its design before its
- * switch; do not read what the last visit saw, or go on reading it after the answer came.
+ * switch; do not read what the last visit saw, or go on reading it after the answer came. For
+ * its first visit: do not import `capture-login-panel` in main.tsx, or read one word as the other.
  */
 
 const AUTHORIZE = "https://auth.example.com/api/v1/auth/authorize?client_id=app&state=xyz"
@@ -238,18 +239,48 @@ test("with the panel hidden the form takes the whole page, and an application's 
   await expect((await designFrame(page)).locator("#who")).toHaveText("Own")
 })
 
-/** Where the form stands, and what the corner holds: read at once, with no waiting. */
-const layoutNow = (page: Page) =>
-  page.evaluate(() => {
-    const main = document.querySelector("main")!
-    const form = main.firstElementChild!.getBoundingClientRect()
-    return {
-      columns: document.querySelector('[data-slot="auth-panel"]') ? 2 : 1,
-      halfWidth: main.parentElement!.getBoundingClientRect().width,
-      formCentre: form.x + form.width / 2,
-      platformLogo: document.querySelector('header [data-slot="logo-mark"]') !== null,
-    }
+/** Where the form stands, and what the corner holds. Runs in the page. */
+const measureLayout = () => {
+  const main = document.querySelector("main")!
+  const form = main.firstElementChild!.getBoundingClientRect()
+  return {
+    columns: document.querySelector('[data-slot="auth-panel"]') ? 2 : 1,
+    halfWidth: main.parentElement!.getBoundingClientRect().width,
+    formCentre: form.x + form.width / 2,
+    platformLogo: document.querySelector('header [data-slot="logo-mark"]') !== null,
+  }
+}
+type Layout = ReturnType<typeof measureLayout>
+
+/** The layout at this moment: read at once, with no waiting. */
+const layoutNow = (page: Page) => page.evaluate(measureLayout)
+
+/** Measures every frame that draws a page's form, from the first one. Call before navigating. */
+async function sampleLayout(page: Page) {
+  await page.addInitScript({
+    content: `if (window.top === window) {
+      const measure = ${measureLayout.toString()};
+      const frames = (window.__layout = []);
+      const tick = () => {
+        if (document.querySelector("main")?.firstElementChild) frames.push(measure());
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }`,
   })
+}
+
+const sampled = (page: Page) => page.evaluate(() => (window as unknown as { __layout: Layout[] }).__layout)
+
+/** Waits until `count` more frames were drawn; a page that draws none never gets past it. */
+async function moreFrames(page: Page, count: number) {
+  await page.waitForFunction(() => (window as unknown as { __layout: Layout[] }).__layout.length > 0)
+  const target = (await sampled(page)).length + count
+  await page.waitForFunction((n) => (window as unknown as { __layout: Layout[] }).__layout.length >= n, target)
+}
+
+/** What the page keeps of the applications last seen without a panel. */
+const keptPanelless = (page: Page) => page.evaluate(() => localStorage.getItem("auth.ui.panelless-apps"))
 
 // The application's own switch (OI-348 A). The server names no design then; the case that
 // sends one all the same holds the page to the switch alone.
@@ -305,6 +336,74 @@ for (const platformLogo of [true, false]) {
     expect(await layoutNow(page)).toMatchObject({ columns: 2, platformLogo: true })
   })
 }
+
+// A first visit, with nothing kept: the server says on the address that the application hides its
+// panel, and no frame may show two columns. Every frame is measured while the answer is held back
+// and across its arrival, because a check after the content cannot see a move.
+for (const width of [1440, 390]) {
+  for (const [word, platformLogo] of [["hidden", true], ["hidden_no_logo", false]] as const) {
+    for (const [name, path] of [
+      ["the sign-in page", FLOW],
+      ["the organization step", SETUP],
+      ["the sign-out confirmation", "/logout?client_id=app"],
+      ["the signed-out page", "/signed-out?client_id=app"],
+      ["the expired request", "/sign-in-expired?client_id=app"],
+    ] as const) {
+      test(`at ${width}px a first visit to ${name}, told "${word}", never moves`, async ({ page }) => {
+        let release!: () => void
+        const holdBranding = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        await sampleLayout(page)
+        await open(page, `${path}&login_panel=${word}`, { width, app: null, appPanelHidden: { platformLogo }, holdBranding })
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+        await moreFrames(page, 20)
+        await expect(page.locator("main").getByRole("img", { name: "Partner App" })).toHaveCount(0)
+        release()
+        await expect(page.locator("main").getByRole("img", { name: "Partner App" })).toBeVisible()
+        await moreFrames(page, 5)
+
+        const layout = { columns: 1, halfWidth: width, formCentre: width / 2, platformLogo }
+        expect((await sampled(page)).filter((frame) => JSON.stringify(frame) !== JSON.stringify(layout))).toEqual([])
+      })
+    }
+  }
+}
+
+test("the same first visit without the word moves, which the frames above would show", async ({ page }) => {
+  let release!: () => void
+  const holdBranding = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await sampleLayout(page)
+  await open(page, FLOW, { app: null, appPanelHidden: { platformLogo: true }, holdBranding })
+  await moreFrames(page, 5)
+  release()
+  await expect(panel(page)).toHaveCount(0)
+  await moreFrames(page, 1)
+
+  const frames = await sampled(page)
+  expect(frames[0]).toMatchObject({ columns: 2, formCentre: 360 })
+  expect(frames.at(-1)).toMatchObject({ columns: 1, formCentre: 720 })
+})
+
+test("the answer rules over the word: an application that shows its panel gets it, and nothing is kept", async ({
+  page,
+}) => {
+  await open(page, `${FLOW}&login_panel=hidden`, { app: OWN_DESIGN, appHtml: `<p id="who">Own</p>` })
+  await expect((await designFrame(page)).locator("#who")).toHaveText("Own")
+  expect((await layoutNow(page)).columns).toBe(2)
+  expect(await keptPanelless(page)).toBeNull()
+})
+
+test("a word for an application the server does not know keeps nothing, and the page is the platform's", async ({
+  page,
+}) => {
+  await open(page, "/signed-out?client_id=unknown-app&login_panel=hidden_no_logo")
+  await designFrame(page)
+  expect(await layoutNow(page)).toMatchObject({ columns: 2, platformLogo: true })
+  expect(await keptPanelless(page)).toBeNull()
+})
 
 test("under 1024px the panel is hidden and no design is fetched", async ({ page }) => {
   const { renders } = await open(page, FLOW, { width: 1023 })

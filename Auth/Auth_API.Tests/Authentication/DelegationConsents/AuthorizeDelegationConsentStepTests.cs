@@ -138,6 +138,25 @@ public class AuthorizeDelegationConsentStepTests
         _issued.Should().BeEmpty("no code before the person agrees");
     }
 
+    [Theory]
+    [InlineData(true, true, "")]
+    [InlineData(true, false, "")]
+    [InlineData(false, true, "&login_panel=hidden")]
+    [InlineData(false, false, "&login_panel=hidden_no_logo")]
+    public async Task TheConsentPage_SaysThatThePanelIsHidden_AndNothingWhileItIsShown(
+        bool panelShown, bool logoShown, string added)
+    {
+        // OI-348: as on every other accounts page of the application.
+        IsAnActor();
+        AgreedThrough();
+        _application.LoadLoginPanel(panelShown, logoShown);
+
+        var url = (await Handler().Handle(Command(), CancellationToken.None)).Value.RedirectUrl;
+
+        url.Should().Be(
+            $"{Accounts}/delegation-consent?client_id={ClientId}&auth_request={QueryOf(url)["auth_request"]}{added}");
+    }
+
     [Fact]
     public async Task AnActor_WithoutTheAgreement_StoresTheRequest_EvenWithTheHandleSwitchOff()
     {

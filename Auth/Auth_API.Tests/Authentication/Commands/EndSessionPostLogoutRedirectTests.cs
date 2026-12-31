@@ -147,6 +147,27 @@ public class EndSessionPostLogoutRedirectTests
     }
 
     [Fact]
+    public async Task Handle_ThePanelsWord_StandsBesideTheHash_AndNeverReachesThePostLogoutReturn()
+    {
+        // OI-348: the word is for the accounts pages; the relying party's own return gets its state only.
+        var shop = TestHelpers.CreateApplication(code: ClientId);
+        shop.LoadPostLogoutRedirectUris([Registered]);
+        shop.LoadLoginPanel(shown: false, platformLogoShown: true);
+        _applications.Setup(r => r.GetByCodeAsync(ClientId, It.IsAny<CancellationToken>())).ReturnsAsync(shop);
+        LiveSession();
+
+        var confirm = await _handler.Handle(
+            new EndSessionCommand(ClientId, "xyz", "sso-token", PostLogoutRedirectUri: Registered),
+            CancellationToken.None);
+        var back = await _handler.Handle(
+            new EndSessionCommand(ClientId, "xyz", null, PostLogoutRedirectUri: Registered), CancellationToken.None);
+
+        confirm.Value.RedirectUrl.Should().Be(
+            $"{AccountsBase}/logout?client_id={ClientId}&state=xyz&plr={Sha256Hex(Registered)}&login_panel=hidden");
+        back.Value.RedirectUrl.Should().Be(Registered + "?state=xyz");
+    }
+
+    [Fact]
     public async Task Handle_WithNoSessionAndNoState_GoesBackToTheAddressAsRegistered()
     {
         NoSession();
@@ -306,6 +327,8 @@ public class EndSessionPostLogoutRedirectTests
         {
             var inactive = TestHelpers.CreateApplication(code: "IDLE", isActive: false);
             inactive.LoadPostLogoutRedirectUris([idleReturn]);
+            // Its word goes with it (OI-348): the page names no application.
+            inactive.LoadLoginPanel(shown: false, platformLogoShown: false);
             _applications.Setup(r => r.GetByCodeAsync("IDLE", It.IsAny<CancellationToken>())).ReturnsAsync(inactive);
         }
         else

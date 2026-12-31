@@ -79,6 +79,17 @@ describe("the boot script on the pages of a flow", () => {
     })
   })
 
+  it("keeps the user's choice when the server's word about the panel rides on the flow's pages", () => {
+    // The word stays in the address, and both sides digest it: taken off on one side only, the
+    // flow's next page would not be recognised, and would paint the application's light first.
+    const flow = `client_id=CRM&auth_request=${HANDLE}&ui_theme=light&login_panel=hidden`
+    expect(arrive(`/login?${flow}`)).toEqual({ boot: "light", provider: "light" })
+    dropFlowHint("theme")
+    localStorage.setItem("theme", "dark")
+
+    expect(arrive(`/create-organization?${flow}`)).toEqual({ boot: "dark", provider: "dark" })
+  })
+
   it("paints the address of another flow, which replaces the kept one", () => {
     arrive(`/login?client_id=CRM&auth_request=${HANDLE}&ui_theme=light`)
     dropFlowHint("theme")
