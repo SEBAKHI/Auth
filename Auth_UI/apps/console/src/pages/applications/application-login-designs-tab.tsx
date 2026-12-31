@@ -21,7 +21,8 @@ type LoginPanel = { shown: boolean; platformLogoShown: boolean }
  *
  * Above the list, as on the platform's own tab, the switch that shows or hides the panel on
  * this application's pages; hidden, a second one decides the platform's logo, which a design
- * decides otherwise. Each is saved on the click, and carries the other's value with it.
+ * decides otherwise. Each is saved on the click, and alone: the other's value here may be older
+ * than what another administrator saved since.
  */
 export default function ApplicationLoginDesignsTab({
   application,
@@ -44,7 +45,7 @@ export default function ApplicationLoginDesignsTab({
   }
 
   const save = useMutation({
-    mutationFn: async (body: LoginPanel) => {
+    mutationFn: async (body: Partial<LoginPanel>) => {
       const { data, error } = await api.PUT("/api/v1/Applications/{id}/login-panel", {
         params: { path: { id: appId } },
         body,
@@ -68,7 +69,7 @@ export default function ApplicationLoginDesignsTab({
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
-  const panel = save.isPending ? save.variables : stored
+  const panel = save.isPending ? { ...stored, ...save.variables } : stored
   const locked = !canUpdate || save.isPending
 
   return (
@@ -83,7 +84,7 @@ export default function ApplicationLoginDesignsTab({
           id="app-login-panel-shown"
           checked={panel.shown}
           disabled={locked}
-          onCheckedChange={(shown) => save.mutate({ ...stored, shown })}
+          onCheckedChange={(shown) => save.mutate({ shown })}
         />
       </Field>
       {panel.shown ? null : (
@@ -98,7 +99,7 @@ export default function ApplicationLoginDesignsTab({
             id="app-login-platform-logo-shown"
             checked={panel.platformLogoShown}
             disabled={locked}
-            onCheckedChange={(platformLogoShown) => save.mutate({ ...stored, platformLogoShown })}
+            onCheckedChange={(platformLogoShown) => save.mutate({ platformLogoShown })}
           />
         </Field>
       )}

@@ -808,19 +808,21 @@ public class Application : AggregateRoot
     /// <summary>
     /// Shows or hides the panel of the application's sign-in pages, and chooses whether the
     /// platform's logo stands on them while it is hidden. That choice is kept while the panel is
-    /// shown. Saved on its own, never by <c>Update</c>, for the reason given at
-    /// <see cref="SetLogoHeight"/>.
+    /// shown. Null leaves a value as it is. Saved on its own, never by <c>Update</c>, for the
+    /// reason given at <see cref="SetLogoHeight"/>.
     /// </summary>
     /// <returns>False, and no change, when both were already these.</returns>
-    public bool SetLoginPanel(bool shown, bool platformLogoShown, Guid modifiedBy)
+    public bool SetLoginPanel(bool? shown, bool? platformLogoShown, Guid modifiedBy)
     {
-        if (LoginPanelShown == shown && LoginPlatformLogoShown == platformLogoShown)
+        var newShown = shown ?? LoginPanelShown;
+        var newPlatformLogoShown = platformLogoShown ?? LoginPlatformLogoShown;
+        if (LoginPanelShown == newShown && LoginPlatformLogoShown == newPlatformLogoShown)
         {
             return false;
         }
 
-        LoginPanelShown = shown;
-        LoginPlatformLogoShown = platformLogoShown;
+        LoginPanelShown = newShown;
+        LoginPlatformLogoShown = newPlatformLogoShown;
         SetModified(modifiedBy);
         return true;
     }

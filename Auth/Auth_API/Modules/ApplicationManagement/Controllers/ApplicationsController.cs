@@ -494,7 +494,8 @@ public class ApplicationsController : ApiController
     /// Show or hide the panel beside the sign-in form of the application's pages, and choose
     /// whether the platform's logo stands on them while it is hidden. Hidden, no design shows,
     /// the application's own active design included; that design stays active and shows again
-    /// with the panel. Nothing else of the application changes.
+    /// with the panel. A field left out, or null, stays as it is, and nothing else of the
+    /// application changes.
     /// </summary>
     /// <response code="200">Returns what is saved</response>
     [HttpPut("{id:guid}/login-panel")]

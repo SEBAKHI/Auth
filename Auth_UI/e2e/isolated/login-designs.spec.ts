@@ -97,9 +97,13 @@ async function install(page: Page, language: keyof typeof catalogs, seen: Seen[]
         return true
       }
       if (path === `/api/v1/applications/${APP_ID}/login-panel`) {
-        const { shown, platformLogoShown } = body as { shown: boolean; platformLogoShown: boolean }
+        const { shown, platformLogoShown } = body as { shown?: boolean; platformLogoShown?: boolean }
         seen.push({ method: request.method(), path, body })
-        loginPanel = { loginPanelShown: shown, loginPlatformLogoShown: platformLogoShown }
+        // As the API does: a field left out stays as it is.
+        loginPanel = {
+          loginPanelShown: shown ?? loginPanel.loginPanelShown,
+          loginPlatformLogoShown: platformLogoShown ?? loginPanel.loginPlatformLogoShown,
+        }
         await fulfillJson(route, loginPanel)
         return true
       }
@@ -232,8 +236,8 @@ for (const language of ["en", "ar"] as const) {
       await expect(logo).not.toBeChecked()
       const puts = () => seen.filter((entry) => entry.path.endsWith("/login-panel")).map((entry) => entry.body)
       expect(puts()).toEqual([
-        { shown: false, platformLogoShown: true },
-        { shown: false, platformLogoShown: false },
+        { shown: false },
+        { platformLogoShown: false },
       ])
       await expectNoShellOverflow(page)
       await page.screenshot({ path: testInfo.outputPath(`app-panel-switch-${language}-${width}.png`), fullPage: true })
@@ -245,7 +249,7 @@ for (const language of ["en", "ar"] as const) {
       await panel.click()
       await expect(tab.getByText(t.loginDesigns.visitorsSeePlatform)).toBeVisible()
       await expect(logo).toHaveCount(0)
-      expect(puts().at(-1)).toEqual({ shown: true, platformLogoShown: false })
+      expect(puts().at(-1)).toEqual({ shown: true })
     })
   }
 

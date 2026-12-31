@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Auth.Application.DTOs;
@@ -7,14 +8,19 @@ using Auth.Domain.Constants;
 using Auth.Domain.Errors;
 using Auth.Domain.Events;
 using Auth.Domain.Interfaces.Repositories;
+using Auth.Infrastructure.Persistence;
+using Auth_API.Authorization;
 using Auth_API.Common.HealthChecks;
 using Auth_API.Modules.ApplicationManagement.Contracts;
+using Auth_API.Modules.ApplicationManagement.Controllers;
 using Auth_API.Modules.AuditLog.EventHandlers;
 using Auth_API.Tests.ApplicationManagement.Commands;
 using Auth_API.Tests.Helpers;
 using Auth_API.Tests.Infrastructure;
 using ErrorOr;
 using MediatR;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ApplicationEntity = Auth.Domain.Entities.Application;
@@ -32,7 +38,8 @@ namespace Auth_API.Tests.ApplicationManagement;
 /// drop the short-cut of <c>SetLoginPanel</c> (an unchanged save writes and publishes); publish
 /// before the save; leave one of the nine column lists of <c>ApplicationRepository</c> without a
 /// column (T2); write either value from <c>UpdateAsync</c>; leave one of the four values out of
-/// the audit row.
+/// the audit row; lower or remove the endpoint's permission; swap the two values in the
+/// controller; drop <c>[Id] = @Id</c> from the statement; read a field left out as shown.
 /// </remarks>
 public class ApplicationLoginPanelTests
 {
@@ -85,6 +92,20 @@ public class ApplicationLoginPanelTests
         application.LoginPlatformLogoShown.Should().BeFalse("hiding the panel again brings the page back as it was");
     }
 
+    [Theory]
+    [InlineData(null, false, false, false)]
+    [InlineData(true, null, true, true)]
+    public void AValueLeftOut_StaysAsItIs(bool? shown, bool? platformLogoShown, bool shownAfter, bool platformLogoAfter)
+    {
+        var application = TestHelpers.CreateApplication(code: "CRM");
+        application.LoadLoginPanel(shown: false, platformLogoShown: true);
+
+        application.SetLoginPanel(shown, platformLogoShown, Admin).Should().BeTrue();
+
+        application.LoginPanelShown.Should().Be(shownAfter);
+        application.LoginPlatformLogoShown.Should().Be(platformLogoAfter);
+    }
+
     // --- the handler ---
 
     private sealed class Harness
@@ -111,7 +132,7 @@ public class ApplicationLoginPanelTests
                 .Returns(Task.CompletedTask);
         }
 
-        public async Task<ErrorOr<ApplicationLoginPanelDto>> Save(bool shown, bool platformLogoShown, Guid? id = null)
+        public async Task<ErrorOr<ApplicationLoginPanelDto>> Save(bool? shown, bool? platformLogoShown, Guid? id = null)
         {
             // A token that can be cancelled, as a request's is: the publish must not take it.
             using var request = new CancellationTokenSource();
@@ -159,6 +180,41 @@ public class ApplicationLoginPanelTests
         harness.Order.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task ASaveThatNamesNeitherValue_WritesAndAnnouncesNothing(bool shown, bool platformLogoShown)
+    {
+        var harness = new Harness(shown, platformLogoShown);
+
+        var result = await harness.Save(shown: null, platformLogoShown: null);
+
+        result.Value.LoginPanelShown.Should().Be(shown);
+        result.Value.LoginPlatformLogoShown.Should().Be(platformLogoShown);
+        harness.Order.Should().BeEmpty("no row is written, so no audit row says somebody changed it");
+    }
+
+    /// <summary>
+    /// Two administrators have the page open. The first hides the platform's logo; the second,
+    /// whose page still shows it, switches the panel on. The first one's choice stands, and the
+    /// audit row of the second names the panel alone as changed.
+    /// </summary>
+    [Fact]
+    public async Task AnotherAdministratorsChoice_IsNotPutBack_ByAPageOpenedBeforeIt()
+    {
+        var harness = new Harness(shown: false, platformLogoShown: true);
+
+        await harness.Save(shown: null, platformLogoShown: false);
+        var second = await harness.Save(shown: true, platformLogoShown: null);
+
+        second.Value.LoginPanelShown.Should().BeTrue();
+        second.Value.LoginPlatformLogoShown.Should().BeFalse("the second administrator never touched it");
+        harness.Published.Should().HaveCount(2);
+        (harness.Published[1].ShownBefore, harness.Published[1].ShownAfter).Should().Be((false, true));
+        (harness.Published[1].PlatformLogoShownBefore, harness.Published[1].PlatformLogoShownAfter).Should().Be((false, false));
+    }
+
     [Fact]
     public async Task AnUnknownApplication_IsNotFound()
     {
@@ -190,14 +246,57 @@ public class ApplicationLoginPanelTests
     }
 
     [Theory]
-    [InlineData("""{"shown":false}""", false, true)]
-    [InlineData("""{"platformLogoShown":false}""", true, false)]
+    [InlineData("""{"shown":false}""", false, null)]
+    [InlineData("""{"platformLogoShown":false}""", null, false)]
+    [InlineData("""{"shown":null,"platformLogoShown":true}""", null, true)]
     [InlineData("""{"shown":false,"platformLogoShown":false}""", false, false)]
-    [InlineData("{}", true, true)]
-    public void AFieldLeftOutOfTheRequest_ReadsAsShown(string body, bool shown, bool platformLogoShown)
+    [InlineData("{}", null, null)]
+    public void AFieldLeftOutOfTheRequest_OrNull_IsNotAValue(string body, bool? shown, bool? platformLogoShown)
     {
-        JsonSerializer.Deserialize<UpdateApplicationLoginPanelRequest>(body, JsonSerializerOptions.Web)
-            .Should().Be(new UpdateApplicationLoginPanelRequest(shown, platformLogoShown));
+        var request = JsonSerializer.Deserialize<UpdateApplicationLoginPanelRequest>(body, JsonSerializerOptions.Web)!;
+
+        request.Shown.Should().Be(shown);
+        request.PlatformLogoShown.Should().Be(platformLogoShown);
+    }
+
+    // --- the endpoint ---
+
+    [Fact]
+    public void TheEndpoint_IsForWhoeverMayEditTheApplication()
+    {
+        var method = typeof(ApplicationsController).GetMethod(nameof(ApplicationsController.UpdateApplicationLoginPanel))!;
+
+        method.GetCustomAttribute<HttpPutAttribute>()!.Template.Should().Be("{id:guid}/login-panel");
+        method.GetCustomAttribute<RequirePermissionAttribute>()!.Permission
+            .Should().Be(PermissionCodes.Applications.Update);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(null, false)]
+    [InlineData(false, null)]
+    public async Task TheEndpoint_HandsEachValueToTheCommandInItsOwnPlace(bool? shown, bool? platformLogoShown)
+    {
+        var sender = new Mock<ISender>();
+        UpdateApplicationLoginPanelCommand? sent = null;
+        sender
+            .Setup(s => s.Send(It.IsAny<UpdateApplicationLoginPanelCommand>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<ErrorOr<ApplicationLoginPanelDto>>, CancellationToken>(
+                (command, _) => sent = (UpdateApplicationLoginPanelCommand)command)
+            .ReturnsAsync((ErrorOr<ApplicationLoginPanelDto>)new ApplicationLoginPanelDto());
+        var controller = new ApplicationsController(sender.Object)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        var id = Guid.NewGuid();
+
+        await controller.UpdateApplicationLoginPanel(
+            id, new UpdateApplicationLoginPanelRequest(Shown: shown, PlatformLogoShown: platformLogoShown), CancellationToken.None);
+
+        sent!.ApplicationId.Should().Be(id);
+        sent.Shown.Should().Be(shown);
+        sent.PlatformLogoShown.Should().Be(platformLogoShown);
     }
 
     // --- the anonymous answer ---
@@ -356,5 +455,45 @@ public class ApplicationLoginPanelTests
         Regex.Matches(RepositorySource(), $@"\[{column}\] = @{column}").Should().ContainSingle(
             "a full save built from a stale copy must never put back an older choice");
         RepositorySource().Should().Contain("entity.LoadLoginPanel(LoginPanelShown, LoginPlatformLogoShown);");
+    }
+
+    /// <summary>
+    /// The statement as it is sent. Without its <c>[Id]</c> one save would change every application;
+    /// with the two values swapped the logo's choice would hide the panel.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task TheDedicatedStatement_WritesTheseColumnsOfThisApplicationOnly(bool shown, bool platformLogoShown)
+    {
+        var db = new RecordingDbConnectionFactory(affectedRows: 1);
+        var application = TestHelpers.CreateApplication(code: "CRM");
+        application.SetLoginPanel(shown, platformLogoShown, Admin);
+
+        var written = await new ApplicationRepository(db).UpdateLoginPanelAsync(application, CancellationToken.None);
+
+        written.Should().BeTrue();
+        var update = db.Commands.Should().ContainSingle().Subject;
+        Regex.Replace(update.CommandText, @"\s+", " ").Trim().Should().Be(
+            "UPDATE [dbo].[Applications] SET "
+            + "[LoginPanelShown] = @LoginPanelShown, "
+            + "[LoginPlatformLogoShown] = @LoginPlatformLogoShown, "
+            + "[ModifiedAt] = @ModifiedAt, "
+            + "[ModifiedBy] = @ModifiedBy "
+            + "WHERE [Id] = @Id AND [IsDeleted] = 0");
+        update.Parameters["Id"].Should().Be(application.Id);
+        update.Parameters["LoginPanelShown"].Should().Be(shown);
+        update.Parameters["LoginPlatformLogoShown"].Should().Be(platformLogoShown);
+        update.Parameters["ModifiedBy"].Should().Be(Admin);
+    }
+
+    [Fact]
+    public async Task TheDedicatedStatement_ReportsAGoneApplication()
+    {
+        var application = TestHelpers.CreateApplication(code: "CRM");
+        application.SetLoginPanel(shown: false, platformLogoShown: true, Admin);
+
+        (await new ApplicationRepository(new RecordingDbConnectionFactory(affectedRows: 0))
+            .UpdateLoginPanelAsync(application, CancellationToken.None)).Should().BeFalse();
     }
 }

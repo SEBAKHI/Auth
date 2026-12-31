@@ -24444,10 +24444,8 @@ export interface components {
             theme: null | components["schemas"]["UpdatePlatformThemeRequest"];
         };
         UpdateApplicationLoginPanelRequest: {
-            /** @default true */
-            shown: boolean;
-            /** @default true */
-            platformLogoShown: boolean;
+            shown?: null | boolean;
+            platformLogoShown?: null | boolean;
         };
         UpdateApplicationRequest: {
             name: string;

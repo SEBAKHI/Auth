@@ -88,8 +88,9 @@ CREATE TABLE [dbo].[Applications]
     -- is active, and the application's own design stays as it is for when it is shown again.
     -- Declared last, with a named default, for the same reasons as AllowMachineOrganizationsRead.
     [LoginPanelShown] BIT NOT NULL CONSTRAINT [DF_Applications_LoginPanelShown] DEFAULT (1),
-    -- Whether the platform's logo stands in the corner of those pages while they have no panel;
-    -- read only then: beside a panel, the design's own choice rules. Shown by default.
+    -- Whether the platform's logo stands in the corner of those pages while the application hides
+    -- its panel; read only then: beside a panel, the design's own choice rules, and where only the
+    -- platform hides its panel the logo stands. Shown by default.
     -- Declared last, with a named default, for the same reasons as AllowMachineOrganizationsRead.
     [LoginPlatformLogoShown] BIT NOT NULL CONSTRAINT [DF_Applications_LoginPlatformLogoShown] DEFAULT (1),
 

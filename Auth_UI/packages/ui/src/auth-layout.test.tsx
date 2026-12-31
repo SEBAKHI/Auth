@@ -401,7 +401,8 @@ describe("AuthLayout — the panel hidden", () => {
  * draws the next visit's first frame that way, while the answer is on its way and no longer.
  * Breaks: look at the design before the application's switch; take the mark from the design's
  * rule there; use what was seen after the answer came; read it on the platform's own page, or
- * for another application; keep it only for the application's own switch.
+ * for another application; keep it only for the application's own switch; take the application's
+ * answer for the whole one while the platform's is still on its way.
  */
 describe("AuthLayout — an application without the panel", () => {
   const PLATFORM = { id: "p1", contentHash: "h1", showPlatformLogo: true }
@@ -532,6 +533,24 @@ describe("AuthLayout — an application without the panel", () => {
     expect(columns(container)).toBe(2)
     expect(platformMark()).not.toBeNull()
     expect(stored()).toBeNull()
+  })
+
+  it.each([
+    ["shown", true, 2],
+    ["hidden", false, 1],
+  ] as const)("without a design waits for the platform's answer too, then follows it: %s", (_, platformShows, after) => {
+    visit(flow(null, HIDDEN))
+    const kept = stored()
+    branding.loginPanelShown = undefined
+
+    const { container, rerender } = render(page(flow(null)))
+    expect(columns(container)).toBe(1)
+    expect(stored()).toBe(kept)
+
+    branding.loginPanelShown = platformShows
+    rerender(page(flow(null)))
+    expect(columns(container)).toBe(after)
+    expect(stored() !== null).toBe(after === 1)
   })
 
   it("keeps two columns for an application this browser has not seen, whatever another one showed", () => {

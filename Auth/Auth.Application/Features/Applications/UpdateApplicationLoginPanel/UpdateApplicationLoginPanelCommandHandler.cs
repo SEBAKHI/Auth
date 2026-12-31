@@ -8,8 +8,8 @@ using MediatR;
 namespace Auth.Application.Features.Applications.UpdateApplicationLoginPanel;
 
 /// <summary>
-/// Handles <see cref="UpdateApplicationLoginPanelCommand"/>. Saving what is already stored writes
-/// nothing and raises no event. The answer is always what is stored.
+/// Handles <see cref="UpdateApplicationLoginPanelCommand"/>. Saving what is already stored, or
+/// naming neither value, writes nothing and raises no event. The answer is always what is stored.
 /// </summary>
 public sealed class UpdateApplicationLoginPanelCommandHandler
     : IRequestHandler<UpdateApplicationLoginPanelCommand, ErrorOr<ApplicationLoginPanelDto>>

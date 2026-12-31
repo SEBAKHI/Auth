@@ -9,10 +9,11 @@ import { TooltipProvider } from "@authsystem/ui/tooltip"
 
 /**
  * An application › Templates, above the list (OI-348 A): the switch that shows or hides the
- * panel on its pages, and, hidden, the one for the platform's logo. Each save carries both
- * values, so neither can reset the other. Breaks: send one value alone; show the second
- * switch beside a shown panel; leave a reader without the permission a live switch; keep
- * naming the active design as what visitors see.
+ * panel on its pages, and, hidden, the one for the platform's logo. Each save names only the
+ * switch that was clicked, so a page opened earlier cannot put back what another administrator
+ * changed in the other. Breaks: send both values; show the second switch beside a shown panel;
+ * leave a reader without the permission a live switch; keep naming the active design as what
+ * visitors see.
  */
 
 const put = vi.fn()
@@ -33,7 +34,7 @@ import ApplicationLoginDesignsTab from "./application-login-designs-tab"
 const APP_ID = "11111111-1111-1111-1111-111111111111"
 const NO_PANEL = "Visitors see no panel: the sign-in form takes the whole page."
 
-/** What the server holds: a save changes it, and the page's next read returns it. */
+/** What the server holds: a save changes what it names, and the page's next read returns it. */
 let server: Record<string, unknown>
 
 /** The application page around the tab: the tab reads the application from the page's own query. */
@@ -63,8 +64,11 @@ const bodies = () => put.mock.calls.map(([path, init]) => [path, init.params.pat
 beforeEach(async () => {
   await i18n.changeLanguage("en")
   put.mockReset()
-  put.mockImplementation((_path: string, { body }: { body: { shown: boolean; platformLogoShown: boolean } }) => {
-    const saved = { loginPanelShown: body.shown, loginPlatformLogoShown: body.platformLogoShown }
+  put.mockImplementation((_path: string, { body }: { body: { shown?: boolean; platformLogoShown?: boolean } }) => {
+    const saved = {
+      loginPanelShown: body.shown ?? server.loginPanelShown ?? true,
+      loginPlatformLogoShown: body.platformLogoShown ?? server.loginPlatformLogoShown ?? true,
+    }
     server = { ...server, ...saved }
     return Promise.resolve({ data: saved })
   })
@@ -81,13 +85,13 @@ describe("the panel's switch on an application's Templates tab", () => {
     expect(screen.getByText("Visitors see: Autumn")).toBeInTheDocument()
   })
 
-  it("switched off, saves at once with the logo's value, then offers the logo's own switch", async () => {
+  it("switched off, saves at once and alone, then offers the logo's own switch, which also saves alone", async () => {
     await renderTab()
     await userEvent.click(panelSwitch())
 
     expect(await screen.findByText(NO_PANEL)).toBeInTheDocument()
     expect(bodies()).toEqual([
-      ["/api/v1/Applications/{id}/login-panel", APP_ID, { shown: false, platformLogoShown: true }],
+      ["/api/v1/Applications/{id}/login-panel", APP_ID, { shown: false }],
     ])
     expect(panelSwitch()).not.toBeChecked()
     expect(logoSwitch()).toBeChecked()
@@ -97,7 +101,8 @@ describe("the panel's switch on an application's Templates tab", () => {
     await userEvent.click(logoSwitch()!)
 
     await waitFor(() => expect(logoSwitch()).not.toBeChecked())
-    expect(bodies()[1][2]).toEqual({ shown: false, platformLogoShown: false })
+    expect(bodies()[1][2]).toEqual({ platformLogoShown: false })
+    expect(panelSwitch()).not.toBeChecked()
   })
 
   it("switched on again, keeps the choice made for the logo and names the active design", async () => {
@@ -107,8 +112,21 @@ describe("the panel's switch on an application's Templates tab", () => {
     await userEvent.click(panelSwitch())
 
     expect(await screen.findByText("Visitors see: Autumn")).toBeInTheDocument()
-    expect(bodies()[0][2]).toEqual({ shown: true, platformLogoShown: false })
+    expect(bodies()[0][2]).toEqual({ shown: true })
+    expect(server.loginPlatformLogoShown).toBe(false)
     expect(logoSwitch()).toBeNull()
+  })
+
+  it("a page opened earlier leaves another administrator's choice for the logo alone", async () => {
+    await renderTab()
+    // Somebody else hides the platform's logo; this page still holds it as shown.
+    server = { ...server, loginPlatformLogoShown: false }
+
+    await userEvent.click(panelSwitch())
+
+    await waitFor(() => expect(logoSwitch()).toBeEnabled())
+    expect(logoSwitch()).not.toBeChecked()
+    expect(server).toMatchObject({ loginPanelShown: false, loginPlatformLogoShown: false })
   })
 
   it("returns to what is stored when the save fails", async () => {
