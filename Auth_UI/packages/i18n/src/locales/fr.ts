@@ -2873,7 +2873,7 @@ export const fr: TranslationResources = {
       rowBelowControls: "Les lignes ne peuvent pas être plus basses que les contrôles ({{px}} px). Choisissez des lignes plus hautes ou des contrôles plus bas.",
       preview: "Aperçu",
       previewText: "Le texte secondaire ressemble à ceci.",
-      previewMenuItem: "Élément de menu sélectionné",
+      previewMenuItem: "Élément de liste mis en évidence",
       revert: "Annuler les modifications",
       resetToDefault: "Rétablir par défaut",
     },

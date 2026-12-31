@@ -434,6 +434,6 @@ public sealed partial record PlatformTheme
 
     private static bool IsHexColor(string? value) => value is not null && HexColor().IsMatch(value);
 
-    [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
+    [GeneratedRegex(@"^#[0-9a-fA-F]{6}\z")]
     private static partial Regex HexColor();
 }

@@ -2783,7 +2783,7 @@ export const ar: TranslationResources = {
       rowBelowControls: "لا يمكن أن تكون الصفوف أقصر من عناصر التحكّم ({{px}} بكسل). اختر صفوفًا أطول أو عناصر تحكّم أقصر.",
       preview: "معاينة",
       previewText: "هكذا يبدو النص الثانوي.",
-      previewMenuItem: "عنصر قائمة محدّد",
+      previewMenuItem: "عنصر مميَّز في قائمة",
       revert: "تجاهل التغييرات",
       resetToDefault: "استعادة الافتراضي",
     },

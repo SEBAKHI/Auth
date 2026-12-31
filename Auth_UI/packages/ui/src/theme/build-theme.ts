@@ -449,6 +449,7 @@ export const CARD_TOKENS = [
   "secondary-foreground",
   "muted",
   "muted-foreground",
+  "tab-foreground",
   "accent",
   "accent-foreground",
   "destructive",
@@ -493,6 +494,7 @@ function cardVars(config: ThemeConfig, mode: ColorMode): ThemeVars {
   // through the three decimals the derived tokens are rounded to.
   const hex = config.card[mode]!
   const around = mergedVars({ ...config, base: config.card }, mode, "surface")
+  around["tab-foreground"] = around["muted-foreground"]
   return {
     ...Object.fromEntries(CARD_TOKENS.map((name) => [`card-${name}`, around[name]])),
     card: hex,

@@ -81,14 +81,16 @@ describe("buildThemeVars — the shadcn merge", () => {
 
     // The tokens nobody has chosen a colour for, named after the ones they
     // follow, in both modes.
-    const { "popover-muted-foreground": popoverText, ...followers } = presetBlock("both")
+    const { "popover-muted-foreground": popoverText, "tab-foreground": tabText, ...followers } =
+      presetBlock("both")
 
     expect(Object.keys(root).length).toBeGreaterThan(30)
     expect(Object.keys(followers).length).toBeGreaterThan(10)
     expect(light).toEqual({ ...root, ...followers })
     expect(dark).toEqual({ ...darkBlock, ...followers })
-    // Never an administrator's choice, so preset.css alone declares it.
+    // Never an administrator's choice, so preset.css alone declares them.
     expect(popoverText).toBe("var(--muted-foreground)")
+    expect(tabText).toBe("color-mix(in oklab, var(--foreground) 60%, transparent)")
   })
 
   it("overlays the theme on the base and the chart colour on both", () => {
@@ -320,6 +322,13 @@ describe("a chosen card colour", () => {
     })
   })
 
+  it("gives a tab that is not selected the card's secondary text, and today's mix until then", () => {
+    const { light, dark } = build("#14532d", "#fef3c7")
+    expect(light["card-tab-foreground"]).toBe(light["card-muted-foreground"])
+    expect(dark["card-tab-foreground"]).toBe(dark["card-muted-foreground"])
+    expect(buildThemeVars(DEFAULT_THEME_CONFIG).light["card-tab-foreground"]).toBe("var(--tab-foreground)")
+  })
+
   it("keeps a colourful theme's own colour, and lets a gray one follow the card", () => {
     const blue = build("#0f172a", "#0f172a", { theme: { preset: "blue" } })
     expect(blue.light["card-primary"]).toBe(blue.light.primary)
@@ -521,7 +530,8 @@ describe("themeCss", () => {
     for (const mode of [".light{", ".dark{"]) {
       const rule = css.slice(css.indexOf(mode), css.indexOf("}", css.indexOf(mode)))
       for (const name of Object.keys(presetBlock("both"))) {
-        if (name !== "popover-muted-foreground") expect(rule, `${mode} ${name}`).toContain(`--${name}:`)
+        if (["popover-muted-foreground", "tab-foreground"].includes(name)) continue
+        expect(rule, `${mode} ${name}`).toContain(`--${name}:`)
       }
     }
   })
@@ -580,14 +590,14 @@ describe("the engine version", () => {
   // computes moved: bump THEME_ENGINE_VERSION (theme-config.ts) and record
   // both new values here, or visitors keep the colours of the old engine.
   const RECORDED = {
-    version: 7,
-    fingerprint: "993f3552ce774a9a",
+    version: 8,
+    fingerprint: "306a7ad7dab4a060",
   }
 
   /**
    * Version 6's fingerprint, the last before cards, the side menu and the
    * narrower devices had choices of their own (OI-348). Without the tokens they
-   * added, version 7 computes the same stylesheets to the letter: nobody's
+   * added, this version computes the same stylesheets to the letter: nobody's
    * appearance changes until somebody makes one of those choices.
    */
   const BEFORE_THE_OPTIONAL_CHOICES = "ac0254bda873c897"

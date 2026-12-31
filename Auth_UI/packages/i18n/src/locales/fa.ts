@@ -2811,7 +2811,7 @@ export const fa: TranslationResources = {
       rowBelowControls: "ردیف‌ها نمی‌توانند کوتاه‌تر از کنترل‌ها ({{px}} پیکسل) باشند. ردیف بلندتر یا کنترل کوتاه‌تری انتخاب کنید.",
       preview: "پیش‌نمایش",
       previewText: "متن ثانویه این‌گونه دیده می‌شود.",
-      previewMenuItem: "مورد منوی انتخاب‌شده",
+      previewMenuItem: "مورد برجسته در فهرست",
       revert: "دور انداختن تغییرات",
       resetToDefault: "بازگرداندن پیش‌فرض",
     },

@@ -2815,7 +2815,7 @@ export const ur: TranslationResources = {
       rowBelowControls: "قطاریں کنٹرولز ({{px}} پکسل) سے نیچی نہیں ہو سکتیں۔ اونچی قطاریں یا چھوٹے کنٹرولز منتخب کریں۔",
       preview: "پیش منظر",
       previewText: "ثانوی متن ایسا دکھائی دیتا ہے۔",
-      previewMenuItem: "منتخب مینو آئٹم",
+      previewMenuItem: "فہرست میں نمایاں آئٹم",
       revert: "تبدیلیاں رد کریں",
       resetToDefault: "پہلے سے طے شدہ بحال کریں",
     },

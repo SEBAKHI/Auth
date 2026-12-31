@@ -2832,7 +2832,7 @@ export const tr: TranslationResources = {
       rowBelowControls: "Satırlar denetimlerden ({{px}} px) daha alçak olamaz. Daha yüksek satırlar veya daha alçak denetimler seçin.",
       preview: "Önizleme",
       previewText: "İkincil metin böyle görünür.",
-      previewMenuItem: "Seçili menü öğesi",
+      previewMenuItem: "Listede vurgulanan öğe",
       revert: "Değişiklikleri at",
       resetToDefault: "Varsayılana dön",
     },

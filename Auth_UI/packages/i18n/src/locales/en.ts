@@ -2854,7 +2854,7 @@ export const en = {
       rowBelowControls: "Rows can't be lower than the controls ({{px}} px). Choose taller rows or shorter controls.",
       preview: "Preview",
       previewText: "Secondary text looks like this.",
-      previewMenuItem: "Selected menu item",
+      previewMenuItem: "Highlighted list item",
       revert: "Discard changes",
       resetToDefault: "Restore default",
     },

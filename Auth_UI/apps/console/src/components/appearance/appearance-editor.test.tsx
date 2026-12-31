@@ -127,6 +127,11 @@ describe("the colours of cards and of the side menu", () => {
       expect(screen.queryByRole("combobox", { name })).toBeNull()
     }
     expect(screen.queryByRole("radiogroup", { name: "Header icon size" })).toBeNull()
+    // Nor does its preview show one; the platform's does, in both modes.
+    expect(screen.queryAllByText("Dashboard")).toHaveLength(0)
+    cleanup()
+    open()
+    expect(screen.getAllByText("Dashboard")).toHaveLength(2)
   })
 })
 

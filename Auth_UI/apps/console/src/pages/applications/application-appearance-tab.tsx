@@ -198,7 +198,7 @@ function ApplicationAppearanceCard({
   const switchId = `application-appearance-enabled-${appId}`
 
   return (
-    <Card>
+    <Card className="overflow-clip">
       <CardHeader>
         <CardTitle>{t("applications.appearance.title")}</CardTitle>
         <CardDescription>{t("applications.appearance.subtitle")}</CardDescription>

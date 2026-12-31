@@ -183,8 +183,10 @@ function AppSidebar({
             {/* `ms-1` puts the icon on the same 20px gutter as every nav icon
                 below it, and it stays there collapsed: the rail is wide enough
                 for this button plus that offset on either side, so the control
-                is centred in the rail without ever being moved to get there. */}
-            <SidebarTrigger className="ms-1" />
+                is centred in the rail without ever being moved to get there.
+                Under the pointer it takes the menu's colours, as the entries
+                below do: a ghost button's are the page's. */}
+            <SidebarTrigger className="ms-1 hover:bg-sidebar-accent hover:text-sidebar-foreground dark:hover:bg-sidebar-accent/50" />
           </div>
         )}
       </SidebarHeader>

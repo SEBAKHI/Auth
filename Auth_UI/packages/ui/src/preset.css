@@ -65,6 +65,7 @@
     --color-card-foreground: var(--card-foreground);
     --color-card: var(--card);
     --color-foreground: var(--foreground);
+    --color-tab-foreground: var(--tab-foreground);
     --color-background: var(--background);
     /*
      * Heights the administrator sets in Platform settings › Appearance
@@ -180,10 +181,15 @@
  * Declared on every element that sets a mode, never on the root alone, so a
  * `.light` element on a dark page takes its own mode's (each `var()` is resolved
  * where it is declared).
+ *
+ * `--tab-foreground` is a tab that is not selected, in light mode: a mix of the
+ * page's text that can be too faint on a chosen card's fill, so there it is the
+ * card's secondary text.
  */
 :root,
 .light,
 .dark {
+    --tab-foreground: color-mix(in oklab, var(--foreground) 60%, transparent);
     --card-background: var(--background);
     --card-primary: var(--primary);
     --card-primary-foreground: var(--primary-foreground);
@@ -191,6 +197,7 @@
     --card-secondary-foreground: var(--secondary-foreground);
     --card-muted: var(--muted);
     --card-muted-foreground: var(--muted-foreground);
+    --card-tab-foreground: var(--tab-foreground);
     --card-accent: var(--accent);
     --card-accent-foreground: var(--accent-foreground);
     --card-destructive: var(--destructive);
@@ -216,6 +223,7 @@
     --secondary-foreground: var(--card-secondary-foreground);
     --muted: var(--card-muted);
     --muted-foreground: var(--card-muted-foreground);
+    --tab-foreground: var(--card-tab-foreground);
     --accent: var(--card-accent);
     --accent-foreground: var(--card-accent-foreground);
     --destructive: var(--card-destructive);

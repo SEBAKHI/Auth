@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { ar } from "../../packages/i18n/src/locales/ar"
 import { en } from "../../packages/i18n/src/locales/en"
@@ -11,6 +11,7 @@ import {
   appearance,
   custom,
   expectReadable,
+  faint,
   onScreen,
   seen,
 } from "./appearance-colours"
@@ -77,7 +78,7 @@ async function install(
   )
   await installAuthenticatedApi(
     page,
-    ["platform-settings:manage", "system-settings:manage", "auditlogs:read"],
+    ["platform-settings:manage", "system-settings:manage", "auditlogs:read", "applications:read"],
     async (route, url) => {
       const path = url.pathname.toLowerCase()
       if (path === "/api/v1/admin/platform-settings/theme" && route.request().method() === "PUT") {
@@ -163,6 +164,20 @@ for (const language of LANGUAGES) {
         const tile = card.locator(`[data-mode="${mode}"]`)
         const previewed = await seen(tile.getByText(t.platformSettings.appearance.previewText, { exact: true }))
         expect(previewed).toEqual(secondary)
+        const button = '[data-slot="button"][data-variant="default"]'
+        const painted = (locator: Locator) =>
+          locator.evaluate((element) => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color])
+        expect(await painted(tile.locator(button)), "a button on the card").toEqual(
+          await painted(card.locator(`[data-slot="card-footer"] ${button}`))
+        )
+        // The side menu in both modes: the page shows only its own.
+        for (const own of MODES) {
+          const strip = card.locator(`[data-mode="${own}"]`)
+          const plain = await seen(strip.getByText(t.nav.dashboard, { exact: true }))
+          const active = await seen(strip.getByText(t.nav.users, { exact: true }))
+          expect([plain.back, active.back], `the ${own} tile's side menu`).toEqual([colours.menu[own], SELECTED[own]])
+          expect(Math.min(plain.ratio, active.ratio)).toBeGreaterThanOrEqual(4.5)
+        }
 
         // An outline button stands on the card, not on a hole of the page's colour.
         const outline = await seen(card.getByRole("button", { name: t.platformSettings.appearance.revert }))
@@ -190,6 +205,13 @@ for (const language of LANGUAGES) {
         expect(hovered.back, "hover is a colour of its own").not.toBe(SELECTED[mode])
         expect(hovered.back).not.toBe(colours.menu[mode])
         expect(hovered.ratio, "hovered item").toBeGreaterThanOrEqual(4.5)
+        // The button that folds the menu, under the pointer: the menu's colours too.
+        const fold = menu.locator('[data-sidebar="trigger"]')
+        await fold.hover()
+        await expect.poll(async () => (await seen(fold)).back).not.toBe(colours.menu[mode])
+        const folding = await seen(fold)
+        expect(folding.text).toBe(hovered.text)
+        expect(folding.ratio, "the fold button").toBeGreaterThanOrEqual(4.5)
 
         await expectReadable(page)
         await page.screenshot({ path: testInfo.outputPath(`card-${tone}-${language}-${mode}.png`) })
@@ -255,6 +277,29 @@ for (const language of LANGUAGES) {
       expect(secondary.ratio).toBeGreaterThanOrEqual(4.5)
       await expectReadable(page)
       await page.screenshot({ path: testInfo.outputPath(`dashboard-${language}-${mode}.png`) })
+
+      // Its tooltip is a popover drawn inside the card, and keeps the page's texts.
+      await card.locator("svg.recharts-surface").first().hover()
+      const tooltip = card.locator(".recharts-tooltip-wrapper")
+      const number = tooltip.locator("span.font-mono").first()
+      await expect(number).toBeVisible()
+      const [name, value] = [await seen(tooltip.locator("span.text-muted-foreground").first()), await seen(number)]
+      expect([value.back, value.text, name.text]).toEqual(
+        await shipped(page, mode, "popover", "popover-foreground", "muted-foreground")
+      )
+    })
+
+    test(`the tabs in a card (${language}, ${mode})`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width: 1440, height: 1000 })
+      // In light mode the page's mix, 60% of the text, reads 2.91:1 on this green.
+      await install(page, { mode, language, theme: appearance({ card: custom(MENU.dark) }) })
+      await page.goto("/?tab=apps")
+      const card = cardOf(page, catalogs[language].dashboard.whereSignIns)
+      const other = await seen(card.getByRole("tab", { selected: false }))
+      expect(other.ratio, "a tab that is not selected").toBeGreaterThanOrEqual(4.5)
+      expect(other.text).toBe((await seen(card.locator('[data-slot="card-description"]').first())).text)
+      await expectReadable(page)
+      await page.screenshot({ path: testInfo.outputPath(`tabs-${language}-${mode}.png`) })
     })
 
     // The menu against the page: a pale menu in dark mode, a dark one in light mode.
@@ -294,6 +339,18 @@ for (const mode of MODES) {
     const hover = (await shipped(page, mode, "sidebar-accent"))[0]
     expect((await seen(other)).back).toBe(hover)
     expect((await seen(menu.locator('[data-active="true"]').first())).back).toBe(hover)
+
+    // The fold button hovered, and a tab that is not selected, as they were
+    // before either had a token of its own: written here in the page's tokens.
+    const { muted, foreground, sidebar, "muted-foreground": faded } = { ...SHIPPED.light, ...SHIPPED[mode] }
+    const fold = menu.locator('[data-sidebar="trigger"]')
+    await fold.hover()
+    const folding = await onScreen(page, sidebar, mode === "light" ? muted : faint(muted, 50))
+    await expect.poll(async () => (await seen(fold)).back).toBe(folding)
+    expect((await seen(fold)).text).toBe(await onScreen(page, foreground))
+    await page.goto("/?tab=apps")
+    const tab = cardOf(page, en.dashboard.whereSignIns).getByRole("tab", { selected: false })
+    expect((await seen(tab)).text).toBe(await onScreen(page, muted, mode === "light" ? faint(foreground, 60) : faded))
   })
 
   // Nothing in the console nests a card in a mode of its own today; the sign-in
@@ -322,6 +379,19 @@ for (const mode of MODES) {
   })
 }
 
+for (const height of [900, 768]) {
+  test(`a phone's height is chosen with its preview in view (${height}px tall)`, async ({ page }) => {
+    const a = en.platformSettings.appearance
+    await page.setViewportSize({ width: height === 900 ? 1440 : 1366, height })
+    await install(page, { mode: "light", language: "en", theme: appearance() })
+    await page.goto("/admin/platform-settings?tab=appearance")
+    const card = cardOf(page, a.subtitle)
+    await card.getByRole("radiogroup", { name: a.device }).getByRole("radio", { name: a.devices.phone }).click()
+    await card.getByRole("radiogroup", { name: a.controlSize }).getByRole("radio", { name: a.sizes.comfortable }).click()
+    for (const mode of MODES) await expect(card.locator(`[data-mode="${mode}"]`)).toBeInViewport({ ratio: 1 })
+  })
+}
+
 test("a colour and a phone's height chosen in the editor are sent in their own places, and worn at once", async ({ page }) => {
   const a = en.platformSettings.appearance
   const sent: Record<string, unknown>[] = []
@@ -331,7 +401,7 @@ test("a colour and a phone's height chosen in the editor are sent in their own p
   const card = cardOf(page, a.subtitle)
   await card.getByRole("combobox", { name: a.card, exact: true }).click()
   await page.getByRole("option", { name: a.custom, exact: true }).click()
-  // Seeded with what was on the screen: nothing moves until a colour is picked.
+  // Seeded with what was on the screen: the card itself does not change until a colour is picked.
   const title = card.locator('[data-slot="card-title"]')
   expect((await seen(title)).back).toBe("#ffffff")
   await card.locator("#appearance-card-light").fill("#0f172a")

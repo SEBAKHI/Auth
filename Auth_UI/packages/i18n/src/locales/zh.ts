@@ -2699,7 +2699,7 @@ export const zh: TranslationResources = {
       rowBelowControls: "行高不能低于控件高度（{{px}} 像素）。请选择更高的行或更矮的控件。",
       preview: "预览",
       previewText: "次要文字是这样的。",
-      previewMenuItem: "选中的菜单项",
+      previewMenuItem: "列表中突出显示的项",
       revert: "放弃更改",
       resetToDefault: "恢复默认",
     },

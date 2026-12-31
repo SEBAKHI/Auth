@@ -197,8 +197,9 @@ function ColorChoiceField({ role, options = [], config, onChange, onFollow }: Co
       onChange({ preset })
       return
     }
-    // Start from what is on screen, so switching to custom changes nothing
-    // until a colour is actually picked.
+    // Start from what is on screen, so switching to custom leaves the colour
+    // itself where it was until one is picked. What stands on a card or a menu
+    // is worked out anew: in dark mode a card's fields become a little lighter.
     onChange({
       preset,
       light: currentColorHex(config, role, "light"),
@@ -469,13 +470,29 @@ function DeviceField({
  *
  * The tiles sit inside `[data-appearance-scope]`, where the editor's own
  * stylesheet paints them with the draft alone.
+ *
+ * Beside the fields it stays in view while they scroll: a phone's height shows
+ * nowhere else in this window. The card around it must not be a scroll
+ * container (`overflow-clip`, not a Card's `overflow-hidden`), or it would
+ * stand still in a box that never scrolls.
  */
-function AppearancePreview({ name, scope }: { name: string; scope: string }) {
+function AppearancePreview({
+  name,
+  scope,
+  offersShell,
+}: {
+  name: string
+  scope: string
+  offersShell: boolean
+}) {
   const { t } = useTranslation()
   const bars = ["h-2/5 bg-chart-1", "h-3/5 bg-chart-2", "h-full bg-chart-3", "h-4/5 bg-chart-4", "h-1/2 bg-chart-5"]
 
   return (
-    <section aria-labelledby="appearance-preview" className="flex flex-col gap-3">
+    <section
+      aria-labelledby="appearance-preview"
+      className="flex flex-col gap-3 lg:sticky lg:top-0 lg:self-start"
+    >
       <FieldTitle id="appearance-preview">{t("platformSettings.appearance.preview")}</FieldTitle>
       <div
         className="grid grid-cols-1 gap-3 sm:grid-cols-2"
@@ -495,13 +512,11 @@ function AppearancePreview({ name, scope }: { name: string; scope: string }) {
             <p className="text-xs text-muted-foreground">
               {t(mode === "light" ? "platformSettings.logoLight" : "platformSettings.logoDark")}
             </p>
-            <div className="flex flex-col gap-1 rounded-xl bg-card p-3 text-card-foreground ring-1 ring-foreground/10">
+            <div className="flex flex-col gap-2 rounded-xl bg-card p-3 text-card-foreground ring-1 ring-foreground/10">
               <p className="truncate font-medium">{name}</p>
               <p className="text-xs text-muted-foreground">
                 {t("platformSettings.appearance.previewText")}
               </p>
-            </div>
-            <div className="flex gap-2">
               <InputGroup>
                 <InputGroupInput placeholder="name@example.com" dir="ltr" />
               </InputGroup>
@@ -545,6 +560,14 @@ function AppearancePreview({ name, scope }: { name: string; scope: string }) {
                 </TableRow>
               </TableBody>
             </Table>
+            {offersShell ? (
+              <div className="flex flex-col gap-1 rounded-xl bg-sidebar p-1 text-sm text-sidebar-foreground ring-1 ring-sidebar-border">
+                <p className="truncate rounded-xl px-3 py-1.5">{t("nav.dashboard")}</p>
+                <p className="truncate rounded-xl bg-sidebar-active px-3 py-1.5 font-medium text-sidebar-active-foreground">
+                  {t("nav.users")}
+                </p>
+              </div>
+            ) : null}
             <div className="rounded-lg bg-accent px-3 py-1.5 text-sm text-accent-foreground">
               {t("platformSettings.appearance.previewMenuItem")}
             </div>
@@ -838,7 +861,7 @@ export function AppearanceEditor({
         ) : null}
       </FieldGroup>
       <ScopedAppearance config={value} scope={previewScope} device={device} />
-      <AppearancePreview name={previewName} scope={previewScope} />
+      <AppearancePreview name={previewName} scope={previewScope} offersShell={offersShell} />
     </div>
   )
 }

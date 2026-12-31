@@ -79,14 +79,19 @@ export function seen(locator: Locator): Promise<Seen> {
   })
 }
 
-/** What a CSS colour is on the screen, as `seen` writes it. */
-export const onScreen = (page: Page, colour: string) =>
-  page.evaluate((value) => {
+/** What a CSS colour is on the screen, as `seen` writes it; of several, each laid over the one before. */
+export const onScreen = (page: Page, ...colours: string[]) =>
+  page.evaluate((values) => {
     const draw = document.createElement("canvas").getContext("2d")!
-    draw.fillStyle = value
-    draw.fillRect(0, 0, 1, 1)
+    for (const value of values) {
+      draw.fillStyle = value
+      draw.fillRect(0, 0, 1, 1)
+    }
     return `#${[...draw.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((each) => each.toString(16).padStart(2, "0")).join("")}`
-  }, colour)
+  }, colours)
+
+/** A colour of the preset at a share of its strength, as `bg-muted/50` paints it. */
+export const faint = (colour: string, percent: number) => colour.replace(")", ` / ${percent}%)`)
 
 /** The suite's own measure of contrast (accessibility.spec.ts), with no exception added to it. */
 export async function expectReadable(page: Page, scope?: string) {
