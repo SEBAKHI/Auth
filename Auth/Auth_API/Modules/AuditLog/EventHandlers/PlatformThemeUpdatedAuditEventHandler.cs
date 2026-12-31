@@ -50,7 +50,18 @@ public class PlatformThemeUpdatedAuditEventHandler : INotificationHandler<Platfo
         controlSize = Describe(theme.ControlSize),
         tableRowHeight = Describe(theme.TableRowHeight),
         headerIconSize = theme.HeaderIconSize,
+        card = DescribeOptional(theme.Optional.Card),
+        sidebar = DescribeOptional(theme.Optional.Sidebar),
+        sidebarActive = DescribeOptional(theme.Optional.SidebarActive),
+        controlSizeTablet = DescribeOptional(theme.Optional.ControlSizeTablet),
+        controlSizePhone = DescribeOptional(theme.Optional.ControlSizePhone),
+        tableRowHeightTablet = DescribeOptional(theme.Optional.TableRowHeightTablet),
+        tableRowHeightPhone = DescribeOptional(theme.Optional.TableRowHeightPhone),
     };
+
+    private static object? DescribeOptional(ThemeColorChoice? choice) => choice is null ? null : Describe(choice);
+
+    private static object? DescribeOptional(ThemeSizeChoice? choice) => choice is null ? null : Describe(choice);
 
     private static object Describe(ThemeColorChoice choice) =>
         new { preset = choice.Preset, light = choice.Light, dark = choice.Dark };

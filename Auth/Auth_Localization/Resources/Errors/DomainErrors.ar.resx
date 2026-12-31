@@ -1064,7 +1064,7 @@
     <value>الارتفاع المخصّص لـ'{0}' يجب أن يكون عددًا صحيحًا من البكسلات بين {1} و{2}.</value>
   </data>
   <data name="SystemSettings.ThemeRowHeightBelowControlHeight" xml:space="preserve">
-    <value>لا يمكن أن يكون ارتفاع صفّ الجدول ({0}px) أقل من ارتفاع عناصر التحكّم ({1}px).</value>
+    <value>لا يمكن أن يكون ارتفاع صفّ الجدول '{2}' ({0}px) أقل من ارتفاع عناصر التحكّم ({1}px) على الجهاز نفسه.</value>
   </data>
   <data name="SystemSettings.ThemeUnknownRadius" xml:space="preserve">
     <value>'{0}' ليست قيمة استدارة متاحة.</value>

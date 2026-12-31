@@ -451,9 +451,10 @@ describe("BrandingProvider — the platform appearance", () => {
     const storage = stubLocalStorage()
     get.mockResolvedValue({ data: { platformName: "Acme", theme: blue } })
     function PreviewProbe() {
-      const { savedTheme, setThemePreview } = useThemePreview()
+      const { savedTheme, shownTheme, setThemePreview } = useThemePreview()
       return (
         <>
+          <span data-testid="shown">{`${savedTheme.radius} ${shownTheme.radius}`}</span>
           <button onClick={() => setThemePreview({ ...savedTheme, radius: "none" })}>
             preview
           </button>
@@ -475,9 +476,12 @@ describe("BrandingProvider — the platform appearance", () => {
     act(() => screen.getByRole("button", { name: "preview" }).click())
     await waitFor(() => expect(sheet()).toContain("--radius:0;"))
     expect(storage.get(THEME_CSS_KEY)).toBe(saved)
+    // The phone's drawer picks its logo by the menu on screen, the draft's.
+    expect(screen.getByTestId("shown")).toHaveTextContent("large none")
 
     act(() => screen.getByRole("button", { name: "clear" }).click())
     await waitFor(() => expect(sheet()).toContain("--radius:0.875rem;"))
+    expect(screen.getByTestId("shown")).toHaveTextContent("large large")
   })
 })
 

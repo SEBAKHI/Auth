@@ -1484,7 +1484,7 @@ export function SectionForm({ section }: { section: SystemSettingsSection }) {
           data-slot="settings-unsaved-bar"
           role="region"
           aria-labelledby={`${formId}-unsaved`}
-          className="sticky bottom-2 z-10 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-md"
+          className="sticky bottom-2 z-10 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-card-foreground shadow-md"
         >
           {/* The count is the question "which ones?" asked and not answered, so
               it opens the answer. A Popover and not a Sheet or a Collapsible:

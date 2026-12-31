@@ -39,13 +39,23 @@ public sealed record ThemeChoices(
     string? Radius,
     string? MenuAccent,
     ThemeSizeChoice? ControlSize,
-    ThemeSizeChoice? TableRowHeight)
+    ThemeSizeChoice? TableRowHeight,
+    ThemeOptionalChoices? Optional = null)
 {
     /// <summary>
     /// The appearance these choices make, under the platform's rules. The header icon size is
-    /// always the default: an application's sign-in pages have no header to size.
+    /// always the default, and the side menu's colours are never kept: an application's sign-in
+    /// pages have neither a header nor a side menu.
     /// </summary>
     public ErrorOr<PlatformTheme> ToTheme() =>
         PlatformTheme.Create(
-            BaseColor, Theme, Chart, Radius, MenuAccent, ControlSize, TableRowHeight, ThemePresets.DefaultHeaderIconSize);
+            BaseColor,
+            Theme,
+            Chart,
+            Radius,
+            MenuAccent,
+            ControlSize,
+            TableRowHeight,
+            ThemePresets.DefaultHeaderIconSize,
+            Optional is null ? null : Optional with { Sidebar = null, SidebarActive = null });
 }

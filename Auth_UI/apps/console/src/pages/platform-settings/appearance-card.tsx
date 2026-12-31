@@ -86,7 +86,7 @@ export function AppearanceCard({
   const isDefault = themeConfigKey(draft) === themeConfigKey(DEFAULT_THEME_CONFIG)
 
   return (
-    <Card>
+    <Card className="overflow-clip">
       <CardHeader>
         <CardTitle>{t("platformSettings.appearance.title")}</CardTitle>
         <CardDescription>{t("platformSettings.appearance.subtitle")}</CardDescription>
@@ -96,7 +96,8 @@ export function AppearanceCard({
           value={draft}
           onChange={setDraft}
           previewName={settings.platformName ?? ""}
-          showHeaderIconSize
+          previewScope="platform-appearance"
+          offersShell
         />
       </CardContent>
       <CardFooter className="flex-wrap gap-2">

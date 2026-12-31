@@ -21,6 +21,10 @@ namespace Auth.Application.Features.Platform.UpdatePlatformTheme;
 /// <param name="TableRowHeight">The table row height choice.</param>
 /// <param name="HeaderIconSize">The header icon size.</param>
 /// <param name="UpdatedBy">ID of the admin performing the update.</param>
+/// <param name="Optional">
+/// The choices that may be left unmade (the colours of cards and of the side menu, the heights
+/// of a tablet and a phone); null makes none of them.
+/// </param>
 public record UpdatePlatformThemeCommand(
     ThemeColorChoice? BaseColor,
     ThemeColorChoice? Theme,
@@ -30,4 +34,5 @@ public record UpdatePlatformThemeCommand(
     ThemeSizeChoice? ControlSize,
     ThemeSizeChoice? TableRowHeight,
     string? HeaderIconSize,
-    Guid UpdatedBy) : IRequest<ErrorOr<PlatformSettingsDto>>;
+    Guid UpdatedBy,
+    ThemeOptionalChoices? Optional = null) : IRequest<ErrorOr<PlatformSettingsDto>>;

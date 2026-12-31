@@ -31,14 +31,21 @@ vi.mock("@authsystem/ui/theme-provider", () => ({
   useResolvedTheme: () => "light",
 }))
 
-// The platform's appearance: Stone and Amber, large corners.
+// The platform's appearance: Stone and Amber, large corners, and a colour of its
+// own for cards, for the side menu and for its selected item.
+const custom = (light: string, dark: string) => ({ preset: "custom", light, dark })
 const PLATFORM = toThemeConfig({
   base: { preset: "stone" },
   theme: { preset: "amber" },
   chart: { preset: "cyan" },
   radius: "large",
   menuAccent: "subtle",
+  card: custom("#dbeafe", "#1e3a8a"),
+  sidebar: custom("#14532d", "#dcfce7"),
+  sidebarActive: custom("#b91c1c", "#facc15"),
 })
+// As an application starts from it and copies it: without the menu its pages do not have.
+const FOR_AN_APPLICATION = { ...PLATFORM, sidebar: null, sidebarActive: null }
 const setThemePreview = vi.fn()
 
 vi.mock("@authsystem/ui/branding", () => ({
@@ -121,7 +128,7 @@ describe("application appearance tab", () => {
     const [path, init] = put.mock.calls[0]
     expect(path).toBe("/api/v1/Applications/{id}/appearance")
     expect(init.params).toEqual({ path: { id: APP_ID } })
-    expect(init.body).toEqual({ enabled: true, theme: toThemeRequest(PLATFORM) })
+    expect(init.body).toEqual({ enabled: true, theme: toThemeRequest(FOR_AN_APPLICATION) })
   })
 
   it("shows a saved appearance, and switching it off with nothing edited sends no theme: the saved one stays", async () => {
@@ -144,7 +151,7 @@ describe("application appearance tab", () => {
     await userEvent.click(saveButton())
 
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
-    expect(put.mock.calls[0][1].body).toEqual({ enabled: true, theme: toThemeRequest(PLATFORM) })
+    expect(put.mock.calls[0][1].body).toEqual({ enabled: true, theme: toThemeRequest(FOR_AN_APPLICATION) })
   })
 
   it("paints its preview with the draft alone, and never the console", () => {

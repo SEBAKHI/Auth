@@ -10,8 +10,9 @@
  *   5. a non-default radius replaces --radius.
  *
  * It also writes what shadcn's builder does not have: this platform's two
- * heights, --control-height and --table-row-height, and the header's icon
- * sizes, --header-icon and --header-button.
+ * heights, --control-height and --table-row-height, for each device; the
+ * header's icon sizes, --header-icon and --header-button; and the colours of
+ * cards and of the side menu, each with what stands on it.
  *
  * Each of the three colours may instead be "custom": one colour per mode,
  * from which this file derives the tokens shadcn would otherwise supply.
@@ -19,9 +20,16 @@
  * theme is the primary colour; a custom chart colour is spread over shadcn's
  * chart lightness ladder. Text on each is chosen for WCAG AA where any colour
  * allows it, and `baseReadability` reports a base where it does not.
+ *
+ * A chosen card or side menu colour is a custom base for that surface alone:
+ * the same derivation, whose result is written to tokens of the surface.
  */
 
 import {
+  BLACK,
+  WHITE,
+  asPainted,
+  blendOver,
   clampChromaToSrgb,
   contrastRatio,
   formatOklch,
@@ -29,11 +37,13 @@ import {
   isHexColor,
   oklchToHex,
   parseOklch,
+  takesDarkText,
   type Oklch,
 } from "./oklch"
 import { THEMES } from "./shadcn-themes"
 import {
   BASE_COLOR_NAMES,
+  COMPUTER_FROM_PX,
   CONTROL_HEIGHT,
   CUSTOM_PRESET,
   DEFAULT_THEME_CONFIG,
@@ -42,11 +52,16 @@ import {
   MENU_ACCENT_OPTIONS,
   RADIUS_OPTIONS,
   SIZE_STEPS,
+  TABLET_FROM_PX,
   TABLE_ROW_HEIGHT,
+  hasOwnHeights,
+  heightsOn,
   sizePx,
   type ColorChoice,
+  type Device,
   type HeaderIconSize,
   type MenuAccent,
+  type NarrowDevice,
   type RadiusName,
   type SizeChoice,
   type SizeScale,
@@ -56,7 +71,9 @@ import {
 
 export type ColorMode = "light" | "dark"
 export type ThemeVars = Record<string, string>
-export type ThemeVarsByMode = Record<ColorMode, ThemeVars>
+/** The variables of each mode, and the heights of a narrower device that has its own. */
+export type ThemeVarsByMode = Record<ColorMode, ThemeVars> &
+  Partial<Record<NarrowDevice, ThemeVars>>
 
 export {
   BASE_COLOR_NAMES,
@@ -119,8 +136,7 @@ function isCustom(choice: ColorChoice): boolean {
 
 const LIGHT_INK: Oklch = { l: 0.985, c: 0, h: 0 }
 const DARK_INK: Oklch = { l: 0.205, c: 0, h: 0 }
-const WHITE: Oklch = { l: 1, c: 0, h: 0 }
-const BLACK: Oklch = { l: 0, c: 0, h: 0 }
+
 
 /** WCAG AA for body text. */
 const READABLE = 4.5
@@ -161,13 +177,22 @@ function textOn(background: Oklch, dark: boolean): Oklch {
  * Muted text starts where shadcn puts it and moves toward the body text until
  * it reads at 4.5:1 on the muted fill. On a mid-tone background that can be
  * impossible; `baseReadability` reports it so the console can say so.
+ *
+ * For a `surface` (a card, the side menu), whose secondary text and links stand
+ * on the colour itself and in its fields more than on a muted fill, they are
+ * held to 4.5:1 there too, and a field whose fill would cost the text that is
+ * filled the other way. A page keeps what it has always computed.
  */
-function literalBase(background: Oklch, mode: ColorMode): ThemeVars {
+function literalBase(
+  background: Oklch,
+  mode: ColorMode,
+  use: "page" | "surface" = "page"
+): ThemeVars {
   // Destructive, the chart grays and shadcn's sidebar-primary stay as the
   // registry writes them for this mode; the theme overrides the rest anyway.
   const vars = registryVars("neutral", mode)!
   const bg = clampChromaToSrgb(background)
-  const darkText = contrastRatio(bg, BLACK) >= contrastRatio(bg, WHITE)
+  const darkText = takesDarkText(bg)
   const steps = darkText ? STEPS.light : STEPS.dark
   const direction = darkText ? -1 : 1
   const fg = textOn(bg, darkText)
@@ -189,6 +214,11 @@ function literalBase(background: Oklch, mode: ColorMode): ThemeVars {
   }
   const card = textSurface(steps.card)
   const muted = textSurface(steps.muted)
+  const border = darkText ? surface(steps.border) : { ...fg, alpha: 0.1 }
+  let input: Oklch = darkText ? border : { ...fg, alpha: 0.15 }
+  if (use === "surface" && contrastRatio(fieldFill(input, bg), asPainted(fg)) < READABLE) {
+    input = { ...(darkText ? WHITE : BLACK), alpha: 0.15 }
+  }
 
   // shadcn's muted text sits 52% (light) / 67% (dark) of the way from the
   // page to the body text; move further only as far as legibility needs.
@@ -198,18 +228,21 @@ function literalBase(background: Oklch, mode: ColorMode): ThemeVars {
     c: Math.min(bg.c, 0.02),
     h: bg.h,
   })
-  while (share < 1 && contrastRatio(muted, between(share)) < READABLE) share += 0.02
+  const grounds = [asPainted(muted), fieldFill(input, bg), bg]
+  const reads = (t: number): boolean => {
+    if (use === "page") return contrastRatio(muted, between(t)) >= READABLE
+    const text = asPainted(clampChromaToSrgb(between(t)))
+    return grounds.every((ground) => contrastRatio(ground, text) >= READABLE)
+  }
+  while (share < 1 && !reads(share)) share += 0.02
   const mutedText = share >= 1 ? fg : clampChromaToSrgb(between(share))
 
   // Strong ink for primary surfaces: shadcn's 0.205 on light pages, 0.922 on
   // dark ones. A colourful or custom theme replaces both.
-  const strong = clampChromaToSrgb({ l: darkText ? 0.205 : 0.922, c: Math.min(bg.c, 0.02), h: bg.h })
+  const ink = clampChromaToSrgb({ l: darkText ? 0.205 : 0.922, c: Math.min(bg.c, 0.02), h: bg.h })
+  const strong = use === "surface" && contrastRatio(bg, ink) < READABLE ? fg : ink
   const onStrong = textOn(strong, !darkText)
 
-  const border = darkText
-    ? formatOklch(surface(steps.border))
-    : formatOklch({ ...fg, alpha: 0.1 })
-  const input = darkText ? border : formatOklch({ ...fg, alpha: 0.15 })
   const ring = formatOklch(surface(steps.ring))
   const text = formatOklch(fg)
 
@@ -229,16 +262,21 @@ function literalBase(background: Oklch, mode: ColorMode): ThemeVars {
     "muted-foreground": formatOklch(mutedText),
     accent: formatOklch(muted),
     "accent-foreground": text,
-    border,
-    input,
+    border: formatOklch(border),
+    input: formatOklch(input),
     ring,
     sidebar: formatOklch(textSurface(steps.sidebar)),
     "sidebar-foreground": text,
     "sidebar-accent": formatOklch(muted),
     "sidebar-accent-foreground": text,
-    "sidebar-border": border,
+    "sidebar-border": formatOklch(border),
     "sidebar-ring": ring,
   }
+}
+
+/** What a field shows behind its text: the input colour at half strength (`bg-input/50`). */
+function fieldFill(input: Oklch, ground: Oklch): Oklch {
+  return blendOver(asPainted(input), (input.alpha ?? 1) / 2, ground)
 }
 
 /**
@@ -257,6 +295,33 @@ export function baseReadability(hex: string, mode: ColorMode): number {
     contrastRatio(read("muted"), read("accent-foreground")),
     contrastRatio(read("muted"), read("muted-foreground"))
   )
+}
+
+/**
+ * How well text reads on a chosen card or side menu colour: the weakest of its
+ * texts on the colour itself and on the fills within it: muted (or hovered),
+ * and a field's. A card has body and secondary text; the side menu has neither
+ * secondary text nor fields.
+ * `baseReadability` cannot say it: it never measures secondary text on the
+ * colour itself.
+ */
+export function surfaceReadability(
+  surface: "card" | "sidebar",
+  hex: string,
+  mode: ColorMode
+): number {
+  if (!isHexColor(hex)) return 21
+  const vars = literalBase(hexToOklch(hex), mode, "surface")
+  const read = (key: string) => asPainted(parseOklch(vars[key])!)
+  const ground = hexToOklch(hex)
+  const [texts, grounds] =
+    surface === "card"
+      ? [
+          [read("foreground"), read("muted-foreground")],
+          [ground, read("muted"), fieldFill(parseOklch(vars.input)!, ground)],
+        ]
+      : [[read("foreground")], [ground, read("muted")]]
+  return Math.min(...grounds.flatMap((each) => texts.map((text) => contrastRatio(each, text))))
 }
 
 /**
@@ -315,12 +380,17 @@ function chartVars(source: ThemeVars): ThemeVars {
   return vars
 }
 
-function buildMode(config: ThemeConfig, mode: ColorMode): ThemeVars {
+/** The merge described at the top of this file, for the page or for one surface. */
+function mergedVars(
+  config: ThemeConfig,
+  mode: ColorMode,
+  use: "page" | "surface" = "page"
+): ThemeVars {
   const fallback = DEFAULT_THEME_CONFIG
 
   const baseColor = isCustom(config.base) ? customColor(config.base, mode) : null
   const vars: ThemeVars = baseColor
-    ? literalBase(baseColor, mode)
+    ? literalBase(baseColor, mode, use)
     : (registryVars(config.base.preset, mode) ??
       registryVars(fallback.base.preset, mode)!)
 
@@ -366,9 +436,112 @@ function buildMode(config: ThemeConfig, mode: ColorMode): ThemeVars {
   return vars
 }
 
+/**
+ * The page's tokens that stand on a card, each kept as a token of the card's
+ * own (`--card-muted`…). preset.css declares them as the page's, and hands them
+ * to whatever is painted as a card (`.bg-card`), beside `--card-foreground`.
+ */
+export const CARD_TOKENS = [
+  "background",
+  "primary",
+  "primary-foreground",
+  "secondary",
+  "secondary-foreground",
+  "muted",
+  "muted-foreground",
+  "tab-foreground",
+  "accent",
+  "accent-foreground",
+  "destructive",
+  "border",
+  "input",
+  "ring",
+] as const
+
+/**
+ * Error text on a chosen card: the mode's own red, moved in lightness only as
+ * far as 4.5:1 needs, where it is written: on the card, at 90% in an alert's
+ * description, and on the tint of itself that the destructive badge and button
+ * stand on (10%, or 20% in dark mode). On a mid-tone no red reads on its own
+ * tint; there it is the first that reads on the card.
+ */
+function errorTextOn(card: Oklch, red: Oklch, mode: ColorMode): Oklch {
+  const tint = mode === "light" ? 0.1 : 0.2
+  const step = takesDarkText(card) ? -0.01 : 0.01
+  let onCard: Oklch | null = null
+  for (let l = red.l; l >= 0 && l <= 1; l += step) {
+    const moved = clampChromaToSrgb({ ...red, l })
+    const text = asPainted(moved)
+    if (contrastRatio(card, text) < READABLE) continue
+    onCard ??= moved
+    if (
+      contrastRatio(card, blendOver(text, 0.9, card)) >= READABLE &&
+      contrastRatio(blendOver(text, tint, card), text) >= READABLE
+    ) {
+      return moved
+    }
+  }
+  return onCard ?? inkFor(card)
+}
+
+/** The card's colour and what stands on it; unchosen, the page's own tokens. */
+function cardVars(config: ThemeConfig, mode: ColorMode): ThemeVars {
+  const color = config.card && customColor(config.card, mode)
+  if (!config.card || !color) {
+    return Object.fromEntries(CARD_TOKENS.map((name) => [`card-${name}`, `var(--${name})`]))
+  }
+  // The colour is the card exactly, so it is written as it was chosen, never
+  // through the three decimals the derived tokens are rounded to.
+  const hex = config.card[mode]!
+  const around = mergedVars({ ...config, base: config.card }, mode, "surface")
+  around["tab-foreground"] = around["muted-foreground"]
+  return {
+    ...Object.fromEntries(CARD_TOKENS.map((name) => [`card-${name}`, around[name]])),
+    card: hex,
+    "card-foreground": around.foreground,
+    "card-background": hex,
+    "card-destructive": formatOklch(errorTextOn(color, parseOklch(around.destructive)!, mode)),
+  }
+}
+
+/** The side menu's colour and what stands on it, and its selected item. */
+function sidebarVars(config: ThemeConfig, mode: ColorMode): ThemeVars {
+  const vars: ThemeVars = {}
+  const menu = config.sidebar && customColor(config.sidebar, mode)
+  if (config.sidebar && menu) {
+    const around = literalBase(menu, mode, "surface")
+    Object.assign(vars, {
+      sidebar: config.sidebar[mode]!,
+      "sidebar-foreground": around.foreground,
+      "sidebar-accent": around.muted,
+      "sidebar-accent-foreground": around.foreground,
+      "sidebar-border": around.border,
+      "sidebar-ring": around.ring,
+    })
+  }
+  // A token of its own beside the hover's; unchosen, the two are one colour,
+  // as they were when they were one token.
+  const active = config.sidebarActive && customColor(config.sidebarActive, mode)
+  vars["sidebar-active"] =
+    config.sidebarActive && active ? config.sidebarActive[mode]! : "var(--sidebar-accent)"
+  vars["sidebar-active-foreground"] = active
+    ? formatOklch(inkFor(active))
+    : "var(--sidebar-accent-foreground)"
+  return vars
+}
+
+function buildMode(config: ThemeConfig, mode: ColorMode): ThemeVars {
+  return { ...mergedVars(config, mode), ...cardVars(config, mode), ...sidebarVars(config, mode) }
+}
+
 /** Pixels as rem, so a height scales with the root font size as `h-9` does. */
 function rem(px: number): string {
   return `${px / 16}rem`
+}
+
+function heightVars(config: ThemeConfig, device: Device): ThemeVars {
+  const { control, row } = heightsOn(config, device)
+  return { "control-height": rem(control), "table-row-height": rem(row) }
 }
 
 export function buildThemeVars(config: ThemeConfig): ThemeVarsByMode {
@@ -382,15 +555,18 @@ export function buildThemeVars(config: ThemeConfig): ThemeVarsByMode {
 
   // Heights are not colours: one value for both modes, declared beside
   // --radius. Every control and table cell reads them (preset.css, @theme).
-  light["control-height"] = rem(sizePx(config.controlSize, CONTROL_HEIGHT))
-  light["table-row-height"] = rem(sizePx(config.tableRowHeight, TABLE_ROW_HEIGHT))
+  Object.assign(light, heightVars(config, "computer"))
 
   // The header's icon buttons (and the avatar, as large as a button).
   const header = HEADER_ICON_SIZE_PX[config.headerIconSize] ?? HEADER_ICON_SIZE_PX.default
   light["header-icon"] = rem(header.icon)
   light["header-button"] = rem(header.button)
 
-  return { light, dark }
+  const vars: ThemeVarsByMode = { light, dark }
+  for (const device of ["tablet", "phone"] as const) {
+    if (hasOwnHeights(config, device)) vars[device] = heightVars(config, device)
+  }
+  return vars
 }
 
 const SAFE_KEY = /^[a-z0-9-]+$/
@@ -409,12 +585,34 @@ function declarations(vars: ThemeVars): string {
  * where the bundler happens to insert its own stylesheet. `html .light` and
  * `html .dark` carry the same values to an element that shows one mode inside
  * a page in the other (preset.css scopes its tokens the same way). Every value comes
- * from the registry or from formatOklch; the allow-list filter is a second
- * line, so nothing that reaches this function can close the rule early.
+ * from the registry, from formatOklch, or is a colour that passed isHexColor;
+ * the allow-list filter is a second line, so nothing that reaches this function
+ * can close the rule early.
+ *
+ * A narrower device's heights follow in a media rule of the same weight, so
+ * they win by standing later: `:where` adds none. The rules leave out a
+ * document marked `data-computer-heights`: the account bar is a frame in other
+ * sites' pages, and a media query inside a frame measures the frame.
+ *
+ * With a `scope`, `device` picks whose heights are drawn, whatever the window.
  */
-export function themeCss(vars: ThemeVarsByMode, scope?: string): string {
+export function themeCss(
+  vars: ThemeVarsByMode,
+  scope?: string,
+  device: Device = "computer"
+): string {
   if (scope === undefined) {
-    return `html:root,html .light{${declarations(vars.light)}}html.dark,html .dark{${declarations(vars.dark)}}`
+    const narrower = (name: NarrowDevice, query: string) => {
+      const heights = vars[name]
+      if (!heights) return ""
+      const html = "html:where(:not([data-computer-heights]))"
+      return `@media ${query}{${html}:root,${html} .light{${declarations(heights)}}}`
+    }
+    return (
+      `html:root,html .light{${declarations(vars.light)}}html.dark,html .dark{${declarations(vars.dark)}}` +
+      narrower("tablet", `(${TABLET_FROM_PX}px <= width < ${COMPUTER_FROM_PX}px)`) +
+      narrower("phone", `(width < ${TABLET_FROM_PX}px)`)
+    )
   }
   // Inside `[data-appearance-scope]` only: each `.light` / `.dark` element
   // there draws that mode whatever the page shows, so the console previews an
@@ -425,7 +623,8 @@ export function themeCss(vars: ThemeVarsByMode, scope?: string): string {
   // and heights reach the dark one too.
   if (!SAFE_KEY.test(scope)) throw new Error(`Not a stylesheet scope: ${scope}`)
   const root = `[data-appearance-scope="${scope}"]`
-  return `${root} .light{${declarations(vars.light)}}${root} .dark{${declarations({ ...vars.light, ...vars.dark })}}`
+  const light = { ...vars.light, ...(device === "computer" ? undefined : vars[device]) }
+  return `${root} .light{${declarations(light)}}${root} .dark{${declarations({ ...light, ...vars.dark })}}`
 }
 
 /** shadcn's display name of a registry entry ("Neutral", "Amber"…). */
@@ -447,19 +646,33 @@ export function swatchColor(
 }
 
 /**
+ * The token each colour choice shows itself by. A custom base IS the page
+ * background, so that is what it starts from.
+ */
+const SHOWN_BY = {
+  base: "background",
+  theme: "primary",
+  chart: "chart-3",
+  card: "card",
+  sidebar: "sidebar",
+  sidebarActive: "sidebar-active",
+} as const
+
+/**
  * The colour a custom picker starts from when the administrator switches a
  * choice to "custom": what that choice shows right now, so switching changes
  * nothing until a colour is actually picked.
  */
 export function currentColorHex(
   config: ThemeConfig,
-  role: "base" | "theme" | "chart",
+  role: keyof typeof SHOWN_BY,
   mode: ColorMode
 ): string {
   const vars = buildMode(config, mode)
-  // A custom base IS the page background, so that is what it starts from.
-  const token =
-    role === "base" ? "background" : role === "chart" ? "chart-3" : "primary"
-  const parsed = parseOklch(vars[token] ?? "")
+  let value = vars[SHOWN_BY[role]] ?? ""
+  // An unchosen selected item is the hover's token, by name.
+  if (value === "var(--sidebar-accent)") value = vars["sidebar-accent"]
+  if (isHexColor(value)) return value
+  const parsed = parseOklch(value)
   return parsed ? oklchToHex(parsed) : "#737373"
 }

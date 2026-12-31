@@ -19,6 +19,19 @@ namespace Auth_API.Modules.Administration.Contracts;
 /// (icon 16px, button and avatar 36px) or default (24px, 40px). Left out, default. The
 /// platform's appearance only: an application's appearance ignores it.
 /// </param>
+/// <param name="Card">Colour of cards: custom, with both modes. Left out, cards follow the base colour.</param>
+/// <param name="Sidebar">
+/// Colour of the side menu of the console and the account pages: custom, with both modes. Left
+/// out, it follows the base colour. The platform's appearance only.
+/// </param>
+/// <param name="SidebarActive">
+/// Colour of the side menu's selected item: custom, with both modes. Left out, it is the menu's
+/// hover colour. The platform's appearance only.
+/// </param>
+/// <param name="ControlSizeTablet">Height of every control on a tablet (768 to 1023px wide), as ControlSize. Left out, the computer's.</param>
+/// <param name="ControlSizePhone">Height of every control on a phone (under 768px wide), as ControlSize. Left out, the computer's.</param>
+/// <param name="TableRowHeightTablet">Height of a table row on a tablet, as TableRowHeight; never lower than its controls. Left out, the computer's, raised to its controls.</param>
+/// <param name="TableRowHeightPhone">Height of a table row on a phone, as TableRowHeight; never lower than its controls. Left out, the computer's, raised to its controls.</param>
 public record UpdatePlatformThemeRequest(
     ThemeColorChoiceRequest? Base,
     ThemeColorChoiceRequest? Theme,
@@ -27,7 +40,14 @@ public record UpdatePlatformThemeRequest(
     string? MenuAccent,
     ThemeSizeChoiceRequest? ControlSize,
     ThemeSizeChoiceRequest? TableRowHeight,
-    string? HeaderIconSize = null);
+    string? HeaderIconSize = null,
+    ThemeColorChoiceRequest? Card = null,
+    ThemeColorChoiceRequest? Sidebar = null,
+    ThemeColorChoiceRequest? SidebarActive = null,
+    ThemeSizeChoiceRequest? ControlSizeTablet = null,
+    ThemeSizeChoiceRequest? ControlSizePhone = null,
+    ThemeSizeChoiceRequest? TableRowHeightTablet = null,
+    ThemeSizeChoiceRequest? TableRowHeightPhone = null);
 
 /// <summary>
 /// One colour choice of the platform appearance.
@@ -58,6 +78,27 @@ public static class ThemeRequestMapping
     public static ThemeSizeChoice? ToSize(this ThemeSizeChoiceRequest? request) =>
         request?.Preset is null ? null : new ThemeSizeChoice(request.Preset, request.Px);
 
+    /// <summary>
+    /// The choices that may be left out, each to the member of its own name. One that is sent
+    /// without its preset is passed on for the command to refuse, never read as left out.
+    /// </summary>
+    public static ThemeOptionalChoices ToOptional(this UpdatePlatformThemeRequest request) => new()
+    {
+        Card = request.Card.ToOptionalChoice(),
+        Sidebar = request.Sidebar.ToOptionalChoice(),
+        SidebarActive = request.SidebarActive.ToOptionalChoice(),
+        ControlSizeTablet = request.ControlSizeTablet.ToOptionalSize(),
+        ControlSizePhone = request.ControlSizePhone.ToOptionalSize(),
+        TableRowHeightTablet = request.TableRowHeightTablet.ToOptionalSize(),
+        TableRowHeightPhone = request.TableRowHeightPhone.ToOptionalSize(),
+    };
+
+    private static ThemeColorChoice? ToOptionalChoice(this ThemeColorChoiceRequest? request) =>
+        request is null ? null : new ThemeColorChoice(request.Preset ?? string.Empty, request.Light, request.Dark);
+
+    private static ThemeSizeChoice? ToOptionalSize(this ThemeSizeChoiceRequest? request) =>
+        request is null ? null : new ThemeSizeChoice(request.Preset ?? string.Empty, request.Px);
+
     /// <summary>Every choice of an appearance, unvalidated.</summary>
     public static ThemeChoices ToChoices(this UpdatePlatformThemeRequest request) => new(
         request.Base.ToChoice(),
@@ -66,5 +107,6 @@ public static class ThemeRequestMapping
         request.Radius,
         request.MenuAccent,
         request.ControlSize.ToSize(),
-        request.TableRowHeight.ToSize());
+        request.TableRowHeight.ToSize(),
+        request.ToOptional());
 }

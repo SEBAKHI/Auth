@@ -114,6 +114,15 @@ export function formatOklch({ l, c, h, alpha }: Oklch): string {
     : `oklch(${body} / ${round(alpha * 100, 1)}%)`
 }
 
+/**
+ * The colour on the screen once `formatOklch` has written it: three decimals,
+ * then eight bits a channel. A text held to exactly 4.5:1 is measured by this
+ * one, or the rounding can take it under.
+ */
+export function asPainted(color: Oklch): Oklch {
+  return hexToOklch(oklchToHex(parseOklch(formatOklch(color))!))
+}
+
 const GAMUT_EPSILON = 1e-6
 
 export function isInSrgbGamut(color: Oklch): boolean {
@@ -140,6 +149,19 @@ export function clampChromaToSrgb(color: Oklch): Oklch {
   return { ...color, c: low }
 }
 
+/** `color` at `alpha` over `ground`, as a browser paints it: per sRGB channel, eight bits each. */
+export function blendOver(color: Oklch, alpha: number, ground: Oklch): Oklch {
+  const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16))
+  const under = channels(oklchToHex(ground))
+  return hexToOklch(
+    "#" +
+      channels(oklchToHex(color))
+        .map((v, i) => Math.round(v * alpha + under[i] * (1 - alpha)))
+        .map((v) => v.toString(16).padStart(2, "0"))
+        .join("")
+  )
+}
+
 /** WCAG 2 relative luminance of an (in-gamut) OKLCH colour. */
 export function relativeLuminance(color: Oklch): number {
   const [r, g, b] = oklchToLinearRgb(clampChromaToSrgb(color)).map((v) =>
@@ -153,4 +175,12 @@ export function contrastRatio(a: Oklch, b: Oklch): number {
   const la = relativeLuminance(a)
   const lb = relativeLuminance(b)
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+
+export const WHITE: Oklch = { l: 1, c: 0, h: 0 }
+export const BLACK: Oklch = { l: 0, c: 0, h: 0 }
+
+/** Whether dark text reads better on a colour than light text does. */
+export function takesDarkText(color: Oklch): boolean {
+  return contrastRatio(color, BLACK) >= contrastRatio(color, WHITE)
 }

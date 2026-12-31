@@ -75,7 +75,7 @@ async function install(
   }: {
     mode: "light" | "dark"
     language: keyof typeof catalogs
-    theme: ReturnType<typeof themeWith>
+    theme: ReturnType<typeof themeWith> & Record<string, unknown>
     onPut?: (body: Record<string, unknown>) => void
   }
 ) {
@@ -279,6 +279,142 @@ for (const language of ["en", "ar"] as const) {
     })
   }
 }
+
+/** Six values no two alike, and none of a step: the computer's, the tablet's, the phone's. */
+const px = (value: number): Size => ({ preset: "custom", px: value })
+const DEVICES = {
+  computer: { control: 34, row: 46 },
+  tablet: { control: 42, row: 54 },
+  phone: { control: 50, row: 62 },
+} as const
+/** Three widths a person has, and both sides of each limit. */
+const WIDTHS = [
+  [390, "phone"],
+  [767, "phone"],
+  [768, "tablet"],
+  [820, "tablet"],
+  [1023, "tablet"],
+  [1024, "computer"],
+  [1440, "computer"],
+] as const
+
+for (const language of ["en", "ar"] as const) {
+  for (const mode of ["light", "dark"] as const) {
+    test(`each device has its own heights (${language}, ${mode})`, async ({ page }, testInfo) => {
+      const t = catalogs[language]
+      await install(page, {
+        mode,
+        language,
+        theme: {
+          ...themeWith(px(DEVICES.computer.control), px(DEVICES.computer.row)),
+          controlSizeTablet: px(DEVICES.tablet.control),
+          controlSizePhone: px(DEVICES.phone.control),
+          tableRowHeightTablet: px(DEVICES.tablet.row),
+          tableRowHeightPhone: px(DEVICES.phone.row),
+        },
+      })
+      await page.goto("/admin/platform-settings?tab=appearance")
+      const card = page
+        .locator('[data-slot="card"]')
+        .filter({ has: page.getByText(t.platformSettings.appearance.title, { exact: true }) })
+      const select = card.locator('[data-slot="select-trigger"][data-size="default"]').first()
+      await expect(select).toBeVisible()
+      // Elements that carry a mode of their own, as the preview's tiles do.
+      await page.evaluate(() =>
+        document.body.insertAdjacentHTML(
+          "beforeend",
+          ["light", "dark"].map((mode) => `<div class="${mode}"><div class="h-control" data-probe></div></div>`).join("")
+        )
+      )
+      for (const [width, device] of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 })
+        await expectHeight(select, DEVICES[device].control, `select at ${width}`)
+        await expectHeight(
+          card.getByRole("button", { name: t.platformSettings.appearance.revert }),
+          DEVICES[device].control,
+          `button at ${width}`
+        )
+        for (const probe of await page.locator("[data-probe]").all()) {
+          await expectHeight(probe, DEVICES[device].control, `nested mode at ${width}`)
+        }
+      }
+
+      await page.goto("/users")
+      const cell = page
+        .locator('tbody [data-slot="table-row"]')
+        .filter({ hasText: USER.displayName })
+        .locator('[data-slot="table-cell"]')
+        .first()
+      await expect(cell).toBeVisible()
+      for (const [width, device] of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect
+          .poll(() => cell.evaluate((each) => parseFloat(getComputedStyle(each).paddingTop)), {
+            message: `row at ${width}`,
+          })
+          .toBeCloseTo((DEVICES[device].row - 20) / 2, 1)
+        await expectNoShellOverflow(page, `users ${language} ${mode} ${width}`)
+        await page.screenshot({ path: testInfo.outputPath(`users-${width}-${language}-${mode}.png`) })
+      }
+    })
+  }
+}
+
+test("a device with no height of its own follows the computer, not its neighbour", async ({ page }) => {
+  await install(page, {
+    mode: "light",
+    language: "en",
+    theme: {
+      ...themeWith(px(DEVICES.computer.control), px(DEVICES.computer.row)),
+      controlSizeTablet: px(DEVICES.tablet.control),
+      tableRowHeightPhone: px(DEVICES.phone.row),
+    },
+  })
+  await page.goto("/users")
+  const cell = page.locator('tbody [data-slot="table-row"] [data-slot="table-cell"]').first()
+  await expect(cell).toBeVisible()
+  await page.evaluate(() =>
+    document.body.insertAdjacentHTML("beforeend", '<div class="h-control" data-probe></div>')
+  )
+  const { computer, tablet, phone } = DEVICES
+  for (const [width, control, row] of [
+    [390, computer.control, phone.row],
+    [820, tablet.control, computer.row],
+    [1440, computer.control, computer.row],
+  ]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expectHeight(page.locator("[data-probe]"), control, `control at ${width}`)
+    await expect
+      .poll(() => cell.evaluate((each) => parseFloat(getComputedStyle(each).paddingTop)))
+      .toBeCloseTo((row - 20) / 2, 1)
+  }
+})
+
+test("a phone's control taller than the computer's row stands in a row as tall as itself", async ({ page }) => {
+  const sent: Record<string, unknown>[] = []
+  await install(page, {
+    mode: "light",
+    language: "en",
+    theme: { ...themeWith(px(36), px(44)), controlSizePhone: px(52) },
+    onPut: (body) => sent.push(body),
+  })
+  await page.goto("/users")
+  const cell = page.locator('tbody [data-slot="table-row"] [data-slot="table-cell"]').first()
+  await expect(cell).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 900 })
+  await expect
+    .poll(() => cell.evaluate((each) => parseFloat(getComputedStyle(each).paddingTop)))
+    .toBeCloseTo((52 - 20) / 2, 1)
+  // And the editor saves it: the row left "as on the computer" is no row to correct.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/admin/platform-settings?tab=appearance")
+  const a = en.platformSettings.appearance
+  await page.getByRole("radiogroup", { name: a.radius }).getByRole("radio").last().click()
+  await page.getByRole("button", { name: en.common.save, exact: true }).click()
+  await expect(page.getByText(en.platformSettings.updated)).toBeVisible()
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toMatchObject({ controlSizePhone: px(52), tableRowHeightPhone: null })
+})
 
 for (const language of ["en", "ar"] as const) {
   test(`the header holds everything in it at the tallest control height (${language}, 1440px)`, async ({

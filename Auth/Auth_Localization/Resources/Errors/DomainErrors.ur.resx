@@ -1062,7 +1062,7 @@
     <value>حسب ضرورت '{0}' کے لیے {1} سے {2} تک پورے پکسلز میں اونچائی درکار ہے۔</value>
   </data>
   <data name="SystemSettings.ThemeRowHeightBelowControlHeight" xml:space="preserve">
-    <value>ٹیبل کی قطار کی اونچائی ({0}px) کنٹرولز کی اونچائی ({1}px) سے کم نہیں ہو سکتی۔</value>
+    <value>ٹیبل کی قطار کی اونچائی '{2}' ({0}px) اسی ڈیوائس پر کنٹرولز کی اونچائی ({1}px) سے کم نہیں ہو سکتی۔</value>
   </data>
   <data name="SystemSettings.ThemeUnknownRadius" xml:space="preserve">
     <value>'{0}' کونوں کی گولائی کا قابلِ انتخاب درجہ نہیں ہے۔</value>

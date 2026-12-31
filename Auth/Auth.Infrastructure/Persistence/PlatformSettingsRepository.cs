@@ -263,6 +263,9 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
     /// are therefore read field by field, never as part of the row's type.
     /// The header icon size likewise: absent (saved before it existed, or the
     /// default, which is never written) or unreadable, it reads as the default.
+    /// The optional choices (<see cref="ThemeOptionalChoices"/>) are written only
+    /// when made, and each is read on its own: one that this build cannot read,
+    /// or that no longer fits the rest, reads as unmade and costs nothing else.
     /// </remarks>
     public static class ThemeJson
     {
@@ -294,7 +297,16 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
                     Element(theme.TableRowHeight),
                     theme.HeaderIconSize == ThemePresets.DefaultHeaderIconSize
                         ? null
-                        : JsonSerializer.SerializeToElement(theme.HeaderIconSize, Options)),
+                        : JsonSerializer.SerializeToElement(theme.HeaderIconSize, Options))
+                {
+                    Card = Element(theme.Optional.Card),
+                    Sidebar = Element(theme.Optional.Sidebar),
+                    SidebarActive = Element(theme.Optional.SidebarActive),
+                    ControlSizeTablet = Element(theme.Optional.ControlSizeTablet),
+                    ControlSizePhone = Element(theme.Optional.ControlSizePhone),
+                    TableRowHeightTablet = Element(theme.Optional.TableRowHeightTablet),
+                    TableRowHeightPhone = Element(theme.Optional.TableRowHeightPhone),
+                },
                 Options);
 
         public static PlatformTheme Read(string? json) => ReadOrNull(json) ?? PlatformTheme.Default;
@@ -320,13 +332,12 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
 
                 var headerIconSize = HeaderIconSize(row.HeaderIconSize);
                 var theme = Create(row, Size(row.ControlSize), Size(row.TableRowHeight), headerIconSize);
-                if (!theme.IsError)
+                if (theme.IsError)
                 {
-                    return theme.Value;
+                    theme = Create(row, ThemeSizeChoice.Default, ThemeSizeChoice.Default, headerIconSize);
                 }
 
-                theme = Create(row, ThemeSizeChoice.Default, ThemeSizeChoice.Default, headerIconSize);
-                return theme.IsError ? null : theme.Value;
+                return theme.IsError ? null : WithOptional(theme.Value, row);
             }
             catch (JsonException)
             {
@@ -346,10 +357,59 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
                 tableRowHeight,
                 headerIconSize);
 
+        /// <summary>
+        /// The stored optional choices added one at a time, each kept only if
+        /// the appearance accepts it. A device's controls come before its rows,
+        /// so a row is judged against the controls it was saved beside.
+        /// </summary>
+        private static PlatformTheme WithOptional(PlatformTheme theme, ThemeRow row)
+        {
+            theme = Keep(theme, theme.Optional with { Card = OptionalChoice(row.Card) });
+            theme = Keep(theme, theme.Optional with { Sidebar = OptionalChoice(row.Sidebar) });
+            theme = Keep(theme, theme.Optional with { SidebarActive = OptionalChoice(row.SidebarActive) });
+            theme = Keep(theme, theme.Optional with { ControlSizeTablet = OptionalSize(row.ControlSizeTablet) });
+            theme = Keep(theme, theme.Optional with { ControlSizePhone = OptionalSize(row.ControlSizePhone) });
+            theme = Keep(theme, theme.Optional with { TableRowHeightTablet = OptionalSize(row.TableRowHeightTablet) });
+            return Keep(theme, theme.Optional with { TableRowHeightPhone = OptionalSize(row.TableRowHeightPhone) });
+        }
+
+        private static PlatformTheme Keep(PlatformTheme theme, ThemeOptionalChoices optional)
+        {
+            var with = PlatformTheme.Create(
+                theme.Base,
+                theme.Theme,
+                theme.Chart,
+                theme.Radius,
+                theme.MenuAccent,
+                theme.ControlSize,
+                theme.TableRowHeight,
+                theme.HeaderIconSize,
+                optional);
+            return with.IsError ? theme : with.Value;
+        }
+
+        /// <summary>A stored optional colour: absent, or not of the stored form, reads as unmade.</summary>
+        private static ThemeColorChoice? OptionalChoice(JsonElement? stored) =>
+            stored is { ValueKind: JsonValueKind.Object } element && Text(element, "preset") is { } preset
+                ? new ThemeColorChoice(preset, Text(element, "light"), Text(element, "dark"))
+                : null;
+
+        /// <summary>A stored optional size: absent reads as unmade, unreadable as a choice that is refused.</summary>
+        private static ThemeSizeChoice? OptionalSize(JsonElement? stored) =>
+            stored is null or { ValueKind: JsonValueKind.Null } ? null : Size(stored);
+
+        private static string? Text(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
+
         private static ChoiceRow Row(ThemeColorChoice choice) => new(choice.Preset, choice.Light, choice.Dark);
 
-        private static JsonElement Element(ThemeSizeChoice choice) =>
-            JsonSerializer.SerializeToElement(new SizeRow(choice.Preset, choice.Px), Options);
+        private static JsonElement? Element(ThemeSizeChoice? choice) =>
+            choice is null ? null : JsonSerializer.SerializeToElement(new SizeRow(choice.Preset, choice.Px), Options);
+
+        private static JsonElement? Element(ThemeColorChoice? choice) =>
+            choice is null ? null : JsonSerializer.SerializeToElement(Row(choice), Options);
 
         private static ThemeColorChoice? Choice(ChoiceRow? row) =>
             row is null ? null : new ThemeColorChoice(row.Preset, row.Light, row.Dark);
@@ -408,7 +468,16 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
             string? MenuAccent,
             JsonElement? ControlSize,
             JsonElement? TableRowHeight,
-            JsonElement? HeaderIconSize);
+            JsonElement? HeaderIconSize)
+        {
+            public JsonElement? Card { get; init; }
+            public JsonElement? Sidebar { get; init; }
+            public JsonElement? SidebarActive { get; init; }
+            public JsonElement? ControlSizeTablet { get; init; }
+            public JsonElement? ControlSizePhone { get; init; }
+            public JsonElement? TableRowHeightTablet { get; init; }
+            public JsonElement? TableRowHeightPhone { get; init; }
+        }
     }
 
     private record PlatformSettingsDto

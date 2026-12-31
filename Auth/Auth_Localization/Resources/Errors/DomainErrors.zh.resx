@@ -1062,7 +1062,7 @@
     <value>自定义“{0}”需要 {1} 到 {2} 之间的整数像素高度。</value>
   </data>
   <data name="SystemSettings.ThemeRowHeightBelowControlHeight" xml:space="preserve">
-    <value>表格行高（{0}px）不能低于控件高度（{1}px）。</value>
+    <value>表格行高“{2}”（{0}px）不能低于同一设备上的控件高度（{1}px）。</value>
   </data>
   <data name="SystemSettings.ThemeUnknownRadius" xml:space="preserve">
     <value>“{0}”不是可选的圆角值。</value>

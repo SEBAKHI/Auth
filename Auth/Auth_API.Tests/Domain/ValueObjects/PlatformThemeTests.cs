@@ -154,6 +154,7 @@ public class PlatformThemeTests
     [InlineData("#ffffff", "red")]
     [InlineData("#ffffff", "#ffffff;}")]
     [InlineData("#ffffff", "oklch(0.5 0.1 20)")]
+    [InlineData("#ffffff\n", "#ffffff")]
     public void Create_ACustomChoiceWithoutTwoHexColours_IsRefused(string? light, string? dark)
     {
         var result = Create(chart: Custom(light, dark));
@@ -334,7 +335,7 @@ public class PlatformThemeTests
 
         result.Errors.Should().ContainSingle();
         result.FirstError.Code.Should().Be("SystemSettings.ThemeRowHeightBelowControlHeight");
-        result.FirstError.Metadata!["args"].Should().BeEquivalentTo(new object[] { rowPx, controlPx });
+        result.FirstError.Metadata!["args"].Should().BeEquivalentTo(new object[] { rowPx, controlPx, "tableRowHeight" });
     }
 
     [Theory]

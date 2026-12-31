@@ -55,6 +55,43 @@ public sealed record ThemeSizeChoice
 }
 
 /// <summary>
+/// The choices an appearance may leave unmade. Absent is a meaning, not a gap:
+/// a colour follows the base colour as it always did, and a height of a narrower
+/// device follows the computer's. As a request carries them they are unvalidated;
+/// those held by a <see cref="PlatformTheme"/> are always valid ones.
+/// </summary>
+/// <remarks>
+/// Set by name on purpose: three colours and four sizes of one type each, side
+/// by side, are swapped by position without a compiler noticing.
+/// </remarks>
+public sealed record ThemeOptionalChoices
+{
+    /// <summary>None of them made: the appearance as it was before they existed.</summary>
+    public static readonly ThemeOptionalChoices None = new();
+
+    /// <summary>Gets the colour of everything painted as a card.</summary>
+    public ThemeColorChoice? Card { get; init; }
+
+    /// <summary>Gets the colour of the side menu of the console and the account pages.</summary>
+    public ThemeColorChoice? Sidebar { get; init; }
+
+    /// <summary>Gets the colour of the selected item of the side menu.</summary>
+    public ThemeColorChoice? SidebarActive { get; init; }
+
+    /// <summary>Gets the height of every control on a tablet.</summary>
+    public ThemeSizeChoice? ControlSizeTablet { get; init; }
+
+    /// <summary>Gets the height of every control on a phone.</summary>
+    public ThemeSizeChoice? ControlSizePhone { get; init; }
+
+    /// <summary>Gets the height of a table row on a tablet.</summary>
+    public ThemeSizeChoice? TableRowHeightTablet { get; init; }
+
+    /// <summary>Gets the height of a table row on a phone.</summary>
+    public ThemeSizeChoice? TableRowHeightPhone { get; init; }
+}
+
+/// <summary>
 /// The platform's appearance: the selections of shadcn/ui's theme builder
 /// (https://ui.shadcn.com/create) that both front-end apps render for every
 /// visitor, including the anonymous sign-in pages, the height of every
@@ -75,6 +112,13 @@ public sealed partial record PlatformTheme
     public const string ControlSizeSlot = "controlSize";
     public const string TableRowHeightSlot = "tableRowHeight";
     public const string HeaderIconSizeSlot = "headerIconSize";
+    public const string CardSlot = "card";
+    public const string SidebarSlot = "sidebar";
+    public const string SidebarActiveSlot = "sidebarActive";
+    public const string ControlSizeTabletSlot = "controlSizeTablet";
+    public const string ControlSizePhoneSlot = "controlSizePhone";
+    public const string TableRowHeightTabletSlot = "tableRowHeightTablet";
+    public const string TableRowHeightPhoneSlot = "tableRowHeightPhone";
 
     /// <summary>The appearance of an installation nobody has customised.</summary>
     public static readonly PlatformTheme Default = new(
@@ -85,7 +129,8 @@ public sealed partial record PlatformTheme
         ThemePresets.DefaultMenuAccent,
         ThemeSizeChoice.Default,
         ThemeSizeChoice.Default,
-        ThemePresets.DefaultHeaderIconSize);
+        ThemePresets.DefaultHeaderIconSize,
+        ThemeOptionalChoices.None);
 
     private PlatformTheme(
         ThemeColorChoice baseColor,
@@ -95,7 +140,8 @@ public sealed partial record PlatformTheme
         string menuAccent,
         ThemeSizeChoice controlSize,
         ThemeSizeChoice tableRowHeight,
-        string headerIconSize)
+        string headerIconSize,
+        ThemeOptionalChoices optional)
     {
         Base = baseColor;
         Theme = theme;
@@ -105,12 +151,13 @@ public sealed partial record PlatformTheme
         ControlSize = controlSize;
         TableRowHeight = tableRowHeight;
         HeaderIconSize = headerIconSize;
+        Optional = optional;
     }
 
     /// <summary>Gets the base colour: backgrounds, cards, borders and muted text.</summary>
     public ThemeColorChoice Base { get; }
 
-    /// <summary>Gets the theme: primary buttons, links and the active sidebar item.</summary>
+    /// <summary>Gets the theme: primary buttons and links.</summary>
     public ThemeColorChoice Theme { get; }
 
     /// <summary>Gets the chart colour: the five series colours of every chart.</summary>
@@ -136,11 +183,28 @@ public sealed partial record PlatformTheme
     /// </summary>
     public string HeaderIconSize { get; }
 
+    /// <summary>Gets the choices this appearance may leave unmade.</summary>
+    public ThemeOptionalChoices Optional { get; }
+
     /// <summary>Gets the control height in pixels.</summary>
     public int ControlHeightPx => HeightPx(ControlSize, ThemePresets.ControlHeightsPx);
 
     /// <summary>Gets the table row height in pixels.</summary>
     public int TableRowHeightPx => HeightPx(TableRowHeight, ThemePresets.TableRowHeightsPx);
+
+    /// <summary>Gets the control height in force on a tablet, in pixels.</summary>
+    public int ControlHeightTabletPx => ControlInForcePx(Optional.ControlSizeTablet, ControlSize);
+
+    /// <summary>Gets the control height in force on a phone, in pixels.</summary>
+    public int ControlHeightPhonePx => ControlInForcePx(Optional.ControlSizePhone, ControlSize);
+
+    /// <summary>Gets the table row height in force on a tablet, in pixels.</summary>
+    public int TableRowHeightTabletPx =>
+        RowInForcePx(Optional.TableRowHeightTablet, TableRowHeight, ControlHeightTabletPx);
+
+    /// <summary>Gets the table row height in force on a phone, in pixels.</summary>
+    public int TableRowHeightPhonePx =>
+        RowInForcePx(Optional.TableRowHeightPhone, TableRowHeight, ControlHeightPhonePx);
 
     /// <summary>
     /// Validates an appearance and returns it in canonical form: colours in
@@ -151,6 +215,7 @@ public sealed partial record PlatformTheme
     /// appearance, a stored appearance saved before it existed) leave it out and
     /// get the default; an explicit null or an unknown name is refused.
     /// </param>
+    /// <param name="optional">The choices that may be left unmade; null makes none of them.</param>
     public static ErrorOr<PlatformTheme> Create(
         ThemeColorChoice? baseColor,
         ThemeColorChoice? theme,
@@ -159,7 +224,8 @@ public sealed partial record PlatformTheme
         string? menuAccent,
         ThemeSizeChoice? controlSize,
         ThemeSizeChoice? tableRowHeight,
-        string? headerIconSize = ThemePresets.DefaultHeaderIconSize)
+        string? headerIconSize = ThemePresets.DefaultHeaderIconSize,
+        ThemeOptionalChoices? optional = null)
     {
         var errors = new List<Error>();
 
@@ -184,23 +250,47 @@ public sealed partial record PlatformTheme
             errors.Add(SystemSettingsErrors.ThemeUnknownHeaderIconSize(headerIconSize ?? string.Empty));
         }
 
-        var normalizedControl = NormalizeSize(
-            ControlSizeSlot, controlSize, ThemePresets.MinControlHeightPx, ThemePresets.MaxControlHeightPx, errors);
-        var normalizedRow = NormalizeSize(
-            TableRowHeightSlot, tableRowHeight, ThemePresets.MinTableRowHeightPx, ThemePresets.MaxTableRowHeightPx, errors);
+        ThemeSizeChoice? Control(string slot, ThemeSizeChoice? choice) =>
+            NormalizeSize(slot, choice, ThemePresets.MinControlHeightPx, ThemePresets.MaxControlHeightPx, errors);
+        ThemeSizeChoice? Row(string slot, ThemeSizeChoice? choice) =>
+            NormalizeSize(slot, choice, ThemePresets.MinTableRowHeightPx, ThemePresets.MaxTableRowHeightPx, errors);
+        // No registry behind these three: a colour per mode, or left unmade.
+        ThemeColorChoice? Surface(string slot, ThemeColorChoice? choice) =>
+            choice is null ? null : Normalize(slot, choice, _ => false, _ => true, errors);
 
-        if (normalizedControl is not null && normalizedRow is not null)
+        optional ??= ThemeOptionalChoices.None;
+        var normalizedControl = Control(ControlSizeSlot, controlSize);
+        var normalizedRow = Row(TableRowHeightSlot, tableRowHeight);
+        var normalizedOptional = new ThemeOptionalChoices
         {
-            // The owner's rule: a table row is never lower than a control. (A
-            // row holding a control is always taller than the setting anyway:
-            // the cell pads the control as it pads a line of text.)
-            var controlPx = HeightPx(normalizedControl, ThemePresets.ControlHeightsPx);
-            var rowPx = HeightPx(normalizedRow, ThemePresets.TableRowHeightsPx);
-            if (rowPx < controlPx)
-            {
-                errors.Add(SystemSettingsErrors.ThemeRowHeightBelowControlHeight(rowPx, controlPx));
-            }
-        }
+            Card = Surface(CardSlot, optional.Card),
+            Sidebar = Surface(SidebarSlot, optional.Sidebar),
+            SidebarActive = Surface(SidebarActiveSlot, optional.SidebarActive),
+            ControlSizeTablet = optional.ControlSizeTablet is null
+                ? null
+                : Control(ControlSizeTabletSlot, optional.ControlSizeTablet),
+            ControlSizePhone = optional.ControlSizePhone is null
+                ? null
+                : Control(ControlSizePhoneSlot, optional.ControlSizePhone),
+            TableRowHeightTablet = optional.TableRowHeightTablet is null
+                ? null
+                : Row(TableRowHeightTabletSlot, optional.TableRowHeightTablet),
+            TableRowHeightPhone = optional.TableRowHeightPhone is null
+                ? null
+                : Row(TableRowHeightPhoneSlot, optional.TableRowHeightPhone),
+        };
+
+        RefuseARowBelowTheControls(TableRowHeightSlot, normalizedRow, normalizedControl, errors);
+        RefuseARowBelowTheControls(
+            TableRowHeightTabletSlot,
+            normalizedOptional.TableRowHeightTablet,
+            optional.ControlSizeTablet is null ? normalizedControl : normalizedOptional.ControlSizeTablet,
+            errors);
+        RefuseARowBelowTheControls(
+            TableRowHeightPhoneSlot,
+            normalizedOptional.TableRowHeightPhone,
+            optional.ControlSizePhone is null ? normalizedControl : normalizedOptional.ControlSizePhone,
+            errors);
 
         if (errors.Count > 0)
         {
@@ -215,8 +305,44 @@ public sealed partial record PlatformTheme
             menuAccent!,
             normalizedControl!,
             normalizedRow!,
-            headerIconSize!);
+            headerIconSize!,
+            normalizedOptional);
     }
+
+    /// <summary>
+    /// The owner's rule, asked per device: a table row is never lower than a
+    /// control. (A row holding a control is always taller than the setting
+    /// anyway: the cell pads the control as it pads a line of text.) A row left
+    /// unmade is never a reason to refuse, because <see cref="RowInForcePx"/>
+    /// raises it; nor is a height already refused for itself.
+    /// </summary>
+    private static void RefuseARowBelowTheControls(
+        string rowSlot, ThemeSizeChoice? row, ThemeSizeChoice? control, List<Error> errors)
+    {
+        if (row is null || control is null)
+        {
+            return;
+        }
+
+        var controlPx = HeightPx(control, ThemePresets.ControlHeightsPx);
+        var rowPx = HeightPx(row, ThemePresets.TableRowHeightsPx);
+        if (rowPx < controlPx)
+        {
+            errors.Add(SystemSettingsErrors.ThemeRowHeightBelowControlHeight(rowPx, controlPx, rowSlot));
+        }
+    }
+
+    private static int ControlInForcePx(ThemeSizeChoice? own, ThemeSizeChoice computer) =>
+        HeightPx(own ?? computer, ThemePresets.ControlHeightsPx);
+
+    /// <summary>
+    /// A device's row height: its own, or the computer's raised to that device's
+    /// controls, so a taller control on a phone never needs a row chosen beside it.
+    /// </summary>
+    private static int RowInForcePx(ThemeSizeChoice? own, ThemeSizeChoice computer, int controlPx) =>
+        own is null
+            ? Math.Max(HeightPx(computer, ThemePresets.TableRowHeightsPx), controlPx)
+            : HeightPx(own, ThemePresets.TableRowHeightsPx);
 
     private static ThemeSizeChoice? NormalizeSize(
         string slot,
@@ -308,6 +434,6 @@ public sealed partial record PlatformTheme
 
     private static bool IsHexColor(string? value) => value is not null && HexColor().IsMatch(value);
 
-    [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
+    [GeneratedRegex(@"^#[0-9a-fA-F]{6}\z")]
     private static partial Regex HexColor();
 }

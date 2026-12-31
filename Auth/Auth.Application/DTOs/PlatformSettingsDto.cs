@@ -271,6 +271,33 @@ public class PlatformThemeDto
     /// </summary>
     public string HeaderIconSize { get; set; } = ThemePresets.DefaultHeaderIconSize;
 
+    /// <summary>The colour of cards, custom with both modes; null while they follow the base colour.</summary>
+    public ThemeColorChoiceDto? Card { get; set; }
+
+    /// <summary>
+    /// The colour of the side menu, custom with both modes; null while it follows the base
+    /// colour. The platform's only: an application's pages have no side menu.
+    /// </summary>
+    public ThemeColorChoiceDto? Sidebar { get; set; }
+
+    /// <summary>
+    /// The colour of the side menu's selected item, custom with both modes; null while it is the
+    /// menu's hover colour. The platform's only.
+    /// </summary>
+    public ThemeColorChoiceDto? SidebarActive { get; set; }
+
+    /// <summary>The control height on a tablet; null while it follows the computer's.</summary>
+    public ThemeSizeChoiceDto? ControlSizeTablet { get; set; }
+
+    /// <summary>The control height on a phone; null while it follows the computer's.</summary>
+    public ThemeSizeChoiceDto? ControlSizePhone { get; set; }
+
+    /// <summary>The table row height on a tablet; null while it follows the computer's, raised to the tablet's controls.</summary>
+    public ThemeSizeChoiceDto? TableRowHeightTablet { get; set; }
+
+    /// <summary>The table row height on a phone; null while it follows the computer's, raised to the phone's controls.</summary>
+    public ThemeSizeChoiceDto? TableRowHeightPhone { get; set; }
+
     public static PlatformThemeDto From(PlatformTheme theme) => new()
     {
         Base = ThemeColorChoiceDto.From(theme.Base),
@@ -281,6 +308,13 @@ public class PlatformThemeDto
         ControlSize = ThemeSizeChoiceDto.From(theme.ControlSize),
         TableRowHeight = ThemeSizeChoiceDto.From(theme.TableRowHeight),
         HeaderIconSize = theme.HeaderIconSize,
+        Card = ThemeColorChoiceDto.FromOrNull(theme.Optional.Card),
+        Sidebar = ThemeColorChoiceDto.FromOrNull(theme.Optional.Sidebar),
+        SidebarActive = ThemeColorChoiceDto.FromOrNull(theme.Optional.SidebarActive),
+        ControlSizeTablet = ThemeSizeChoiceDto.FromOrNull(theme.Optional.ControlSizeTablet),
+        ControlSizePhone = ThemeSizeChoiceDto.FromOrNull(theme.Optional.ControlSizePhone),
+        TableRowHeightTablet = ThemeSizeChoiceDto.FromOrNull(theme.Optional.TableRowHeightTablet),
+        TableRowHeightPhone = ThemeSizeChoiceDto.FromOrNull(theme.Optional.TableRowHeightPhone),
     };
 
     /// <summary>The DTO of an appearance that may be absent (an application's own).</summary>
@@ -303,6 +337,9 @@ public class ThemeSizeChoiceDto
         Preset = choice.Preset,
         Px = choice.Px,
     };
+
+    /// <summary>The DTO of a choice that may be unmade.</summary>
+    public static ThemeSizeChoiceDto? FromOrNull(ThemeSizeChoice? choice) => choice is null ? null : From(choice);
 }
 
 /// <summary>
@@ -325,4 +362,7 @@ public class ThemeColorChoiceDto
         Light = choice.Light,
         Dark = choice.Dark,
     };
+
+    /// <summary>The DTO of a choice that may be unmade.</summary>
+    public static ThemeColorChoiceDto? FromOrNull(ThemeColorChoice? choice) => choice is null ? null : From(choice);
 }

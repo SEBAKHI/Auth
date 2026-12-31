@@ -14,7 +14,7 @@ export const CUSTOM_PRESET = "custom"
  * its old colours forever. Bump it whenever the output for an unchanged
  * configuration changes — `build-theme.test.ts` fails until you do.
  */
-export const THEME_ENGINE_VERSION = 6
+export const THEME_ENGINE_VERSION = 8
 
 /** Base colours, in the order shadcn's picker lists them. */
 export const BASE_COLOR_NAMES = [
@@ -75,6 +75,28 @@ export const TABLE_ROW_HEIGHT: SizeScale = {
 }
 
 /**
+ * The devices a height can be set for (owner, 2026-12-31). A device is a
+ * window's width and nothing else: a phone under 768px, where the side menu
+ * becomes a drawer (`use-mobile.ts`); a computer from 1024px, where the
+ * sign-in panel starts (Tailwind's `lg`); a tablet between the two.
+ */
+export const DEVICES = ["computer", "tablet", "phone"] as const
+export type Device = (typeof DEVICES)[number]
+export type NarrowDevice = Exclude<Device, "computer">
+
+/** The first width, in pixels, that is a tablet's and no longer a phone's. */
+export const TABLET_FROM_PX = 768
+/** The first width, in pixels, that is a computer's and no longer a tablet's. */
+export const COMPUTER_FROM_PX = 1024
+
+/** Where a configuration keeps each device's two heights. */
+export const HEIGHT_SLOTS = {
+  computer: { control: "controlSize", row: "tableRowHeight" },
+  tablet: { control: "controlSizeTablet", row: "tableRowHeightTablet" },
+  phone: { control: "controlSizePhone", row: "tableRowHeightPhone" },
+} as const
+
+/**
  * The size of the icon buttons and the avatar in the header of the console and
  * the accounts app (owner, 2026-11-02), smallest first. The header stays 56px
  * tall at both. No larger size: the owner turned it down.
@@ -124,6 +146,17 @@ export type ThemeConfig = {
   tableRowHeight: SizeChoice
   /** The platform's only: an application's appearance always holds the default. */
   headerIconSize: HeaderIconSize
+  /** Everything painted as a card; null follows the base colour. */
+  card: ColorChoice | null
+  /** The side menu of both sites; null follows the base colour. The platform's only. */
+  sidebar: ColorChoice | null
+  /** The side menu's selected item; null is the menu's hover colour. The platform's only. */
+  sidebarActive: ColorChoice | null
+  /** The heights of the narrower devices; null follows the computer's. */
+  controlSizeTablet: SizeChoice | null
+  controlSizePhone: SizeChoice | null
+  tableRowHeightTablet: SizeChoice | null
+  tableRowHeightPhone: SizeChoice | null
 }
 
 /**
@@ -142,6 +175,13 @@ export const DEFAULT_THEME_CONFIG: ThemeConfig = {
   controlSize: { preset: "default" },
   tableRowHeight: { preset: "default" },
   headerIconSize: "default",
+  card: null,
+  sidebar: null,
+  sidebarActive: null,
+  controlSizeTablet: null,
+  controlSizePhone: null,
+  tableRowHeightTablet: null,
+  tableRowHeightPhone: null,
 }
 
 /**
@@ -161,6 +201,29 @@ export function sizePx(choice: SizeChoice, scale: SizeScale): number {
   return scale.steps[choice.preset] ?? scale.steps.default
 }
 
+/** Whether a configuration says anything of its own about a device's heights. */
+export function hasOwnHeights(config: ThemeConfig, device: NarrowDevice): boolean {
+  const slots = HEIGHT_SLOTS[device]
+  return config[slots.control] !== null || config[slots.row] !== null
+}
+
+/**
+ * The two heights in force on a device, in pixels. A narrower device follows
+ * the computer where it says nothing (a phone never follows the tablet), and a
+ * row that follows is raised to that device's controls: a row is never lower
+ * than a control, and a taller control on a phone needs no row chosen beside it.
+ */
+export function heightsOn(config: ThemeConfig, device: Device): { control: number; row: number } {
+  const slots = HEIGHT_SLOTS[device]
+  const control = sizePx(config[slots.control] ?? config.controlSize, CONTROL_HEIGHT)
+  const computerRow = sizePx(config.tableRowHeight, TABLE_ROW_HEIGHT)
+  const ownRow = config[slots.row]
+  return {
+    control,
+    row: ownRow ? sizePx(ownRow, TABLE_ROW_HEIGHT) : Math.max(computerRow, control),
+  }
+}
+
 /** A colour choice as the generated API types describe it: every member optional. */
 type ColorChoiceDto = { preset?: string; light?: string | null; dark?: string | null }
 
@@ -176,6 +239,13 @@ type ThemeDto = {
   controlSize?: SizeChoiceDto | null
   tableRowHeight?: SizeChoiceDto | null
   headerIconSize?: string | null
+  card?: ColorChoiceDto | null
+  sidebar?: ColorChoiceDto | null
+  sidebarActive?: ColorChoiceDto | null
+  controlSizeTablet?: SizeChoiceDto | null
+  controlSizePhone?: SizeChoiceDto | null
+  tableRowHeightTablet?: SizeChoiceDto | null
+  tableRowHeightPhone?: SizeChoiceDto | null
 }
 
 function choice(value: ColorChoiceDto | null | undefined, fallback: ColorChoice): ColorChoice {
@@ -183,15 +253,26 @@ function choice(value: ColorChoiceDto | null | undefined, fallback: ColorChoice)
   return { preset: value.preset, light: value.light ?? null, dark: value.dark ?? null }
 }
 
-function size(value: SizeChoiceDto | null | undefined, scale: SizeScale): SizeChoice {
+/** A colour that may be left unmade: custom with both modes, or nothing. */
+function surface(value: ColorChoiceDto | null | undefined): ColorChoice | null {
+  return value?.preset === CUSTOM_PRESET && value.light && value.dark
+    ? { preset: CUSTOM_PRESET, light: value.light, dark: value.dark }
+    : null
+}
+
+/** A size this bundle knows; null when absent (an API older than it) or unknown. */
+function knownSize(value: SizeChoiceDto | null | undefined, scale: SizeScale): SizeChoice | null {
   const step = SIZE_STEPS.find((name) => name === value?.preset)
   if (step) return { preset: step }
   if (value?.preset === CUSTOM_PRESET) {
     const px = typeof value.px === "string" ? Number(value.px) : value.px
     if (isValidCustomPx(px, scale)) return { preset: CUSTOM_PRESET, px }
   }
-  // Absent (an API older than this bundle) or unknown: the preset's own height.
-  return { preset: "default" }
+  return null
+}
+
+function size(value: SizeChoiceDto | null | undefined, scale: SizeScale): SizeChoice {
+  return knownSize(value, scale) ?? { preset: "default" }
 }
 
 /**
@@ -213,6 +294,13 @@ export function toThemeConfig(dto: ThemeDto | null | undefined): ThemeConfig {
     controlSize: size(dto.controlSize, CONTROL_HEIGHT),
     tableRowHeight: size(dto.tableRowHeight, TABLE_ROW_HEIGHT),
     headerIconSize: headerIconSize ?? DEFAULT_THEME_CONFIG.headerIconSize,
+    card: surface(dto.card),
+    sidebar: surface(dto.sidebar),
+    sidebarActive: surface(dto.sidebarActive),
+    controlSizeTablet: knownSize(dto.controlSizeTablet, CONTROL_HEIGHT),
+    controlSizePhone: knownSize(dto.controlSizePhone, CONTROL_HEIGHT),
+    tableRowHeightTablet: knownSize(dto.tableRowHeightTablet, TABLE_ROW_HEIGHT),
+    tableRowHeightPhone: knownSize(dto.tableRowHeightPhone, TABLE_ROW_HEIGHT),
   }
 }
 
@@ -238,6 +326,13 @@ export function toThemeRequest(config: ThemeConfig) {
     controlSize: sizeBody(config.controlSize),
     tableRowHeight: sizeBody(config.tableRowHeight),
     headerIconSize: config.headerIconSize,
+    card: config.card && body(config.card),
+    sidebar: config.sidebar && body(config.sidebar),
+    sidebarActive: config.sidebarActive && body(config.sidebarActive),
+    controlSizeTablet: config.controlSizeTablet && sizeBody(config.controlSizeTablet),
+    controlSizePhone: config.controlSizePhone && sizeBody(config.controlSizePhone),
+    tableRowHeightTablet: config.tableRowHeightTablet && sizeBody(config.tableRowHeightTablet),
+    tableRowHeightPhone: config.tableRowHeightPhone && sizeBody(config.tableRowHeightPhone),
   }
 }
 

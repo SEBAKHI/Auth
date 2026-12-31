@@ -23722,6 +23722,13 @@ export interface components {
             controlSize?: components["schemas"]["ThemeSizeChoiceDto"];
             tableRowHeight?: components["schemas"]["ThemeSizeChoiceDto"];
             headerIconSize?: string;
+            card?: null | components["schemas"]["ThemeColorChoiceDto"];
+            sidebar?: null | components["schemas"]["ThemeColorChoiceDto"];
+            sidebarActive?: null | components["schemas"]["ThemeColorChoiceDto"];
+            controlSizeTablet?: null | components["schemas"]["ThemeSizeChoiceDto"];
+            controlSizePhone?: null | components["schemas"]["ThemeSizeChoiceDto"];
+            tableRowHeightTablet?: null | components["schemas"]["ThemeSizeChoiceDto"];
+            tableRowHeightPhone?: null | components["schemas"]["ThemeSizeChoiceDto"];
         };
         PreviewLoginDesignRequest: {
             content: string;
@@ -24563,6 +24570,13 @@ export interface components {
             controlSize: null | components["schemas"]["ThemeSizeChoiceRequest"];
             tableRowHeight: null | components["schemas"]["ThemeSizeChoiceRequest"];
             headerIconSize?: null | string;
+            card?: null | components["schemas"]["ThemeColorChoiceRequest"];
+            sidebar?: null | components["schemas"]["ThemeColorChoiceRequest"];
+            sidebarActive?: null | components["schemas"]["ThemeColorChoiceRequest"];
+            controlSizeTablet?: null | components["schemas"]["ThemeSizeChoiceRequest"];
+            controlSizePhone?: null | components["schemas"]["ThemeSizeChoiceRequest"];
+            tableRowHeightTablet?: null | components["schemas"]["ThemeSizeChoiceRequest"];
+            tableRowHeightPhone?: null | components["schemas"]["ThemeSizeChoiceRequest"];
         };
         UpdatePrivacyPolicyVersionRequest: {
             version?: string;

@@ -295,6 +295,14 @@ describe("useAppTheme", () => {
         tableRowHeight: { preset: "comfortable" },
         // An application's appearance has no header to size: always the default.
         headerIconSize: "default",
+        // The optional choices, none of them made.
+        card: null,
+        sidebar: null,
+        sidebarActive: null,
+        controlSizeTablet: null,
+        controlSizePhone: null,
+        tableRowHeightTablet: null,
+        tableRowHeightPhone: null,
       })
     )
   })

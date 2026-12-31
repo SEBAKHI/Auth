@@ -22,7 +22,10 @@ import {
 } from "@authsystem/ui/sidebar"
 import { useActiveTimeZone } from "@authsystem/i18n/timezone"
 import { useLanguage } from "@authsystem/i18n/direction"
-import { BrandingLogo, useBranding } from "@authsystem/ui/branding"
+import { BrandingLogo, useBranding, useThemePreview } from "@authsystem/ui/branding"
+import { hexToOklch, isHexColor, takesDarkText } from "@authsystem/ui/theme/oklch"
+import { CUSTOM_PRESET } from "@authsystem/ui/theme/theme-config"
+import { useTheme, type ResolvedTheme } from "@authsystem/ui/theme-provider"
 import { AppBreadcrumbs, ParentLink } from "@authsystem/ui/common/app-breadcrumbs"
 import { AppsLauncher } from "@authsystem/ui/common/apps-launcher"
 import { LanguageToggle } from "@authsystem/ui/common/language-toggle"
@@ -90,12 +93,13 @@ function ZonedOutlet() {
  * the aspect ratio held, so the name shrank to a few unreadable pixels of
  * height. Nothing here may reintroduce a width that depends on the sidebar.
  */
-function BrandMark() {
+function BrandMark({ on }: { on?: ResolvedTheme }) {
   const branding = useBranding()
 
   return (
     <>
       <BrandingLogo
+        on={on}
         className="h-9 w-auto max-w-40 object-contain"
         fallback={
           <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -114,6 +118,20 @@ function BrandMark() {
   )
 }
 
+/**
+ * Whether the side menu is light or dark, for the logo that stands on it in the
+ * phone's drawer. A chosen colour (the menu's own, or the base it follows) says
+ * so itself; otherwise the menu is as light as the page.
+ */
+function useSideMenuMode(): ResolvedTheme {
+  const { resolvedTheme } = useTheme()
+  const { shownTheme } = useThemePreview()
+  const choice = shownTheme.sidebar ?? shownTheme.base
+  const color = choice.preset === CUSTOM_PRESET ? choice[resolvedTheme] : null
+  if (!color || !isHexColor(color)) return resolvedTheme
+  return takesDarkText(hexToOklch(color)) ? "light" : "dark"
+}
+
 function AppSidebar({
   navItems,
   navGroupKey,
@@ -123,6 +141,7 @@ function AppSidebar({
   const { pathname } = useLocation()
   const { dir } = useLanguage()
   const { isMobile, setOpenMobile } = useSidebar()
+  const menuMode = useSideMenuMode()
 
   // On a phone the sidebar is a Sheet drawn over the page, so a link followed
   // from inside it lands on the new page with the nav still covering it.
@@ -150,7 +169,7 @@ function AppSidebar({
             <SidebarMenuItem>
               <SidebarMenuButton size="lg" asChild>
                 <NavLink to={homeHref} onClick={closeOnMobile}>
-                  <BrandMark />
+                  <BrandMark on={menuMode} />
                 </NavLink>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -164,8 +183,10 @@ function AppSidebar({
             {/* `ms-1` puts the icon on the same 20px gutter as every nav icon
                 below it, and it stays there collapsed: the rail is wide enough
                 for this button plus that offset on either side, so the control
-                is centred in the rail without ever being moved to get there. */}
-            <SidebarTrigger className="ms-1" />
+                is centred in the rail without ever being moved to get there.
+                Under the pointer it takes the menu's colours, as the entries
+                below do: a ghost button's are the page's. */}
+            <SidebarTrigger className="ms-1 hover:bg-sidebar-accent hover:text-sidebar-foreground dark:hover:bg-sidebar-accent/50" />
           </div>
         )}
       </SidebarHeader>
