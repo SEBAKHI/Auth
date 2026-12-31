@@ -2737,8 +2737,8 @@ what to do:
   or wrong proof means the proxy's rule does not carry the secret, or another customer of the
   network calls the Gateway directly.
 
-The secret itself is never logged. The request log's line for each request names the client it was
-counted on (`ClientIP`); for a believed one it adds the proxy it came through (`EdgePeer`), as in
+The secret itself is never logged. The request log's line for each request that the limits let through
+names the client it was counted on (`ClientIP`); for a believed one it adds the proxy it came through (`EdgePeer`), as in
 `HTTP GET /api/v1/health responded 200 in 2.1 ms for 203.0.113.7 through the proxy 198.51.100.10`.
 
 **Every month, review the networks against the ranges the network publishes:** it changes them, and a
@@ -3019,10 +3019,53 @@ guide cannot tell you an absolute path — it can only tell you how to find it.
 | API Gateway | `logs/gateway-.log` | Daily, and at 100 MB | 30 files |
 
 **A busy day takes several files.** A file that reaches 100 MB goes on in a new one
-(`auth-api-20260815_001.log`), so the 30 files may cover fewer than 30 days. A flood of requests is
-such a busy day: the oldest files leave sooner, while the audit log in the database is not touched by
-it. As shipped, the three logs together stay under 10 GB. To keep more, raise `fileSizeLimitBytes` or
-`retainedFileCountLimit` beside the log's `path` in your own settings file.
+(`auth-api-20260815_001.log`), so the 30 files may cover fewer than 30 days: the oldest files leave
+sooner, while the audit log in the database is not touched by it. As shipped, the three logs together
+stay under 10 GB. To keep more, raise `fileSizeLimitBytes` or `retainedFileCountLimit` beside the log's
+`path` in your own settings file.
+
+**A flood of refused requests is not such a day.** What a limit, the browser request barrier or the
+API's gateway-token check refuses writes one line at once for the first refusal of a client, and one
+line a minute later with the count of the rest:
+
+```text
+Rate limit refused POST api/v{version:apiVersion}/auth/login: limiter login, client 203.0.113.7, person none, retry after 43s
+Rate limit refused by limiter login: 1180 more within a minute, client 203.0.113.7
+```
+
+- `person` is the account whose own allowance ran out, and the count then names it in place of the
+  client. `none` means that the allowance was a network's, an application's or the process's own.
+- At most 100 clients are named in a minute, and a client refused by two limits is two of them. The
+  refusals of everybody after them are counted together, for each kind of refusal, as `other clients`.
+  So a host writes about 200 of these lines a minute at most, whoever sends.
+- What is still counted is written when the host stops. A crash loses the counts of the running minute.
+
+**A refused request has no line of its own in the request log** (`HTTP GET /… responded 429 in …`).
+That line is at Information for what the rate limits let through, at Error for a fault or a status
+above 499, and at Debug for the rest: a refusal, a preflight, the redirect to HTTPS, a request that
+leaves while it waits in a limit's queue, and, in the API, an uploaded image, which has its line at
+the Gateway, and the 404 of a passkey endpoint while passkeys are off.
+
+What the rate limits let through and a later check refuses is a refusal too: for example a network's
+failed sign-ins, the ceiling of sign-ins that wait, or the gate of the password hash. Only the lines
+of its command stay in the log, and the rate limits bound them.
+
+What the Gateway passes on and the API refuses is a refusal in the Gateway's request log too. The two
+lines of the Gateway's forwarder stay, as for every request that it passes on (`Proxying to …` and
+`Received HTTP/… response 429.`), and the Gateway's own limits bound them. To leave these two out for
+every request, set `Serilog:MinimumLevel:Override:Yarp` to `Warning` in the Gateway's own settings file
+and restart it.
+
+To read the request lines at Debug too, set this in the host's own settings file and restart it, and
+take it out again afterwards:
+
+```json
+"Serilog": { "MinimumLevel": { "Override": { "Serilog.AspNetCore": "Debug" } } }
+```
+
+**One event is one line.** Every text value in a line is written without line breaks and is cut at 1,024
+characters. The text of an exception, and what the start-up writes for you to copy, have lines of their
+own.
 
 The verdict file is set in code, not in the Serilog section: only the bot check's verdict recorder
 writes it, beside the API's own log, and the bot check's gates are read from it (§U.5). The main log
@@ -3170,7 +3213,8 @@ setting: it reads the machine once, at start-up.
 
 A request past the queue, or one whose second ends, is refused before its handler runs: **429**,
 `Http.RateLimited`, `Retry-After: 1`, the same answer and text as any rate limit, and one
-`Rate limit refused` line naming the limiter `argon2id`. Nothing the handler would spend is spent: no
+`Rate limit refused` line naming the limiter `argon2id`, with the count of the client's others a minute
+later ([§I](#i-logs--where-they-are-and-how-to-find-them)). Nothing the handler would spend is spent: no
 failed sign-in is counted, no attempt is taken from a second factor or a challenge, no reset link or
 registration code is used, and a sign-in refused so gives its place in its network's sign-in
 allowance back. A sign-in whose caller leaves while it waits in the queue gives its place back as
@@ -4958,9 +5002,8 @@ node Tools/probes/verdict-window.mjs --gate monitor <folder with bot-verdicts-*.
 ```
 
 Give it the verdict files, `Logs/bot-verdicts-*.log`, and nothing else: only the bot check's
-recorder writes there. Not the API's main log: the request log writes every path into it decoded, so
-a request whose path carries an encoded line break can write a whole verdict line of its sender's
-making there (seen with Kestrel). The tool counts a line only when its whole message is the verdict,
+recorder writes there. Not the API's main log: a value of a request stays on its own line there too, but
+that log holds the host's other lines. The tool counts a line only when its whole message is the verdict,
 at Information or Warning, and any other line in its input makes both gates `INVALID` (exit 3): the
 input is not the verdict file, and nothing in it is evidence.
 

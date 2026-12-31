@@ -12,6 +12,7 @@
          configuration, Data Protection and health-check contracts as one
          coherent runtime instead of duplicating packages already in it. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>

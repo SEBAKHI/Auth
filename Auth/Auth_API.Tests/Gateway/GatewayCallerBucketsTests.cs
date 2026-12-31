@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Threading.RateLimiting;
+using API_Gateway.Configuration;
 using API_Gateway.RateLimiting;
 using Auth.Shared.Http;
 using Auth.Shared.RateLimiting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 
 namespace Auth_API.Tests.Gateway;
 
@@ -147,6 +150,81 @@ public sealed class GatewayCallerBucketsTests
         network.Key(Prefix).Should().Be(RateLimitSubject.Address(Office).Key(Prefix)).And.StartWith("v7:ip:");
         withKeys.Key(Prefix).Should().Be(network.Key(Prefix));
         network.WideKey(Prefix).Should().Be(RateLimitSubject.Address(Office).WideKey(Prefix)).And.NotBeNull("an IPv6 network keeps its /48");
+    }
+
+    #endregion
+
+    #region OI-288: the person a refusal's line names
+
+    /// <summary>
+    /// A refusal names the person exactly where the bucket that refused counted them: for every bucket built here, on an
+    /// endpoint of the rate-limit identity and on another, the name goes with the partition's own key.
+    /// </summary>
+    [Theory]
+    [InlineData("global")]
+    [InlineData("auth")]
+    [InlineData("api")]
+    [InlineData("admin")]
+    [InlineData("token")]
+    public void ThePersonNamed_IsTheOneTheBucketCounted(string scope)
+    {
+        using var wide = new RateLimitWideLayer();
+        foreach (var caller in new[] { default, new GatewayCaller(HoldsKeys: true, Person: null), new GatewayCaller(HoldsKeys: true, Person: "alice") })
+        {
+            foreach (var (method, path) in new[] { ("GET", "/api/v1/Auth/end-session"), ("POST", "/api/v1/Auth/token"), ("GET", "/api/v1/users") })
+            {
+                var context = Context(path, caller);
+                context.Request.Method = method;
+
+                var counted = Bucket(scope, context, wide, permits: 3).PartitionKey == "v7:sub:alice";
+
+                GatewayPartitions.PersonCountedIn(scope, context)
+                    .Should().Be(counted ? "alice" : null, "{0} {1} in {2}", method, path, scope);
+            }
+        }
+    }
+
+    /// <summary>The policies Program.cs builds by itself count the network, whoever is signed in.</summary>
+    [Theory]
+    [InlineData("register")]
+    [InlineData("registration-followup")]
+    [InlineData("passkey-lookup")]
+    [InlineData("app-read")]
+    public void ABucketThatCountsTheNetwork_NamesNobody(string scope) =>
+        GatewayPartitions.PersonCountedIn(scope, Context("/api/v1/Auth/register", new GatewayCaller(HoldsKeys: true, Person: "alice")))
+            .Should().BeNull();
+
+    #endregion
+
+    #region OI-288: one client, one count, in any language
+
+    /// <summary>
+    /// The counting key of a gateway that has not read the API's settings yet is one string in every language the
+    /// product answers in: a client that changes its language counts in the same bucket.
+    /// Deliberate break: give the settings' first version a minus sign; red.
+    /// </summary>
+    [Fact]
+    public void BeforeTheFirstPull_AClientsKey_IsTheSameInEveryLanguage()
+    {
+        var settings = new GatewayRuntimeSettingsProvider(new ConfigurationBuilder().Build()).Current;
+        using var wide = new RateLimitWideLayer();
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            var keys = new[] { "en", "ar", "tr", "fr", "zh", "ur", "fa" }.Select(language =>
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(language);
+                return GatewayPartitions.Global(
+                    Context("/api/v1/Auth/login", default), settings.RateLimits, settings.Version, Office, wide).PartitionKey;
+            }).ToList();
+
+            keys.Should().HaveCount(7);
+            keys.Distinct().Should().ContainSingle();
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
     }
 
     #endregion

@@ -1009,6 +1009,9 @@
   <data name="PrivacyPolicy.UnsupportedLanguage" xml:space="preserve">
     <value>هذه اللغة غير مدعومة في سياسة الخصوصية.</value>
   </data>
+  <data name="PrivacyPolicy.ChangeNoteTooLong" xml:space="preserve">
+    <value>يجب ألا تتجاوز ملاحظة التغيير 1000 حرف.</value>
+  </data>
   <data name="PrivacyPolicy.ControllerDetailsIncomplete" xml:space="preserve">
     <value>لا يمكن نشر سياسة الخصوصية قبل استكمال بيانات المتحكم بالبيانات.</value>
   </data>
@@ -1298,7 +1301,7 @@
     <value>البيئة مطلوبة.</value>
   </data>
   <data name="Environment.TooLong" xml:space="preserve">
-    <value>يجب ألا تتجاوز البيئة 50 حرفًا.</value>
+    <value>يجب ألا تتجاوز البيئة 20 حرفًا.</value>
   </data>
   <data name="Expiry.NotInFuture" xml:space="preserve">
     <value>يجب أن يكون تاريخ انتهاء الصلاحية في المستقبل.</value>
@@ -1553,7 +1556,7 @@
     <value>رمز الصلاحية مطلوب.</value>
   </data>
   <data name="PermissionCode.TooLong" xml:space="preserve">
-    <value>يجب ألا يتجاوز الرمز 200 حرف.</value>
+    <value>يجب ألا يتجاوز الرمز 100 حرف.</value>
   </data>
   <data name="Persistence.ReferenceConflict" xml:space="preserve">
     <value>تعذر إتمام العملية لوجود سجلات مرتبطة تشير إلى هذا المورد.</value>

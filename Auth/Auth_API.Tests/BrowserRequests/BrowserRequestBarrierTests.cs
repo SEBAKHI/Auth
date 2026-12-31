@@ -350,6 +350,7 @@ public sealed class BrowserRequestBarrierTests
                 },
             },
             Cors,
+            TestRefusalTally.New(),
             Logger);
     }
 

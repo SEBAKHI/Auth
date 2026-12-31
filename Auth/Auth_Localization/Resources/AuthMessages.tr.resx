@@ -187,4 +187,7 @@
   <data name="PolicyLanguageFallbackNotice" xml:space="preserve">
     <value>Bu gizlilik politikası henüz sizin dilinizde mevcut değil. İngilizce sürümünü okuyorsunuz.</value>
   </data>
+  <data name="TryAgain" xml:space="preserve">
+    <value>Tekrar dene</value>
+  </data>
 </root>

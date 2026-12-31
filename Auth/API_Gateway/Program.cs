@@ -30,6 +30,8 @@ Log.Logger = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .Enrich.FromLogContext()
     .Enrich.WithProperty("Application", "API_Gateway")
+    // After the log context, so that what it adds to an event is kept on the event's line too.
+    .Enrich.With<OneLineValues>()
     .CreateLogger();
 
 builder.Host.UseSerilog();
@@ -407,9 +409,7 @@ builder.Services.AddRateLimiter(options =>
 
     options.OnRejected = (context, _) =>
     {
-        var retryAfter = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry)
-            ? (int)Math.Ceiling(retry.TotalSeconds)
-            : 60;
+        var retryAfter = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry) ? retry.TotalSeconds : 60;
 
         // Name the allowance that ran out.
         //
@@ -424,31 +424,26 @@ builder.Services.AddRateLimiter(options =>
         // A route that names no policy has only the global bucket to be refused
         // by, so a missing policy name is not a gap here the way it would be in
         // the API.
-        RateLimitRejectionLog.Write(
-            context.HttpContext.RequestServices
-                .GetRequiredService<ILoggerFactory>()
-                .CreateLogger("API_Gateway.RateLimiting"),
+        var bucket = GlobalBucketIsEmpty(globalLimiter, context.HttpContext)
+            ? "global"
+            : RateLimitRejection.PolicyOf(context.HttpContext)
+                ?? context.HttpContext.GetEndpoint()?.Metadata
+                    .GetMetadata<RouteModel>()?.Config.RateLimiterPolicy
+                ?? "global";
+
+        // The one refusal of both hosts: this handler knows only which bucket refused, and whose it was.
+        RateLimitRejection.Refuse(
             context.HttpContext,
-            (GlobalBucketIsEmpty(globalLimiter, context.HttpContext)
-                ? "global"
-                : RateLimitRejectionLog.PolicyOf(context.HttpContext)
-                    ?? context.HttpContext.GetEndpoint()?.Metadata
-                        .GetMetadata<RouteModel>()?.Config.RateLimiterPolicy
-                    ?? "global")
+            "API_Gateway.RateLimiting",
+            bucket
                 // A partition the barrier counts apart says so (OI-326 B3): its refusal is not the network's.
                 + (BrowserRequestBarrier.CountedApart(context.HttpContext) is { } apart ? ":" + apart : "")
                 // A refusal by a /48 bucket says so: a neighbour's traffic may have spent it (OI-326).
                 + (RateLimitWideLayer.Refused(context.Lease) ? "/48" : ""),
-            // The network, as the API logs it: one string finds a client in both hosts' lines.
-            ClientId(context.HttpContext).Network,
+            ClientId(context.HttpContext),
+            GatewayPartitions.PersonCountedIn(bucket, context.HttpContext),
             retryAfter);
 
-        // No body of its own (ADR 0001): the status-code pages write the problem with
-        // Http.RateLimited, the same body the API writes when it refuses the same request.
-        // The wait travels only in Retry-After, rounded up so a client never retries early.
-        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        context.HttpContext.Response.Headers.RetryAfter =
-            retryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return ValueTask.CompletedTask;
     };
 });
@@ -459,6 +454,9 @@ builder.Services.AddAuthLocalization();
 // Every error the edge itself produces is one problem+json shape (ADR 0001): the rate
 // limiter's 429, YARP's empty 502/504, exceptions, and unmatched routes.
 builder.Services.AddErrorContract();
+
+// The one counter that bounds what refused requests write: the barrier and the limiter ask it.
+builder.Services.AddSingleton<RefusalTally>();
 
 // Health Checks
 //   /health -> liveness  (tag "live") : is the gateway process up? No upstream call.
@@ -574,6 +572,9 @@ app.UseMiddleware<ClientAssertionPresenceMiddleware>(
     (Func<HttpContext, bool>)(context =>
         context.GetEndpoint()?.Metadata.GetMetadata<RouteModel>()?.Config.RouteId == "token-route"));
 app.UseRateLimiter();
+
+// Right after the limiter: what reaches this was let through, and only that writes a request line at Information.
+app.UseAdmittedRequests();
 
 // Health endpoints (detailed JSON breakdown per check).
 // Exception messages are included only in Development, or when HealthChecks:ExposeErrorDetails is

@@ -41,7 +41,7 @@ public sealed class SignInAllowanceResultFilter : IAsyncResourceFilter, IAsyncRe
     {
         if (RefusalOf(context.HttpContext) is { } refusal)
         {
-            RateLimitRefusal.Answer(context.HttpContext, refusal.Limiter, refusal.RetryAfter.TotalSeconds);
+            RateLimitRefusal.Answer(context.HttpContext, refusal.Limiter, refusal.RetryAfter.TotalSeconds, refusal.Person);
             context.Cancel = true;
             return;
         }

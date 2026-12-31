@@ -42,17 +42,20 @@ public sealed class BrowserRequestBarrierMiddleware
     private readonly RequestDelegate _next;
     private readonly BrowserRequestBarrierOptions _options;
     private readonly ICorsPolicyProvider _cors;
+    private readonly RefusalTally _tally;
     private readonly ILogger<BrowserRequestBarrierMiddleware> _logger;
 
     public BrowserRequestBarrierMiddleware(
         RequestDelegate next,
         BrowserRequestBarrierOptions options,
         ICorsPolicyProvider cors,
+        RefusalTally tally,
         ILogger<BrowserRequestBarrierMiddleware> logger)
     {
         _next = next;
         _options = options;
         _cors = cors;
+        _tally = tally;
         _logger = logger;
     }
 
@@ -81,7 +84,12 @@ public sealed class BrowserRequestBarrierMiddleware
         switch (verdict.Outcome)
         {
             case BrowserRequestOutcome.Refuse:
-                BrowserRequestBarrier.WriteRefusal(_logger, context, verdict, _options.ClientNetwork(context));
+                var network = _options.ClientNetwork(context) ?? "unknown";
+                if (_tally.IsFirst($"Browser request refused by rule {verdict.Rule} ({verdict.Reason})", $"client {network}"))
+                {
+                    BrowserRequestBarrier.WriteRefusal(_logger, context, verdict, network);
+                }
+
                 _options.Refuse(context);
                 return;
 
@@ -165,7 +173,7 @@ public static class BrowserRequestBarrier
     /// route value: the route is named by its template (<see cref="LoggedRequest.Route"/>), and the
     /// method and the Fetch Metadata values only as tokens (<see cref="LoggedRequest.Token"/>).
     /// </summary>
-    internal static void WriteRefusal(ILogger logger, HttpContext context, BrowserRequestVerdict verdict, string? network)
+    internal static void WriteRefusal(ILogger logger, HttpContext context, BrowserRequestVerdict verdict, string network)
     {
         var headers = context.Request.Headers;
         logger.LogWarning(
@@ -178,7 +186,7 @@ public static class BrowserRequestBarrier
             Logged(headers[BrowserRequestRule.SiteHeader]),
             Logged(headers[BrowserRequestRule.DestHeader]),
             LoggedOrigin(headers.Origin),
-            network ?? "unknown");
+            network);
     }
 
     /// <summary>A Fetch Metadata value as a browser sends it (lowercase), through the line's one token filter.</summary>

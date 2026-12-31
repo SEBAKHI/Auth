@@ -222,7 +222,8 @@ public sealed class AuthorizationRequestLimitsTests
 
         var limits = new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), codes, () => Defaults, _full);
         limits.TakeCode(person).FirstError.Should().Be(UserErrors.AccountLockedUntil(null));
-        limits.Refusal.Should().Be(new SignInRefusal("authorize-code", TimeSpan.FromSeconds(40)), "until the login window ends, 40 s on");
+        limits.Refusal.Should().Be(new SignInRefusal("authorize-code", TimeSpan.FromSeconds(40), person.ToString()),
+            "the person's own, until the login window ends, 40 s on");
 
         codes.TryTake("", Guid.NewGuid(), out _).Should().BeTrue("another person has a budget of their own");
 
@@ -251,7 +252,8 @@ public sealed class AuthorizationRequestLimitsTests
         }
 
         fromApart.TakeCode(person).IsError.Should().BeTrue("the class's window is spent");
-        fromApart.Refusal.Should().Be(new SignInRefusal("authorize-code:visitor-account-bar", TimeSpan.FromSeconds(60)), "named by its class, as R1's refusal is");
+        fromApart.Refusal.Should().Be(new SignInRefusal("authorize-code:visitor-account-bar", TimeSpan.FromSeconds(60), person.ToString()),
+            "named by its class, as R1's refusal is, and by the person whose window it is");
 
         var own = new AuthorizationRequestLimits(Accessor(Request("203.0.113.7")), codes, () => Defaults, _full);
         own.TakeCode(person).IsError.Should().BeFalse("the person's own class is whole");

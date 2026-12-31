@@ -396,7 +396,11 @@ public sealed class BrowserRequestBarrierEndpointTests
                 new Headers("navigate", "cross-site", "document", Elsewhere), new FormUrlEncodedContent([new("token", "a-token")])));
         }
 
-        host.Warnings.Count(line => line.Contains("rule 2 (form-from-an-origin-not-allowed)", StringComparison.Ordinal)).Should().Be(30);
+        host.Warnings.Should().ContainSingle(line => line.Contains("rule 2 (form-from-an-origin-not-allowed)", StringComparison.Ordinal),
+            "the first refusal of a minute is written, and the rest are counted");
+        host.EndTheRefusalMinute();
+        host.Warnings.Should().Contain(
+            $"Browser request refused by rule 2 (form-from-an-origin-not-allowed): 29 more within a minute, client {Office}");
         for (var i = 0; i < 20; i++)
         {
             (await SendAsync(host, HttpMethod.Post, Login, FromTheConsole, Json(SignInBody))).StatusCode
@@ -434,7 +438,9 @@ public sealed class BrowserRequestBarrierEndpointTests
                 new Headers("navigate", "cross-site", "document", null, purpose)));
         }
 
-        host.Warnings.Count(line => line.Contains("rule 2 (prefetch)", StringComparison.Ordinal)).Should().Be(3);
+        host.EndTheRefusalMinute();
+        host.Warnings.Where(line => line.Contains("rule 2 (prefetch)", StringComparison.Ordinal)).Should().HaveCount(2)
+            .And.Contain($"Browser request refused by rule 2 (prefetch): 2 more within a minute, client {Office}", "each of the three was refused by that rule");
     }
 
     [Fact]

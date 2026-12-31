@@ -114,6 +114,7 @@ public sealed class Argon2idGateMachineCheckTests
                     services.AddLogging();
                     services.AddHttpContextAccessor();
                     services.AddTestClientAddressResolver();
+                    services.AddSingleton(TestRefusalTally.New());
                     services.Configure<IdentityProviderSettings>(_ => { });
                     services.AddAuthSystemBearerSchemes(_tokens.Settings, _tokens.SigningKeys);
                     services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();

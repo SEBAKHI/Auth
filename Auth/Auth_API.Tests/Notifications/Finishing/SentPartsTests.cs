@@ -74,6 +74,39 @@ public class SentPartsTests
         entry.Values.Should().NotContain(value => value.Contains("482915", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// With mail turned off, a developer reads the message in the log, whole and with its links as they were sent: an
+    /// event for each line, because the log keeps an event on one line and cuts a long value.
+    /// </summary>
+    /// <remarks>Deliberate break, seen red here: the body as one event.</remarks>
+    [Fact]
+    public async Task InDevelopment_WithMailOff_TheLogHasEveryLineOfTheMessage()
+    {
+        const string link = "https://accounts.example.com/accept-invitation#token=abc";
+        var environment = Mock.Of<IEnvironmentInfo>(e => e.IsDevelopment);
+        var settings = TestHelpers.CreateOptions(new EmailSettings { Enabled = false });
+        var log = new CapturingLogger<EmailNotificationChannel>();
+
+        await new EmailNotificationChannel(settings, new SmtpEmailSender(settings, new CapturingLogger<SmtpEmailSender>()), environment, log).SendAsync(
+            new RenderedNotification
+            {
+                Channel = NotificationChannelType.Email,
+                RecipientAddress = "jane@example.com",
+                NotificationTypeCode = "organization-invitation",
+                LanguageCode = "en",
+                Subject = "An invitation",
+                BodyHtml = "<p>Hello</p>",
+                BodyText = $"Hello,\r\n\r\n{link}\nOr ask for a new one.",
+            },
+            CancellationToken.None);
+
+        log.Entries.Where(entry => entry.Level == LogLevel.Debug).Select(entry => entry.Message).Should().Equal(
+            "Rendered email body for j**e@example.com: Hello,",
+            "Rendered email body for j**e@example.com: ",
+            $"Rendered email body for j**e@example.com: {link}",
+            "Rendered email body for j**e@example.com: Or ask for a new one.");
+    }
+
     private static Microsoft.Extensions.Options.IOptionsMonitor<EmailSettings> SettingsFor(TcpListener server, bool isEnabled = true) =>
         TestHelpers.CreateOptions(new EmailSettings
         {

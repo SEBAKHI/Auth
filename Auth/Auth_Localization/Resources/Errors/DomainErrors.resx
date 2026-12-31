@@ -1009,6 +1009,9 @@
   <data name="PrivacyPolicy.UnsupportedLanguage" xml:space="preserve">
     <value>This language is not supported for the privacy policy.</value>
   </data>
+  <data name="PrivacyPolicy.ChangeNoteTooLong" xml:space="preserve">
+    <value>Change note must not exceed 1000 characters.</value>
+  </data>
   <data name="PrivacyPolicy.ControllerDetailsIncomplete" xml:space="preserve">
     <value>The privacy policy cannot be published until the data-controller details are filled in.</value>
   </data>
@@ -1298,7 +1301,7 @@
     <value>Environment is required.</value>
   </data>
   <data name="Environment.TooLong" xml:space="preserve">
-    <value>Environment must not exceed 50 characters.</value>
+    <value>Environment must not exceed 20 characters.</value>
   </data>
   <data name="Expiry.NotInFuture" xml:space="preserve">
     <value>Expiration date must be in the future.</value>
@@ -1553,7 +1556,7 @@
     <value>Permission code is required.</value>
   </data>
   <data name="PermissionCode.TooLong" xml:space="preserve">
-    <value>Code must not exceed 200 characters.</value>
+    <value>Code must not exceed 100 characters.</value>
   </data>
   <data name="Persistence.ReferenceConflict" xml:space="preserve">
     <value>The operation could not be completed because related records reference this resource.</value>

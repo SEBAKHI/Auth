@@ -91,6 +91,8 @@ var serilogConfiguration = new LoggerConfiguration()
     // deployment's Serilog section can drop it.
     .WriteBotVerdictFile()
     .Enrich.FromLogContext()
+    // After the log context, so that what it adds to an event is kept on the event's line too.
+    .Enrich.With<OneLineValues>()
     // Declared AFTER ReadFrom.Configuration so the switches win control of
     // the default level and the known override namespaces.
     .MinimumLevel.ControlledBy(loggingLevelSwitches.Default);
@@ -908,6 +910,8 @@ builder.Services.AddSingleton<IWebhookKeyGenerator, WebhookKeyGenerator>();
 // fixed one in tests that prove which time step a code matched. TryAdd, because
 // framework services may already have registered the same system clock.
 builder.Services.TryAddSingleton(TimeProvider.System);
+// The one counter that bounds what refused requests write: the barrier, the gateway token's check and the limiters ask it.
+builder.Services.AddSingleton<RefusalTally>();
 builder.Services.AddSingleton<ITotpService>(sp => new TotpService(
     sp.GetRequiredService<IPasswordHasher>(),
     sp.GetRequiredService<TimeProvider>()));
@@ -1962,7 +1966,7 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 // Security headers middleware (OWASP A02: Security Misconfiguration)
 app.UseMiddleware<SecurityHeadersMiddleware>();
 
-app.UseSerilogRequestLogging();
+app.UseSerilogRequestLogging(RequestLog.Configure);
 
 // Localization middleware (must be before exception handling to set culture)
 app.UseAuthLocalization();
@@ -2062,6 +2066,9 @@ app.UseMiddleware<PasskeyLookupAllowanceMiddleware>();
 app.UseMiddleware<ApplicationReadClassificationMiddleware>();
 app.UseMiddleware<TokenClientClassificationMiddleware>();
 app.UseRateLimiter();
+
+// Right after the limiter: what reaches this was let through, and only that writes a request line at Information.
+app.UseAdmittedRequests();
 
 app.UseMiddleware<JwtBlacklistValidationMiddleware>();
 app.UseAuthorization();

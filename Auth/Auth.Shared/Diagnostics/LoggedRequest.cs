@@ -27,9 +27,19 @@ public static class LoggedRequest
             return template;
         }
 
-        var path = context.Request.Path.Value ?? "/";
-        var shown = new string(path.Take(LongestPath).Select(c => Unprintable(c) ? '?' : c).ToArray());
-        return path.Length > LongestPath ? shown + "…" : shown;
+        return OneLine(context.Request.Path.Value ?? "/", LongestPath);
+    }
+
+    /// <summary><paramref name="text"/> without a character that ends or hides a line, cut at <paramref name="longest"/>.</summary>
+    internal static string OneLine(string text, int longest)
+    {
+        if (text.Length <= longest && !text.Any(Unprintable))
+        {
+            return text;
+        }
+
+        var shown = new string(text.Take(longest).Select(c => Unprintable(c) ? '?' : c).ToArray());
+        return text.Length > longest ? shown + "…" : shown;
     }
 
     /// <summary>

@@ -40,7 +40,7 @@ public class RateLimitVisibilityGuardTests
     {
         var handler = ApiRejectionHandler();
 
-        handler.Should().Contain("RateLimitRejectionLog.Write(",
+        handler.Should().Contain("RateLimitRejection.Refuse(",
             "a refusal that writes nothing cannot be told from a refusal that never happened, "
             + "and every limit here is a number an operator is invited to change");
     }
@@ -50,25 +50,27 @@ public class RateLimitVisibilityGuardTests
     {
         var handler = RejectionHandler(ReadSource("API_Gateway", "Program.cs"));
 
-        handler.Should().Contain("RateLimitRejectionLog.Write(",
+        handler.Should().Contain("RateLimitRejection.Refuse(",
             "the edge refuses first, so a refusal it does not record is one the API never sees either");
     }
 
     /// <summary>
-    /// Both hosts log through the same helper, so an operator reading the two
-    /// interleaved can compare them at a glance and search them with one string.
+    /// Both hosts refuse through one method, so an operator reading the two
+    /// interleaved can compare their lines at a glance and search them with one string.
     /// </summary>
     [Fact]
-    public void BothHosts_LogThroughTheSameHelper()
+    public void BothHosts_RefuseThroughTheOneMethod()
     {
-        var shared = ReadSource("Auth.Shared", "Diagnostics", "RateLimitRejectionLog.cs");
+        var shared = ReadSource("Auth.Shared", "RateLimiting", "RateLimitRejection.cs");
 
         shared.Should().Contain("Rate limit refused",
             "the searchable phrase is the point of sharing the helper");
         shared.Should().Contain("{Limiter}",
             "naming which allowance ran out is the whole reason this line exists");
         shared.Should().Contain("{ClientId}",
-            "every limiter in both hosts partitions by client address, so the line has to say "
+            "the line says where the refused request came from");
+        shared.Should().Contain("{Person}",
+            "a signed-in person counts on their own allowance, so the line has to say "
             + "whether one caller is spending an allowance or a crowd is sharing one");
     }
 
@@ -128,9 +130,21 @@ public class RateLimitVisibilityGuardTests
             "the refusal's body is the error contract's, identical to every other 429");
         handler.Should().NotContain("Response.WriteAsync",
             "the refusal's body is the error contract's, identical to every other 429");
-        handler.Should().Contain("Response.Headers.RetryAfter",
+        handler.Should().NotContain("RetryAfter =").And.NotContain("Math.Ceiling(",
+            "the wait's header and its rounding stand in the one method both hosts refuse through");
+    }
+
+    /// <summary>What <see cref="RateLimitRejectionTests"/> measures of the one method, it measures for both hosts.</summary>
+    [Fact]
+    public void TheOneMethod_WritesTheWait_AndNoBody()
+    {
+        var shared = ReadSource("Auth.Shared", "RateLimiting", "RateLimitRejection.cs");
+
+        shared.Should().NotContain("WriteAsJsonAsync").And.NotContain("Response.WriteAsync",
+            "the refusal's body is the error contract's, identical to every other 429");
+        shared.Should().Contain("Response.Headers.RetryAfter",
             "the wait travels in Retry-After, the only place a client reads it");
-        handler.Should().Contain("Math.Ceiling(",
+        shared.Should().Contain("Math.Ceiling(",
             "a truncated wait tells the client to retry before the window reopens");
     }
 
@@ -145,10 +159,8 @@ public class RateLimitVisibilityGuardTests
             "the refusal's body is the error contract's, identical to the API's");
         handler.Should().NotContain("Response.WriteAsync",
             "the refusal's body is the error contract's, identical to the API's");
-        handler.Should().Contain("Response.Headers.RetryAfter",
-            "the wait travels in Retry-After, the only place a client reads it");
-        handler.Should().Contain("Math.Ceiling(",
-            "a truncated wait tells the client to retry before the window reopens");
+        handler.Should().NotContain("RetryAfter =").And.NotContain("Math.Ceiling(",
+            "the wait's header and its rounding stand in the one method both hosts refuse through");
     }
 
     /// <summary>
@@ -192,7 +204,7 @@ public class RateLimitVisibilityGuardTests
             "the API's limiter refuses through the one writer every refusal of this host uses");
 
         var writer = ReadSource("Auth_API", "Common", "RateLimiting", "RateLimitRefusal.cs");
-        Between(writer, "public static ValueTask OnRejected(", "public static void Answer(").Should().Contain("Answer(",
+        Between(writer, "public static ValueTask OnRejected(", "    }").Should().Contain("Answer(",
             "the limiter's own rejection handler answers through the shared writer, not beside it");
 
         return writer;

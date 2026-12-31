@@ -123,7 +123,7 @@ public static class SharedValidationRules
     {
         return ruleBuilder
             .NotEmpty().WithErrorCode(PermissionCodeErrors.Required.Code)
-            .MaximumLength(200).WithErrorCode(PermissionCodeErrors.TooLong.Code)
+            .MaximumLength(PermissionCode.MaxLength).WithErrorCode(PermissionCodeErrors.TooLong.Code)
             .Matches(PermissionCode.Pattern).WithErrorCode(PermissionCodeErrors.InvalidFormat.Code);
     }
 

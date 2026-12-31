@@ -226,6 +226,7 @@ export function ApiKeysPanel({
           <Input
             id={`${tableId}-revoke-reason`}
             value={revokeReason}
+            maxLength={200}
             onChange={(e) => setRevokeReason(e.target.value)}
             placeholder={t("apiKeys.revokeReasonPlaceholder")}
           />

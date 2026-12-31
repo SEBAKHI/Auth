@@ -1305,7 +1305,7 @@ ErrorOr<T> Error    → application/problem+json (RFC 9457), through Problem(err
 | `Error.Unauthorized` | 401 Unauthorized |
 | `Error.Failure`, `Error.Unexpected` | 500 Internal Server Error |
 
-**One error contract covers the API and the gateway.** The decision and its reasons are in [ADR 0001](../docs/adr/0001-error-contract.md). Every code a client can receive is listed in [`docs/api/error-codes.json`](../docs/api/error-codes.json), and a listed code is never renamed, removed or reused. Every error body is `application/problem+json` with these members:
+**One error contract covers the API and the gateway.** The decision and its reasons are in [ADR 0001](../docs/adr/0001-error-contract.md). Every code a client can receive is listed in [`docs/api/error-codes.json`](../docs/api/error-codes.json), and a listed code is never renamed, removed or reused. Every error body is `application/problem+json` with these members. The one exception is for a person, not for a program: their own browser window reads a page for a 429 or a 5xx ([ADR 0001, section 8](../docs/adr/0001-error-contract.md#8-the-page-a-person-reads-2026-12-31)).
 
 | Member | What it holds |
 |---|---|
@@ -1523,7 +1523,8 @@ Request
  3. SecurityHeadersMiddleware      — adds the OWASP response headers, removes the Server header
   │
   ▼
- 4. UseSerilogRequestLogging       — one structured log line per request
+ 4. UseSerilogRequestLogging       — one structured log line per request that the rate limits let
+  │                                  through; the line of any other is at Debug
   │
   ▼
  5. UseAuthLocalization            — picks the response language for this request
@@ -5335,7 +5336,7 @@ Create a permission.
 | Field | Required | Description |
 |---|---|---|
 | `applicationId` | yes | The application the permission belongs to |
-| `code` | yes | **Stored lower-cased and trimmed.** Only lower-case letters, digits, colons and asterisks are accepted; anything else returns 400 with `PermissionCode.InvalidFormat`. Maximum 200 characters |
+| `code` | yes | **Stored lower-cased and trimmed.** Only lower-case letters, digits, colons and asterisks are accepted; anything else returns 400 with `PermissionCode.InvalidFormat`. Maximum 100 characters |
 | `name` | yes | Display name |
 | `description` | no | Free text |
 | `parentId` | no | Another permission's identifier, recorded for display in the console. It has no effect on who can call what |
@@ -5660,7 +5661,7 @@ Register an application.
 
 | Field | Required | Default if omitted | Description |
 |---|---|---|---|
-| `code` | yes | — | Unique. Also the public client identifier used by `/api/v1/auth/authorize` and by the public-branding endpoint |
+| `code` | yes | — | Unique, at most 50 characters. Also the public client identifier used by `/api/v1/auth/authorize` and by the public-branding endpoint |
 | `name` | yes | — | Display name |
 | `description`, `baseUrl`, `logoUrl`, `contactEmail` | no | null | Descriptive |
 | `logoUrlDark` | no | null | The dark-mode logo, under the same rule as `logoUrl`. Null means the one logo serves both modes |
@@ -6729,7 +6730,7 @@ Create a webhook key.
 | `name` | yes | — | Display name |
 | `targetUrl` | yes | — | Must be a valid absolute URL |
 | `description` | no | null | Free text |
-| `environment` | no | `"production"` | Up to 50 characters. `production`, `staging` and `development` give the prefixes `wk_prod_`, `wk_stag_` and `wk_dev_`; anything else gives the bare `wk_` |
+| `environment` | no | `"production"` | Up to 20 characters, the column's size. `production`, `staging` and `development` give the prefixes `wk_prod_`, `wk_stag_` and `wk_dev_`; anything else gives the bare `wk_` |
 | `expiresAt` | no | null (never expires) | Must be in the future |
 
 **Response (201).** The plain key appears here once and nowhere else. Note the field is `webhookKey`, not `apiKey`:

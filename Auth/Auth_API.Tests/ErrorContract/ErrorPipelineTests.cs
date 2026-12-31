@@ -33,21 +33,32 @@ public sealed class ErrorPipelineTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _host = await new HostBuilder()
+        _host = await StartHostAsync();
+        _client = _host.GetTestClient();
+    }
+
+    /// <summary>
+    /// The contract alone, as the gateway wires it, with this class's endpoints; <see cref="ProblemPageTests"/> asks the
+    /// same host, with <paramref name="services"/> and <paramref name="endpoints"/> of its own.
+    /// </summary>
+    internal static Task<IHost> StartHostAsync(
+        Action<IServiceCollection>? services = null, Action<IEndpointRouteBuilder>? endpoints = null) =>
+        new HostBuilder()
             .ConfigureWebHost(web => web
                 .UseTestServer()
                 .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
                     new Dictionary<string, string?> { ["ErrorContract:Outage:RetryAfterSeconds"] = "17" }))
-                .ConfigureServices(services =>
+                .ConfigureServices(host =>
                 {
-                    services.AddRouting();
-                    services.AddAuthLocalization();
-                    services.AddErrorContract();
-                    services.AddSingleton<IExceptionProblemTranslator, ReferenceConflictTranslator>();
-                    services.AddAuthentication(TestAuthentication.SchemeName)
+                    host.AddRouting();
+                    host.AddAuthLocalization();
+                    host.AddErrorContract();
+                    host.AddSingleton<IExceptionProblemTranslator, ReferenceConflictTranslator>();
+                    host.AddAuthentication(TestAuthentication.SchemeName)
                         .AddScheme<AuthenticationSchemeOptions, TestAuthentication>(TestAuthentication.SchemeName, null);
-                    services.AddAuthorization();
-                    services.AddCors(cors => cors.AddDefaultPolicy(policy => policy.WithOrigins(ConsoleOrigin)));
+                    host.AddAuthorization();
+                    host.AddCors(cors => cors.AddDefaultPolicy(policy => policy.WithOrigins(ConsoleOrigin)));
+                    services?.Invoke(host);
                 })
                 .Configure(app =>
                 {
@@ -57,12 +68,13 @@ public sealed class ErrorPipelineTests : IAsyncLifetime
                     app.UseRouting();
                     app.UseAuthentication();
                     app.UseAuthorization();
-                    app.UseEndpoints(MapEndpoints);
+                    app.UseEndpoints(routes =>
+                    {
+                        MapEndpoints(routes);
+                        endpoints?.Invoke(routes);
+                    });
                 }))
             .StartAsync();
-
-        _client = _host.GetTestClient();
-    }
 
     public async Task DisposeAsync()
     {

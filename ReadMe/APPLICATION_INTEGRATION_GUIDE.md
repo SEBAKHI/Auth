@@ -3101,7 +3101,9 @@ One shape comes back from AuthSystem, from the API and from the gateway alike: e
 nothing else.** Every code you can receive is published in
 [`docs/api/error-codes.json`](../docs/api/error-codes.json), with its status, and a published code is
 never renamed, removed or reused. The decision is recorded in
-[ADR 0001](../docs/adr/0001-error-contract.md).
+[ADR 0001](../docs/adr/0001-error-contract.md). The one exception is for a person, not for your code: their
+own browser window reads a page for a 429 or a 5xx
+([section 8](../docs/adr/0001-error-contract.md#8-the-page-a-person-reads-2026-12-31)).
 
 | Member | What it holds |
 |---|---|
@@ -3176,7 +3178,8 @@ Retry-After: 43
 }
 ```
 
-*In code:* the 429 is set in `Auth/Auth_API/Program.cs:1018-1052` and `Auth/API_Gateway/Program.cs:334-374`.
+*In code:* both hosts set the 429 in one method, `RateLimitRejection.Refuse`
+(`Auth/Auth.Shared/RateLimiting/RateLimitRejection.cs`).
 A 503 `Http.Unavailable` — the database or another dependency is unreachable — carries `Retry-After` too.
 
 ---

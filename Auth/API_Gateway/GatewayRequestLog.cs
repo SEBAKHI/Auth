@@ -1,4 +1,5 @@
 using API_Gateway.Forwarding;
+using Auth.Shared.Diagnostics;
 using Serilog.AspNetCore;
 
 namespace API_Gateway;
@@ -14,9 +15,10 @@ public static class GatewayRequestLog
     public const string MessageTemplate =
         "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms for {ClientIP}{ThroughProxy}";
 
-    /// <summary>The options <c>UseSerilogRequestLogging</c> runs with.</summary>
+    /// <summary>The options <c>UseSerilogRequestLogging</c> runs with; the line's level is the one of both hosts.</summary>
     public static void Configure(RequestLoggingOptions options)
     {
+        RequestLog.Configure(options);
         options.MessageTemplate = MessageTemplate;
         options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
         {

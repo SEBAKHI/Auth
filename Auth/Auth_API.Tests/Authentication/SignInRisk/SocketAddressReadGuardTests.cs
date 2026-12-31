@@ -72,8 +72,8 @@ public class SocketAddressReadGuardTests
         ["Auth.Shared/Http/ForwardedForProof.cs X-Forwarded-For"] = 1,
         ["Auth.Shared/Http/ForwardedForProof.cs X-Gateway-Forwarded-For-Proof"] = 1,
         ["Auth.Shared/Http/ForwardedForProof.cs CoveredHeaderName"] = 1,
-        // A refused request's diagnostic lines.
-        ["Auth_API/Common/Middleware/GatewayTokenValidationMiddleware.cs RemoteIpAddress"] = 2,
+        // A refused request's diagnostic line, and the network its refusals are counted on.
+        ["Auth_API/Common/Middleware/GatewayTokenValidationMiddleware.cs RemoteIpAddress"] = 1,
         // The API's one forwarded-headers middleware: the scheme alone.
         ["Auth_API/Program.cs UseForwardedHeaders"] = 1,
         ["Auth_API/Program.cs ForwardedHeadersOptions"] = 1,

@@ -1,6 +1,8 @@
 using Auth.Application.Configuration;
 using Auth.Domain.Errors;
+using Auth.Shared.Diagnostics;
 using Auth.Shared.Http;
+using Auth.Shared.RateLimiting;
 using Auth_API.Common.Errors;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
@@ -14,13 +16,16 @@ namespace Auth_API.Common.Middleware;
 public class GatewayTokenValidationMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly RefusalTally _tally;
     private readonly ILogger<GatewayTokenValidationMiddleware> _logger;
 
     public GatewayTokenValidationMiddleware(
         RequestDelegate next,
+        RefusalTally tally,
         ILogger<GatewayTokenValidationMiddleware> logger)
     {
         _next = next;
+        _tally = tally;
         _logger = logger;
     }
 
@@ -46,29 +51,34 @@ public class GatewayTokenValidationMiddleware
         // Validate gateway token
         if (!context.Request.Headers.TryGetValue(gatewaySettings.TokenHeaderName, out var tokenHeader))
         {
-            _logger.LogWarning(
-                "Request rejected: Missing gateway token header. Path: {Path}, IP: {IP}",
-                path,
-                context.Connection.RemoteIpAddress);
-
-            ProblemMapping.Reject(context, AuthErrors.InvalidGatewayToken);
+            Refuse(context, "Missing gateway token header");
             return;
         }
 
         if (!IsExpectedToken(tokenHeader, gatewaySettings.ExpectedToken))
         {
-            _logger.LogWarning(
-                "Request rejected: Invalid gateway token. Path: {Path}, IP: {IP}",
-                path,
-                context.Connection.RemoteIpAddress);
-
-            ProblemMapping.Reject(context, AuthErrors.InvalidGatewayToken);
+            Refuse(context, "Invalid gateway token");
             return;
         }
 
         // The gateway sent it: its proofs alone count towards their share (R2-24).
         context.Features.Set(GatewayTokenVerified.Instance);
         await _next(context);
+    }
+
+    /// <summary>
+    /// Refuses the request, and writes its line when it is the first of its minute: counted on the network of the
+    /// address that connected, which the line names as it came.
+    /// </summary>
+    private void Refuse(HttpContext context, string reason)
+    {
+        var client = context.Connection.RemoteIpAddress;
+        if (_tally.IsFirst($"Request rejected: {reason}", $"client {RateLimitAddress.From(client).Network}"))
+        {
+            _logger.LogWarning("Request rejected: {Reason}. Path: {Path}, IP: {IP}", reason, context.Request.Path, client);
+        }
+
+        ProblemMapping.Reject(context, AuthErrors.InvalidGatewayToken);
     }
 
     /// <summary>

@@ -12,8 +12,8 @@ namespace Auth.Shared.Diagnostics;
 /// own log, flushed, so the reason lands in the file the operator is already reading.
 /// </para>
 /// <para>
-/// Stateless: the writer comes with every call, so no host's logger is held here, and this project needs no
-/// logging package of its own. Each host wraps this in its own <c>StartupStep.Run</c>.
+/// Stateless: the writer comes with every call, so no host's logger is held here. Each host wraps this in its own
+/// <c>StartupStep.Run</c>.
 /// </para>
 /// </remarks>
 public static class StartupSteps

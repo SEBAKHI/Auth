@@ -1534,7 +1534,7 @@ ErrorOr<T> Error    → application/problem+json (RFC 9457), through Problem(err
 | ‏401 Unauthorized | ‏`Error.Unauthorized` |
 | ‏500 Internal Server Error | ‏`Error.Failure` و`Error.Unexpected` |
 
-**‏عقد أخطاء واحد يشمل الـ API والبوابة معاً.** ‏القرار وأسبابه في [ADR 0001](../docs/adr/0001-error-contract.md). وكل `code` يمكن أن يصل إلى العميل مدرَج في [`docs/api/error-codes.json`](../docs/api/error-codes.json)، والرمز المدرَج هناك لا تُغيَّر تسميته ولا يُحذف ولا يُعاد استعماله أبداً. وكل جسم خطأ هو `application/problem+json` بهذه الحقول:
+**‏عقد أخطاء واحد يشمل الـ API والبوابة معاً.** ‏القرار وأسبابه في [ADR 0001](../docs/adr/0001-error-contract.md). وكل `code` يمكن أن يصل إلى العميل مدرَج في [`docs/api/error-codes.json`](../docs/api/error-codes.json)، والرمز المدرَج هناك لا تُغيَّر تسميته ولا يُحذف ولا يُعاد استعماله أبداً. وكل جسم خطأ هو `application/problem+json` بهذه الحقول. والاستثناء الوحيد للإنسان لا للبرنامج: نافذةُ متصفّحه نفسُها تقرأ صفحةً عند 429 أو 5xx ([ADR 0001، القسم 8](../docs/adr/0001-error-contract.md#8-the-page-a-person-reads-2026-12-31)).
 
 | ‏ما يحمله | ‏الحقل |
 |---|---|
@@ -1762,7 +1762,8 @@ Request
  3. SecurityHeadersMiddleware      — adds the OWASP response headers, removes the Server header
   │
   ▼
- 4. UseSerilogRequestLogging       — one structured log line per request
+ 4. UseSerilogRequestLogging       — one structured log line per request that the rate limits let
+  │                                  through; the line of any other is at Debug
   │
   ▼
  5. UseAuthLocalization            — picks the response language for this request
@@ -5989,7 +5990,7 @@ token=<the token>&token_type_hint=access_token
 | ‏الوصف | ‏مطلوب | ‏الحقل |
 |---|---|---|
 | ‏التطبيق الذي تنتمي إليه الصلاحية | ‏نعم | ‏`applicationId` |
-| ‏**يُخزَّن بحروف صغيرة ومقصوصاً من الفراغ.** ‏ولا تُقبل إلا الحروف اللاتينية الصغيرة والأرقام والنقطتان الرأسيتان والنجمة؛ وما عدا ذلك يعيد 400 مع `PermissionCode.InvalidFormat`. والحد الأقصى 200 محرف | ‏نعم | ‏`code` |
+| ‏**يُخزَّن بحروف صغيرة ومقصوصاً من الفراغ.** ‏ولا تُقبل إلا الحروف اللاتينية الصغيرة والأرقام والنقطتان الرأسيتان والنجمة؛ وما عدا ذلك يعيد 400 مع `PermissionCode.InvalidFormat`. والحد الأقصى 100 محرف | ‏نعم | ‏`code` |
 | ‏الاسم المعروض | ‏نعم | ‏`name` |
 | ‏نص حر | ‏لا | ‏`description` |
 | ‏معرّف صلاحية أخرى، يُسجَّل للعرض في لوحة التحكم. ولا أثر له في مَن يستطيع مناداة ماذا | ‏لا | ‏`parentId` |
@@ -6354,7 +6355,7 @@ token=<the token>&token_type_hint=access_token
 
 | ‏الوصف | ‏الافتراضي إن حُذف | ‏مطلوب | ‏الحقل |
 |---|---|---|---|
-| ‏فريد. وهو أيضاً معرّف العميل العلني الذي تستعمله `/api/v1/auth/authorize` ونقطةُ نهاية العلامة العامة | ‏— | ‏نعم | ‏`code` |
+| ‏فريد، حتى 50 محرفاً. وهو أيضاً معرّف العميل العلني الذي تستعمله `/api/v1/auth/authorize` ونقطةُ نهاية العلامة العامة | ‏— | ‏نعم | ‏`code` |
 | ‏الاسم المعروض | ‏— | ‏نعم | ‏`name` |
 | ‏وصفية | ‏null | ‏لا | ‏`description` و`baseUrl` و`logoUrl` و`contactEmail` |
 | ‏شعار الوضع الداكن، بقاعدة `logoUrl` نفسها. والقيمة null تعني أن الشعار الواحد يخدم الوضعين | ‏null | ‏لا | ‏`logoUrlDark` |
@@ -7603,7 +7604,7 @@ token=<the token>&token_type_hint=access_token
 | ‏الاسم المعروض | ‏— | ‏نعم | ‏`name` |
 | ‏يجب أن يكون عنوان URL مطلقاً صحيحاً | ‏— | ‏نعم | ‏`targetUrl` |
 | ‏نص حر | ‏null | ‏لا | ‏`description` |
-| ‏حتى 50 محرفاً. وتعطي `production` و`staging` و`development` البادئات `wk_prod_` و`wk_stag_` و`wk_dev_`؛ وما عداها يعطي `wk_` مجردة | ‏`"production"` | ‏لا | ‏`environment` |
+| ‏حتى 20 محرفاً، وهو حجم العمود. وتعطي `production` و`staging` و`development` البادئات `wk_prod_` و`wk_stag_` و`wk_dev_`؛ وما عداها يعطي `wk_` مجردة | ‏`"production"` | ‏لا | ‏`environment` |
 | ‏يجب أن يكون في المستقبل | ‏null (بلا انتهاء) | ‏لا | ‏`expiresAt` |
 
 **‏الاستجابة (201).** ‏والمفتاح الصريح يظهر هنا مرة واحدة ولا يظهر في غيرها. ولاحظ أن اسم الحقل `webhookKey` لا `apiKey`:

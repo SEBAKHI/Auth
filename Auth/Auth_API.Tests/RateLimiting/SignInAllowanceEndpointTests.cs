@@ -347,7 +347,10 @@ public sealed class SignInAllowanceEndpointTests
 
         var beyond = await SignInAsync(host, "person1@example.com", "wrong", botToken: PassedToken);
         await ShouldBeTheLimitersRefusalAsync(beyond);
-        Warnings(host).Count(line => line.Contains("limiter login,")).Should().Be(2);
+        Warnings(host).Should().ContainSingle(line => line.Contains("limiter login,"), "the first refusal of the minute is written");
+        host.EndTheRefusalMinute();
+        Warnings(host).Should().ContainSingle(line => line.StartsWith("Rate limit refused by limiter login: 1 more within a minute, client "),
+            "the bot check's refusal and the limiter's are one kind, on one network");
     }
 
     [Fact]

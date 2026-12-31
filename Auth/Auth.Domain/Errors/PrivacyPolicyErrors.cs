@@ -68,4 +68,8 @@ public static class PrivacyPolicyErrors
     public static readonly Error VersionRequired = Error.Validation(
         code: "PrivacyPolicy.VersionRequired",
         description: "The policy version is required.");
+
+    public static readonly Error ChangeNoteTooLong = Error.Validation(
+        code: "PrivacyPolicy.ChangeNoteTooLong",
+        description: "Change note must not exceed 1000 characters.");
 }

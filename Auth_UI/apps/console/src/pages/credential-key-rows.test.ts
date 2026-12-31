@@ -107,18 +107,11 @@ describe("revokeReasonText", () => {
   })
 })
 
-/**
- * The console does not decide which codes the system writes:
- * `KeyRevocationReasons.cs` does, and this reads that file. A code added there
- * without a name here would reach the reader as a bare code.
- */
-function reasonsSource(): string {
+/** A file of the repository, read from wherever the tests run. */
+function repositoryFile(path: string): string {
   let dir = process.cwd()
   for (let i = 0; i < 8; i++) {
-    const candidate = join(
-      dir,
-      "Auth/Auth.Domain/Constants/KeyRevocationReasons.cs"
-    )
+    const candidate = join(dir, path)
     if (existsSync(candidate)) {
       return readFileSync(candidate, "utf8")
         .replace(/^\uFEFF/, "")
@@ -126,11 +119,39 @@ function reasonsSource(): string {
     }
     dir = dirname(dir)
   }
-  throw new Error("KeyRevocationReasons.cs not found above " + process.cwd())
+  throw new Error(path + " not found above " + process.cwd())
 }
 
+/**
+ * The field a reason is typed in takes as many characters as its column keeps,
+ * so what an administrator reads later is what they typed.
+ */
+describe("the reason's field takes what its column keeps", () => {
+  it.each([
+    ["api-keys/api-keys-panel.tsx", "ApiKeys.sql"],
+    ["webhook-keys/webhook-keys-panel.tsx", "WebhookKeys.sql"],
+  ])("%s", (panel, table) => {
+    const column = /\[RevokeReason\] NVARCHAR\((\d+)\)/.exec(
+      repositoryFile(`Auth/Auth_DB/dbo/Tables/Security/${table}`)
+    )?.[1]
+    const field = /<Input\s[^>]*?value=\{revokeReason\}\s[^>]*?>/.exec(
+      repositoryFile(`Auth_UI/apps/console/src/pages/${panel}`)
+    )?.[0]
+
+    expect(column).toBeTruthy()
+    expect(field).toContain(`maxLength={${column}}`)
+  })
+})
+
+/**
+ * The console does not decide which codes the system writes:
+ * `KeyRevocationReasons.cs` does, and this reads that file. A code added there
+ * without a name here would reach the reader as a bare code.
+ */
 describe("the reason codes mirror KeyRevocationReasons.cs", () => {
-  const source = reasonsSource()
+  const source = repositoryFile(
+    "Auth/Auth.Domain/Constants/KeyRevocationReasons.cs"
+  )
   const constants = new Map(
     [...source.matchAll(/public const string (\w+) = "([^"]+)";/g)].map(
       ([, name, value]) => [name, value]

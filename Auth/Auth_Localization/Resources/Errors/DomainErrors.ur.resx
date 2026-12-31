@@ -1007,6 +1007,9 @@
   <data name="PrivacyPolicy.UnsupportedLanguage" xml:space="preserve">
     <value>یہ زبان رازداری کی پالیسی کے لیے معاون نہیں ہے۔</value>
   </data>
+  <data name="PrivacyPolicy.ChangeNoteTooLong" xml:space="preserve">
+    <value>تبدیلی کا نوٹ 1000 حروف سے زیادہ نہیں ہونا چاہیے۔</value>
+  </data>
   <data name="PrivacyPolicy.ControllerDetailsIncomplete" xml:space="preserve">
     <value>ڈیٹا کنٹرولر کی تفصیلات مکمل ہوئے بغیر رازداری کی پالیسی شائع نہیں کی جا سکتی۔</value>
   </data>
@@ -1296,7 +1299,7 @@
     <value>ماحول لازمی ہے۔</value>
   </data>
   <data name="Environment.TooLong" xml:space="preserve">
-    <value>ماحول ۵۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
+    <value>ماحول ۲۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
   </data>
   <data name="Expiry.NotInFuture" xml:space="preserve">
     <value>میعاد ختم ہونے کی تاریخ مستقبل میں ہونی چاہیے۔</value>
@@ -1551,7 +1554,7 @@
     <value>اجازت کا کوڈ درکار ہے۔</value>
   </data>
   <data name="PermissionCode.TooLong" xml:space="preserve">
-    <value>کوڈ ۲۰۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
+    <value>کوڈ ۱۰۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
   </data>
   <data name="Persistence.ReferenceConflict" xml:space="preserve">
     <value>آپریشن مکمل نہیں ہو سکا کیونکہ متعلقہ ریکارڈ اس وسیلے کا حوالہ دیتے ہیں۔</value>

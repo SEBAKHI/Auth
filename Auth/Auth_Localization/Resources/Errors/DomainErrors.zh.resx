@@ -1007,6 +1007,9 @@
   <data name="PrivacyPolicy.UnsupportedLanguage" xml:space="preserve">
     <value>隐私政策不支持该语言。</value>
   </data>
+  <data name="PrivacyPolicy.ChangeNoteTooLong" xml:space="preserve">
+    <value>变更备注不得超过 1000 个字符。</value>
+  </data>
   <data name="PrivacyPolicy.ControllerDetailsIncomplete" xml:space="preserve">
     <value>在填写数据控制者信息之前，无法发布隐私政策。</value>
   </data>
@@ -1296,7 +1299,7 @@
     <value>环境为必填项。</value>
   </data>
   <data name="Environment.TooLong" xml:space="preserve">
-    <value>环境名称不能超过50个字符。</value>
+    <value>环境名称不能超过20个字符。</value>
   </data>
   <data name="Expiry.NotInFuture" xml:space="preserve">
     <value>过期日期必须在未来。</value>
@@ -1551,7 +1554,7 @@
     <value>权限代码为必填项。</value>
   </data>
   <data name="PermissionCode.TooLong" xml:space="preserve">
-    <value>代码长度不能超过200个字符。</value>
+    <value>代码长度不能超过100个字符。</value>
   </data>
   <data name="Persistence.ReferenceConflict" xml:space="preserve">
     <value>操作无法完成，因为存在引用此资源的关联记录。</value>
