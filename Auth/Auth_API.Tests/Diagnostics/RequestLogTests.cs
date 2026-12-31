@@ -28,11 +28,12 @@ namespace Auth_API.Tests.Diagnostics;
 /// <summary>
 /// The level of each host's request line (<see cref="RequestLog"/>): what the rate limiter let through at Information,
 /// a fault or a status above 499 at Error, and at Debug, below the level the hosts ship with, everything answered before
-/// a limiter let it through and everything a later limit refuses. On a pipeline in the hosts' order, with each host's own options.
+/// a limiter let it through and every 429, wherever it was decided. On a pipeline in the hosts' order, with each host's
+/// own options.
 /// </summary>
 /// <remarks>
 /// Deliberate breaks, each seen red here: the mark before <c>UseRateLimiter</c> (the pin, and the 429 of the pipeline);
-/// the mark left on a request that a later limit refuses.
+/// a 429 at the level of what was let through.
 /// </remarks>
 public sealed class RequestLogTests
 {
@@ -47,6 +48,7 @@ public sealed class RequestLogTests
             data.Add(host, "GET", "/nowhere", 404, LogEventLevel.Information);
             data.Add(host, "GET", "/once", 429, LogEventLevel.Debug);
             data.Add(host, "GET", "/late", 429, LogEventLevel.Debug);
+            data.Add(host, "GET", "/passed-on", 429, LogEventLevel.Debug);
             data.Add(host, "GET", "/ok?from=elsewhere", 403, LogEventLevel.Debug);
             data.Add(host, "OPTIONS", "/ok", 204, LogEventLevel.Debug);
             data.Add(host, "GET", "/ok?over=http", 307, LogEventLevel.Debug);
@@ -214,6 +216,8 @@ public sealed class RequestLogTests
                         // The limiter lets this through, and a limit behind it refuses.
                         endpoints.MapGet("/late", (HttpContext context) => RateLimitRejection.Refuse(
                             context, "Late", "argon2id", RateLimitAddress.Parse("203.0.113.7"), person: null, retryAfterSeconds: 1));
+                        // At the gateway: the API behind it refused.
+                        endpoints.MapGet("/passed-on", () => Results.StatusCode(StatusCodes.Status429TooManyRequests));
                         endpoints.MapGet("/fault", (HttpContext _) => { throw new InvalidOperationException("a fault"); });
                         endpoints.MapGet("/unavailable", () => Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
                     });

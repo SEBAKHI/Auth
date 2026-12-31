@@ -3050,6 +3050,12 @@ What the rate limits let through and a later check refuses is a refusal too: for
 failed sign-ins, the ceiling of sign-ins that wait, or the gate of the password hash. Only the lines
 of its command stay in the log, and the rate limits bound them.
 
+What the Gateway passes on and the API refuses is a refusal in the Gateway's request log too. The two
+lines of the Gateway's forwarder stay, as for every request that it passes on (`Proxying to …` and
+`Received HTTP/… response 429.`), and the Gateway's own limits bound them. To leave these two out for
+every request, set `Serilog:MinimumLevel:Override:Yarp` to `Warning` in the Gateway's own settings file
+and restart it.
+
 To read the request lines at Debug too, set this in the host's own settings file and restart it, and
 take it out again afterwards:
 

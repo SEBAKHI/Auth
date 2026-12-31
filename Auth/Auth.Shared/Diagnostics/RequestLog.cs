@@ -21,19 +21,15 @@ public static class RequestLog
 
     /// <summary>
     /// A fault or a status above 499 at Error, wherever it was answered; what the limits let through at Information;
-    /// the rest at Debug.
+    /// the rest at Debug. A 429 is a limit's refusal wherever it was decided: also behind the limiter (the Argon2id
+    /// gate, a sign-in's allowance) and, at the gateway, in the API.
     /// </summary>
     public static void Configure(RequestLoggingOptions options) =>
         options.GetLevel = (context, _, exception) =>
             exception is not null || context.Response.StatusCode > 499 ? LogEventLevel.Error
-            : context.Items.ContainsKey(Admitted) ? LogEventLevel.Information
+            : context.Items.ContainsKey(Admitted) && context.Response.StatusCode != StatusCodes.Status429TooManyRequests
+                ? LogEventLevel.Information
             : LogEventLevel.Debug;
-
-    /// <summary>
-    /// Takes the mark away, for <see cref="RateLimiting.RateLimitRejection.Refuse"/>: the limits that stand behind the
-    /// limiter (the Argon2id gate, a sign-in's allowance) refuse a request it let through, and that is a refusal too.
-    /// </summary>
-    internal static void Refused(HttpContext context) => context.Items.Remove(Admitted);
 
     /// <summary>Marks what the rate limiter let through: right after <c>UseRateLimiter</c>.</summary>
     public static IApplicationBuilder UseAdmittedRequests(this IApplicationBuilder app) =>
