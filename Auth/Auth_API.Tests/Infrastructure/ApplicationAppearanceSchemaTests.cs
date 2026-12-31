@@ -30,9 +30,10 @@ public class ApplicationAppearanceSchemaTests
 
         // Only later batches follow them: the logo height on the sign-in pages (LogoHeightTests), and
         // the back-channel logout address (BackchannelLogoutSchemaTests), and the resource address
-        // (ResourceUriSchemaTests), and the default role for new members (DefaultMemberRoleSchemaTests).
-        names.Should().HaveCountGreaterThan(7);
-        names.TakeLast(7).Should().Equal(["AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri", "ResourceUri", "DefaultMemberRoleId"],
+        // (ResourceUriSchemaTests), and the default role for new members (DefaultMemberRoleSchemaTests),
+        // and the panel of the application's sign-in pages (ApplicationLoginPanelTests).
+        names.Should().HaveCountGreaterThan(9);
+        names.TakeLast(9).Should().Equal(["AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri", "ResourceUri", "DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown"],
             "they are appended, so the publish does not rebuild the table");
     }
 

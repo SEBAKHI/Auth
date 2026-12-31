@@ -272,6 +272,7 @@ public static class AuditActions
     public const string ApplicationLaunchAddressesChanged = "application.launch_addresses.changed";
     public const string ApplicationAppearanceChanged = "application.appearance.changed";
     public const string ApplicationLogoHeightChanged = "application.logo_height.changed";
+    public const string ApplicationLoginPanelChanged = "application.login_panel.changed";
     public const string ApplicationTwoFactorRequirementChanged = "application.two-factor-requirement-changed";
     public const string ApplicationDelegationOpened = "application.delegation.opened";
     public const string ApplicationDelegationClosed = "application.delegation.closed";
@@ -400,6 +401,7 @@ public static class AuditActions
             [ApplicationLaunchAddressesChanged] = AuditActionTypes.Application,
             [ApplicationAppearanceChanged] = AuditActionTypes.Application,
             [ApplicationLogoHeightChanged] = AuditActionTypes.Application,
+            [ApplicationLoginPanelChanged] = AuditActionTypes.Application,
             [ApplicationTwoFactorRequirementChanged] = AuditActionTypes.Application,
             [ApplicationDelegationOpened] = AuditActionTypes.Application,
             [ApplicationDelegationClosed] = AuditActionTypes.Application,

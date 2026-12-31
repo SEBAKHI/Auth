@@ -48,14 +48,20 @@ function DesignRoute() {
   )
 }
 
-function renderManager(initialEntry = "/applications/app-1?tab=templates") {
+function renderManager(initialEntry = "/applications/app-1?tab=templates", hidesPanel?: boolean) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter(
     [
       {
         path: "/applications/:id",
         element: (
-          <LoginDesignsManager scope={SCOPE} canManage tableId="app-login-designs" urlNamespace="designs" />
+          <LoginDesignsManager
+            scope={SCOPE}
+            canManage
+            tableId="app-login-designs"
+            urlNamespace="designs"
+            hidesPanel={hidesPanel}
+          />
         ),
       },
       { path: "/applications/:id/login-designs/:designId", element: <DesignRoute /> },
@@ -97,6 +103,16 @@ describe("LoginDesignsManager", () => {
     api.listDesigns.mockResolvedValue([DESIGNS[1]])
     renderManager()
     expect(await screen.findByText("Visitors see the platform's design.")).toBeInTheDocument()
+  })
+
+  it("says visitors see no panel where the application hides it, its active design included, and stays usable", async () => {
+    renderManager(undefined, true)
+
+    expect(await screen.findByRole("link", { name: "Autumn" })).toBeInTheDocument()
+    expect(screen.getByText("Visitors see no panel: the sign-in form takes the whole page.")).toBeInTheDocument()
+    expect(screen.queryByText("Visitors see: Autumn")).toBeNull()
+    expect(screen.getByRole("button", { name: "New design" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Actions for Autumn" })).toBeEnabled()
   })
 
   it("opens a design on its own page, handing over the list's address with its search", async () => {

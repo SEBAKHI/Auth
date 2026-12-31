@@ -23,9 +23,16 @@ export interface AppBranding {
   theme: ThemeConfig | null
   /**
    * The design its sign-in pages show in their panel: its own active design, else the
-   * platform's, as the server decided; null for the plain panel.
+   * platform's, as the server decided; null for the plain panel, and for no panel.
    */
   loginDesign: LoginDesignRef | null
+  /** False when its sign-in pages go without the panel. An answer without the field shows it. */
+  loginPanelShown: boolean
+  /**
+   * Whether the platform's logo stands on its pages without a panel; with a panel, the
+   * design's own choice decides. An answer without the field shows it.
+   */
+  loginPlatformLogoShown: boolean
 }
 
 /**
@@ -67,6 +74,8 @@ async function fetchAppBranding(
     homeUrl?: string | null
     theme?: Parameters<typeof toThemeConfig>[0]
     loginDesign?: LoginDesignRef | null
+    loginPanelShown?: boolean
+    loginPlatformLogoShown?: boolean
   }
   return data?.name
     ? {
@@ -79,6 +88,8 @@ async function fetchAppBranding(
         // switched on, and it replaces the platform's, never merged with it.
         theme: data.theme ? toThemeConfig(data.theme) : null,
         loginDesign: data.loginDesign ?? null,
+        loginPanelShown: data.loginPanelShown !== false,
+        loginPlatformLogoShown: data.loginPlatformLogoShown !== false,
       }
     : null
 }
@@ -146,12 +157,14 @@ export function useAppTheme(clientId: string | null): ThemeConfig | null | undef
  * platform's, or null for none (and for an unknown or inactive application,
  * whose pages `useFlowBranding` gives the platform's design instead).
  * Undefined while it is not known. A failed request is null, not unknown: the
- * panel stays plain rather than waiting on an answer that is not coming.
+ * panel stays plain rather than waiting on an answer that is not coming. One that
+ * fails after an answer changes nothing: read as "no design", the panel would go, and
+ * be remembered as gone, where the administrator hid the platform's.
  */
 export function useAppLoginDesign(clientId: string | null): LoginDesignRef | null | undefined {
   const query = useAppBrandingQuery(clientId)
   if (!clientId) return null
-  if (query.isError) return null
+  if (query.isLoadingError) return null
   if (query.data === undefined) return undefined
   return query.data?.loginDesign ?? null
 }

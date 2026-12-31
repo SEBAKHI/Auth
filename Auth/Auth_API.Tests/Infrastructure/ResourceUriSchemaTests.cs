@@ -25,12 +25,13 @@ public class ResourceUriSchemaTests
 
     /// <summary>
     /// Columns a LATER batch appended after this one, in their order: the default role for new
-    /// members (DefaultMemberRoleSchemaTests), and R1's source and completion (OI-326 PR E,
+    /// members (DefaultMemberRoleSchemaTests) and the panel of the application's sign-in pages
+    /// (ApplicationLoginPanelTests), and R1's source and completion (OI-326 PR E,
     /// AuthorizationRequestSourceSchemaTests). Only these may follow it.
     /// </summary>
     private static readonly Dictionary<string, string[]> LaterBatchColumns = new()
     {
-        ["Applications"] = ["DefaultMemberRoleId"],
+        ["Applications"] = ["DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown"],
         ["AuthorizationRequests"] = ["SourceKey", "SourceWideKey", "CompletedByUserId"],
     };
 

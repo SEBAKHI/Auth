@@ -135,6 +135,19 @@ public class ApplicationDto
     /// </summary>
     public int? LogoHeightPx { get; set; }
 
+    /// <summary>
+    /// Whether the application's sign-in pages have the panel beside the form. While false they
+    /// have none, whatever design is active. Changed through the dedicated login-panel endpoint,
+    /// never through an update.
+    /// </summary>
+    public bool LoginPanelShown { get; set; }
+
+    /// <summary>
+    /// Whether the platform's logo stands on those pages while they have no panel; without effect
+    /// while <see cref="LoginPanelShown"/> is true. Changed through the same endpoint.
+    /// </summary>
+    public bool LoginPlatformLogoShown { get; set; }
+
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
 
@@ -181,4 +194,16 @@ public class ApplicationLogoHeightDto
 {
     /// <summary>The height in pixels; null while none is chosen (the default applies).</summary>
     public int? LogoHeightPx { get; set; }
+}
+
+/// <summary>
+/// The panel of an application's sign-in pages, as saved.
+/// </summary>
+public class ApplicationLoginPanelDto
+{
+    /// <summary>Whether the pages have the panel beside the form.</summary>
+    public bool LoginPanelShown { get; set; }
+
+    /// <summary>Whether the platform's logo stands on the pages while they have no panel.</summary>
+    public bool LoginPlatformLogoShown { get; set; }
 }

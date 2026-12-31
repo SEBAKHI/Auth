@@ -12,7 +12,8 @@ import { fulfillJson, installAnonymousApi } from "./mock-anonymous-api"
  * Deliberate breaks, each turning cases red: drop target="_blank" from the receiver; drop
  * the base style; send the platform's design on an application's page; render the panel
  * under lg; drop `loginDesign` from the organization step; put the signed-out page back on
- * its own branding call.
+ * its own branding call. For an application without the panel: look at its design before its
+ * switch; do not read what the last visit saw, or go on reading it after the answer came.
  */
 
 const AUTHORIZE = "https://auth.example.com/api/v1/auth/authorize?client_id=app&state=xyz"
@@ -41,6 +42,10 @@ interface Setup {
   holdRender?: Promise<void>
   /** The administrator hid the panel: the server then names the platform's design nowhere. */
   panelHidden?: boolean
+  /** The application hid the panel on its own pages, with its choice for the platform's logo. */
+  appPanelHidden?: { platformLogo: boolean }
+  /** Holds the application's public branding until it settles. */
+  holdBranding?: Promise<void>
 }
 
 async function open(page: Page, path: string, setup: Setup = {}) {
@@ -52,12 +57,16 @@ async function open(page: Page, path: string, setup: Setup = {}) {
   await installAnonymousApi(page, async (route, url) => {
     const path = url.pathname.toLowerCase()
     if (path === "/api/v1/applications/app/public-branding") {
+      if (setup.holdBranding) await setup.holdBranding
       await fulfillJson(route, {
         name: "Partner App",
         logoUrl: APP_LOGO,
         logoUrlDark: null,
         homeUrl: null,
         loginDesign: setup.app === undefined ? PLATFORM_DESIGN : setup.app,
+        ...(setup.appPanelHidden
+          ? { loginPanelShown: false, loginPlatformLogoShown: setup.appPanelHidden.platformLogo }
+          : {}),
       })
       return true
     }
@@ -228,6 +237,74 @@ test("with the panel hidden the form takes the whole page, and an application's 
   await open(page, FLOW, { app: OWN_DESIGN, platform: null, panelHidden: true, appHtml: `<p id="who">Own</p>` })
   await expect((await designFrame(page)).locator("#who")).toHaveText("Own")
 })
+
+/** Where the form stands, and what the corner holds: read at once, with no waiting. */
+const layoutNow = (page: Page) =>
+  page.evaluate(() => {
+    const main = document.querySelector("main")!
+    const form = main.firstElementChild!.getBoundingClientRect()
+    return {
+      columns: document.querySelector('[data-slot="auth-panel"]') ? 2 : 1,
+      halfWidth: main.parentElement!.getBoundingClientRect().width,
+      formCentre: form.x + form.width / 2,
+      platformLogo: document.querySelector('header [data-slot="logo-mark"]') !== null,
+    }
+  })
+
+// The application's own switch (OI-348 A). The server names no design then; the case that
+// sends one all the same holds the page to the switch alone.
+for (const width of [1440, 390]) {
+  for (const [what, app] of [["no design", null], ["a design of its own", OWN_DESIGN]] as const) {
+    test(`at ${width}px every page of an application without the panel is one column, with ${what}`, async ({ page }) => {
+      const requests: string[] = []
+      page.on("request", (request) => requests.push(new URL(request.url()).pathname.toLowerCase()))
+      for (const path of [FLOW, SETUP, ...["/logout", "/signed-out", "/sign-in-expired"].map((p) => `${p}?client_id=app`)]) {
+        for (const platformLogo of [true, false]) {
+          await open(page, path, { width, app, appPanelHidden: { platformLogo } })
+          await expect(page.locator("main").getByRole("img", { name: "Partner App" })).toBeVisible()
+          await expect(page.getByText("Secured by AuthSystem")).toBeVisible()
+          expect(await layoutNow(page), path).toEqual({
+            columns: 1,
+            halfWidth: width,
+            formCentre: width / 2,
+            platformLogo,
+          })
+          // The corner's other side keeps its two controls.
+          await expect(page.locator("header").getByRole("button")).toHaveCount(2)
+        }
+      }
+      await page.screenshot({ path: test.info().outputPath(`no-panel-${app ? "own" : "none"}-${width}.png`), fullPage: true })
+      expect(requests.filter((path) => path.includes("login-design"))).toEqual([])
+    })
+  }
+}
+
+for (const platformLogo of [true, false]) {
+  test(`a return visit is one column from its first frame, the platform's logo ${platformLogo ? "shown" : "hidden"} as it was`, async ({
+    page,
+  }) => {
+    await open(page, FLOW, { app: null, appPanelHidden: { platformLogo } })
+    await expect(page.locator("main").getByRole("img", { name: "Partner App" })).toBeVisible()
+
+    // The answer is held back: what the page draws now, it draws from the last visit.
+    let release!: () => void
+    const holdBranding = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await open(page, FLOW, { app: OWN_DESIGN, appHtml: `<p id="who">Own</p>`, holdBranding })
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+    await expect(page.locator("main").getByRole("img", { name: "Partner App" })).toHaveCount(0)
+    expect(await layoutNow(page)).toEqual({ columns: 1, halfWidth: 1440, formCentre: 720, platformLogo })
+
+    // The application shows the panel again: the answer rules, and the next visit starts so.
+    release()
+    await expect((await designFrame(page)).locator("#who")).toHaveText("Own")
+    expect((await layoutNow(page)).columns).toBe(2)
+    await open(page, FLOW, { app: OWN_DESIGN, holdBranding: new Promise(() => {}) })
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+    expect(await layoutNow(page)).toMatchObject({ columns: 2, platformLogo: true })
+  })
+}
 
 test("under 1024px the panel is hidden and no design is fetched", async ({ page }) => {
   const { renders } = await open(page, FLOW, { width: 1023 })

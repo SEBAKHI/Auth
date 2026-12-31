@@ -54,7 +54,20 @@ public record PublicBrandingDto
     /// <summary>
     /// The design the application's sign-in pages show in their panel: its own active design,
     /// else the platform's, else null (the plain panel). The page fetches the rendered design
-    /// only when this is present, and keys its copy on <c>ContentHash</c>.
+    /// only when this is present, and keys its copy on <c>ContentHash</c>. Always null while
+    /// <see cref="LoginPanelShown"/> is false.
     /// </summary>
     public LoginDesignRefDto? LoginDesign { get; init; }
+
+    /// <summary>
+    /// Whether the application's sign-in pages have the panel beside the form. False: the form
+    /// takes the whole page, whatever the platform's own switch says.
+    /// </summary>
+    public bool LoginPanelShown { get; init; } = true;
+
+    /// <summary>
+    /// Whether the platform's logo stands on those pages while <see cref="LoginPanelShown"/> is
+    /// false; without effect otherwise, when the design makes that choice.
+    /// </summary>
+    public bool LoginPlatformLogoShown { get; init; } = true;
 }

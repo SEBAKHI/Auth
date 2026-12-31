@@ -86,6 +86,7 @@ export function LoginDesignsManager({
   canManage,
   tableId,
   urlNamespace,
+  hidesPanel = false,
 }: {
   scope: DesignScope
   canManage: boolean
@@ -93,6 +94,8 @@ export function LoginDesignsManager({
   tableId: string
   /** The prefix of this list's URL parameters. */
   urlNamespace: string
+  /** This application's pages go without the panel: visitors see no design, its active one included. */
+  hidesPanel?: boolean
 }) {
   const { t } = useTranslation()
   const loginPanelShown = useLoginPanelShown()
@@ -179,7 +182,11 @@ export function LoginDesignsManager({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {active ? t("loginDesigns.visitorsSee", { name: active.name }) : fallback}
+          {hidesPanel
+            ? t("loginDesigns.visitorsSeeNoPanel")
+            : active
+              ? t("loginDesigns.visitorsSee", { name: active.name })
+              : fallback}
         </p>
         {canManage ? (
           <Button onClick={() => setCreateOpen(true)}>

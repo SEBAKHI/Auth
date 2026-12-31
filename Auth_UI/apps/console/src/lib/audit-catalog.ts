@@ -121,6 +121,7 @@ export const AUDIT_ACTIONS: readonly AuditActionEntry[] = [
   { code: "application.launch_addresses.changed", actionType: "Application" },
   { code: "application.appearance.changed", actionType: "Application" },
   { code: "application.logo_height.changed", actionType: "Application" },
+  { code: "application.login_panel.changed", actionType: "Application" },
   {
     code: "application.two-factor-requirement-changed",
     actionType: "Application",

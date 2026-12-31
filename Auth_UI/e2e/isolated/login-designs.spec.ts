@@ -11,6 +11,8 @@ import { fulfillJson, installAuthenticatedApi } from "./mock-authenticated-api"
  * (UI batch P2). A new design opens on its own page; the preview is the server's
  * rendering in the same isolated frame the sign-in pages use, following the chosen mode;
  * Save sends the editor's fields with the revision it loaded; Activate is confirmed.
+ * Above an application's list, the switch that hides the panel on its pages, and then the
+ * one for the platform's logo (OI-348 A).
  * Arabic and English, 1440px and 375px, each with a screenshot.
  */
 
@@ -43,6 +45,7 @@ interface Seen {
 async function install(page: Page, language: keyof typeof catalogs, seen: Seen[], scope: "application" | "platform") {
   const base = scope === "application" ? `/api/v1/applications/${APP_ID}/login-designs` : "/api/v1/admin/platform-settings/login-designs"
   let designs = [design({ applicationId: scope === "application" ? APP_ID : null })]
+  let loginPanel = { loginPanelShown: true, loginPlatformLogoShown: true }
   await installAuthenticatedApi(
     page,
     ["applications:read", "applications:update", "platform-settings:manage"],
@@ -93,6 +96,13 @@ async function install(page: Page, language: keyof typeof catalogs, seen: Seen[]
         await fulfillJson(route, { platformName: "AuthSystem", logoUrl: null, logoUrlDark: null, faviconUrl: null, theme: null })
         return true
       }
+      if (path === `/api/v1/applications/${APP_ID}/login-panel`) {
+        const { shown, platformLogoShown } = body as { shown: boolean; platformLogoShown: boolean }
+        seen.push({ method: request.method(), path, body })
+        loginPanel = { loginPanelShown: shown, loginPlatformLogoShown: platformLogoShown }
+        await fulfillJson(route, loginPanel)
+        return true
+      }
       if (path === `/api/v1/applications/${APP_ID}`) {
         await fulfillJson(route, {
           id: APP_ID,
@@ -102,6 +112,7 @@ async function install(page: Page, language: keyof typeof catalogs, seen: Seen[]
           accessMode: "Restricted",
           themeEnabled: false,
           theme: null,
+          ...loginPanel,
           redirectUris: [],
           postLogoutRedirectUris: [],
           confidentialRedirectUris: [],
@@ -192,6 +203,51 @@ for (const language of ["en", "ar"] as const) {
     expect(seen.some((entry) => entry.method === "POST" && entry.path.endsWith("/d2/activate"))).toBe(true)
     await page.screenshot({ path: testInfo.outputPath(`templates-list-${language}.png`), fullPage: true })
   })
+
+  for (const width of [1440, 375]) {
+    test(`the panel's switch above an application's templates (${language}, ${width}px)`, async ({ page }, testInfo) => {
+      const t = catalogs[language]
+      const seen: Seen[] = []
+      await page.setViewportSize({ width, height: 1000 })
+      await install(page, language, seen, "application")
+      await page.goto(`/applications/${APP_ID}?tab=templates`)
+
+      const tab = page.getByRole("tabpanel")
+      const panel = tab.getByRole("switch", { name: t.loginDesigns.panelShown })
+      const logo = tab.getByRole("switch", { name: t.loginDesigns.showPlatformLogo })
+      await expect(panel).toBeChecked()
+      await expect(tab.getByText(t.loginDesigns.appPanelShownHint)).toBeVisible()
+      await expect(logo).toHaveCount(0)
+
+      // Off: visitors see no panel, the logo gets its own switch, and the list stays usable.
+      await panel.click()
+      await expect(panel).not.toBeChecked()
+      await expect(tab.getByText(t.loginDesigns.visitorsSeeNoPanel)).toBeVisible()
+      await expect(logo).toBeChecked()
+      await expect(tab.getByText(t.loginDesigns.noPanelPlatformLogoHint)).toBeVisible()
+      await expect(tab.getByRole("button", { name: t.loginDesigns.newDesign })).toBeEnabled()
+      await expect(tab.getByRole("link", { name: "Autumn" })).toBeVisible()
+
+      await logo.click()
+      await expect(logo).not.toBeChecked()
+      const puts = () => seen.filter((entry) => entry.path.endsWith("/login-panel")).map((entry) => entry.body)
+      expect(puts()).toEqual([
+        { shown: false, platformLogoShown: true },
+        { shown: false, platformLogoShown: false },
+      ])
+      await expectNoShellOverflow(page)
+      await page.screenshot({ path: testInfo.outputPath(`app-panel-switch-${language}-${width}.png`), fullPage: true })
+
+      // What was saved is what the page opens with; switched on, the logo's choice is kept.
+      await page.reload()
+      await expect(panel).not.toBeChecked()
+      await expect(logo).not.toBeChecked()
+      await panel.click()
+      await expect(tab.getByText(t.loginDesigns.visitorsSeePlatform)).toBeVisible()
+      await expect(logo).toHaveCount(0)
+      expect(puts().at(-1)).toEqual({ shown: true, platformLogoShown: false })
+    })
+  }
 
   test(`the Templates tab at 375px (${language})`, async ({ page }, testInfo) => {
     const t = catalogs[language]

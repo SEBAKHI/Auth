@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@authsystem/i18n"
 
@@ -51,7 +51,18 @@ vi.mock("@authsystem/ui/common/theme-toggle", () => ({
   ThemeToggle: () => null,
 }))
 
-import { AuthLayout } from "./auth-layout"
+import { AuthLayout, type FlowLoginDesign } from "./auth-layout"
+import { PANELLESS_APPLICATIONS_KEY } from "./panelless-applications"
+
+/** A page of SHOP's flow whose answer has come, with the panel shown unless said otherwise. */
+const flow = (
+  design: FlowLoginDesign["design"],
+  answer: Partial<FlowLoginDesign> = {}
+): FlowLoginDesign => ({ clientId: "shop", design, panelShown: true, platformLogoShown: true, ...answer })
+/** The same page while SHOP's answer is on its way. */
+const UNKNOWN = { panelShown: undefined, platformLogoShown: undefined }
+
+beforeEach(() => window.localStorage.clear())
 
 /** The platform's mark in the corner, or null. */
 const platformMark = () => within(screen.getByRole("banner")).queryByRole("img", { name: "Auth" })
@@ -298,7 +309,7 @@ describe("AuthLayout — the panel's design", () => {
     panels.rendered = []
     wide(true)
     const { findByTestId } = render(
-      <AuthLayout title="Sign in" appName="SHOP" loginDesign={{ clientId: "shop", design: OWN }}>
+      <AuthLayout title="Sign in" appName="SHOP" loginDesign={flow(OWN)}>
         <div />
       </AuthLayout>
     )
@@ -309,9 +320,9 @@ describe("AuthLayout — the panel's design", () => {
   it("shows nothing while the application's design is not known yet, and nothing for none", () => {
     branding.loginDesign = PLATFORM
     wide(true)
-    for (const design of [undefined, null]) {
+    for (const loginDesign of [flow(undefined, UNKNOWN), flow(null)]) {
       const { queryByTestId, unmount } = render(
-        <AuthLayout title="Sign in" appName="SHOP" loginDesign={{ clientId: "shop", design }}>
+        <AuthLayout title="Sign in" appName="SHOP" loginDesign={loginDesign}>
           <div />
         </AuthLayout>
       )
@@ -325,7 +336,7 @@ describe("AuthLayout — the panel's design", () => {
     wide(false)
     theme.resolved = "light"
     render(
-      <AuthLayout title="Sign in" appName="SHOP" appLogoUrl="shop.webp" loginDesign={{ clientId: "shop", design: OWN }}>
+      <AuthLayout title="Sign in" appName="SHOP" appLogoUrl="shop.webp" loginDesign={flow(OWN)}>
         <div />
       </AuthLayout>
     )
@@ -349,7 +360,7 @@ describe("AuthLayout — the panel hidden", () => {
 
   it.each([
     ["the platform's own pages", undefined],
-    ["an application's page without a design of its own", { clientId: "shop", design: null }],
+    ["an application's page without a design of its own", flow(null)],
   ] as const)("leaves no panel and no second column on %s", (_, loginDesign) => {
     branding.loginDesign = null
     branding.loginPanelShown = false
@@ -367,8 +378,8 @@ describe("AuthLayout — the panel hidden", () => {
   it.each([
     ["shown", true, null, undefined],
     ["unknown yet", undefined, null, undefined],
-    ["hidden, but the application has its own design", false, null, { clientId: "shop", design: OWN }],
-    ["hidden, while the application's design is not known yet", false, null, { clientId: "shop", design: undefined }],
+    ["hidden, but the application has its own design", false, null, flow(OWN)],
+    ["hidden, while the application's design is not known yet", false, null, flow(undefined, UNKNOWN)],
   ] as const)("keeps the panel when %s", (_, shown, platformDesign, loginDesign) => {
     branding.loginDesign = platformDesign
     branding.loginPanelShown = shown
@@ -381,6 +392,185 @@ describe("AuthLayout — the panel hidden", () => {
     expect(panel(container)).not.toBeNull()
     expect(grid(container)).toHaveClass("lg:grid-cols-2")
     branding.loginPanelShown = undefined
+  })
+})
+
+/**
+ * OI-348 (A): an application may hide the panel on its own pages, and its design with it, and
+ * then says itself whether the platform's logo stands in the corner. A browser that saw it so
+ * draws the next visit's first frame that way, while the answer is on its way and no longer.
+ * Breaks: look at the design before the application's switch; take the mark from the design's
+ * rule there; use what was seen after the answer came; read it on the platform's own page, or
+ * for another application; keep it only for the application's own switch.
+ */
+describe("AuthLayout — an application without the panel", () => {
+  const PLATFORM = { id: "p1", contentHash: "h1", showPlatformLogo: true }
+  const OWN = { id: "a1", contentHash: "h2", showPlatformLogo: true }
+  const HIDDEN = { panelShown: false }
+  const HIDDEN_WITHOUT_LOGO = { panelShown: false, platformLogoShown: false }
+  const banner = () => within(screen.getByRole("banner"))
+  const main = () => within(screen.getByRole("main"))
+  const stored = () => window.localStorage.getItem(PANELLESS_APPLICATIONS_KEY)
+
+  /** SHOP's page as its answer leaves it: named once the answer is in, nameless before. */
+  function page(loginDesign: FlowLoginDesign | undefined, answered = loginDesign?.panelShown !== undefined) {
+    return (
+      <AuthLayout
+        title="Sign in"
+        appName={answered ? "SHOP" : null}
+        appLogoUrl={answered ? "shop.webp" : null}
+        securedBy="Secured by Auth"
+        loginDesign={loginDesign}
+      >
+        <div />
+      </AuthLayout>
+    )
+  }
+
+  const columns = (container: HTMLElement) => {
+    const panel = container.querySelector('[data-slot="auth-panel"]')
+    const two = container.firstElementChild!.classList.contains("lg:grid-cols-2")
+    expect(two).toBe(panel !== null)
+    return two ? 2 : 1
+  }
+
+  /** One visit that ended with this answer. */
+  function visit(loginDesign: FlowLoginDesign) {
+    render(page(loginDesign)).unmount()
+  }
+
+  beforeEach(() => {
+    theme.resolved = "light"
+    branding.loginDesign = PLATFORM
+    branding.loginPanelShown = true
+    panels.rendered = []
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          media: query,
+          matches: query === "(min-width: 1024px)",
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList
+    )
+  })
+  afterEach(() => {
+    branding.loginDesign = null
+    branding.loginPanelShown = undefined
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    ["no design", null, true],
+    ["a design of its own", OWN, true],
+    ["a design of its own, and the platform's panel hidden too", OWN, false],
+    ["no design, and the platform's panel not known yet", null, undefined],
+  ] as const)("draws one column and asks for no design with %s", (_, design, platformShows) => {
+    branding.loginPanelShown = platformShows
+    const { container } = render(page(flow(design, HIDDEN)))
+
+    expect(columns(container)).toBe(1)
+    expect(screen.queryByTestId("design-panel")).toBeNull()
+    expect(panels.rendered).toEqual([])
+  })
+
+  it.each([
+    [true, null],
+    [false, null],
+    // A design has no say where no design is shown, whichever way it would choose.
+    [true, { ...OWN, showPlatformLogo: false }],
+    [false, OWN],
+  ] as const)("without a panel, the application's choice %s decides the platform's logo alone", (shown, design) => {
+    render(page(flow(design, { panelShown: false, platformLogoShown: shown })))
+
+    expect(platformMark() !== null).toBe(shown)
+    // Nothing takes the corner, and what names the application and the platform stays.
+    expect(banner().queryByRole("img", { name: "SHOP" })).toBeNull()
+    expect(main().getByRole("img", { name: "SHOP" })).toBeInTheDocument()
+    expect(main().getByText("Secured by Auth")).toBeInTheDocument()
+  })
+
+  it.each([
+    ["no design", null],
+    ["a design that shows it", OWN],
+  ] as const)("with a panel and %s, a stored choice to hide the platform's logo means nothing", (_, design) => {
+    render(page(flow(design, { platformLogoShown: false })))
+    expect(platformMark()).not.toBeNull()
+  })
+
+  it.each([
+    ["the logo shown", HIDDEN, true],
+    ["the logo hidden", HIDDEN_WITHOUT_LOGO, false],
+  ] as const)("a return visit with %s starts as the last one ended, before any answer", (_, answer, logo) => {
+    visit(flow(null, answer))
+
+    const { container } = render(page(flow(undefined, UNKNOWN)))
+    expect(columns(container)).toBe(1)
+    expect(platformMark() !== null).toBe(logo)
+  })
+
+  it("keeps no more than the client id and the logo's choice, never anything of a design", () => {
+    visit(flow(OWN, HIDDEN_WITHOUT_LOGO))
+    expect(JSON.parse(stored()!)).toEqual([{ clientId: "shop", platformLogoShown: false }])
+  })
+
+  it("a return visit also starts in one column where the platform's switch hid the panel", () => {
+    branding.loginPanelShown = false
+    visit(flow(null))
+
+    const { container } = render(page(flow(undefined, UNKNOWN)))
+    expect(columns(container)).toBe(1)
+  })
+
+  it("the answer rules once it comes: the panel is back, with its logo, and nothing is kept", () => {
+    visit(flow(null, HIDDEN_WITHOUT_LOGO))
+    const { container, rerender } = render(page(flow(undefined, UNKNOWN)))
+    expect(columns(container)).toBe(1)
+
+    rerender(page(flow(OWN)))
+
+    expect(columns(container)).toBe(2)
+    expect(platformMark()).not.toBeNull()
+    expect(stored()).toBeNull()
+  })
+
+  it("keeps two columns for an application this browser has not seen, whatever another one showed", () => {
+    visit(flow(null, HIDDEN_WITHOUT_LOGO))
+
+    const { container } = render(page(flow(undefined, { ...UNKNOWN, clientId: "books" })))
+    expect(columns(container)).toBe(2)
+    expect(platformMark()).not.toBeNull()
+  })
+
+  it("never reaches the platform's own page", () => {
+    visit(flow(null, HIDDEN_WITHOUT_LOGO))
+
+    const { container } = render(page(undefined, false))
+    expect(columns(container)).toBe(2)
+    expect(platformMark()).not.toBeNull()
+  })
+
+  it("after a request that failed keeps the one column, and shows the platform's logo: nothing else is named", () => {
+    visit(flow(null, HIDDEN_WITHOUT_LOGO))
+
+    const { container } = render(page(flow(null, UNKNOWN)))
+    expect(columns(container)).toBe(1)
+    expect(platformMark()).not.toBeNull()
+    // A failure says nothing of the application: what was seen stays for the next visit.
+    expect(JSON.parse(stored()!)).toHaveLength(1)
+  })
+
+  it("draws the page in a browser that refuses its storage", () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError")
+    })
+
+    const { container, rerender } = render(page(flow(undefined, UNKNOWN)))
+    expect(columns(container)).toBe(2)
+    rerender(page(flow(null, HIDDEN)))
+    expect(columns(container)).toBe(1)
+    rerender(page(flow(OWN)))
+    expect(columns(container)).toBe(2)
   })
 })
 

@@ -5513,6 +5513,8 @@ The name and logo to show on a sign-in screen, for a person who is not signed in
 
 **`loginDesign` names the design the panel of this application's sign-in pages shows**: `{ "id": …, "contentHash": …, "showPlatformLogo": … }`, for the application's own active design, else the platform's active design. It is absent when neither is active, and the panel stays plain. `contentHash` changes with every save of the content or the texts, so a page keys its copy of the render on it. `showPlatformLogo: false` gives the page's corner to the application's logo in place of the platform's mark; "Secured by" still names the platform. The design itself is fetched from `GET /api/v1/applications/{clientId}/login-design` ([5.21b](#521b-sign-in-page-designs)).
 
+**`loginPanelShown: false` says that this application's sign-in pages go without the panel**: they are one column with the form in the middle, and `loginDesign` is absent even when the application has an active design of its own, which stays active and shows again with the panel. `loginPlatformLogoShown` then says whether the platform's logo stands in the page's corner; it means nothing while the panel is shown. Both are true for an application that never chose. `PUT /api/v1/applications/{id}/login-panel` changes them together, with `{ "shown": …, "platformLogoShown": … }` and the permission `applications:update`; in the console they stand at the top of the **Templates** tab of an application's page.
+
 #### PUT `/api/v1/applications/{id}/appearance`
 
 Switch the application's own appearance on or off, and save it. While it is on, the accounts pages this application sends people to show it in place of the platform's appearance. In the console this is the **Appearance** tab of an application's page.

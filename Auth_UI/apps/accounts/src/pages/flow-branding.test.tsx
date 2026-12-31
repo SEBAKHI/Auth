@@ -94,6 +94,7 @@ vi.mock("@authsystem/ui/common/theme-toggle", () => ({
 
 import { API_BASE_URL } from "@authsystem/api/env"
 import { ForcePasswordChangePage } from "@authsystem/auth/pages/force-password-change"
+import { PANELLESS_APPLICATIONS_KEY } from "@authsystem/ui/panelless-applications"
 import { toThemeConfig } from "@authsystem/ui/theme/theme-config"
 import { ForgotPasswordPage } from "@authsystem/auth/pages/forgot-password"
 import { VerifyEmailPage } from "@authsystem/auth/pages/verify-email-page"
@@ -361,6 +362,7 @@ describe("the application header on every screen of the flow", () => {
   let fetch: MockInstance<typeof globalThis.fetch>
 
   beforeEach(() => {
+    window.localStorage.clear()
     clearRegistrationFlow()
     get.mockReset()
     applicationTheme.mockReset()
@@ -499,6 +501,48 @@ describe("the application header on every screen of the flow", () => {
       expect(panel).toHaveAttribute("data-design-id", DESIGN.id)
     }
   )
+
+  it.each(PAGES)(
+    "$name goes without the panel when the application hides it, and follows its choice for the platform's logo",
+    async (page) => {
+      widePanel()
+      platform.loginDesign = PLATFORM_DESIGN
+      for (const loginPlatformLogoShown of [true, false]) {
+        fetch.mockImplementation(
+          answering({ name: "SHOP", logoUrl: LOGO_URL, loginDesign: null, loginPanelShown: false, loginPlatformLogoShown })
+        )
+        const { container, unmount } = renderPage(page, AUTHORIZE)
+
+        const logo = await screen.findByRole("img", { name: "SHOP" })
+        expect(screen.getByRole("main")).toContainElement(logo)
+        expect(container.querySelector('[data-slot="auth-panel"]')).toBeNull()
+        expect(screen.queryByTestId("design-panel")).toBeNull()
+        expect(platformMark() !== null).toBe(loginPlatformLogoShown)
+        expect(screen.getByText("Secured by AuthSystem")).toBeInTheDocument()
+        expect(brandingRequests(fetch).filter((url) => url.includes("login-design"))).toEqual([])
+        unmount()
+      }
+    }
+  )
+
+  it("a page of an application switched off since is the platform's own, and forgets how the application's looked", async () => {
+    widePanel()
+    platform.loginDesign = PLATFORM_DESIGN
+    fetch.mockImplementation(
+      answering({ name: "SHOP", logoUrl: LOGO_URL, loginDesign: null, loginPanelShown: false, loginPlatformLogoShown: false })
+    )
+    const first = renderPage(PAGES[0], AUTHORIZE)
+    await screen.findByRole("img", { name: "SHOP" })
+    expect(window.localStorage.getItem(PANELLESS_APPLICATIONS_KEY)).toContain("shop")
+    first.unmount()
+
+    fetch.mockImplementation(answering(null))
+    renderPage(PAGES[0], AUTHORIZE)
+
+    expect(await screen.findByTestId("design-panel")).toHaveAttribute("data-design-id", PLATFORM_DESIGN.id)
+    expect(platformMark()).not.toBeNull()
+    expect(window.localStorage.getItem(PANELLESS_APPLICATIONS_KEY)).toBeNull()
+  })
 
   it.each(PAGES)(
     "$name is the platform's own for an application the server does not know or has switched off",

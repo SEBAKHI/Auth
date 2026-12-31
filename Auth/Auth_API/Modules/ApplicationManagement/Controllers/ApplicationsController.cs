@@ -19,6 +19,7 @@ using Auth.Application.Features.Applications.GetApplicationUsers;
 using Auth.Application.Features.Applications.GetPublicBranding;
 using Auth.Application.Features.Applications.UpdateApplication;
 using Auth.Application.Features.Applications.UpdateApplicationAppearance;
+using Auth.Application.Features.Applications.UpdateApplicationLoginPanel;
 using Auth.Application.Features.Applications.UpdateApplicationLogoHeight;
 using Auth.Application.Features.LoginDesigns.GetPublicLoginDesign;
 using Auth.Application.DTOs;
@@ -478,6 +479,37 @@ public class ApplicationsController : ApiController
         CancellationToken cancellationToken)
     {
         var command = new UpdateApplicationLogoHeightCommand(id, request.LogoHeightPx)
+        {
+            ChangedBy = GetCurrentUserId()
+        };
+
+        var result = await _sender.Send(command, cancellationToken);
+
+        return result.Match(
+            saved => Ok(saved),
+            errors => Problem(errors));
+    }
+
+    /// <summary>
+    /// Show or hide the panel beside the sign-in form of the application's pages, and choose
+    /// whether the platform's logo stands on them while it is hidden. Hidden, no design shows,
+    /// the application's own active design included; that design stays active and shows again
+    /// with the panel. Nothing else of the application changes.
+    /// </summary>
+    /// <response code="200">Returns what is saved</response>
+    [HttpPut("{id:guid}/login-panel")]
+    [RequirePermission(PermissionCodes.Applications.Update)]
+    [ProducesResponseType(typeof(ApplicationLoginPanelDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> UpdateApplicationLoginPanel(
+        Guid id,
+        [FromBody] UpdateApplicationLoginPanelRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new UpdateApplicationLoginPanelCommand(id, request.Shown, request.PlatformLogoShown)
         {
             ChangedBy = GetCurrentUserId()
         };

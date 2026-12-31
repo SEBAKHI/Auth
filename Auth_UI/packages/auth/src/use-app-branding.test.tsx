@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook, waitFor } from "@testing-library/react"
 import type * as React from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -50,6 +50,8 @@ describe("useAppBranding", () => {
         homeUrl: null,
         theme: null,
         loginDesign: null,
+        loginPanelShown: true,
+        loginPlatformLogoShown: true,
       })
     )
     expect(String(fetch.mock.calls[0][0])).toMatch(
@@ -65,6 +67,20 @@ describe("useAppBranding", () => {
     const { result } = renderHook(() => useAppBranding("portal"), { wrapper: withClient() })
 
     await waitFor(() => expect(result.current?.logoHeightPx).toBe(96))
+  })
+
+  // Above, an answer without the two fields (an older API) reads as both shown.
+  it("adopts the application's choice to go without the panel, and without the platform's logo there", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({ name: "Portal", logoUrl: "/logo.svg", loginPanelShown: false, loginPlatformLogoShown: false }),
+    } as Response)
+    const { result } = renderHook(() => useAppBranding("portal"), { wrapper: withClient() })
+
+    await waitFor(() =>
+      expect(result.current).toMatchObject({ loginPanelShown: false, loginPlatformLogoShown: false })
+    )
   })
 
   it("does not expose an earlier client's branding during a switch", async () => {
@@ -119,6 +135,8 @@ describe("useAppBranding", () => {
       homeUrl: null,
       theme: null,
       loginDesign: null,
+      loginPanelShown: true,
+      loginPlatformLogoShown: true,
     })
     expect(fetch).toHaveBeenCalledTimes(1)
   })
@@ -320,6 +338,26 @@ describe("useAppTheme", () => {
  */
 describe("useAppLoginDesign", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  // Break: `isError` in place of `isLoadingError`.
+  it("keeps the design when a later look fails", async () => {
+    const design = { id: "d1", contentHash: "h1", showPlatformLogo: true }
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ name: "CRM", loginDesign: design }) } as Response)
+      .mockResolvedValue({ ok: false, status: 503 } as Response)
+    const client = new QueryClient()
+    const { result } = renderHook(() => useAppLoginDesign("crm"), { wrapper: withClient(client) })
+    await waitFor(() => expect(result.current).toEqual(design))
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["public-branding", "crm"] })
+      // The hook hears of it a task later; read before that, the old answer proves nothing.
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(client.getQueryState(["public-branding", "crm"])?.status).toBe("error")
+    expect(result.current).toEqual(design)
+  })
 
   it("is unknown while the branding is on its way, then the design it names", async () => {
     const design = { id: "d1", contentHash: "h1", showPlatformLogo: false }
