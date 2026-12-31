@@ -139,8 +139,8 @@ describe("LoginDesignsManager", () => {
     expect(remove).toHaveAttribute("aria-disabled", "true")
 
     // Written in the menu, not on hover: keyboard and touch readers see it too.
-    expect(within(menu).getByText(/Visitors see this design now\. To delete it/)).toBeVisible()
-    expect(remove).toHaveAccessibleDescription(/Visitors see this design now\. To delete it/)
+    expect(within(menu).getByText(/This design is active\. To delete it/)).toBeVisible()
+    expect(remove).toHaveAccessibleDescription(/This design is active\. To delete it/)
   })
 
   it("deletes an inactive design after a confirmation that names it", async () => {
@@ -159,7 +159,7 @@ describe("LoginDesignsManager", () => {
     await waitFor(() => expect(api.deleteDesign).toHaveBeenCalledWith(SCOPE, "d2"))
   })
 
-  it("activates only after a confirmation that says what visitors will see", async () => {
+  it("activates only after a confirmation that says what the pages will use, and when visitors see it", async () => {
     const user = userEvent.setup()
     api.setDesignActive.mockResolvedValue({ ...DESIGNS[1], isActive: true })
     renderManager()
@@ -169,7 +169,7 @@ describe("LoginDesignsManager", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Activate" }))
     const dialog = await screen.findByRole("alertdialog")
     expect(within(dialog).getByText("Activate Spring?")).toBeInTheDocument()
-    expect(within(dialog).getByText(/will see this design from now on/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/will use this design from now on.+Visitors see it while the panel is shown/)).toBeInTheDocument()
     expect(api.setDesignActive).not.toHaveBeenCalled()
 
     await user.click(within(dialog).getByRole("button", { name: "Activate" }))
