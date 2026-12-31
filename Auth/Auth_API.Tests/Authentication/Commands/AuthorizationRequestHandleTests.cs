@@ -57,6 +57,9 @@ public class AuthorizationRequestHandleTests
     // R1 and the code budget (OI-326 PR E): room everywhere unless a test says otherwise.
     private readonly TestAuthorizationRequestLimits _limits = new();
 
+    // The two switches of every application set up here (OI-348): the panel, and the platform's logo without it.
+    private (bool PanelShown, bool LogoShown) _panel = (true, true);
+
     private readonly AuthorizeCommandHandler _handler;
 
     public AuthorizationRequestHandleTests()
@@ -144,6 +147,7 @@ public class AuthorizationRequestHandleTests
         var application = TestHelpers.CreateApplication(code: code, isActive: isActive);
         application.LoadRedirectUris([RedirectUri]);
         application.LoadAllowedScopes(allowedScopes);
+        application.LoadLoginPanel(_panel.PanelShown, _panel.LogoShown);
 
         _applications
             .Setup(r => r.GetByCodeAsync(code, It.IsAny<CancellationToken>()))
@@ -729,6 +733,133 @@ public class AuthorizationRequestHandleTests
         {
             QueryOf(url).Keys.Should().NotContain("ui_locales").And.NotContain("ui_theme");
         }
+    }
+
+    // OI-348: an application that hides its panel says so on every accounts page, in one word, so a
+    // first visit draws one column from its first frame. With the panel shown, no address changes.
+
+    /// <summary>The four states of the two switches, and what each adds to an accounts page's address.</summary>
+    private static readonly (bool PanelShown, bool LogoShown, string Added)[] PanelStates =
+    [
+        (true, true, ""),
+        (true, false, ""),
+        (false, true, "&login_panel=hidden"),
+        (false, false, "&login_panel=hidden_no_logo"),
+    ];
+
+    public static TheoryData<string, bool, bool, string> PanelWordsOnPages
+    {
+        get
+        {
+            var cases = new TheoryData<string, bool, bool, string>();
+            foreach (var page in new[] { "login", "register", "create-organization" })
+            {
+                foreach (var (panelShown, logoShown, added) in PanelStates)
+                {
+                    cases.Add(page, panelShown, logoShown, added);
+                }
+            }
+
+            return cases;
+        }
+    }
+
+    public static TheoryData<bool, bool, string> PanelWords
+    {
+        get
+        {
+            var cases = new TheoryData<bool, bool, string>();
+            foreach (var (panelShown, logoShown, added) in PanelStates)
+            {
+                cases.Add(panelShown, logoShown, added);
+            }
+
+            return cases;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(PanelWordsOnPages))]
+    public async Task Authorize_ToAnAccountsPage_SaysThatThePanelIsHidden_AndNothingWhileItIsShown(
+        string page, bool panelShown, bool logoShown, string added)
+    {
+        _panel = (panelShown, logoShown);
+
+        var result = await ReachAsync(page);
+
+        var handle = HandleIn(result.RedirectUrl);
+        result.RedirectUrl.Should().Be($"{Accounts}/{page}?client_id={ClientId}&auth_request={handle}{added}");
+    }
+
+    [Theory]
+    [MemberData(nameof(PanelWords))]
+    public async Task Authorize_WithHandlesOff_SaysThatThePanelIsHiddenBesideReturnTo(
+        bool panelShown, bool logoShown, string added)
+    {
+        _settings.AuthorizationRequestHandlesEnabled = false;
+        _panel = (panelShown, logoShown);
+        SetupApplication();
+
+        var result = await _handler.Handle(Command(), CancellationToken.None);
+
+        // Beside the pending request, never inside it: the page sends that value back as it came.
+        result.Value.RedirectUrl.Should().Be(
+            $"{Accounts}/login?returnTo={Uri.EscapeDataString(OriginalUrl)}{added}");
+    }
+
+    [Fact]
+    public async Task Resume_ThatNeedsSignInAgain_SaysHowThePanelIsNow_BesideTheStoredHints()
+    {
+        SetupApplication();
+        var first = await _handler.Handle(Command(uiLocales: "fa", uiTheme: "light"), CancellationToken.None);
+        var handle = HandleIn(first.Value.RedirectUrl);
+        first.Value.RedirectUrl.Should().NotContain("login_panel");
+
+        _panel = (PanelShown: false, LogoShown: true);
+        SetupApplication();
+        var again = await _handler.Handle(Resume(handle), CancellationToken.None);
+
+        again.Value.RedirectUrl.Should().Be(
+            $"{Accounts}/login?client_id={ClientId}&auth_request={handle}&ui_locales=fa&ui_theme=light&login_panel=hidden");
+    }
+
+    [Fact]
+    public async Task ThePanelsWord_NeverReachesTheRelyingParty_OnACodeOrAnError()
+    {
+        _panel = (PanelShown: false, LogoShown: false);
+        SetupApplication();
+        var (token, _) = SetupSession();
+
+        var (issued, code) = await RunAsync(() => _handler.Handle(Command(idpSessionToken: token), CancellationToken.None));
+        var refused = (await _handler.Handle(Command(prompt: "none"), CancellationToken.None)).Value;
+
+        code.Should().NotBeNull();
+        QueryOf(issued.RedirectUrl).Keys.Should().BeEquivalentTo(["code", "state"]);
+        refused.RedirectUrl.Should().Be($"{RedirectUri}?error=login_required&state=xyz");
+    }
+
+    [Theory]
+    [MemberData(nameof(PanelWords))]
+    public async Task TheExpiredPage_SaysThatThePanelIsHidden_AndNothingWhileItIsShown(
+        bool panelShown, bool logoShown, string added)
+    {
+        _panel = (panelShown, logoShown);
+        SetupApplication();
+
+        var result = await _handler.Handle(Resume(handle: null), CancellationToken.None);
+
+        result.Value.RedirectUrl.Should().Be($"{Accounts}/sign-in-expired?client_id={ClientId}{added}");
+    }
+
+    [Fact]
+    public async Task TheExpiredPage_OfAnInactiveApplication_SaysNothingOfItsPanel()
+    {
+        _panel = (PanelShown: false, LogoShown: false);
+        SetupApplication(isActive: false);
+
+        var result = await _handler.Handle(Resume(handle: null), CancellationToken.None);
+
+        result.Value.RedirectUrl.Should().Be($"{Accounts}/sign-in-expired");
     }
 
     [Fact]

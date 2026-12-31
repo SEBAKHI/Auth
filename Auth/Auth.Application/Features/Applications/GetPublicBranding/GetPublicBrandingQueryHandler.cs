@@ -62,9 +62,12 @@ public class GetPublicBrandingQueryHandler
             // The whole object or nothing: the page applies it in place of the platform's, never
             // merged with it, and an application whose switch is off shows the platform's.
             Theme = PlatformThemeDto.FromOrNull(application.EffectiveTheme),
-            // The application's own design, else the platform's: decided in one place.
+            // The application's own design, else the platform's, and none without a panel:
+            // decided in one place.
             LoginDesign = LoginDesignRefDto.FromOrNull(
-                await _loginDesign.ForAsync(application.Id, cancellationToken))
+                await _loginDesign.ForAsync(application, cancellationToken)),
+            LoginPanelShown = application.LoginPanelShown,
+            LoginPlatformLogoShown = application.LoginPlatformLogoShown
         };
     }
 }

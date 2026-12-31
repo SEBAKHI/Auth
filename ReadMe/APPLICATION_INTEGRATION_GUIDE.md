@@ -264,7 +264,8 @@ its discovery document.
    redirects the browser to the accounts application's login page with two values: your
    application's code and a short random reference to the request,
    `?client_id=<your code>&auth_request=<64 lowercase hex characters>`, followed by the resolved
-   `ui_locales` and `ui_theme` when you sent them (`&ui_locales=ar&ui_theme=dark`). Neither your `redirect_uri` nor
+   `ui_locales` and `ui_theme` when you sent them (`&ui_locales=ar&ui_theme=dark`), and by
+   `login_panel` when your application hides the panel of its sign-in pages. Neither your `redirect_uri` nor
    your `state` travels to the accounts pages, so a web application firewall in front of them has no
    address in a link to refuse. The request stays resumable for
    `IdentityProvider:AuthorizationRequestLifetimeMinutes` (60 by default), and nothing changes in what

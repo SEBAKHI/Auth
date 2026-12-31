@@ -131,6 +131,13 @@ public sealed class DatabaseReadinessHealthCheck : IHealthCheck
             "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'DefaultMemberRoleId') IS NOT NULL THEN 1 ELSE 0 END"),
         new("ApplicationDefaultRoleGrants table",
             "SELECT CASE WHEN OBJECT_ID('dbo.ApplicationDefaultRoleGrants', 'U') IS NOT NULL THEN 1 ELSE 0 END"),
+        // The panel of an application's sign-in pages (OI-348): every application read selects
+        // both columns, the public branding included, so sign-in, both token grants and the console
+        // fail with "Invalid column name" without either one. Each is named on its own.
+        new("Applications.LoginPanelShown column",
+            "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'LoginPanelShown') IS NOT NULL THEN 1 ELSE 0 END"),
+        new("Applications.LoginPlatformLogoShown column",
+            "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'LoginPlatformLogoShown') IS NOT NULL THEN 1 ELSE 0 END"),
         // The consent page (OI-293 P5): every sign-in to an application that acts for its users
         // reads it, its page writes it, and every token exchange reads it, so those fail with
         // "Invalid object name" without it.

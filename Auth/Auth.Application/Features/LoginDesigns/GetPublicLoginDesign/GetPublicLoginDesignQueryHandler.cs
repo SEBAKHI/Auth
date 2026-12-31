@@ -5,6 +5,7 @@ using Auth.Domain.Errors;
 using Auth.Domain.Interfaces.Repositories;
 using ErrorOr;
 using MediatR;
+using AppEntity = Auth.Domain.Entities.Application;
 
 namespace Auth.Application.Features.LoginDesigns.GetPublicLoginDesign;
 
@@ -34,7 +35,7 @@ public sealed class GetPublicLoginDesignQueryHandler
         CancellationToken cancellationToken)
     {
         LoginDesignAudience? audience;
-        Guid? applicationId = null;
+        AppEntity? application = null;
         if (request.ClientId is null)
         {
             audience = await _renderer.AudienceAsync(null, cancellationToken);
@@ -43,7 +44,7 @@ public sealed class GetPublicLoginDesignQueryHandler
         {
             // Unknown and inactive answer alike, so this anonymous endpoint cannot probe the
             // application catalogue (GetPublicBrandingQueryHandler).
-            var application = string.IsNullOrWhiteSpace(request.ClientId)
+            application = string.IsNullOrWhiteSpace(request.ClientId)
                 ? null
                 : await _applications.GetByCodeAsync(request.ClientId, cancellationToken);
             if (application is null || !application.IsActive)
@@ -51,11 +52,10 @@ public sealed class GetPublicLoginDesignQueryHandler
                 return ApplicationErrors.NotFoundByCode(request.ClientId);
             }
 
-            applicationId = application.Id;
             audience = await _renderer.AudienceOfAsync(application, cancellationToken);
         }
 
-        var design = await _effective.ForAsync(applicationId, cancellationToken);
+        var design = await _effective.ForAsync(application, cancellationToken);
         if (design is null || audience is null)
         {
             return LoginDesignErrors.NoneActive;

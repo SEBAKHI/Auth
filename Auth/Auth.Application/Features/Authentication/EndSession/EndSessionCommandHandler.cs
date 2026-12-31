@@ -122,7 +122,7 @@ public class EndSessionCommandHandler : IRequestHandler<EndSessionCommand, Error
             return new EndSessionResult
             {
                 RedirectUrl = postLogoutRedirectUri is null
-                    ? BuildSignedOutUrl(clientId, request.State, hints)
+                    ? BuildSignedOutUrl(application, clientId, request.State, hints)
                     : BuildReturnUrl(postLogoutRedirectUri, request.State)
             };
         }
@@ -139,6 +139,7 @@ public class EndSessionCommandHandler : IRequestHandler<EndSessionCommand, Error
         return new EndSessionResult
         {
             RedirectUrl = BuildConfirmationUrl(
+                application,
                 clientId,
                 request.State,
                 ArrivesByHashOnly(request) ? null : postLogoutRedirectUri,
@@ -211,11 +212,13 @@ public class EndSessionCommandHandler : IRequestHandler<EndSessionCommand, Error
     }
 
     private string BuildConfirmationUrl(
+        Domain.Entities.Application? application,
         string? clientId, string? state, string? postLogoutRedirectUri, PresentationHints hints) =>
-        BuildAccountsUrl("logout", clientId, state, postLogoutRedirectUri, hints);
+        BuildAccountsUrl("logout", application, clientId, state, postLogoutRedirectUri, hints);
 
-    private string BuildSignedOutUrl(string? clientId, string? state, PresentationHints hints) =>
-        BuildAccountsUrl("signed-out", clientId, state, postLogoutRedirectUri: null, hints);
+    private string BuildSignedOutUrl(
+        Domain.Entities.Application? application, string? clientId, string? state, PresentationHints hints) =>
+        BuildAccountsUrl("signed-out", application, clientId, state, postLogoutRedirectUri: null, hints);
 
     /// <summary>
     /// The relying party's registered address, with its state: the one
@@ -235,10 +238,13 @@ public class EndSessionCommandHandler : IRequestHandler<EndSessionCommand, Error
     /// and is only ever a query value — never rendered, never interpreted here.
     /// A return address travels as its hash, never itself: an accounts URL whose
     /// query holds a whole address can be refused by a web application firewall.
-    /// The presentation hints travel resolved, as on the sign-in pages.
+    /// The presentation hints travel resolved, as on the sign-in pages, and so does the word of
+    /// an application that hides its panel.
     /// </remarks>
     private string BuildAccountsUrl(
-        string path, string? clientId, string? state, string? postLogoutRedirectUri, PresentationHints hints)
+        string path,
+        Domain.Entities.Application? application,
+        string? clientId, string? state, string? postLogoutRedirectUri, PresentationHints hints)
     {
         var accountsBase = _idpSettings.AccountsBaseUrl.TrimEnd('/');
 
@@ -258,10 +264,12 @@ public class EndSessionCommandHandler : IRequestHandler<EndSessionCommand, Error
             query.Add($"{PostLogoutReturnHash.Parameter}={PostLogoutReturnHash.Of(postLogoutRedirectUri)}");
         }
 
-        return PresentationHintsQuery.AppendTo(
-            query.Count == 0
-                ? $"{accountsBase}/{path}"
-                : $"{accountsBase}/{path}?{string.Join('&', query)}",
-            hints);
+        return LoginPanelQuery.AppendTo(
+            PresentationHintsQuery.AppendTo(
+                query.Count == 0
+                    ? $"{accountsBase}/{path}"
+                    : $"{accountsBase}/{path}?{string.Join('&', query)}",
+                hints),
+            application);
     }
 }

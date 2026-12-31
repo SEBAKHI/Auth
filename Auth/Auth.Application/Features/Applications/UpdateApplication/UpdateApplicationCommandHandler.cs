@@ -371,6 +371,8 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             ThemeEnabled = application.ThemeEnabled,
             Theme = PlatformThemeDto.FromOrNull(application.Theme),
             LogoHeightPx = application.LogoHeight?.Px,
+            LoginPanelShown = application.LoginPanelShown,
+            LoginPlatformLogoShown = application.LoginPlatformLogoShown,
             CreatedAt = application.CreatedAt,
             CreatedBy = application.CreatedBy,
             ModifiedAt = application.ModifiedAt,

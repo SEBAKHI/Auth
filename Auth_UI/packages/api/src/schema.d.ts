@@ -17660,6 +17660,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/Applications/{id}/login-panel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UpdateApplicationLoginPanelRequest"];
+                    "text/json": components["schemas"]["UpdateApplicationLoginPanelRequest"];
+                    "application/*+json": components["schemas"]["UpdateApplicationLoginPanelRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApplicationLoginPanelDto"];
+                        "application/json": components["schemas"]["ApplicationLoginPanelDto"];
+                        "text/json": components["schemas"]["ApplicationLoginPanelDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/Applications/{id}/access": {
         parameters: {
             query?: never;
@@ -21780,6 +21869,8 @@ export interface components {
             theme?: null | components["schemas"]["PlatformThemeDto"];
             /** Format: int32 */
             logoHeightPx?: null | number | string;
+            loginPanelShown?: boolean;
+            loginPlatformLogoShown?: boolean;
             /** Format: date-time */
             createdAt?: string;
             /** Format: uuid */
@@ -21799,6 +21890,10 @@ export interface components {
             successCount?: number | string;
             /** Format: int32 */
             failureCount?: number | string;
+        };
+        ApplicationLoginPanelDto: {
+            loginPanelShown?: boolean;
+            loginPlatformLogoShown?: boolean;
         };
         ApplicationLogoHeightDto: {
             /** Format: int32 */
@@ -23725,6 +23820,8 @@ export interface components {
             homeUrl?: null | string;
             theme?: null | components["schemas"]["PlatformThemeDto"];
             loginDesign?: null | components["schemas"]["LoginDesignRefDto"];
+            loginPanelShown?: boolean;
+            loginPlatformLogoShown?: boolean;
         };
         PublicDeletionRequest: {
             email?: string;
@@ -24345,6 +24442,10 @@ export interface components {
         UpdateApplicationAppearanceRequest: {
             enabled: boolean;
             theme: null | components["schemas"]["UpdatePlatformThemeRequest"];
+        };
+        UpdateApplicationLoginPanelRequest: {
+            shown?: null | boolean;
+            platformLogoShown?: null | boolean;
         };
         UpdateApplicationRequest: {
             name: string;

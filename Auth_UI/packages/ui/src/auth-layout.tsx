@@ -8,6 +8,11 @@ import { Card, CardContent } from "@authsystem/ui/card"
 import { useBranding, type LoginDesignRef } from "@authsystem/ui/branding"
 import type { DesignFrameState } from "@authsystem/ui/login-design/design-frame"
 import LoginDesignPanel from "@authsystem/ui/login-design/login-design-panel"
+import {
+  forgetPanellessApplication,
+  readPanellessApplication,
+  rememberPanellessApplication,
+} from "@authsystem/ui/panelless-applications"
 import { LOGO_HEIGHT, LOGO_MAX_ASPECT, LogoMark, PlatformMark, resolveLogoHeight } from "@authsystem/ui/logo-mark"
 import { pickLogo } from "@authsystem/ui/theme/pick-logo"
 import { useResolvedTheme } from "@authsystem/ui/theme-provider"
@@ -41,8 +46,18 @@ function usePanelShown() {
  * The design on a page of an application's flow: the application (its client id) and the
  * design its public branding named — its own active design, else the platform's; null for
  * the plain panel; undefined while the branding is not known, so the panel shows no guess.
+ *
+ * `panelShown` is false when the application's pages go without the panel, whatever its
+ * design; undefined while its answer is not known, and after a request that failed.
+ * `platformLogoShown` is its choice for the platform's logo on those pages, and counts there
+ * only: with a panel, the design's own choice decides.
  */
-export type FlowLoginDesign = { clientId: string; design: LoginDesignRef | null | undefined }
+export type FlowLoginDesign = {
+  clientId: string
+  design: LoginDesignRef | null | undefined
+  panelShown: boolean | undefined
+  platformLogoShown: boolean | undefined
+}
 
 /**
  * The page shared by all unauthenticated auth screens, in two halves.
@@ -51,14 +66,16 @@ export type FlowLoginDesign = { clientId: string; design: LoginDesignRef | null 
  * the screen's title and form, and the trust marker. The other half is the
  * panel, shown from the `lg` breakpoint up; it is a plain surface until a
  * design fills it. The administrator may hide it: the page is then the form
- * half alone, except where an application's own design still fills it.
+ * half alone, except where an application's own design still fills it. An
+ * application may hide it on its own pages, and its own design with it.
  *
  * Each logo has one place. The platform's mark is in the corner, at the height
  * the administrator chose for it, on every page. Behind a pending authorize
  * request the application is where the visitor is going, so its logo sits above
  * the title, at the height chosen for it, with its name spelled out under it; the
  * trust marker below names the platform. An application's design may hide the
- * platform's mark: the corner is then empty, and nothing moves into it. The
+ * platform's mark, and so may the application where it hides the panel: the
+ * corner is then empty, and nothing moves into it. The
  * panel never carries the visitor's bearings: under `lg` it is gone, and the form
  * half has to say on its own which application this is.
  */
@@ -138,11 +155,24 @@ export function AuthLayout({
   // The application's flow names its design (its own, else the platform's, decided by the
   // server); the platform's own pages show the platform's.
   const design = loginDesign ? loginDesign.design : platformDesign
+  const designClientId = loginDesign?.clientId ?? null
+  // Hidden by the application, the panel goes on its pages, and its own design with it.
+  const hiddenByApplication = loginDesign?.panelShown === false
   // Hidden by the administrator, the panel goes and the form takes the whole page. A design
   // the page still names is an application's own (the server offers the platform's nowhere
   // then), and it keeps its panel. Kept while either answer is unknown: no guess removes it.
-  const hasPanel = !(loginPanelShown === false && design === null)
-  const designClientId = loginDesign?.clientId ?? null
+  const answeredPanel = !(hiddenByApplication || (loginPanelShown === false && design === null))
+  // Whether both answers that decide it are in. Until then, a browser that last saw this
+  // application without a panel draws the page that way from its first frame.
+  const panelAnswered =
+    hiddenByApplication ||
+    (loginDesign?.panelShown === true && (Boolean(design) || loginPanelShown !== undefined))
+  const lastSeen = React.useMemo(
+    () => (designClientId ? readPanellessApplication(designClientId) : null),
+    [designClientId]
+  )
+  const remembered = panelAnswered ? null : lastSeen
+  const hasPanel = answeredPanel && !remembered
   const panelShown = usePanelShown()
   const panelKey = design && panelShown ? `${designClientId ?? ""}|${design.id}|${design.contentHash}` : null
   // The state belongs to one design: another design starts again from "pending".
@@ -151,7 +181,15 @@ export function AuthLayout({
     state: "pending",
   })
   const panelState = panel.key === panelKey ? panel.state : "pending"
-  const keepsPlatformLogo = showPlatformLogo ?? design?.showPlatformLogo ?? true
+  const keepsPlatformLogo =
+    showPlatformLogo ??
+    (hiddenByApplication ? loginDesign.platformLogoShown : design?.showPlatformLogo) ??
+    true
+  React.useEffect(() => {
+    if (!designClientId || !panelAnswered) return
+    if (answeredPanel) forgetPanellessApplication(designClientId)
+    else rememberPanellessApplication({ clientId: designClientId, platformLogoShown: keepsPlatformLogo })
+  }, [designClientId, panelAnswered, answeredPanel, keepsPlatformLogo])
   // A logo that fails to load is dropped, not drawn as a broken image beside
   // the application name it would repeat. Kept by address, so another logo
   // (the other mode, a new upload) is tried afresh.
@@ -164,8 +202,13 @@ export function AuthLayout({
   // The application is named nowhere else on a page that has no "Continue to" line
   // (logout, signed out): without a usable logo there, its name is written instead.
   const appNamedAsText = Boolean(appName) && !appLogo && !continueTo
-  // Hiding the platform's mark hides that mark alone: nothing takes its place.
-  const showsPlatformMark = !appName || keepsPlatformLogo
+  // Hiding the platform's mark hides that mark alone: nothing takes its place. A return visit
+  // waits for the answer the way it last saw the page, so a hidden mark does not flash; once a
+  // request has failed (no design, not an unknown one) no application is named, and the mark is.
+  const showsPlatformMark =
+    remembered && design === undefined
+      ? remembered.platformLogoShown
+      : !appName || keepsPlatformLogo
 
   return (
     <div className={cn("grid min-h-svh", hasPanel && "lg:grid-cols-2")}>

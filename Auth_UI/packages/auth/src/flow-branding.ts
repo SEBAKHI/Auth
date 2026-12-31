@@ -1,7 +1,9 @@
+import * as React from "react"
 import { useTranslation } from "react-i18next"
 
 import type { FlowLoginDesign } from "@authsystem/ui/auth-layout"
 import { useApplicationTheme, useBranding } from "@authsystem/ui/branding"
+import { forgetPanellessApplication } from "@authsystem/ui/panelless-applications"
 
 import { getReturnToClientId } from "./return-to"
 import {
@@ -43,9 +45,9 @@ export interface FlowBranding {
     continueTo: string | null
     securedBy: string | null
     /**
-     * The panel's design on a page of the named application: undefined when
-     * the page names none, or one the server does not know or has switched
-     * off, and the page then shows the platform's design.
+     * The panel on a page of the named application, and its design: undefined
+     * when the page names none, or one the server does not know or has switched
+     * off, and the page then shows the platform's.
      */
     loginDesign: FlowLoginDesign | undefined
   }
@@ -64,8 +66,8 @@ export interface FlowBranding {
  *
  * Its parts, all from the public-branding endpoint and never from the URL: the
  * name and the logos, the application's own appearance while it has one switched
- * on (in place of the platform's), the design its panel shows, and the trust
- * marker naming the platform. An application the server does not know, or has
+ * on (in place of the platform's), the design its panel shows or that it goes
+ * without one, and the trust marker naming the platform. An application the server does not know, or has
  * switched off, names nothing: the page is the platform's own, in its appearance
  * and its design.
  *
@@ -81,6 +83,12 @@ export function useFlowBranding(named: NamedApplication): FlowBranding {
   useApplicationTheme(clientId, useAppTheme(clientId))
   const appDesign = useAppLoginDesign(clientId)
   const { name: platformName, isPending: brandingPending } = useBranding()
+
+  // Its pages are the platform's own now: what this browser saw of the application's no
+  // longer says how the next first frame looks.
+  React.useEffect(() => {
+    if (clientId && known === false) forgetPanellessApplication(clientId)
+  }, [clientId, known])
 
   // A trust marker naming the wrong platform is worse than no marker at all:
   // until the branding resolves, `platformName` is the compiled-in default.
@@ -101,7 +109,14 @@ export function useFlowBranding(named: NamedApplication): FlowBranding {
           : null,
       securedBy,
       loginDesign:
-        clientId && known !== false ? { clientId, design: appDesign } : undefined,
+        clientId && known !== false
+          ? {
+              clientId,
+              design: appDesign,
+              panelShown: appBranding?.loginPanelShown,
+              platformLogoShown: appBranding?.loginPlatformLogoShown,
+            }
+          : undefined,
     },
   }
 }

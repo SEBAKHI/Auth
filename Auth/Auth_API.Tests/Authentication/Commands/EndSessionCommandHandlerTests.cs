@@ -192,6 +192,32 @@ public class EndSessionCommandHandlerTests
             "unsupported tags show the pages in English, and an unknown colour mode is dropped");
     }
 
+    [Theory]
+    [InlineData(true, true, "")]
+    [InlineData(true, false, "")]
+    [InlineData(false, true, "&login_panel=hidden")]
+    [InlineData(false, false, "&login_panel=hidden_no_logo")]
+    public async Task Handle_SaysOnBothAccountsPagesThatThePanelIsHidden_AndNothingWhileItIsShown(
+        bool panelShown, bool logoShown, string added)
+    {
+        // OI-348: the first frame of these two pages is one column when the application hides its panel.
+        var application = TestHelpers.CreateApplication(code: ClientId);
+        application.LoadLoginPanel(panelShown, logoShown);
+        _applications
+            .Setup(r => r.GetByCodeAsync(ClientId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(application);
+        SetupLiveSession();
+
+        var confirm = await _handler.Handle(
+            new EndSessionCommand(ClientId, "xyz", "sso-token", UiTheme: "dark"), CancellationToken.None);
+        var signedOut = await _handler.Handle(
+            new EndSessionCommand(ClientId, "xyz", null), CancellationToken.None);
+
+        confirm.Value.RedirectUrl.Should().Be(
+            $"{AccountsBase}/logout?client_id=CRM&state=xyz&ui_theme=dark{added}");
+        signedOut.Value.RedirectUrl.Should().Be($"{AccountsBase}/signed-out?client_id=CRM&state=xyz{added}");
+    }
+
     [Fact]
     public async Task Handle_OnlyEverNamesOurOwnOrigin()
     {

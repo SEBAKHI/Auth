@@ -104,6 +104,14 @@ public interface IApplicationRepository
     Task<bool> UpdateLogoHeightAsync(AppEntity application, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Writes the panel of the application's sign-in pages (<see cref="AppEntity.LoginPanelShown"/>
+    /// and <see cref="AppEntity.LoginPlatformLogoShown"/>) and the modification stamp, and nothing
+    /// else. <see cref="UpdateAsync"/> never writes either.
+    /// </summary>
+    /// <returns>True when the row was written; false when the application no longer exists.</returns>
+    Task<bool> UpdateLoginPanelAsync(AppEntity application, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Soft-deletes an application and revokes its API and webhook keys in the
     /// same transaction. <paramref name="deletedBy"/> is the acting user.
     /// </summary>

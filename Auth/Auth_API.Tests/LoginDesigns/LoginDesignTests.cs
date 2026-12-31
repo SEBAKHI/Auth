@@ -985,16 +985,96 @@ public class LoginDesignTests
 
         (await effective.ForAsync(null, CancellationToken.None))
             .Should().BeNull("the platform's own pages have no panel");
-        (await effective.ForAsync(AppId, CancellationToken.None))
+        (await effective.ForAsync(world.Application, CancellationToken.None))
             .Should().BeNull("an application without a design of its own falls back to no panel");
 
         var own = world.Store(Active(AppId));
-        (await effective.ForAsync(AppId, CancellationToken.None)).Should().BeSameAs(own);
+        (await effective.ForAsync(world.Application, CancellationToken.None)).Should().BeSameAs(own);
 
         settings.SetLoginPanelShown(true, Admin).Should().BeTrue();
         world.Stored.Remove(own);
-        (await effective.ForAsync(AppId, CancellationToken.None))
+        (await effective.ForAsync(world.Application, CancellationToken.None))
             .Should().NotBeNull("shown again, the platform's design fills the panel");
+    }
+
+    /// <summary>
+    /// OI-348 (G2, G4): which design an application's page shows, for each of the eight
+    /// combinations of (it has an active design of its own, the platform shows the panel, the
+    /// application shows the panel), asked in the three places that answer it. The platform's
+    /// design is active throughout.
+    /// </summary>
+    /// <remarks>
+    /// Deliberate breaks, each red here: read the application's active design before its switch
+    /// (T1); let the switch hide the platform's design only; decide in the branding handler alone.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, true, true, "own")]
+    [InlineData(true, false, true, "own")]
+    [InlineData(false, true, true, "platform")]
+    [InlineData(false, false, true, null)]
+    [InlineData(true, true, false, null)]
+    [InlineData(true, false, false, null)]
+    [InlineData(false, true, false, null)]
+    [InlineData(false, false, false, null)]
+    public async Task TheDesignOfAnApplicationsPage_IsDecidedInOnePlace_AndEveryAnonymousAnswerAgrees(
+        bool hasOwnDesign, bool platformShowsPanel, bool applicationShowsPanel, string? expected)
+    {
+        var world = new World();
+        var settings = PlatformSettings.CreateDefault();
+        settings.Update(PlatformName, null, null, null, Admin);
+        settings.SetLoginPanelShown(platformShowsPanel, Admin);
+        world.Platform.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(settings);
+        world.Application.LoadLoginPanel(applicationShowsPanel, platformLogoShown: true);
+        var platform = world.Store(Active(null));
+        var own = hasOwnDesign ? world.Store(Active(AppId)) : null;
+        var shown = expected switch { "own" => own, "platform" => platform, _ => null };
+
+        var effective = new EffectiveLoginDesign(world.Designs.Object, world.Platform.Object);
+        (await effective.ForAsync(world.Application, CancellationToken.None)).Should().BeSameAs(shown);
+
+        var branding = await new GetPublicBrandingQueryHandler(world.Applications.Object, ApplicationTestImages.Composer(), effective)
+            .Handle(new GetPublicBrandingQuery("CRM"), CancellationToken.None);
+        branding.Value.LoginDesign.Should().Be(LoginDesignRefDto.FromOrNull(shown));
+        branding.Value.LoginPanelShown.Should().Be(applicationShowsPanel, "the page must tell a hidden panel from a plain one");
+
+        var render = await PublicHandler(world).Handle(new GetPublicLoginDesignQuery("CRM", "en"), CancellationToken.None);
+        if (shown is null)
+        {
+            render.FirstError.Should().Be(LoginDesignErrors.NoneActive);
+        }
+        else
+        {
+            render.Value.Id.Should().Be(shown.Id);
+        }
+    }
+
+    [Fact]
+    public async Task AnApplicationThatHidesThePanel_KeepsItsActiveDesign_WhichShowsAgainWithThePanel()
+    {
+        // G3: the switch reads no design and writes none.
+        var world = new World();
+        var own = world.Store(Active(AppId));
+        var effective = new EffectiveLoginDesign(world.Designs.Object, world.Platform.Object);
+
+        world.Application.SetLoginPanel(shown: false, platformLogoShown: true, Admin);
+        (await effective.ForAsync(world.Application, CancellationToken.None)).Should().BeNull();
+        world.Designs.VerifyNoOtherCalls();
+        own.IsActive.Should().BeTrue();
+
+        world.Application.SetLoginPanel(shown: true, platformLogoShown: true, Admin);
+        (await effective.ForAsync(world.Application, CancellationToken.None)).Should().BeSameAs(own);
+    }
+
+    [Fact]
+    public async Task AnApplicationThatHidesThePanel_ChangesNothingOnThePlatformsOwnPages()
+    {
+        var world = new World();
+        var platform = world.Store(Active(null));
+        world.Application.LoadLoginPanel(shown: false, platformLogoShown: false);
+
+        var effective = new EffectiveLoginDesign(world.Designs.Object, world.Platform.Object);
+
+        (await effective.ForAsync(null, CancellationToken.None)).Should().BeSameAs(platform);
     }
 
     // --- validators ---

@@ -783,7 +783,8 @@ public class AuthorizeCommandHandler :
     /// The presentation hints ride along in either shape, resolved: a language
     /// code and a colour mode, short words a firewall reads as nothing. The page
     /// keeps them for the rest of the flow and never sends them back; a resume
-    /// reads them from the stored request.
+    /// reads them from the stored request. The word of an application that hides its
+    /// panel (<see cref="LoginPanelQuery"/>) rides along too, read from the application.
     /// </para>
     /// </remarks>
     /// <param name="page">The accounts page.</param>
@@ -819,9 +820,8 @@ public class AuthorizeCommandHandler :
         {
             if (!_idpSettings.AuthorizationRequestHandlesEnabled && !handleRequired)
             {
-                return PresentationHintsQuery.AppendTo(
-                    WithReason($"{accountsBase}/{page}?returnTo={Uri.EscapeDataString(request.OriginalRequestUrl)}", reason),
-                    pending.Hints);
+                return WithDisplayWords(
+                    $"{accountsBase}/{page}?returnTo={Uri.EscapeDataString(request.OriginalRequestUrl)}", pending, reason);
             }
 
             var stored = await StoreRequestAsync(request, pending, cancellationToken);
@@ -833,10 +833,15 @@ public class AuthorizeCommandHandler :
             handle = stored.Value;
         }
 
-        return PresentationHintsQuery.AppendTo(
-            WithReason($"{accountsBase}/{page}?client_id={Uri.EscapeDataString(request.ClientId!)}&auth_request={handle}", reason),
-            pending.Hints);
+        return WithDisplayWords(
+            $"{accountsBase}/{page}?client_id={Uri.EscapeDataString(request.ClientId!)}&auth_request={handle}", pending, reason);
     }
+
+    // What the page shows before it has asked anything: why it is shown again, the application's
+    // language and colour mode, and that the application hides the panel.
+    private static string WithDisplayWords(string url, PendingContext pending, SignInReason? reason) =>
+        LoginPanelQuery.AppendTo(
+            PresentationHintsQuery.AppendTo(WithReason(url, reason), pending.Hints), pending.Application);
 
     // The method word only ever follows the reason: one value carries both.
     private static string WithReason(string url, SignInReason? reason) =>
@@ -977,7 +982,7 @@ public class AuthorizeCommandHandler :
         return new AuthorizeResult
         {
             RedirectUrl = application is { IsActive: true }
-                ? $"{page}?client_id={Uri.EscapeDataString(application.Code)}"
+                ? LoginPanelQuery.AppendTo($"{page}?client_id={Uri.EscapeDataString(application.Code)}", application)
                 : page
         };
     }

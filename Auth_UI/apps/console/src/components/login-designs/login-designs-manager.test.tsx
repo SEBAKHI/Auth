@@ -48,14 +48,20 @@ function DesignRoute() {
   )
 }
 
-function renderManager(initialEntry = "/applications/app-1?tab=templates") {
+function renderManager(initialEntry = "/applications/app-1?tab=templates", hidesPanel?: boolean) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter(
     [
       {
         path: "/applications/:id",
         element: (
-          <LoginDesignsManager scope={SCOPE} canManage tableId="app-login-designs" urlNamespace="designs" />
+          <LoginDesignsManager
+            scope={SCOPE}
+            canManage
+            tableId="app-login-designs"
+            urlNamespace="designs"
+            hidesPanel={hidesPanel}
+          />
         ),
       },
       { path: "/applications/:id/login-designs/:designId", element: <DesignRoute /> },
@@ -99,6 +105,16 @@ describe("LoginDesignsManager", () => {
     expect(await screen.findByText("Visitors see the platform's design.")).toBeInTheDocument()
   })
 
+  it("says visitors see no panel where the application hides it, its active design included, and stays usable", async () => {
+    renderManager(undefined, true)
+
+    expect(await screen.findByRole("link", { name: "Autumn" })).toBeInTheDocument()
+    expect(screen.getByText("Visitors see no panel: the sign-in form takes the whole page.")).toBeInTheDocument()
+    expect(screen.queryByText("Visitors see: Autumn")).toBeNull()
+    expect(screen.getByRole("button", { name: "New design" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Actions for Autumn" })).toBeEnabled()
+  })
+
   it("opens a design on its own page, handing over the list's address with its search", async () => {
     const user = userEvent.setup()
     const router = renderManager("/applications/app-1?tab=templates&designs.q=spr")
@@ -123,8 +139,8 @@ describe("LoginDesignsManager", () => {
     expect(remove).toHaveAttribute("aria-disabled", "true")
 
     // Written in the menu, not on hover: keyboard and touch readers see it too.
-    expect(within(menu).getByText(/Visitors see this design now\. To delete it/)).toBeVisible()
-    expect(remove).toHaveAccessibleDescription(/Visitors see this design now\. To delete it/)
+    expect(within(menu).getByText(/This design is active\. To delete it/)).toBeVisible()
+    expect(remove).toHaveAccessibleDescription(/This design is active\. To delete it/)
   })
 
   it("deletes an inactive design after a confirmation that names it", async () => {
@@ -143,7 +159,7 @@ describe("LoginDesignsManager", () => {
     await waitFor(() => expect(api.deleteDesign).toHaveBeenCalledWith(SCOPE, "d2"))
   })
 
-  it("activates only after a confirmation that says what visitors will see", async () => {
+  it("activates only after a confirmation that says what the pages will use, and when visitors see it", async () => {
     const user = userEvent.setup()
     api.setDesignActive.mockResolvedValue({ ...DESIGNS[1], isActive: true })
     renderManager()
@@ -153,7 +169,7 @@ describe("LoginDesignsManager", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Activate" }))
     const dialog = await screen.findByRole("alertdialog")
     expect(within(dialog).getByText("Activate Spring?")).toBeInTheDocument()
-    expect(within(dialog).getByText(/will see this design from now on/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/will use this design from now on.+Visitors see it while the panel is shown/)).toBeInTheDocument()
     expect(api.setDesignActive).not.toHaveBeenCalled()
 
     await user.click(within(dialog).getByRole("button", { name: "Activate" }))

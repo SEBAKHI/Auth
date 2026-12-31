@@ -77,6 +77,8 @@ public class GetApplicationByIdQueryHandler : IRequestHandler<GetApplicationById
             ThemeEnabled = application.ThemeEnabled,
             Theme = PlatformThemeDto.FromOrNull(application.Theme),
             LogoHeightPx = application.LogoHeight?.Px,
+            LoginPanelShown = application.LoginPanelShown,
+            LoginPlatformLogoShown = application.LoginPlatformLogoShown,
             CreatedAt = application.CreatedAt,
             CreatedBy = application.CreatedBy,
             CreatedByName = userNames.GetValueOrDefault(application.CreatedBy),

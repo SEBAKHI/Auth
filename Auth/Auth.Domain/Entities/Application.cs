@@ -259,6 +259,20 @@ public class Application : AggregateRoot
     public LogoHeight? LogoHeight { get; private set; }
 
     /// <summary>
+    /// Gets whether the pages this application sends people to have the panel beside the sign-in
+    /// form. True by default. While false they have none, whatever design is active: neither the
+    /// application's own nor the platform's shows. The designs themselves are not touched.
+    /// </summary>
+    public bool LoginPanelShown { get; private set; } = true;
+
+    /// <summary>
+    /// Gets whether the platform's logo stands in the corner of those pages while they have no
+    /// panel. True by default. It means nothing while <see cref="LoginPanelShown"/> is true: the
+    /// design in the panel then makes that choice (<see cref="LoginDesign.ShowPlatformLogo"/>).
+    /// </summary>
+    public bool LoginPlatformLogoShown { get; private set; } = true;
+
+    /// <summary>
     /// Gets the machine scopes, of <see cref="Constants.MachineClients.Scopes.ConsentOnly"/>, this
     /// application's administrator consented to: the ones its machine key may be granted when it
     /// asks for them.
@@ -777,6 +791,38 @@ public class Application : AggregateRoot
         }
 
         LogoHeight = logoHeight;
+        SetModified(modifiedBy);
+        return true;
+    }
+
+    /// <summary>
+    /// Hydrates the panel of the application's sign-in pages without touching audit fields. For
+    /// repository use only.
+    /// </summary>
+    public void LoadLoginPanel(bool shown, bool platformLogoShown)
+    {
+        LoginPanelShown = shown;
+        LoginPlatformLogoShown = platformLogoShown;
+    }
+
+    /// <summary>
+    /// Shows or hides the panel of the application's sign-in pages, and chooses whether the
+    /// platform's logo stands on them while it is hidden. That choice is kept while the panel is
+    /// shown. Null leaves a value as it is. Saved on its own, never by <c>Update</c>, for the
+    /// reason given at <see cref="SetLogoHeight"/>.
+    /// </summary>
+    /// <returns>False, and no change, when both were already these.</returns>
+    public bool SetLoginPanel(bool? shown, bool? platformLogoShown, Guid modifiedBy)
+    {
+        var newShown = shown ?? LoginPanelShown;
+        var newPlatformLogoShown = platformLogoShown ?? LoginPlatformLogoShown;
+        if (LoginPanelShown == newShown && LoginPlatformLogoShown == newPlatformLogoShown)
+        {
+            return false;
+        }
+
+        LoginPanelShown = newShown;
+        LoginPlatformLogoShown = newPlatformLogoShown;
         SetModified(modifiedBy);
         return true;
     }
