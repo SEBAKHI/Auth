@@ -4872,9 +4872,9 @@ different devices — so that one lost device is never a lock-out.
 
 ### T.5 The time a sign-in by code counts for (`Passkeys:CodeSignInProofMinutes`)
 
-Once passkeys run, a person who signed in without one is offered one between the sign-in and where it goes, on
-a device that can make one of its own (OI-280 PR B; **Not now** stores nothing, and **Don't ask on this device**
-stops it on that browser, for every account there). A first passkey needs the code emailed to the account's
+Once passkeys run, a person who signed in without one is offered one between the sign-in and where it goes, at
+every sign-in but the account's first (OI-357), on a device that can make one of its own (OI-280 PR B; **Not now**
+stores nothing, and **Don't ask again on this device** stops it on that browser, for every account there). A first passkey needs the code emailed to the account's
 address, unless the session proved the mailbox with an emailed code within that time (its sign-in by code, or a
 code given in the window): that code then stands for it, and no second code is sent. **An account that holds any
 platform permission is outside this:** it is asked for the code every time (D-160-1), because an emailed code never

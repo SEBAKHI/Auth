@@ -59,20 +59,27 @@ export function PasskeySuggestionCard({
   const answeredOff = usePasskeysAnsweredOff()
   const worthAsking = passkeysOffered && !answeredOff && !declined && !gone
   const deviceCanMake = useDeviceCanMakePasskey(worthAsking) === true
-  // The header's menu reads the account under the same key.
-  const { data: me } = useQuery({
+  // The header's menu reads the account under the same key: what it read serves until something
+  // invalidates it, and an invalidated answer is not known again before the next one. One this
+  // card knew serves while it is read again: a theme chosen in the header must not blink the card.
+  const { data: me, isStale, isFetching } = useQuery({
     queryKey: ["me"],
     queryFn: () => unwrap(api.GET("/api/v1/Users/me")),
     enabled: worthAsking && deviceCanMake,
+    staleTime: Infinity,
   })
-  const suggested =
-    worthAsking && deviceCanMake && me !== undefined && mayAddFirstPasskey(me)
+  const [known, setKnown] = React.useState<typeof me>()
+  if (!isStale && me !== known) setKnown(me)
+  const isKnown = known !== undefined && (!isStale || isFetching)
+  const suggested = worthAsking && deviceCanMake && isKnown && mayAddFirstPasskey(known)
 
   // After the commit that removed the card, and its dialog with it: an open dialog keeps the focus.
   React.useEffect(() => {
     if (gone) onGone()
   }, [gone, onGone])
 
+  // After the closed window's own focus return.
+  const focusAdd = () => window.setTimeout(() => addButtonRef.current?.focus(), 0)
   const addition = usePasskeyAddition({
     passkeyOnly: false,
     onMessage: setMessage,
@@ -82,8 +89,8 @@ export function PasskeySuggestionCard({
       // Everything read under "me": the account, and the security page's list.
       void queryClient.invalidateQueries({ queryKey: ["me"] })
     },
-    // After the dialog's own focus return.
-    onClosed: () => window.setTimeout(() => addButtonRef.current?.focus(), 0),
+    onClosed: focusAdd,
+    onReauthenticationClosed: focusAdd,
     onUnavailable: notePasskeysOff,
   })
 
@@ -101,7 +108,7 @@ export function PasskeySuggestionCard({
             <AlertDescription>{message}</AlertDescription>
           </Alert>
         ) : null}
-        <PasskeyOnlyNotice totpEnabled={me?.totpEnabled} />
+        <PasskeyOnlyNotice totpEnabled={me?.totpEnabled} role="note" />
       </CardContent>
       <CardFooter className="flex-wrap gap-2">
         <Button

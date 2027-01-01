@@ -1,6 +1,6 @@
 import type * as React from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -133,7 +133,7 @@ function server() {
 
 function renderPage(state?: unknown) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[{ pathname: "/two-factor/required", state }]}>
         <Routes>
@@ -143,6 +143,7 @@ function renderPage(state?: unknown) {
       </MemoryRouter>
     </QueryClientProvider>
   )
+  return client
 }
 
 /** Adds the passkey through the shared addition: Add, then the dialog's confirm. */
@@ -350,6 +351,25 @@ describe("REVIEW 160: the set-up page's message, and its life", () => {
 
     expect(reload).toHaveBeenCalledTimes(1)
   })
+})
+
+// OI-357: the next page that reads the account reads it again, and suggests no second passkey.
+// Deliberate breaks, verified red: the account left as it was read; read again at once.
+it.each([
+  ["application", APPLICATION],
+  ["platform", undefined],
+])("marks the account as changed once the passkey is added, and keeps the step, %s mode", async (_, state) => {
+  const client = renderPage(state)
+  await screen.findByRole("button", { name: "auth.mfaRequiredAddPasskey" })
+  const reads = mocks.get.mock.calls.length
+  mocks.get.mockResolvedValue({ data: { ...ME, passkeyCount: 1, qualifyingMfa: true }, error: undefined })
+
+  await addThePasskey()
+
+  await waitFor(() => expect(client.getQueryState(["me"])?.isInvalidated).toBe(true))
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)))
+  expect(screen.getByTestId("use-passkey-now")).toBeInTheDocument()
+  expect(mocks.get.mock.calls.length).toBe(reads)
 })
 
 describe("the set-up page's passkey beside the app (T-B8), platform mode", () => {

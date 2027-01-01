@@ -47,6 +47,8 @@ vi.mock("@authsystem/auth/auth-context", () => ({
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: vi.fn() } }))
 
 const ME_PATH = "/api/v1/Users/me"
+const PROOFS_PATH = "/api/v1/auth/reauthentication"
+const PROOFS = { passkey: false, password: true, emailCode: false, secondStep: "None", canProveInPlace: true }
 const OPTIONS_PATH = "/api/v1/auth/passkeys/registration/options"
 const ME = {
   id: "u-1",
@@ -75,10 +77,10 @@ let client: QueryClient
 let account: unknown
 
 /** «Passkeys answered off» lives as long as its module: each test loads the page afresh. */
-async function renderPage() {
+async function renderPage(cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   await (await import("@authsystem/api/published-codes")).loadPublishedErrorCodes()
   const { MyApplicationsPage } = await import("./my-applications-page")
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client = cache
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -109,7 +111,9 @@ beforeEach(() => {
   vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {})
   account = ok(ME)
   mocks.get.mockReset().mockImplementation((path: string) =>
-    Promise.resolve(path === ME_PATH ? account : ok([]))
+    Promise.resolve(
+      path === ME_PATH ? account : ok(path === PROOFS_PATH ? PROOFS : [])
+    )
   )
   mocks.post.mockReset().mockImplementation((path: string) =>
     Promise.resolve(ok(path === OPTIONS_PATH ? REGISTRATION : { id: "p-1", name: "Laptop" }))
@@ -182,6 +186,47 @@ describe("who the card is for (G5)", () => {
   })
 })
 
+// Deliberate breaks, verified red: the app's own 30 seconds; a stale answer taken as known; the
+// card gone while the account is read again.
+describe("the account it reads (G5)", () => {
+  it("is the one the header's menu read, however long ago", async () => {
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+    cache.setQueryData(["me"], ME, { updatedAt: Date.now() - 3_600_000 })
+    await renderPage(cache)
+
+    expect(await card()).toBeInTheDocument()
+    await settled()
+    expect(meReads()).toBe(0)
+  })
+
+  it("is not known while something changed it and it could not be read again", async () => {
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    cache.setQueryData(["me"], ME)
+    await cache.invalidateQueries({ queryKey: ["me"] })
+    account = problem(500, "Http.InternalServerError")
+    await renderPage(cache)
+
+    await waitFor(() => expect(meReads()).toBe(1))
+    await settled()
+    expect(screen.queryByTestId("passkey-suggestion")).not.toBeInTheDocument()
+  })
+
+  it("keeps the card while it is read again (a theme chosen in the header), and not once that failed", async () => {
+    await renderPage()
+    const shown = await card()
+    let answer!: (value: unknown) => void
+    account = new Promise((resolve) => (answer = resolve))
+
+    act(() => void client.invalidateQueries({ queryKey: ["me"] }))
+    await waitFor(() => expect(meReads()).toBe(2))
+    await settled()
+    expect(shown).toBeInTheDocument()
+
+    await act(async () => answer(problem(500, "Http.InternalServerError")))
+    await waitFor(() => expect(shown).not.toBeInTheDocument())
+  })
+})
+
 describe("adding from the card (G6)", () => {
   it("adds in place, then says so, goes, and gives the focus to the page's title (T8)", async () => {
     await renderPage()
@@ -222,6 +267,27 @@ describe("adding from the card (G6)", () => {
     await waitFor(() => expect(addButton()).toHaveFocus())
   })
 
+  // Deliberate break, verified red: the window closed without a word to the card.
+  it("asks for a fresh proof where the gate does: cancelled, the focus is back on «Add»; given, it goes on", async () => {
+    await renderPage()
+    await card()
+    mocks.post.mockResolvedValueOnce(problem(403, "Auth.ReauthenticationRequired"))
+    await userEvent.click(addButton())
+    const window_ = () => screen.findByRole("dialog", { name: i18n.t("auth.reauthenticate.title") })
+    await userEvent.click(within(await window_()).getByRole("button", { name: i18n.t("common.cancel") }))
+
+    await waitFor(() => expect(addButton()).toHaveFocus())
+    expect(screen.queryByTestId("passkey-suggestion-message")).not.toBeInTheDocument()
+
+    mocks.post.mockResolvedValueOnce(problem(403, "Auth.ReauthenticationRequired"))
+    await userEvent.click(addButton())
+    await userEvent.type(await within(await window_()).findByLabelText(i18n.t("auth.password")), "pw{Enter}")
+
+    const dialog = await screen.findByRole("dialog", { name: i18n.t("profile.passkeys.addTitle") })
+    await settled()
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+  })
+
   it.each([
     ["passkeys were switched off", 404, "Http.NotFound", 1],
     ["email was switched off", 409, "Passkey.EmailRequired", 2],
@@ -255,6 +321,8 @@ describe("adding from the card (G6)", () => {
     }
     const notice = within(shown).getByTestId("passkey-only-notice")
     expect(notice).toHaveTextContent(i18n.t("auth.passkeyOffer.onlyWayIn"))
+    // Read where it stands: it comes late, and an alert would break in on every visit.
+    expect(notice).toHaveAttribute("role", "note")
     expect(notice.compareDocumentPosition(addButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

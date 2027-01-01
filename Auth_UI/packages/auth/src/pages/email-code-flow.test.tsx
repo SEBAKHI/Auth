@@ -332,16 +332,17 @@ describe("EmailCodeFlow", () => {
     expect(onEnded).toHaveBeenCalledTimes(1)
   })
 
-  it("creates the account at once when nothing is asked", async () => {
+  // Deliberate break, verified red: the outcome handed on without the server's word (OI-357).
+  it("creates the account at once when nothing is asked, and hands on that it is its first sign-in", async () => {
     answerVerify({ step: "completeAccount", passwordRequired: false, nameRequired: false })
-    mocks.completeRegistration.mockResolvedValue({
-      status: "authenticated",
-    })
+    const signedIn = { status: "authenticated", firstSignIn: true }
+    mocks.completeRegistration.mockResolvedValue(signedIn)
     renderFlow()
 
     await typeCode()
 
     await waitFor(() => expect(mocks.complete).toHaveBeenCalled())
+    expect(mocks.complete.mock.calls[0][0]).toEqual(signedIn)
     const input = mocks.completeRegistration.mock.calls[0][0]
     expect(input).toMatchObject({ pendingId: "handle-1", otp: "123456" })
     expect(input).not.toHaveProperty("password")
