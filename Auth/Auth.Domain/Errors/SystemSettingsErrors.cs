@@ -58,7 +58,8 @@ public static class SystemSettingsErrors
 
     // Platform appearance (PlatformTheme.Create). The slot argument is the
     // request member the error concerns: "base", "theme" or "chart", or one of
-    // the colours that may be left out: "card", "sidebar", "sidebarActive".
+    // the colours that may be left out: "card", "cardBorder", "sidebar",
+    // "sidebarActive".
 
     public static Error ThemeChoiceRequired(string slot) => Error.Validation(
         code: "SystemSettings.ThemeChoiceRequired",

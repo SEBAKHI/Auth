@@ -64,8 +64,12 @@
     --color-popover: var(--popover);
     --color-card-foreground: var(--card-foreground);
     --color-card: var(--card);
+    /* The tables' frame: the cards' border once it is chosen, until then the line it always was. */
+    --color-card-outline: var(--card-outline, var(--border));
     --color-foreground: var(--foreground);
     --color-tab-foreground: var(--tab-foreground);
+    --color-tab-active-foreground: var(--tab-active-foreground);
+    --color-tab-active: var(--tab-active);
     --color-background: var(--background);
     /*
      * Heights the administrator sets in Platform settings › Appearance
@@ -184,12 +188,15 @@
  *
  * `--tab-foreground` is a tab that is not selected, in light mode: a mix of the
  * page's text that can be too faint on a chosen card's fill, so there it is the
- * card's secondary text.
+ * card's secondary text. The selected tab wears the card's colour and its text,
+ * inside a card and out of it.
  */
 :root,
 .light,
 .dark {
     --tab-foreground: color-mix(in oklab, var(--foreground) 60%, transparent);
+    --tab-active: var(--card);
+    --tab-active-foreground: var(--card-foreground);
     --card-background: var(--background);
     --card-primary: var(--primary);
     --card-primary-foreground: var(--primary-foreground);
@@ -204,17 +211,18 @@
     --card-border: var(--border);
     --card-input: var(--input);
     --card-ring: var(--ring);
-    --popover-muted-foreground: var(--muted-foreground);
     --sidebar-active: var(--sidebar-accent);
     --sidebar-active-foreground: var(--sidebar-accent-foreground);
 }
 
 /*
  * Whatever is painted as a card gives its content the card's tokens, so a
- * component inside needs to know nothing about it. A list or a dialog opened
- * from a card is a child of <body> and keeps the page's.
+ * component inside needs to know nothing about it. What opens over the page (a
+ * menu, a list, a dialog) wears the cards' colour too, and is a child of <body>
+ * whatever it was opened from: it takes them by its own class.
  */
-.bg-card {
+.bg-card,
+.bg-popover {
     --background: var(--card-background);
     --foreground: var(--card-foreground);
     --primary: var(--card-primary);
@@ -232,18 +240,23 @@
     --ring: var(--card-ring);
 }
 
-/*
- * A chart's tooltip is the one popover drawn inside its card: it keeps the
- * text of the page's popovers. For the others the two are already equal.
- */
-.bg-popover {
-    --foreground: var(--popover-foreground);
-    --muted-foreground: var(--popover-muted-foreground);
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    }
+  /*
+   * The outline of the same two, once for them all: `--card-outline`, which
+   * build-theme.ts writes only when the cards' border is chosen. Until then a
+   * border is the line colour, and a ring this share of the text. In the base
+   * layer, so a colour a component sets (a focus ring, an error) still wins.
+   */
+  .bg-card,
+  .bg-popover {
+    border-color: var(--card-outline, var(--border));
+    --tw-ring-color: var(--card-outline, color-mix(in oklab, var(--foreground) var(--outline-share, 5%), transparent));
+    }
+  .dark :is(.bg-card, .bg-popover) {
+    --outline-share: 10%;
     }
   body {
     @apply bg-background text-foreground;

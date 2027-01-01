@@ -14,6 +14,7 @@ import {
 
 const NOTHING_OPTIONAL = {
   card: null,
+  cardBorder: null,
   sidebar: null,
   sidebarActive: null,
   controlSizeTablet: null,
@@ -25,6 +26,7 @@ const NOTHING_OPTIONAL = {
 /** Every optional choice made, each with a value no other slot has. */
 const EVERY_OPTIONAL = {
   card: { preset: "custom", light: "#c10001", dark: "#c20002" },
+  cardBorder: { preset: "custom", light: "#c70007", dark: "#c80008" },
   sidebar: { preset: "custom", light: "#c30003", dark: "#c40004" },
   sidebarActive: { preset: "custom", light: "#c50005", dark: "#c60006" },
   controlSizeTablet: { preset: "custom" as const, px: 41 },
@@ -61,7 +63,7 @@ describe("the optional choices", () => {
     ["one mode only", { preset: "custom", light: "#112233" }],
     ["a later version's", { preset: "gradient", light: "#112233", dark: "#445566" }],
   ])("read a colour that is %s as unmade", (_, value) => {
-    for (const slot of ["card", "sidebar", "sidebarActive"] as const) {
+    for (const slot of ["card", "cardBorder", "sidebar", "sidebarActive"] as const) {
       expect(toThemeConfig({ [slot]: value })[slot], slot).toBeNull()
     }
   })
@@ -71,7 +73,7 @@ describe("the optional choices", () => {
     ["an unknown step", { preset: "spacious" }],
     ["out of bounds", { preset: "custom", px: 99 }],
   ])("read a device's height that is %s as the computer's", (_, value) => {
-    for (const slot of OPTIONAL_SLOTS.slice(3)) {
+    for (const slot of OPTIONAL_SLOTS.slice(4)) {
       expect(toThemeConfig({ [slot]: value })[slot], slot).toBeNull()
     }
   })

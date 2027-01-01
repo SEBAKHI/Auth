@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import {
+  BORDER,
   DARK,
   MENU,
   PALE,
@@ -10,14 +11,16 @@ import {
   custom,
   expectReadable,
   onScreen,
+  outline,
   seen,
 } from "../appearance-colours"
 import { fulfillJson, installAnonymousApi, loginResponse } from "./mock-anonymous-api"
 
 /**
- * OI-348 (B) on the accounts pages, in the production build: the card of the
- * sign-in form in the platform's colour and in an application's own, and the
- * side menu of the account pages, which is the platform's for everybody.
+ * OI-348 (B), OI-352 on the accounts pages, in the production build: the card of
+ * the sign-in form and its border in the platform's colours and in an application's
+ * own, the menu that opens over it, and the side menu of the account pages, which is
+ * the platform's for everybody.
  */
 
 const HANDLE = "0123456789abcdef".repeat(4)
@@ -99,9 +102,12 @@ for (const language of LANGUAGES) {
       for (const from of ["platform", "application"] as const) {
         test(`the sign-in form on a ${tone} card of the ${from}'s (${language}, ${mode})`, async ({ page }, testInfo) => {
           const t = TEXTS[language]
-          const own = appearance({ card: custom(card) })
+          const own = appearance({ card: custom(card), cardBorder: custom(BORDER) })
           // The other card's colours, so a card that wears the wrong appearance shows.
-          const platform = from === "platform" ? own : appearance({ card: custom(tone === "pale" ? DARK : PALE) })
+          const platform =
+            from === "platform"
+              ? own
+              : appearance({ card: custom(tone === "pale" ? DARK : PALE), cardBorder: custom(SELECTED) })
           await install(page, { mode, language, platform, application: from === "application" ? own : undefined })
           await page.goto(from === "platform" ? "/login" : `/login?client_id=crm&auth_request=${HANDLE}`)
 
@@ -112,6 +118,7 @@ for (const language of LANGUAGES) {
           await expect.poll(async () => (await seen(label)).back).toBe(card[mode])
           const body = await seen(label)
           expect(body.ratio, "label").toBeGreaterThanOrEqual(4.5)
+          expect(await outline(box)).toBe(BORDER[mode])
 
           // Its outline button is the card seen through, with the card's own text.
           await expect.poll(() => seen(google)).toMatchObject({ text: body.text, back: body.back })
@@ -119,6 +126,7 @@ for (const language of LANGUAGES) {
           const { edge } = await seen(google)
           expect(edge, "outline button's edge").toBeGreaterThan(1.1)
           expect(edge, "outline button's edge").toBeLessThan(2)
+          expect(await outline(google), "outline button's edge").not.toBe(BORDER[mode])
           await google.hover()
           await expect.poll(async () => (await seen(google)).back).not.toBe(card[mode])
           expect((await seen(google)).ratio, "outline button, hovered").toBeGreaterThanOrEqual(4.5)
@@ -136,6 +144,27 @@ for (const language of LANGUAGES) {
         })
       }
     }
+
+    test(`a menu over the sign-in form wears the application's card, not the platform's (${language}, ${mode})`, async ({ page }) => {
+      const own = appearance({ card: custom(PALE), cardBorder: custom(BORDER) })
+      const platform = appearance({ card: custom(DARK), cardBorder: custom(SELECTED) })
+      await page.addInitScript(() =>
+        localStorage.setItem(
+          "auth.signIn.accounts",
+          JSON.stringify([{ id: "22222222-2222-2222-2222-222222222222", email: "grace@example.test", name: null }])
+        )
+      )
+      await install(page, { mode, language, platform, application: own })
+      await page.goto(`/login?client_id=crm&auth_request=${HANDLE}`)
+      await page.getByTestId("account-options").click()
+      const menu = page.getByRole("menu")
+      const item = menu.getByRole("menuitem")
+      await expect.poll(async () => (await seen(item)).ratio).toBeGreaterThanOrEqual(4.5)
+      await expectReadable(page, '[role="menu"]')
+      const parent = await seen(menu)
+      const body = await seen(page.locator('[data-slot="card"]'))
+      expect([parent.back, parent.text, await outline(menu)]).toEqual([PALE[mode], body.text, BORDER[mode]])
+    })
 
     test(`the account pages' side menu is the platform's, also after an application's page (${language}, ${mode})`, async ({
       page,

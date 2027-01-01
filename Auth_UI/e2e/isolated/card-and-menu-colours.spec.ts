@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { ar } from "../../packages/i18n/src/locales/ar"
 import { en } from "../../packages/i18n/src/locales/en"
 import {
+  BORDER,
   DARK,
   MENU,
   PALE,
@@ -13,6 +14,7 @@ import {
   expectReadable,
   faint,
   onScreen,
+  outline,
   seen,
 } from "./appearance-colours"
 import { fulfillJson, installAuthenticatedApi } from "./mock-authenticated-api"
@@ -20,7 +22,9 @@ import { fulfillJson, installAuthenticatedApi } from "./mock-authenticated-api"
 /**
  * OI-348 (B) in the console, in the production build: the colours an
  * administrator chose for cards and for the side menu, where they land and
- * where they must not. Every colour is read from the painted element.
+ * where they must not. Every colour is read from the painted element. What opens
+ * over the page wears the cards' colour (owner, 2026-12-31, OI-352): the rest of
+ * that decision is in raised-surfaces.spec.ts.
  */
 
 const catalogs = { en, ar } as const
@@ -183,12 +187,13 @@ for (const language of LANGUAGES) {
         const outline = await seen(card.getByRole("button", { name: t.platformSettings.appearance.revert }))
         expect([outline.back, outline.text]).toEqual([colours.card[mode], (await seen(title)).text])
 
-        // A list opened from the card is the page's.
+        // A list opened from the card is the card's.
         await card.getByRole("combobox", { name: t.platformSettings.appearance.theme }).click()
         const option = await seen(page.getByRole("option", { name: "Violet", exact: true }))
-        expect([option.back, option.text]).toEqual(await shipped(page, mode, "popover", "popover-foreground"))
+        expect([option.back, option.text]).toEqual([colours.card[mode], (await seen(title)).text])
         const current = await seen(page.getByRole("option", { selected: true }))
-        expect([current.back, current.text]).toEqual(await shipped(page, mode, "accent", "accent-foreground"))
+        expect(current.back, "the option chosen now").not.toBe(colours.card[mode])
+        expect(current.ratio, "the option chosen now").toBeGreaterThanOrEqual(4.5)
         await page.keyboard.press("Escape")
 
         // The side menu, its selected item, and the item under the pointer.
@@ -228,7 +233,7 @@ for (const language of LANGUAGES) {
 
       test(`${tone} alerts and the save bar (${language}, ${mode})`, async ({ page }, testInfo) => {
         await page.setViewportSize({ width: 1440, height: 1000 })
-        await install(page, { mode, language, theme: chosen(tone) })
+        await install(page, { mode, language, theme: { ...chosen(tone), cardBorder: custom(BORDER) } })
         await page.goto("/admin/system-settings/Session")
         const alerts = page.locator('[data-slot="alert"]')
         await expect(alerts).toHaveCount(2)
@@ -238,6 +243,7 @@ for (const language of LANGUAGES) {
             await expect.poll(async () => (await seen(text)).back).toBe(colours.card[mode])
             expect((await seen(text)).ratio, slot).toBeGreaterThanOrEqual(4.5)
           }
+          expect(await outline(alert)).toBe(BORDER[mode])
         }
 
         await page.getByRole("switch").first().click()
@@ -247,22 +253,34 @@ for (const language of LANGUAGES) {
         const shownCount = await seen(count)
         expect(shownCount.back).toBe(colours.card[mode])
         expect(shownCount.ratio, "the bar's count").toBeGreaterThanOrEqual(4.5)
+        expect(await outline(bar)).toBe(BORDER[mode])
         await expectReadable(page)
 
-        // The window it opens is the page's, as a list is.
+        // The window it opens is the bar's colour, as a list is.
         await count.click()
         const changes = page.getByRole("dialog")
         await expect(changes).toBeVisible()
         const name = await seen(changes.locator("p, h2, [id$=changes-title]").first())
-        expect([name.back, name.text]).toEqual(await shipped(page, mode, "popover", "popover-foreground"))
+        expect([name.back, name.text]).toEqual([shownCount.back, (await seen(bar)).text])
         await expectReadable(page, '[role="dialog"]')
         await page.screenshot({ path: testInfo.outputPath(`alerts-${tone}-${language}-${mode}.png`) })
       })
     }
 
+    test(`alerts and the save bar with no colour chosen (${language}, ${mode})`, async ({ page }) => {
+      await install(page, { mode, language, theme: appearance() })
+      await page.goto("/admin/system-settings/Session")
+      await page.getByRole("switch").first().click()
+      const { card, border } = { ...SHIPPED.light, ...SHIPPED[mode] }
+      const line = await onScreen(page, card, border)
+      const painted = page.locator('[data-slot="alert"], [data-slot="settings-unsaved-bar"]')
+      await expect(painted).toHaveCount(3)
+      for (const each of await painted.all()) expect(await outline(each)).toBe(line)
+    })
+
     test(`the dates under a chart (${language}, ${mode})`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1440, height: 1000 })
-      await install(page, { mode, language, theme: chosen("dark") })
+      await install(page, { mode, language, theme: { ...chosen("dark"), cardBorder: custom(BORDER) } })
       await page.goto("/")
       const card = page
         .locator('[data-slot="card"]')
@@ -278,15 +296,15 @@ for (const language of LANGUAGES) {
       await expectReadable(page)
       await page.screenshot({ path: testInfo.outputPath(`dashboard-${language}-${mode}.png`) })
 
-      // Its tooltip is a popover drawn inside the card, and keeps the page's texts.
+      // Its tooltip is a popover drawn inside the card, in the card's colour and with its texts.
       await card.locator("svg.recharts-surface").first().hover()
       const tooltip = card.locator(".recharts-tooltip-wrapper")
       const number = tooltip.locator("span.font-mono").first()
       await expect(number).toBeVisible()
       const [name, value] = [await seen(tooltip.locator("span.text-muted-foreground").first()), await seen(number)]
-      expect([value.back, value.text, name.text]).toEqual(
-        await shipped(page, mode, "popover", "popover-foreground", "muted-foreground")
-      )
+      const body = await seen(card.locator('[data-slot="card-title"]').first())
+      expect([value.back, value.text, name.text]).toEqual([DARK[mode], body.text, secondary.text])
+      expect(await outline(tooltip.locator(".bg-popover"))).toBe(BORDER[mode])
     })
 
     test(`the tabs in a card (${language}, ${mode})`, async ({ page }, testInfo) => {
@@ -426,6 +444,7 @@ test("a colour and a phone's height chosen in the editor are sent in their own p
       controlSize: { preset: "default", px: null },
       tableRowHeight: { preset: "default", px: null },
       card: { preset: "custom", light: "#0f172a", dark: "#171717" },
+      cardBorder: null,
       sidebar: null,
       sidebarActive: null,
       controlSizeTablet: null,

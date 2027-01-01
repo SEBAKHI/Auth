@@ -11,15 +11,16 @@
  *
  * It also writes what shadcn's builder does not have: this platform's two
  * heights, --control-height and --table-row-height, for each device; the
- * header's icon sizes, --header-icon and --header-button; and the colours of
- * cards and of the side menu, each with what stands on it.
+ * header's icon sizes, --header-icon and --header-button; the colours of cards
+ * and of the side menu, each with what stands on it; and the cards' outline.
  *
  * Each of the three colours may instead be "custom": one colour per mode,
  * from which this file derives the tokens shadcn would otherwise supply.
  * A custom base is taken literally (it is the page background); a custom
- * theme is the primary colour; a custom chart colour is spread over shadcn's
- * chart lightness ladder. Text on each is chosen for WCAG AA where any colour
- * allows it, and `baseReadability` reports a base where it does not.
+ * theme is the primary colour; a custom chart colour is what charts draw, and
+ * their other shades are steps of lightness from it, away from the card. Text on
+ * each is chosen for WCAG AA where any colour allows it, and `baseReadability`
+ * reports a base where it does not.
  *
  * A chosen card or side menu colour is a custom base for that surface alone:
  * the same derivation, whose result is written to tokens of the surface.
@@ -188,8 +189,8 @@ function literalBase(
   mode: ColorMode,
   use: "page" | "surface" = "page"
 ): ThemeVars {
-  // Destructive, the chart grays and shadcn's sidebar-primary stay as the
-  // registry writes them for this mode; the theme overrides the rest anyway.
+  // The chart grays and shadcn's sidebar-primary stay as the registry writes
+  // them for this mode; the theme overrides the rest anyway.
   const vars = registryVars("neutral", mode)!
   const bg = clampChromaToSrgb(background)
   const darkText = takesDarkText(bg)
@@ -243,6 +244,14 @@ function literalBase(
   const strong = use === "surface" && contrastRatio(bg, ink) < READABLE ? fg : ink
   const onStrong = textOn(strong, !darkText)
 
+  // A page is painted in the rounded token, a chosen card in its very colour.
+  const red = errorTextOn(
+    use === "page" ? asPainted(bg) : bg,
+    parseOklch(vars.destructive)!,
+    mode,
+    use === "page" ? asPainted(card) : undefined
+  )
+
   const ring = formatOklch(surface(steps.ring))
   const text = formatOklch(fg)
 
@@ -262,6 +271,7 @@ function literalBase(
     "muted-foreground": formatOklch(mutedText),
     accent: formatOklch(muted),
     "accent-foreground": text,
+    destructive: formatOklch(red),
     border: formatOklch(border),
     input: formatOklch(input),
     ring,
@@ -356,19 +366,70 @@ function customThemeVars(primary: Oklch, mode: ColorMode): ThemeVars {
 }
 
 /**
- * chart-1…5 lightness, light to dark: the average of shadcn's colourful
- * chart scales (chart-1 between 0.81 and 0.905, chart-5 between 0.45 and 0.48).
+ * The steps of lightness from chart-2, the colour a chart of one measure draws:
+ * one way to chart-3, 4 and 5, each from the one before it, and the other way to
+ * chart-1. They are the averages of shadcn's colourful chart scales.
  */
-export const CHART_LIGHTNESS = [0.865, 0.75, 0.645, 0.545, 0.465] as const
+const CHART_STEPS = { first: 0.115, rest: [0.105, 0.1, 0.08] } as const
 
-function customChartVars(color: Oklch): ThemeVars {
-  const vars: ThemeVars = {}
-  CHART_LIGHTNESS.forEach((l, index) => {
-    vars[`chart-${index + 1}`] = formatOklch(
-      clampChromaToSrgb({ l, c: color.c, h: color.h })
-    )
-  })
-  return vars
+/** The contrast that tells two neighbouring shades of a chart apart. */
+export const SHADES_APART = 1.3
+
+/**
+ * Shades of a chart colour, each a step of lightness from the one before it, and
+ * further where the step alone does not tell the two apart: near black it does
+ * not. Null when the steps run out of room.
+ */
+function shadesFrom(color: Oklch, start: Oklch, steps: readonly number[]): Oklch[] | null {
+  const shades: Oklch[] = []
+  for (const step of steps) {
+    const last = shades.at(-1) ?? start
+    let shade = last
+    for (let l = last.l + step; contrastRatio(last, shade) < SHADES_APART; l += Math.sign(step) / 100) {
+      if (l < 0 || l > 1) return null
+      shade = asPainted(clampChromaToSrgb({ ...color, l }))
+    }
+    shades.push(shade)
+  }
+  return shades
+}
+
+/**
+ * The five chart colours of a chosen one: chart-2 is that colour as it was
+ * written, and the rest are steps from it. Chart-3, 4 and 5 go darker or lighter,
+ * whichever keeps the weakest of them further from the card they are drawn on, or
+ * the only way that has room. Chart-1 stands on the other side of chart-2, and
+ * past chart-5 where there is no room there.
+ */
+function customChartVars(hex: string, card: Oklch): ThemeVars {
+  const color = hexToOklch(hex)
+  const [way, rest] = [-1, 1]
+    .flatMap((sign) => {
+      const shades = shadesFrom(color, color, CHART_STEPS.rest.map((step) => sign * step))
+      return shades ? [[sign, shades] as const] : []
+    })
+    .reduce((one, other) => (weakestOn(card, other[1]) > weakestOn(card, one[1]) ? other : one))
+  const away = -way * CHART_STEPS.first
+  const [first] = shadesFrom(color, color, [away]) ?? shadesFrom(color, rest[2], [-away])!
+  return {
+    "chart-1": formatOklch(first),
+    "chart-2": hex,
+    ...Object.fromEntries(rest.map((shade, index) => [`chart-${index + 3}`, formatOklch(shade)])),
+  }
+}
+
+/** The contrast of the shade that stands out least from the card. */
+function weakestOn(card: Oklch, shades: Oklch[]): number {
+  return Math.min(...shades.map((shade) => contrastRatio(card, shade)))
+}
+
+/**
+ * How well a custom chart colour stands out from the card its charts are drawn
+ * on. Under 3:1, which WCAG asks of a chart's marks, the console says so.
+ */
+export function chartContrast(config: ThemeConfig, mode: ColorMode): number {
+  const color = isCustom(config.chart) ? customColor(config.chart, mode) : null
+  return color ? contrastRatio(color, hexToOklch(currentColorHex(config, "card", mode))) : 21
 }
 
 function chartVars(source: ThemeVars): ThemeVars {
@@ -401,13 +462,19 @@ function mergedVars(
   // the combinations the API accepts, and for any other (an old row, a
   // hand-edited one) overlaying another gray set would erase a custom base.
   const monochrome = isBaseName(config.theme.preset)
+  const neutral = {
+    secondary: vars.secondary,
+    "secondary-foreground": vars["secondary-foreground"],
+  }
   Object.assign(
     vars,
     themeColor
       ? customThemeVars(themeColor, mode)
       : monochrome
         ? {}
-        : (registryVars(config.theme.preset, mode) ?? {})
+        : (registryVars(config.theme.preset, mode) ?? {}),
+    // A theme's gray fill belongs to shadcn's grays: a custom ground keeps its own.
+    baseColor ? neutral : {}
   )
 
   const chartColor = isCustom(config.chart)
@@ -419,7 +486,10 @@ function mergedVars(
   Object.assign(
     vars,
     chartColor
-      ? customChartVars(chartColor)
+      ? customChartVars(
+          config.chart[mode]!,
+          (config.card && customColor(config.card, mode)) || asPainted(parseOklch(vars.card)!)
+        )
       : keepBaseCharts
         ? {}
         : chartVars(
@@ -439,7 +509,8 @@ function mergedVars(
 /**
  * The page's tokens that stand on a card, each kept as a token of the card's
  * own (`--card-muted`…). preset.css declares them as the page's, and hands them
- * to whatever is painted as a card (`.bg-card`), beside `--card-foreground`.
+ * to whatever is painted as a card (`.bg-card`) and to what opens over the page
+ * (`.bg-popover`), beside `--card-foreground`.
  */
 export const CARD_TOKENS = [
   "background",
@@ -459,35 +530,47 @@ export const CARD_TOKENS = [
 ] as const
 
 /**
- * Error text on a chosen card: the mode's own red, moved in lightness only as
- * far as 4.5:1 needs, where it is written: on the card, at 90% in an alert's
+ * Error text on a chosen colour: the mode's own red, moved in lightness only as
+ * far as 4.5:1 needs, where it is written: on the colour, at 90% in an alert's
  * description, and on the tint of itself that the destructive badge and button
  * stand on (10%, or 20% in dark mode). On a mid-tone no red reads on its own
- * tint; there it is the first that reads on the card.
+ * tint; there it is the first that reads on the colour.
+ *
+ * `onto` is one more ground for the text itself: the cards of a custom page. The
+ * tint is held on the page alone, or the red would fade to white for a card.
  */
-function errorTextOn(card: Oklch, red: Oklch, mode: ColorMode): Oklch {
+function errorTextOn(ground: Oklch, red: Oklch, mode: ColorMode, onto = ground): Oklch {
   const tint = mode === "light" ? 0.1 : 0.2
-  const step = takesDarkText(card) ? -0.01 : 0.01
-  let onCard: Oklch | null = null
+  const step = takesDarkText(ground) ? -0.01 : 0.01
+  let onGround: Oklch | null = null
   for (let l = red.l; l >= 0 && l <= 1; l += step) {
     const moved = clampChromaToSrgb({ ...red, l })
     const text = asPainted(moved)
-    if (contrastRatio(card, text) < READABLE) continue
-    onCard ??= moved
+    if (contrastRatio(ground, text) < READABLE || contrastRatio(onto, text) < READABLE) continue
+    onGround ??= moved
     if (
-      contrastRatio(card, blendOver(text, 0.9, card)) >= READABLE &&
-      contrastRatio(blendOver(text, tint, card), text) >= READABLE
+      contrastRatio(ground, blendOver(text, 0.9, ground)) >= READABLE &&
+      contrastRatio(blendOver(text, tint, ground), text) >= READABLE
     ) {
       return moved
     }
   }
-  return onCard ?? inkFor(card)
+  return onGround ?? inkFor(ground)
 }
 
-/** The card's colour and what stands on it; unchosen, the page's own tokens. */
+/** The outline of cards, only when it is chosen: preset.css has each one's line until then. */
+function outlineVars(config: ThemeConfig, mode: ColorMode): ThemeVars {
+  return config.cardBorder && customColor(config.cardBorder, mode)
+    ? { "card-outline": config.cardBorder[mode]! }
+    : {}
+}
+
+/**
+ * The card's colour and what stands on it, worn by what opens over the page too;
+ * unchosen, the page's own tokens.
+ */
 function cardVars(config: ThemeConfig, mode: ColorMode): ThemeVars {
-  const color = config.card && customColor(config.card, mode)
-  if (!config.card || !color) {
+  if (!config.card || !customColor(config.card, mode)) {
     return Object.fromEntries(CARD_TOKENS.map((name) => [`card-${name}`, `var(--${name})`]))
   }
   // The colour is the card exactly, so it is written as it was chosen, never
@@ -500,7 +583,8 @@ function cardVars(config: ThemeConfig, mode: ColorMode): ThemeVars {
     card: hex,
     "card-foreground": around.foreground,
     "card-background": hex,
-    "card-destructive": formatOklch(errorTextOn(color, parseOklch(around.destructive)!, mode)),
+    popover: hex,
+    "popover-foreground": around.foreground,
   }
 }
 
@@ -531,7 +615,12 @@ function sidebarVars(config: ThemeConfig, mode: ColorMode): ThemeVars {
 }
 
 function buildMode(config: ThemeConfig, mode: ColorMode): ThemeVars {
-  return { ...mergedVars(config, mode), ...cardVars(config, mode), ...sidebarVars(config, mode) }
+  return {
+    ...mergedVars(config, mode),
+    ...cardVars(config, mode),
+    ...outlineVars(config, mode),
+    ...sidebarVars(config, mode),
+  }
 }
 
 /** Pixels as rem, so a height scales with the root font size as `h-9` does. */
@@ -620,10 +709,15 @@ export function themeCss(
   // class outrank `html .light` / `html .dark` (the platform's sheet). Each
   // element is self-contained: dark is light overlaid by dark, exactly what
   // `html.dark` inheriting from `html:root` gives a whole page, so the radius
-  // and heights reach the dark one too.
+  // and heights reach the dark one too. An outline left automatic is said, or the
+  // element would inherit the one the page around it has chosen.
   if (!SAFE_KEY.test(scope)) throw new Error(`Not a stylesheet scope: ${scope}`)
   const root = `[data-appearance-scope="${scope}"]`
-  const light = { ...vars.light, ...(device === "computer" ? undefined : vars[device]) }
+  const light = {
+    "card-outline": "initial",
+    ...vars.light,
+    ...(device === "computer" ? undefined : vars[device]),
+  }
   return `${root} .light{${declarations(light)}}${root} .dark{${declarations({ ...light, ...vars.dark })}}`
 }
 
@@ -641,27 +735,35 @@ export function swatchColor(
   const vars = registryVars(name, mode)
   if (!vars) return undefined
   if (role === "base") return vars["muted-foreground"]
-  if (role === "chart") return vars["chart-3"]
+  if (role === "chart") return vars[SHOWN_BY.chart]
   return vars.primary
 }
 
 /**
  * The token each colour choice shows itself by. A custom base IS the page
- * background, so that is what it starts from.
+ * background, so that is what it starts from; a chart of one measure is drawn in
+ * chart-2.
  */
 const SHOWN_BY = {
   base: "background",
   theme: "primary",
-  chart: "chart-3",
+  chart: "chart-2",
   card: "card",
+  cardBorder: "card-outline",
   sidebar: "sidebar",
   sidebarActive: "sidebar-active",
 } as const
 
+/** The share of its text a card's line is while nobody chose the border (preset.css). */
+export const OUTLINE_SHARE = { light: 0.05, dark: 0.1 } as const
+
 /**
  * The colour a custom picker starts from when the administrator switches a
  * choice to "custom": what that choice shows right now, so switching changes
- * nothing until a colour is actually picked.
+ * nothing until a colour is actually picked. The cards' border is the exception:
+ * unchosen, it is two lines, the cards' faint ring and the `--border` of tables,
+ * alerts, side sheets and the save bar. One colour cannot be both, and this is the
+ * cards', so the others become fainter with the switch.
  */
 export function currentColorHex(
   config: ThemeConfig,
@@ -670,6 +772,12 @@ export function currentColorHex(
 ): string {
   const vars = buildMode(config, mode)
   let value = vars[SHOWN_BY[role]] ?? ""
+  // An unchosen border is a veil of the card's text over the page, which a
+  // picker cannot hold: the colour it is seen as.
+  if (role === "cardBorder" && !value) {
+    const text = asPainted(parseOklch(vars["card-foreground"])!)
+    return oklchToHex(blendOver(text, OUTLINE_SHARE[mode], parseOklch(vars.background)!))
+  }
   // An unchosen selected item is the hover's token, by name.
   if (value === "var(--sidebar-accent)") value = vars["sidebar-accent"]
   if (isHexColor(value)) return value

@@ -23723,6 +23723,7 @@ export interface components {
             tableRowHeight?: components["schemas"]["ThemeSizeChoiceDto"];
             headerIconSize?: string;
             card?: null | components["schemas"]["ThemeColorChoiceDto"];
+            cardBorder?: null | components["schemas"]["ThemeColorChoiceDto"];
             sidebar?: null | components["schemas"]["ThemeColorChoiceDto"];
             sidebarActive?: null | components["schemas"]["ThemeColorChoiceDto"];
             controlSizeTablet?: null | components["schemas"]["ThemeSizeChoiceDto"];
@@ -24571,6 +24572,7 @@ export interface components {
             tableRowHeight: null | components["schemas"]["ThemeSizeChoiceRequest"];
             headerIconSize?: null | string;
             card?: null | components["schemas"]["ThemeColorChoiceRequest"];
+            cardBorder?: null | components["schemas"]["ThemeColorChoiceRequest"];
             sidebar?: null | components["schemas"]["ThemeColorChoiceRequest"];
             sidebarActive?: null | components["schemas"]["ThemeColorChoiceRequest"];
             controlSizeTablet?: null | components["schemas"]["ThemeSizeChoiceRequest"];

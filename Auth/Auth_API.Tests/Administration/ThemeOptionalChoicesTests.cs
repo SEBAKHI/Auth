@@ -23,12 +23,12 @@ using AuditLogEntity = Auth.Domain.Entities.AuditLog;
 namespace Auth_API.Tests.Administration;
 
 /// <summary>
-/// The choices an appearance may leave unmade (OI-348 B): the colours of cards, of the side menu
-/// and of its selected item, and the heights of a tablet and a phone. Left out they change
+/// The choices an appearance may leave unmade (OI-348 B, OI-352): the colours of cards, of their
+/// border, of the side menu and of its selected item, and the heights of a tablet and a phone. Left out they change
 /// nothing; made, each lands in its own place from the request to the stored row and the answer.
 /// </summary>
 /// <remarks>
-/// The slots are three of one type and four of another, side by side, so every test that follows
+/// The slots are four of one type and four of another, side by side, so every test that follows
 /// a value gives each slot a value no other has: two swapped anywhere on the way turn it red.
 /// Deliberate breaks: swap two members in <c>ToOptional</c>, in <c>PlatformThemeDto.From</c>, in
 /// <c>ThemeJson.Serialize</c> or in the audit handler; drop <c>request.ToOptional()</c> from the
@@ -40,7 +40,7 @@ public class ThemeOptionalChoicesTests
 
     private static readonly string[] Slots =
     [
-        "card", "sidebar", "sidebarActive",
+        "card", "cardBorder", "sidebar", "sidebarActive",
         "controlSizeTablet", "controlSizePhone", "tableRowHeightTablet", "tableRowHeightPhone",
     ];
 
@@ -52,6 +52,7 @@ public class ThemeOptionalChoicesTests
           "radius": "default", "menuAccent": "subtle",
           "controlSize": {"preset": "default"}, "tableRowHeight": {"preset": "default"},
           "card": {"preset": "custom", "light": "#c10001", "dark": "#c20002"},
+          "cardBorder": {"preset": "custom", "light": "#c70007", "dark": "#c80008"},
           "sidebar": {"preset": "custom", "light": "#c30003", "dark": "#c40004"},
           "sidebarActive": {"preset": "custom", "light": "#c50005", "dark": "#c60006"},
           "controlSizeTablet": {"preset": "custom", "px": 41},
@@ -183,7 +184,7 @@ public class ThemeOptionalChoicesTests
     }
 
     [Fact]
-    public void AnApplicationsAppearance_TakesTheCardAndTheHeights_AndNeverTheSideMenu()
+    public void AnApplicationsAppearance_TakesTheCardItsBorderAndTheHeights_AndNeverTheSideMenu()
     {
         var theme = Request().ToChoices().ToTheme().Value;
 
@@ -208,6 +209,7 @@ public class ThemeOptionalChoicesTests
 
     [Theory]
     [InlineData("card")]
+    [InlineData("cardBorder")]
     [InlineData("sidebar")]
     [InlineData("sidebarActive")]
     public void AColour_WithoutBothModes_OrByARegistryName_IsRefusedByItsSlot(string slot)
@@ -215,6 +217,7 @@ public class ThemeOptionalChoicesTests
         ThemeOptionalChoices With(ThemeColorChoice choice) => slot switch
         {
             "card" => new ThemeOptionalChoices { Card = choice },
+            "cardBorder" => new ThemeOptionalChoices { CardBorder = choice },
             "sidebar" => new ThemeOptionalChoices { Sidebar = choice },
             _ => new ThemeOptionalChoices { SidebarActive = choice },
         };
@@ -336,6 +339,7 @@ public class ThemeOptionalChoicesTests
             new ThemeOptionalChoices
             {
                 Card = custom,
+                CardBorder = custom,
                 Sidebar = custom,
                 SidebarActive = custom,
                 ControlSizeTablet = Px(56),
@@ -383,6 +387,7 @@ public class ThemeOptionalChoicesTests
         read.Optional.Should().Be(slot switch
         {
             "card" => optional with { Card = null },
+            "cardBorder" => optional with { CardBorder = null },
             "sidebar" => optional with { Sidebar = null },
             "sidebarActive" => optional with { SidebarActive = null },
             "controlSizeTablet" => optional with { ControlSizeTablet = null },

@@ -51,6 +51,7 @@ public class PlatformThemeUpdatedAuditEventHandler : INotificationHandler<Platfo
         tableRowHeight = Describe(theme.TableRowHeight),
         headerIconSize = theme.HeaderIconSize,
         card = DescribeOptional(theme.Optional.Card),
+        cardBorder = DescribeOptional(theme.Optional.CardBorder),
         sidebar = DescribeOptional(theme.Optional.Sidebar),
         sidebarActive = DescribeOptional(theme.Optional.SidebarActive),
         controlSizeTablet = DescribeOptional(theme.Optional.ControlSizeTablet),

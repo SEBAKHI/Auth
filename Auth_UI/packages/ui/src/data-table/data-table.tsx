@@ -810,7 +810,8 @@ export function DataTable<TData>({
 
       <div
         className={cn(
-          "@container rounded-lg border",
+          // The outline stands on the page, and the table inside it is painted as a card.
+          "@container rounded-lg border border-card-outline",
           fillHeight
             ? // The 160px floor belongs HERE, on the clipping wrapper, not on
               // the scroller inside it. With `min-h-0` here and `min-h-40`
@@ -825,16 +826,17 @@ export function DataTable<TData>({
         )}
       >
         <Table
-          containerClassName={
+          containerClassName={cn(
+            "bg-card text-card-foreground",
             // The container is the scrolling element, so it owns the height.
-            fillHeight ? "min-h-0 flex-1 overflow-auto" : undefined
-          }
+            fillHeight && "min-h-0 flex-1 overflow-auto"
+          )}
         >
           <TableHeader
             className={
               // Pinned while the rows scroll under it. Opaque, or the rows
               // show through; `top-0` is relative to the scroll container.
-              fillHeight ? "sticky top-0 z-20 bg-background" : undefined
+              fillHeight ? "sticky top-0 z-20 bg-card text-card-foreground" : undefined
             }
           >
             {table.getHeaderGroups().map((group) => (

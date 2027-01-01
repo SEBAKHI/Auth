@@ -61,7 +61,7 @@ public sealed record ThemeSizeChoice
 /// those held by a <see cref="PlatformTheme"/> are always valid ones.
 /// </summary>
 /// <remarks>
-/// Set by name on purpose: three colours and four sizes of one type each, side
+/// Set by name on purpose: four colours and four sizes of one type each, side
 /// by side, are swapped by position without a compiler noticing.
 /// </remarks>
 public sealed record ThemeOptionalChoices
@@ -71,6 +71,9 @@ public sealed record ThemeOptionalChoices
 
     /// <summary>Gets the colour of everything painted as a card.</summary>
     public ThemeColorChoice? Card { get; init; }
+
+    /// <summary>Gets the colour of the outline of everything painted as a card, and of the tables' frame.</summary>
+    public ThemeColorChoice? CardBorder { get; init; }
 
     /// <summary>Gets the colour of the side menu of the console and the account pages.</summary>
     public ThemeColorChoice? Sidebar { get; init; }
@@ -113,6 +116,7 @@ public sealed partial record PlatformTheme
     public const string TableRowHeightSlot = "tableRowHeight";
     public const string HeaderIconSizeSlot = "headerIconSize";
     public const string CardSlot = "card";
+    public const string CardBorderSlot = "cardBorder";
     public const string SidebarSlot = "sidebar";
     public const string SidebarActiveSlot = "sidebarActive";
     public const string ControlSizeTabletSlot = "controlSizeTablet";
@@ -254,7 +258,7 @@ public sealed partial record PlatformTheme
             NormalizeSize(slot, choice, ThemePresets.MinControlHeightPx, ThemePresets.MaxControlHeightPx, errors);
         ThemeSizeChoice? Row(string slot, ThemeSizeChoice? choice) =>
             NormalizeSize(slot, choice, ThemePresets.MinTableRowHeightPx, ThemePresets.MaxTableRowHeightPx, errors);
-        // No registry behind these three: a colour per mode, or left unmade.
+        // No registry behind these four: a colour per mode, or left unmade.
         ThemeColorChoice? Surface(string slot, ThemeColorChoice? choice) =>
             choice is null ? null : Normalize(slot, choice, _ => false, _ => true, errors);
 
@@ -264,6 +268,7 @@ public sealed partial record PlatformTheme
         var normalizedOptional = new ThemeOptionalChoices
         {
             Card = Surface(CardSlot, optional.Card),
+            CardBorder = Surface(CardBorderSlot, optional.CardBorder),
             Sidebar = Surface(SidebarSlot, optional.Sidebar),
             SidebarActive = Surface(SidebarActiveSlot, optional.SidebarActive),
             ControlSizeTablet = optional.ControlSizeTablet is null

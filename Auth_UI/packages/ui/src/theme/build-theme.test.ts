@@ -8,26 +8,29 @@ import {
   ACCENT_COLOR_NAMES,
   BASE_COLOR_NAMES,
   CARD_TOKENS,
-  CHART_LIGHTNESS,
   CONTROL_HEIGHT,
   DEFAULT_THEME_CONFIG,
   HEADER_ICON_SIZES,
   HEADER_ICON_SIZE_PX,
   MENU_ACCENT_OPTIONS,
+  OUTLINE_SHARE,
   RADIUS_OPTIONS,
+  SHADES_APART,
   SIZE_STEPS,
   TABLE_ROW_HEIGHT,
   baseReadability,
   buildThemeVars,
+  chartContrast,
   currentColorHex,
   inkFor,
   surfaceReadability,
+  swatchColor,
   themeCss,
   themeNamesForBase,
   type ThemeConfig,
   type ThemeVars,
 } from "./build-theme"
-import { blendOver, contrastRatio, hexToOklch, oklchToHex, parseOklch } from "./oklch"
+import { blendOver, contrastRatio, hexToOklch, oklchToHex, parseOklch, type Oklch } from "./oklch"
 import { THEMES } from "./shadcn-themes"
 import { THEME_ENGINE_VERSION, toThemeRequest } from "./theme-config"
 
@@ -53,7 +56,8 @@ function presetBlock(selector: ":root" | ".dark" | "both" | ".bg-card"): Record<
     ":root": "^:root,\\s*\\.light \\{",
     ".dark": "^\\.dark \\{",
     both: "^:root,\\s*\\.light,\\s*\\.dark \\{",
-    ".bg-card": "^\\.bg-card \\{",
+    // One rule for what is painted as a card and for what opens over the page.
+    ".bg-card": "^\\.bg-card,\\s*\\.bg-popover \\{",
   }[selector]
   const start = css.search(new RegExp(pattern, "m"))
   expect(start, `${selector} block in preset.css`).toBeGreaterThanOrEqual(0)
@@ -71,6 +75,14 @@ const custom = (light: string, dark: string) => ({
   dark,
 })
 
+/** A token as a browser paints it: eight bits a channel. */
+const seenAs = (value: string): Oklch =>
+  hexToOklch(value.startsWith("#") ? value : oklchToHex(parseOklch(value)!))
+
+// Eight steps a channel: 512 colours, corners and mid-tones included.
+const CHANNEL = [0, 36, 73, 109, 146, 182, 219, 255].map((v) => v.toString(16).padStart(2, "0"))
+const GRID = CHANNEL.flatMap((r) => CHANNEL.flatMap((g) => CHANNEL.map((b) => `#${r}${g}${b}`)))
+
 describe("buildThemeVars — the shadcn merge", () => {
   it("renders exactly preset.css for the default settings", () => {
     // The shipped look and the "nobody has customised anything" settings are
@@ -81,15 +93,19 @@ describe("buildThemeVars — the shadcn merge", () => {
 
     // The tokens nobody has chosen a colour for, named after the ones they
     // follow, in both modes.
-    const { "popover-muted-foreground": popoverText, "tab-foreground": tabText, ...followers } =
-      presetBlock("both")
+    const {
+      "tab-foreground": tabText,
+      "tab-active": activeTab,
+      "tab-active-foreground": activeTabText,
+      ...followers
+    } = presetBlock("both")
 
     expect(Object.keys(root).length).toBeGreaterThan(30)
     expect(Object.keys(followers).length).toBeGreaterThan(10)
     expect(light).toEqual({ ...root, ...followers })
     expect(dark).toEqual({ ...darkBlock, ...followers })
     // Never an administrator's choice, so preset.css alone declares them.
-    expect(popoverText).toBe("var(--muted-foreground)")
+    expect([activeTab, activeTabText]).toEqual(["var(--card)", "var(--card-foreground)"])
     expect(tabText).toBe("color-mix(in oklab, var(--foreground) 60%, transparent)")
   })
 
@@ -265,16 +281,119 @@ describe("custom colours", () => {
     }
   )
 
-  it("derives five chart shades from one colour, light to dark", () => {
-    const { dark } = buildThemeVars({
+  it("draws charts in the chosen colour exactly, each mode in its own, with shadcn's steps away from the card", () => {
+    const { light, dark } = buildThemeVars({
       ...DEFAULT_THEME_CONFIG,
-      chart: custom("#16a34a", "#16a34a"),
+      chart: custom("#16a34a", "#d9468f"),
     })
-    const shades = [1, 2, 3, 4, 5].map((i) => parseOklch(dark[`chart-${i}`])!)
-    shades.forEach((shade, index) => {
-      expect(shade.l).toBeCloseTo(CHART_LIGHTNESS[index], 3)
-      expect(shade.h).toBeCloseTo(hexToOklch("#16a34a").h, 0)
-    })
+    expect([light["chart-2"], dark["chart-2"]]).toEqual(["#16a34a", "#d9468f"])
+    for (const [vars, way] of [[light, -1], [dark, 1]] as const) {
+      const [first, chosen, ...rest] = [1, 2, 3, 4, 5].map((i) => seenAs(vars[`chart-${i}`]).l)
+      expect(first - chosen).toBeCloseTo(-way * 0.115, 2)
+      expect(rest.map((l) => l - chosen)).toEqual([0.105, 0.205, 0.285].map((step) => expect.closeTo(way * step, 2)))
+    }
+  })
+
+  it.each(["light", "dark"] as const)("tells two neighbouring chart shades apart whatever the colour, black and white included (%s)", (mode) => {
+    let turned = 0
+    for (const colour of GRID) {
+      const vars = buildThemeVars({ ...DEFAULT_THEME_CONFIG, chart: custom(colour, colour) })[mode]
+      const shades = [1, 2, 3, 4, 5].map((i) => seenAs(vars[`chart-${i}`]))
+      expect(vars["chart-2"]).toBe(colour)
+      for (let i = 1; i < 5; i++) {
+        expect(contrastRatio(shades[i - 1], shades[i]), `${colour}: ${i} and ${i + 1}`).toBeGreaterThanOrEqual(SHADES_APART)
+      }
+      expect(new Set([1, 2, 3, 4, 5].map((i) => vars[`chart-${i}`])).size, colour).toBe(5)
+      // Ordered classes start at the chosen colour and go one way (chart-constants.ts).
+      const steps = [2, 3, 4].map((i) => Math.sign(shades[i].l - shades[i - 1].l))
+      expect(new Set(steps).size, colour).toBe(1)
+      if (steps[0] > 0) turned++
+    }
+    expect(turned).toBeGreaterThan(0)
+    expect(turned).toBeLessThan(GRID.length)
+  })
+
+  it.each(["light", "dark"] as const)("keeps every ordered class in sight of the shipped card (%s)", (mode) => {
+    let measured = 0
+    for (const colour of GRID) {
+      const vars = buildThemeVars({ ...DEFAULT_THEME_CONFIG, chart: custom(colour, colour) })[mode]
+      const [chosen, ...rest] = [2, 3, 4, 5].map((i) => contrastRatio(seenAs(vars.card), seenAs(vars[`chart-${i}`])))
+      // Under 3:1 the editor warns of the colour itself.
+      if (chosen < 3) continue
+      measured++
+      expect(Math.min(...rest), colour).toBeGreaterThanOrEqual(1.5)
+    }
+    expect(measured).toBeGreaterThan(GRID.length / 2)
+  })
+
+  it("takes chart shades away from the card on screen: a chosen one, or the one of a custom base", () => {
+    for (const ground of ["card", "base"] as const) {
+      const vars = buildThemeVars({
+        ...DEFAULT_THEME_CONFIG,
+        [ground]: custom("#0f172a", "#fef3c7"),
+        chart: custom("#2f80c0", "#2f80c0"),
+      })
+      expect(seenAs(vars.light["chart-3"]).l, `${ground}, dark`).toBeGreaterThan(seenAs("#2f80c0").l)
+      expect(seenAs(vars.dark["chart-3"]).l, `${ground}, pale`).toBeLessThan(seenAs("#2f80c0").l)
+    }
+  })
+
+  it("shows a chart choice by the colour its charts draw, a shipped one too", () => {
+    for (const mode of ["light", "dark"] as const) {
+      for (const name of themeNamesForBase("neutral")) {
+        const chart = { ...DEFAULT_THEME_CONFIG, chart: { preset: name } }
+        const drawn = buildThemeVars(chart)[mode]["chart-2"]
+        expect(swatchColor(name, "chart", mode), name).toBe(drawn)
+        expect(currentColorHex(chart, "chart", mode), name).toBe(oklchToHex(parseOklch(drawn)!))
+      }
+    }
+  })
+
+  it("measures a custom chart colour against the card of the same appearance and mode", () => {
+    const chart = { ...DEFAULT_THEME_CONFIG, chart: custom("#1e293b", "#1e293b") }
+    expect(chartContrast(chart, "light")).toBeGreaterThan(3)
+    expect(chartContrast(chart, "dark")).toBeLessThan(3)
+    const onItsCard = { ...chart, card: custom("#0f172a", "#fef3c7") }
+    expect(chartContrast(onItsCard, "light")).toBeCloseTo(contrastRatio(hexToOklch("#1e293b"), hexToOklch("#0f172a")), 5)
+    expect(chartContrast(onItsCard, "dark")).toBeGreaterThan(3)
+    // A shipped palette is shadcn's to answer for.
+    expect(chartContrast(DEFAULT_THEME_CONFIG, "light")).toBe(21)
+  })
+
+  it.each([{ preset: "blue" }, custom("#7c3aed", "#7c3aed")])(
+    "keeps a theme's gray fill off a custom base and a chosen card, and on a shipped base ($preset)",
+    (theme) => {
+      const shipped = buildThemeVars({ ...DEFAULT_THEME_CONFIG, theme })
+      const base = buildThemeVars({ ...DEFAULT_THEME_CONFIG, theme, base: custom("#1e3a5f", "#1e3a5f") })
+      const card = buildThemeVars({ ...DEFAULT_THEME_CONFIG, theme, card: custom("#1e3a5f", "#1e3a5f") })
+      const blue = THEMES.find((entry) => entry.name === "blue")!.cssVars
+      for (const mode of ["light", "dark"] as const) {
+        expect(shipped[mode].secondary).toBe(blue[mode].secondary)
+        expect(base[mode].secondary).toBe(base[mode].muted)
+        expect(base[mode]["secondary-foreground"]).toBe(base[mode].foreground)
+        expect(card[mode].secondary).toBe(blue[mode].secondary)
+        expect(card[mode]["card-secondary"]).toBe(card[mode]["card-muted"])
+        expect(card[mode]["card-secondary-foreground"]).toBe(card[mode]["card-foreground"])
+      }
+    }
+  )
+
+  it.each(["light", "dark"] as const)("writes error text that reads on every custom base (%s)", (mode) => {
+    for (const colour of GRID) {
+      const vars = buildThemeVars({ ...DEFAULT_THEME_CONFIG, base: custom(colour, colour) })[mode]
+      const [page, card, body, red] = ["background", "card", "card-foreground", "destructive"].map((name) => seenAs(vars[name]))
+      expect(contrastRatio(page, red), `page ${colour}`).toBeGreaterThanOrEqual(4.5)
+      // A mid-tone's card can be one that no text reads on at 4.5:1.
+      expect(contrastRatio(card, red), `card ${colour}`).toBeGreaterThanOrEqual(Math.min(4.5, contrastRatio(card, body)))
+    }
+    // And on the tint of a destructive button, on a mid-blue and on a pale cream
+    // page: the mode's own red read 3.2 to 4.4 there.
+    for (const colour of ["#27496d", "#fdf4dc"]) {
+      const vars = buildThemeVars({ ...DEFAULT_THEME_CONFIG, base: custom(colour, colour) })[mode]
+      const [page, red] = [seenAs(vars.background), seenAs(vars.destructive)]
+      expect(contrastRatio(blendOver(red, mode === "light" ? 0.1 : 0.2, page), red), colour).toBeGreaterThanOrEqual(4.5)
+      expect(red.c, `${colour} keeps a red one can see`).toBeGreaterThan(0.03)
+    }
   })
 
   it("ignores a custom choice that lost its colour instead of rendering a hole", () => {
@@ -304,11 +423,13 @@ describe("a chosen card colour", () => {
     expect([dark.card, dark["card-background"]]).toEqual(["#ffffff", "#ffffff"])
   })
 
-  it("leaves everything outside cards as it was", () => {
+  it("is worn by what opens over the page, and leaves the page itself as it was", () => {
     const before = buildThemeVars(DEFAULT_THEME_CONFIG)
     const after = build("#0f172a", "#ffffff")
     for (const mode of ["light", "dark"] as const) {
-      const outside = Object.keys(before[mode]).filter((name) => !name.startsWith("card"))
+      expect(after[mode].popover).toBe(after[mode].card)
+      expect(after[mode]["popover-foreground"]).toBe(after[mode]["card-foreground"])
+      const outside = Object.keys(before[mode]).filter((name) => !/^(card|popover)/.test(name))
       expect(outside.length).toBeGreaterThan(25)
       for (const name of outside) expect(after[mode][name], `${mode} ${name}`).toBe(before[mode][name])
     }
@@ -345,6 +466,46 @@ describe("a chosen card colour", () => {
         expect(currentColorHex(config, "card", mode)).toBe(oklchToHex(parseOklch(vars[mode].card)!))
       }
     }
+  })
+})
+
+describe("a chosen border of cards", () => {
+  const cardBorder = custom("#0d9488", "#f59e0b")
+
+  it("is one token more, exact and each mode's own, and moves no other", () => {
+    for (const rest of [{}, { card: custom("#0f172a", "#ffffff") }]) {
+      const config: ThemeConfig = { ...DEFAULT_THEME_CONFIG, ...rest }
+      const before = buildThemeVars(config)
+      expect(Object.keys(before.light)).not.toContain("card-outline")
+      expect(buildThemeVars({ ...config, cardBorder })).toEqual({
+        light: { ...before.light, "card-outline": "#0d9488" },
+        dark: { ...before.dark, "card-outline": "#f59e0b" },
+      })
+    }
+  })
+
+  it("is said to be automatic in a preview, which would inherit the page's", () => {
+    const outlines = (config: ThemeConfig) =>
+      [...themeCss(buildThemeVars(config), "preview").matchAll(/--card-outline:([^;]+);/g)].map((match) => match[1])
+    expect(outlines(DEFAULT_THEME_CONFIG)).toEqual(["initial", "initial"])
+    expect(outlines({ ...DEFAULT_THEME_CONFIG, cardBorder })).toEqual(["#0d9488", "#f59e0b"])
+    expect(themeCss(buildThemeVars(DEFAULT_THEME_CONFIG))).not.toContain("card-outline")
+  })
+
+  it("seeds a switch to custom with the line on screen, as a colour a picker can hold", () => {
+    const css = repoFile("Auth_UI/packages/ui/src/preset.css")
+    expect(css).toContain(`var(--outline-share, ${OUTLINE_SHARE.light * 100}%)`)
+    expect(css).toContain(`--outline-share: ${OUTLINE_SHARE.dark * 100}%;`)
+    expect(currentColorHex(DEFAULT_THEME_CONFIG, "cardBorder", "light")).toBe("#f3f3f3")
+    for (const card of [null, custom("#0f172a", "#fef3c7")]) {
+      const config: ThemeConfig = { ...DEFAULT_THEME_CONFIG, card }
+      const vars = buildThemeVars(config)
+      for (const mode of ["light", "dark"] as const) {
+        const line = blendOver(seenAs(vars[mode]["card-foreground"]), OUTLINE_SHARE[mode], parseOklch(vars[mode].background)!)
+        expect(currentColorHex(config, "cardBorder", mode)).toBe(oklchToHex(line))
+      }
+    }
+    expect(currentColorHex({ ...DEFAULT_THEME_CONFIG, cardBorder }, "cardBorder", "dark")).toBe("#f59e0b")
   })
 })
 
@@ -395,15 +556,10 @@ describe("a chosen side menu", () => {
 })
 
 describe("text on a chosen colour", () => {
-  // Eight steps a channel: 512 colours, corners and mid-tones included.
-  const STEPS = [0, 36, 73, 109, 146, 182, 219, 255]
-  const hex = (...channels: number[]) =>
-    "#" + channels.map((v) => v.toString(16).padStart(2, "0")).join("")
-  const GRID = STEPS.flatMap((r) => STEPS.flatMap((g) => STEPS.map((b) => hex(r, g, b))))
-
   it.each(["light", "dark"] as const)("is readable on every colour, or reported (%s)", (mode) => {
     let reported = 0
-    for (const colour of GRID) {
+    // The last two read 4.49:1 while the red was measured on a rounded card.
+    for (const colour of [...GRID, "#ee2255", "#ee1111"]) {
       const vars = buildThemeVars({
         ...DEFAULT_THEME_CONFIG,
         card: custom(colour, colour),
@@ -411,8 +567,7 @@ describe("text on a chosen colour", () => {
         sidebarActive: custom(colour, colour),
       })[mode]
       const ground = hexToOklch(colour)
-      // Measured as a browser paints it: eight bits a channel.
-      const seen = (name: string) => hexToOklch(oklchToHex(parseOklch(vars[name])!))
+      const seen = (name: string) => seenAs(vars[name])
       const on = (name: string, under = ground) => contrastRatio(under, seen(name))
       const muted = seen("card-muted")
       // A field is filled with the input colour at half strength (`bg-input/50`).
@@ -530,7 +685,7 @@ describe("themeCss", () => {
     for (const mode of [".light{", ".dark{"]) {
       const rule = css.slice(css.indexOf(mode), css.indexOf("}", css.indexOf(mode)))
       for (const name of Object.keys(presetBlock("both"))) {
-        if (["popover-muted-foreground", "tab-foreground"].includes(name)) continue
+        if (name.startsWith("tab-")) continue
         expect(rule, `${mode} ${name}`).toContain(`--${name}:`)
       }
     }
@@ -590,8 +745,8 @@ describe("the engine version", () => {
   // computes moved: bump THEME_ENGINE_VERSION (theme-config.ts) and record
   // both new values here, or visitors keep the colours of the old engine.
   const RECORDED = {
-    version: 8,
-    fingerprint: "306a7ad7dab4a060",
+    version: 9,
+    fingerprint: "45cb426ddde73812",
   }
 
   /**
@@ -599,8 +754,13 @@ describe("the engine version", () => {
    * narrower devices had choices of their own (OI-348). Without the tokens they
    * added, this version computes the same stylesheets to the letter: nobody's
    * appearance changes until somebody makes one of those choices.
+   *
+   * Version 9 draws charts in a custom colour as it was chosen, and lets a custom
+   * base reach its error text and its neutral fill (OI-352): those tokens of the
+   * custom samples are left out of the fingerprint, which version 8 gives too.
    */
-  const BEFORE_THE_OPTIONAL_CHOICES = "ac0254bda873c897"
+  const BEFORE_THE_OPTIONAL_CHOICES = "6b8ebf9c7a9bf272"
+  const MOVED_ON_CUSTOM_COLOURS = /^(chart-\d|destructive|secondary|secondary-foreground)$/
 
   const fingerprintOf = (stylesheets: string[]) =>
     createHash("sha256").update(stylesheets.join("\n")).digest("hex").slice(0, 16)
@@ -653,6 +813,7 @@ describe("the engine version", () => {
       tableRowHeightTablet: { preset: "comfortable" },
       controlSizePhone: { preset: "custom", px: 48 },
     },
+    { ...DEFAULT_THEME_CONFIG, cardBorder: custom("#0d9488", "#f59e0b") },
   ]
 
   it("changes whenever the computed stylesheets change", () => {
@@ -664,13 +825,18 @@ describe("the engine version", () => {
 
   it("computes what version 6 did for whoever makes none of the optional choices", () => {
     const added = new Set([...CARD_TOKENS.map((name) => `card-${name}`), "sidebar-active", "sidebar-active-foreground"])
-    const asBefore = (vars: ThemeVars) =>
-      Object.fromEntries(Object.entries(vars).filter(([name]) => !added.has(name)))
+    const asBefore = (vars: ThemeVars, isCustom: boolean) =>
+      Object.fromEntries(
+        Object.entries(vars).filter(
+          ([name]) => !added.has(name) && !(isCustom && MOVED_ON_CUSTOM_COLOURS.test(name))
+        )
+      )
     const fingerprint = fingerprintOf(
       SAMPLES.map((config) => {
         const { light, dark, ...devices } = buildThemeVars(config)
         expect(devices).toEqual({})
-        return themeCss({ light: asBefore(light), dark: asBefore(dark) })
+        const isCustom = config.base.preset === "custom"
+        return themeCss({ light: asBefore(light, isCustom), dark: asBefore(dark, isCustom) })
       })
     )
     expect(fingerprint).toBe(BEFORE_THE_OPTIONAL_CHOICES)
