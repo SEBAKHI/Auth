@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import "@authsystem/i18n"
 
-const { loginExternal, toast, requestExternalNonce } = vi.hoisted(() => ({
+const { complete, loginExternal, toast, requestExternalNonce } = vi.hoisted(() => ({
+  complete: vi.fn(),
   loginExternal: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
   requestExternalNonce: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock("./request-nonce", () => ({
   requestExternalNonce: (...args: unknown[]) => requestExternalNonce(...args),
 }))
 vi.mock("../login-completion", () => ({
-  useLoginCompletion: () => ({ complete: vi.fn(), challenge: vi.fn() }),
+  useLoginCompletion: () => ({ complete, challenge: vi.fn() }),
 }))
 
 import { AppleSignIn } from "./apple-sign-in"
@@ -71,7 +72,8 @@ describe("the Apple button and the server's nonce", () => {
   }
 
   it("opens Apple with the server's nonce and signs in with it", async () => {
-    loginExternal.mockResolvedValue({ status: "success" })
+    const first = { status: "authenticated", firstSignIn: true }
+    loginExternal.mockResolvedValue(first)
     renderButton()
 
     fireEvent.click(screen.getByRole("button", { name: "Continue with Apple" }))
@@ -83,6 +85,10 @@ describe("the Apple button and the server's nonce", () => {
         "server-nonce",
         expect.anything()
       )
+    )
+    // The outcome goes on whole: the server's word that it is the account's first (OI-357).
+    await waitFor(() =>
+      expect(complete).toHaveBeenCalledWith(first, { proof: "external", welcome: "Welcome back" })
     )
     expect(init).toHaveBeenCalledWith(
       expect.objectContaining({ nonce: "server-nonce" })

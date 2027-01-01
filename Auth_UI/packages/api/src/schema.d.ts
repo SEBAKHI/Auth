@@ -22850,6 +22850,7 @@ export interface components {
             twoFactorMethods?: null | string[];
             twoFactorEmailCode?: null | components["schemas"]["SignInEmailCodeResponse"];
             nextStep?: null | components["schemas"]["EmailCodeNextStep"];
+            firstSignIn?: null | boolean;
         };
         LogoutRequest: {
             refreshToken?: null | string;

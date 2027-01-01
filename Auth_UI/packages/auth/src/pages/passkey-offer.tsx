@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 
 import { api } from "@authsystem/api/client"
-import { toNumber, unwrap } from "@authsystem/api/helpers"
+import { unwrap } from "@authsystem/api/helpers"
 import { Alert, AlertDescription } from "@authsystem/ui/alert"
 import { AuthLayout } from "@authsystem/ui/auth-layout"
 import { useSignInOptions } from "@authsystem/ui/branding"
@@ -16,6 +16,7 @@ import { Spinner } from "@authsystem/ui/spinner"
 import { useFlowBranding } from "../flow-branding"
 import { useLoginCompletion, type PasskeyOfferExit } from "../login-completion"
 import { usePasskeyAddition } from "../passkey/add-passkey"
+import { mayAddFirstPasskey, useDeviceCanMakePasskey } from "../passkey/first-passkey"
 import {
   clearPasskeyOfferNavigation,
   declinePasskeyOffer,
@@ -24,7 +25,6 @@ import {
   usePasskeysAnsweredOff,
 } from "../passkey/passkey-offer"
 import { PasskeyOnlyNotice } from "../passkey/passkey-only-notice"
-import { platformAuthenticatorAvailable } from "../passkey/webauthn"
 import { useReloadOnRestore } from "../reload-on-restore"
 import { FullScreenLoader } from "../require-auth"
 import { toAccountsSearch } from "../return-to"
@@ -59,9 +59,9 @@ function readExit(state: unknown): PasskeyOfferExit {
 
 /**
  * The offer to add a passkey, between a sign-in and where it goes (OI-280 PR B: owner decisions
- * D-S20-12, Q1 (a), Q2 (a)). The completion rule opens it after a sign-in that did not use a
- * passkey, while passkeys may run and this browser can use one; this page decides the rest before
- * it shows anything, and while it decides there is only a spinner:
+ * D-S20-12, Q2 (a)). The completion rule opens it after every sign-in but the account's first
+ * (OI-357) that did not use a passkey, while passkeys may run and this browser can use one; this
+ * page decides the rest before it shows anything, and while it decides there is only a spinner:
  *
  * - this device can make a passkey of its own (a built-in fingerprint, face or PIN, D-B6): a
  *   computer without one would only be sent to a phone's QR code;
@@ -70,7 +70,7 @@ function readExit(state: unknown): PasskeyOfferExit {
  *
  * Any of them false, or a read that fails, and the sign-in goes on at once, as if no offer existed.
  * Otherwise the screen: what a passkey is, «Add a passkey», «Not now» (nothing stored, the next
- * sign-in asks again) and «Don't ask on this device» (one browser-wide flag, D-B7). «Add» runs the
+ * sign-in asks again) and «Don't ask again on this device» (one browser-wide flag, D-B7). «Add» runs the
  * one addition every page shares, so the window and the emailed code come as the server's gate
  * asks. A registration raises no session (D-B5): before an application's two-step requirement the
  * resume comes back to the sign-in page, whose passkey button goes on (D-160-3 (a)). Every way out
@@ -108,7 +108,7 @@ export function PasskeyOfferPage() {
   // page reached without them (typed in, or switched off a moment ago) goes on at once.
   const signInOptions = useSignInOptions()
   const answeredOff = usePasskeysAnsweredOff()
-  // «Don't ask on this device», read once: the completion asks it before it comes here, and a
+  // «Don't ask again on this device», read once: the completion asks it before it comes here, and a
   // page reached another way (typed in) honours it too.
   const [declined] = React.useState(passkeyOfferDeclined)
   const passkeysOff =
@@ -117,16 +117,7 @@ export function PasskeyOfferPage() {
     (signInOptions !== null && signInOptions.passkeySignInOffered !== true)
 
   // e: this device can make a passkey of its own.
-  const [deviceCanMake, setDeviceCanMake] = React.useState<boolean | null>(null)
-  React.useEffect(() => {
-    let current = true
-    void platformAuthenticatorAvailable().then((available) => {
-      if (current) setDeviceCanMake(available)
-    })
-    return () => {
-      current = false
-    }
-  }, [])
+  const deviceCanMake = useDeviceCanMakePasskey()
 
   // f, g: the account's own side, read afresh for this page, under a key of its own: the
   // decision is made once, and a later refresh of the account (the addition's, after email went
@@ -140,17 +131,13 @@ export function PasskeyOfferPage() {
     retry: false,
   })
   const account = me.isFetchedAfterMount && me.isSuccess ? me.data : null
-  const passkeyCount = account?.passkeyCount
   const [outOfTime, setOutOfTime] = React.useState(false)
   const offered =
     !outOfTime &&
     !passkeysOff &&
     deviceCanMake === true &&
     account !== null &&
-    passkeyCount !== null &&
-    passkeyCount !== undefined &&
-    toNumber(passkeyCount) === 0 &&
-    (account.emailCodeAvailable === true || account.qualifyingMfa === true)
+    mayAddFirstPasskey(account)
   const decidedAgainst =
     outOfTime || passkeysOff || deviceCanMake === false || (me.isFetchedAfterMount && !offered)
   React.useEffect(() => {

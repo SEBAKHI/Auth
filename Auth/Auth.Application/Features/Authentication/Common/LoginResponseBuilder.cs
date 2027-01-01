@@ -485,7 +485,9 @@ public class LoginResponseBuilder : ILoginResponseBuilder
             // Only a session actually minted can make the cookies outlive the
             // browser; a failed minting is a browser session.
             IdpSessionIsPersistent = persistentInForce && idpSessionToken is not null,
-            SessionId = sessionId
+            SessionId = sessionId,
+            // From what the database replaced, never user.LastLoginAt, which is already now.
+            FirstSignIn = applicationId is null && !prior.HasSignedInBefore ? true : null
         };
     }
 

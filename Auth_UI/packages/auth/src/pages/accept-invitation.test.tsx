@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
     selfRegistrationOpen: boolean
     passwordAtSignUp: boolean
     nameAtSignUp: boolean
+    passkeySignInOffered?: boolean
   },
   auth: {
     status: "unauthenticated" as
@@ -704,6 +705,35 @@ describe("(c) a new account", () => {
       "/api/v1/Invitations/register",
       `login:${EMAIL}:${PASSWORD}`,
     ])
+  })
+
+  // OI-357: passkeys run and this browser has WebAuthn, so only the word keeps the offer away.
+  it.each([
+    ["opens the application at once after the account's first sign-in", true],
+    ["offers a passkey first after a sign-in the server did not call the first", undefined],
+  ])("%s", async (_, firstSignIn) => {
+    vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {})
+    mocks.signInOptions = {
+      codeSignInOffered: false,
+      primaryMethod: "password",
+      selfRegistrationOpen: true,
+      passwordAtSignUp: true,
+      nameAtSignUp: true,
+      passkeySignInOffered: true,
+    }
+    mocks.post.mockImplementation(() => ok(registered))
+    mocks.login.mockResolvedValue({ status: "authenticated", firstSignIn })
+    const user = userEvent.setup()
+    renderPage(preview({ userExists: false }))
+
+    await register(user)
+
+    if (firstSignIn) {
+      await waitFor(() => expect(assign).toHaveBeenCalledWith(LAUNCH))
+    } else {
+      expect(await screen.findByTestId("landing")).toHaveTextContent("/passkey/offer|")
+      expect(assign).not.toHaveBeenCalled()
+    }
   })
 
   it("lands on the organization when the server gives no launch address", async () => {

@@ -732,6 +732,8 @@ test("s20: a page on the apex obtains an assertion, and nothing more", async ({ 
  * sign-in).
  */
 interface OfferServer {
+  /** Accounts created by a sign-up by code (OI-357). */
+  created: number
   resumes: string[]
   logins: number
   codeSignIns: number
@@ -746,6 +748,7 @@ interface OfferServer {
 }
 
 const newOfferServer = (): OfferServer => ({
+  created: 0,
   resumes: [],
   logins: 0,
   codeSignIns: 0,
@@ -814,13 +817,14 @@ function registrationOptions(emailCodeRequired: boolean) {
  * the device; `codeAfterPassword` models a password sign-in on an account with no
  * factor, which the gate asks for the registration's code. The resume is answered
  * with the application's callback, or once with `bounce`, as the server answers a
- * session short of the application's second step.
+ * session short of the application's second step. `isNew`: nobody has the address until the
+ * sign-up by code creates the account, and that sign-in alone is called its first (OI-357).
  */
 async function serveOffer(
   api: HarnessApi,
   state: OfferServer,
   landing: string,
-  account: { hasPassword: boolean; codeAfterPassword?: boolean; bounce?: string },
+  account: { hasPassword: boolean; codeAfterPassword?: boolean; bounce?: string; isNew?: boolean },
   branding: Record<string, unknown>
 ) {
   await api.useAuthenticated(
@@ -859,12 +863,26 @@ async function serveOffer(
         return true
       }
       if (path === "/api/v1/auth/email-code/verify" && method === "POST") {
-        await fulfillJson(route, { step: "signIn" })
+        await fulfillJson(
+          route,
+          account.isNew && state.created === 0
+            ? { step: "completeAccount", passwordRequired: false, nameRequired: false }
+            : { step: "signIn" }
+        )
+        return true
+      }
+      if (path === "/api/v1/auth/registration/complete" && method === "POST") {
+        state.created += 1
+        await api.firstParty.answerSignIn(route, PERSON, "oi357-secret", { firstSignIn: true })
         return true
       }
       if (path === "/api/v1/auth/email-code/sign-in" && method === "POST") {
         state.codeSignIns += 1
         await api.firstParty.answerSignIn(route, PERSON, "oi280b-secret")
+        return true
+      }
+      if (path === "/api/v1/users/me/applications") {
+        await fulfillJson(route, [])
         return true
       }
       if (path === "/api/v1/auth/login" && method === "POST") {
@@ -1114,7 +1132,7 @@ test("oi280b: «Not now» returns to the application at once, and stores nothing
   expect(await page.evaluate(() => localStorage.getItem("auth.passkeyOffer.off"))).toBeNull()
 })
 
-test("oi280b: «Don't ask on this device»: the next sign-in on this browser has no offer", async ({ page, api, attacker }) => {
+test("oi280b: «Don't ask again on this device»: the next sign-in on this browser has no offer", async ({ page, api, attacker }) => {
   await attachVirtualAuthenticator(page)
   const state = newOfferServer()
   const landing = theApplication(attacker)
@@ -1136,6 +1154,129 @@ test("oi280b: «Don't ask on this device»: the next sign-in on this browser has
   // The offer's page never opened again: it reads the account before anything else.
   expect(state.meReads).toBe(1)
   expect(state.codeSignIns).toBe(2)
+})
+
+/** Every address the page stood on, same-document ones too. */
+function addresses(page: Page): string[] {
+  const seen: string[] = []
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) seen.push(new URL(frame.url()).pathname)
+  })
+  return seen
+}
+
+const suggestion = (page: Page) => page.getByTestId("passkey-suggestion")
+const homeHeader = (page: Page) => page.getByRole("group", { name: en.myApplications.title })
+
+/**
+ * OI-357: the account's first sign-in goes straight to where it was going, and the suggestion waits
+ * in the account's home. Deliberate breaks, each verified red: the server's word dropped from the
+ * outcome; the third button of the card storing nothing; the card blind to the offer's choice; the
+ * focus given to nothing when the card goes.
+ */
+test("oi357: a sign-up by code goes to the application once, with no offer; the same person's second sign-in gets it", async ({
+  page,
+  api,
+  attacker,
+}) => {
+  await attachVirtualAuthenticator(page)
+  const state = newOfferServer()
+  const landing = theApplication(attacker)
+  await serveOffer(api, state, landing, { hasPassword: false, isNew: true }, CODE_FIRST_WITH_PASSKEYS)
+  const seen = addresses(page)
+
+  await page.goto(`${ORIGINS.accounts}/login?${PENDING}`)
+  await signInByCode(page)
+
+  await expect.poll(() => page.url(), FIRST_LOAD).toBe(landing)
+  expect(state.created).toBe(1)
+  expect(state.resumes).toEqual([`?${PENDING}`])
+  // Neither the offer's address nor the account it reads before it shows its name.
+  expect(seen).not.toContain("/passkey/offer")
+  expect(state.meReads).toBe(0)
+
+  await page.goto(`${ORIGINS.accounts}/login?${PENDING}`)
+  await signInByCode(page)
+
+  await expect(offerHeading(page)).toBeVisible(FIRST_LOAD)
+  expect(seen).toContain("/passkey/offer")
+  expect(state.codeSignIns).toBe(1)
+  expect(state.resumes).toHaveLength(1)
+})
+
+test("oi357: the account's home suggests a passkey after the first sign-in, and adds it in place", async ({
+  page,
+  api,
+}) => {
+  await attachVirtualAuthenticator(page)
+  const state = newOfferServer()
+  await serveOffer(api, state, `${ORIGINS.accounts}/never`, { hasPassword: false, isNew: true }, CODE_FIRST_WITH_PASSKEYS)
+  const seen = addresses(page)
+
+  await page.goto(`${ORIGINS.accounts}/login`)
+  await signInByCode(page)
+
+  const card = suggestion(page)
+  await expect(card).toBeVisible(FIRST_LOAD)
+  expect(new URL(page.url()).pathname).toBe("/")
+  expect(seen).not.toContain("/passkey/offer")
+  const add = card.getByRole("button", { name: en.auth.passkeyOffer.add })
+  const dialog = page.getByRole("dialog", { name: en.profile.passkeys.addTitle })
+
+  // Cancelled, the focus is back on the button that opened it.
+  await add.click()
+  await dialog.getByRole("button", { name: en.common.cancel }).click(FIRST_LOAD)
+  await expect(add).toBeFocused()
+
+  await add.click()
+  await dialog.getByRole("button", { name: en.profile.passkeys.create }).click()
+
+  await expect(page.getByText(en.auth.passkeyOffer.added)).toBeVisible()
+  await expect(card).toHaveCount(0)
+  await expect(homeHeader(page)).toBeFocused()
+  expect(state.registered).toEqual([
+    expect.objectContaining({ origin: ORIGINS.accounts, type: "webauthn.create" }),
+  ])
+  await page.reload()
+  await expect(page.getByText(en.myApplications.emptyTitle)).toBeVisible(FIRST_LOAD)
+  await page.waitForLoadState("networkidle")
+  await expect(card).toHaveCount(0)
+})
+
+test("oi357: «Don't ask again on this device» is one choice: on the card it ends the offer, on the offer it ends the card", async ({
+  page,
+  api,
+  attacker,
+}) => {
+  await attachVirtualAuthenticator(page)
+  const state = newOfferServer()
+  const landing = theApplication(attacker)
+  await serveOffer(api, state, landing, { hasPassword: false, isNew: true }, CODE_FIRST_WITH_PASSKEYS)
+  const seen = addresses(page)
+
+  // On the card, after the first sign-in; the second then meets no offer.
+  await page.goto(`${ORIGINS.accounts}/login`)
+  await signInByCode(page)
+  await suggestion(page).getByRole("button", { name: en.auth.passkeyOffer.dontAsk }).click(FIRST_LOAD)
+  await expect(suggestion(page)).toHaveCount(0)
+  await expect(homeHeader(page)).toBeFocused()
+  await page.goto(`${ORIGINS.accounts}/login?${PENDING}`)
+  await signInByCode(page)
+  await expect.poll(() => page.url(), FIRST_LOAD).toBe(landing)
+  expect(state.codeSignIns).toBe(1)
+  expect(seen).not.toContain("/passkey/offer")
+
+  // The browser asks again: the choice made on the offer ends the card.
+  await page.goto(`${ORIGINS.accounts}/login?${PENDING}`)
+  await page.evaluate(() => localStorage.removeItem("auth.passkeyOffer.off"))
+  await signInByCode(page)
+  await expect(offerHeading(page)).toBeVisible(FIRST_LOAD)
+  await page.getByRole("button", { name: en.auth.passkeyOffer.dontAsk }).click()
+  await expect.poll(() => page.url(), FIRST_LOAD).toBe(landing)
+  await page.goto(ORIGINS.accounts)
+  await expect(page.getByText(en.myApplications.emptyTitle)).toBeVisible(FIRST_LOAD)
+  await page.waitForLoadState("networkidle")
+  await expect(suggestion(page)).toHaveCount(0)
 })
 
 /**

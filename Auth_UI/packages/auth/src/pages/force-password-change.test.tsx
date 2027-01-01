@@ -9,7 +9,7 @@ import {
   type InitialEntry,
 } from "react-router-dom"
 import { toast } from "sonner"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import "@authsystem/i18n"
 
@@ -33,6 +33,13 @@ vi.mock("@authsystem/api/password-policy", async (importOriginal) => ({
 }))
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock("../auth-context", () => ({ useAuth: () => mocks }))
+const deployment = vi.hoisted(() => ({
+  options: null as { passkeySignInOffered: boolean } | null,
+}))
+vi.mock("@authsystem/ui/branding", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@authsystem/ui/branding")>()),
+  useSignInOptions: () => deployment.options,
+}))
 vi.mock("../flow-branding", () => ({
   useFlowBranding: () => ({
     appBranding: null,
@@ -240,6 +247,23 @@ describe("ForcePasswordChangePage", () => {
       ["ticket-1", "NewPass1!", "NewPass1!"],
     ])
     expect(toast.success).toHaveBeenCalledTimes(1)
+  })
+
+  // OI-357: an account an administrator created ends its first sign-in here. Deliberate break,
+  // verified red: the outcome handed on without the server's word.
+  it.each([
+    ["with no offer of a passkey after the account's first sign-in", true, "/profile"],
+    ["to the offer of a passkey after any other", undefined, "/passkey/offer"],
+  ] as const)("goes on %s", async (_, firstSignIn, at) => {
+    vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {})
+    deployment.options = { passkeySignInOffered: true }
+    onTestFinished(() => void (deployment.options = null))
+    mocks.signInWithNewPassword.mockResolvedValue({ ...SIGNED_IN, firstSignIn })
+    renderFlow(pageEntry({ from: "/profile" }))
+
+    await choose()
+
+    await waitFor(() => expect(landing().at).toBe(at))
   })
 
   // Deliberate break, verified red: the page left with `assign`, as the others are.

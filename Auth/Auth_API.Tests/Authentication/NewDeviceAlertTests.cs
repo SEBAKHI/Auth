@@ -215,6 +215,40 @@ public class NewDeviceAlertTests
         VerifyAlerted(Times.Never());
     }
 
+    // ===== what the sign-in pages are told (OI-357) =====
+
+    /// <summary>
+    /// The answer says "first sign-in" from the same reading as the notice above, to the person's
+    /// own sign-in alone. Deliberate breaks, each verified red: <c>user.LastLoginAt</c> read in its
+    /// place; <see cref="PriorSignIn.Unknown"/> taken for "first"; given in the code exchange too.
+    /// </summary>
+    [Theory]
+    [InlineData("never", false, true)]
+    [InlineData("before", false, null)]
+    [InlineData("unknown", false, null)]
+    [InlineData("never", true, null)]
+    [InlineData("before", true, null)]
+    [InlineData("unknown", true, null)]
+    public async Task OnlyTheAccountsFirstSignInHere_IsAnsweredAsTheFirst(string history, bool forAnApplication, bool? expected)
+    {
+        _user.RecordSuccessfulLogin(AuthenticationMethods.Password, Address, ChromeOnWindows);
+        GivenPriorSignIn(history switch
+        {
+            "never" => PriorSignIn.Never,
+            "before" => PriorSignIn.At(DateTime.UtcNow.AddDays(-3)),
+            _ => PriorSignIn.Unknown
+        });
+
+        var response = (await Sign(applicationId: forAnApplication ? Guid.NewGuid() : null)).Value;
+
+        response.FirstSignIn.Should().Be(expected);
+        var options = new System.Text.Json.JsonSerializerOptions();
+        Auth_API.Common.ApiJsonOptions.Apply(options);
+        var body = System.Text.Json.JsonSerializer.SerializeToElement(response, options);
+        body.TryGetProperty("firstSignIn", out var written).Should().Be(expected is true, "an absent member is the body every client always read");
+        if (expected is true) written.GetBoolean().Should().BeTrue();
+    }
+
     [Fact]
     public async Task NewDeviceOnAnEstablishedAccount_Alerts()
     {

@@ -205,6 +205,22 @@ public class CompleteRegistrationCommandHandlerTests
             "events.DispatchEventsAsync");
     }
 
+    /// <summary>
+    /// OI-357: the row is inserted as the entity stands, and the first sign-in is told apart by a row
+    /// with no last sign-in. Deliberate break, verified red: the sign-in put on the entity first.
+    /// </summary>
+    [Fact]
+    public async Task TheAccountIsInsertedWithNoSignInOnIt_SoItsFirstSignInIsKnownAsTheFirst()
+    {
+        var scenario = new Scenario();
+
+        var result = await scenario.RunAsync(Command());
+
+        result.IsError.Should().BeFalse();
+        scenario.LastSignInAtInsert.Should().BeNull();
+        scenario.CreatedUser!.LastLoginAt.Should().NotBeNull("the sign-in is put on the entity after the insert");
+    }
+
     [Fact]
     public async Task AnExistingAccount_IsADuplicate_AfterTheProof_AndBeforeTheHash()
     {
@@ -543,6 +559,7 @@ public class CompleteRegistrationCommandHandlerTests
         public EmailSettings Email { get; } = new();
         public PendingRegistration Row { get; }
         public User? CreatedUser { get; private set; }
+        public DateTime? LastSignInAtInsert { get; private set; }
         public Guid SessionId { get; } = Guid.NewGuid();
         public IReadOnlyList<string> Calls => _calls;
 
@@ -596,6 +613,7 @@ public class CompleteRegistrationCommandHandlerTests
                 {
                     _calls.Add("users.CreateVerifiedAsync");
                     CreatedUser = user;
+                    LastSignInAtInsert = user.LastLoginAt;
                 })
                 .ReturnsAsync(() => _creationOutcome);
 

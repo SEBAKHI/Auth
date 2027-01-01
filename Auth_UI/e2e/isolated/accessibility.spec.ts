@@ -441,10 +441,29 @@ for (const theme of ["light", "dark"] as const) {
     test(`the offer to add a passkey passes WCAG AA in ${theme} ${language}`, async ({ page }) => {
       await installPasskeyChoice(page, { theme, language })
       await page.goto("/passkey/offer")
-      // Add, Not now, and Don't ask on this device: the screen, once it has decided.
+      // Add, Not now, and Don't ask again on this device: the screen, once it has decided.
       await expect(page.getByTestId("passkey-offer").getByRole("button")).toHaveCount(3)
       // An administrator with no app (these permissions): the sentence is on the page scanned.
       await expect(page.getByTestId("passkey-only-notice")).toBeVisible()
+      const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+      expect(actionable(results), describeViolations(results)).toEqual([])
+    })
+
+    // axe judges no contrast on an Arabic page (it takes the joined letters for an icon font), so the
+    // colours, the same tokens in both languages, rest on the English run.
+    test(`the home's card that suggests a passkey passes WCAG AA in ${theme} ${language}`, async ({
+      page,
+    }, testInfo) => {
+      await installPasskeyChoice(page, { theme, language })
+      await page.goto("/my-applications")
+      const card = page.getByTestId("passkey-suggestion")
+      await expect(card.getByRole("button")).toHaveCount(2)
+      await expect(card.getByTestId("passkey-only-notice")).toBeVisible()
+      // Whole between the page's edges: the page scrolls inside itself, so the shell never overflows.
+      // Deliberate break, verified red: the card wider than the page.
+      await card.scrollIntoViewIfNeeded()
+      await expect(card).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: testInfo.outputPath(`passkey-card-${theme}-${language}.png`) })
       const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
       expect(actionable(results), describeViolations(results)).toEqual([])
     })

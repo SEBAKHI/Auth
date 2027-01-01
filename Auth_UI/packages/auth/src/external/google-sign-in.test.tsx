@@ -12,7 +12,8 @@ vi.mock("@authsystem/api/env", () => ({
   APPLE_SERVICES_ID: "",
 }))
 
-const { post, loginExternal, toast, providers, fetchProviders } = vi.hoisted(() => ({
+const { post, loginExternal, complete, toast, providers, fetchProviders } = vi.hoisted(() => ({
+  complete: vi.fn(),
   post: vi.fn(),
   loginExternal: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
@@ -25,6 +26,19 @@ vi.mock("@authsystem/api/client", () => ({ api: { POST: (...args: unknown[]) => 
 vi.mock("@authsystem/auth/auth-context", () => ({
   useAuth: () => ({ loginExternal }),
 }))
+
+// The real rule, watched: what the button hands it.
+vi.mock("../login-completion", async (importOriginal) => {
+  const { useLoginCompletion } = await importOriginal<typeof import("../login-completion")>()
+  const { useMemo } = await import("react")
+  return {
+    useLoginCompletion: () => {
+      const real = useLoginCompletion()
+      const run = real.complete
+      return { ...real, complete: useMemo(() => complete.mockImplementation(run), [run]) }
+    },
+  }
+})
 
 vi.mock("sonner", () => ({ toast }))
 
@@ -192,6 +206,8 @@ describe("the Google button", () => {
   })
 
   it("exchanges the code with its verifier and signs in with the ID token and the server nonce", async () => {
+    const first = { status: "authenticated", firstSignIn: true }
+    loginExternal.mockResolvedValue(first)
     renderSection()
     const url = await clickAndReachGoogle()
 
@@ -200,6 +216,10 @@ describe("the Google button", () => {
     })
 
     await waitFor(() => expect(loginExternal).toHaveBeenCalledWith("google", "the-id-token", "server-nonce", expect.anything()))
+    // The outcome goes on whole: the server's word that it is the account's first (OI-357).
+    await waitFor(() =>
+      expect(complete).toHaveBeenCalledWith(first, { proof: "external", welcome: "Welcome back" })
+    )
     const [path, init] = post.mock.calls[0] as [string, { body: { code: string; codeVerifier: string } }]
     expect(path).toBe("/api/v1/Auth/external/google/code")
     expect(init.body.code).toBe("4/0Ab")

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 /**
  * OI-280 PR B (T-B9, V-B7): the completion rule opens the offer to add a passkey
- * after a sign-in, whatever its destination (Q1 (a)), only when the sign-in ended
+ * after every sign-in but the account's first (OI-357), whatever its destination, only when the sign-in ended
  * here and not with a passkey, nothing else claims it first, the deployment's
  * hint says passkeys may run, no passkey request on this page answered 404, the
  * browser has WebAuthn and nobody asked not to be asked on this device. Every way
@@ -39,6 +39,7 @@ vi.mock("./passkey/passkey-offer", async (importOriginal) => ({
 
 import { setAccessToken } from "@authsystem/api/token-store"
 
+import type { SignInOutcome } from "./auth-context"
 import { useLoginCompletion, type LoginCompletion } from "./login-completion"
 import {
   PASSKEY_OFFER_OFF_KEY,
@@ -208,7 +209,7 @@ describe("the offer to add a passkey after a sign-in (T-B9)", () => {
     ["in a browser without WebAuthn", {}, () => {
       vi.stubGlobal("PublicKeyCredential", undefined)
     }],
-    ["after «Don't ask on this device»", {}, () => {
+    ["after «Don't ask again on this device»", {}, () => {
       window.localStorage.setItem(PASSKEY_OFFER_OFF_KEY, "1")
     }],
   ])("never opens %s: the sign-in lands where it was going", async (_label, options, given) => {
@@ -220,6 +221,57 @@ describe("the offer to add a passkey after a sign-in (T-B9)", () => {
     await act()
 
     expect(landing().path).toBe("/users")
+  })
+
+  /**
+   * OI-357: the account's first sign-in goes straight on, whatever its destination. Only the
+   * server's word makes one the first: without it, as from an older server, the offer stands.
+   * Deliberate breaks, verified red: the word ignored; a sign-in without the word taken as first.
+   */
+  describe("the account's first sign-in (OI-357)", () => {
+    const FIRST: SignInOutcome = { status: "authenticated", firstSignIn: true }
+
+    it("goes to its page, with no offer and no note of one", async () => {
+      const { act } = renderCompletion({ pathname: "/login", state: { from: "/users" } }, (c) =>
+        c.complete(FIRST, { proof: "code" })
+      )
+
+      await act()
+
+      expect(landing().path).toBe("/users")
+      expect(pendingPasskeyOfferNavigation()).toBeNull()
+    })
+
+    it("resumes an application's request once, with the sign-in's marker", async () => {
+      const { act } = renderCompletion({ pathname: "/login", search: PENDING }, (c) =>
+        c.complete(FIRST, { proof: "code" })
+      )
+
+      await act()
+
+      expect(assign.mock.calls).toEqual([[RESUME]])
+      expect(JSON.parse(marker() ?? "null")).toMatchObject({ request: requestKey(RESUME), proof: "code" })
+    })
+
+    it("opens an invitation's application", async () => {
+      const { act } = renderCompletion({ pathname: "/login" }, (c) =>
+        c.complete(FIRST, { launchUrl: LAUNCH })
+      )
+
+      await act()
+
+      expect(assign.mock.calls).toEqual([[LAUNCH]])
+    })
+
+    it("is not assumed: a sign-in the server did not call the first gets the offer", async () => {
+      const { act } = renderCompletion({ pathname: "/login" }, (c) =>
+        c.complete({ status: "authenticated" }, { proof: "code" })
+      )
+
+      await act()
+
+      expect(landing().path).toBe(PASSKEY_OFFER_PATH)
+    })
   })
 
   it("never opens for a completion that ends no sign-in: the request resumes, as before", async () => {

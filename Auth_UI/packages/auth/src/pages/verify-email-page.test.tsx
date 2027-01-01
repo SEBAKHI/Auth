@@ -152,7 +152,7 @@ describe("VerifyEmailPage", () => {
 
   // OI-318: the words go with the sign-in, for the completion to say or not.
   it("hands the sign-in to the completion, with its greeting", async () => {
-    const signedIn = { status: "authenticated" }
+    const signedIn = { status: "authenticated", firstSignIn: true }
     completeEmailVerification.mockResolvedValue(signedIn)
     renderWith({
       email: "jane@one.example",

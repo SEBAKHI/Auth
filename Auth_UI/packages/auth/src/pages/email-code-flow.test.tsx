@@ -227,19 +227,16 @@ describe("EmailCodeFlow", () => {
 
   it("signs in once the code matched, and remembers the method as one word", async () => {
     answerVerify({ step: "signIn" })
-    mocks.signInWithEmailCode.mockResolvedValue({
-      status: "authenticated",
-    })
+    // The outcome whole: the server's word that it is the account's first sign-in (OI-357).
+    const first = { status: "authenticated", firstSignIn: true }
+    mocks.signInWithEmailCode.mockResolvedValue(first)
     renderFlow({ staySignedIn: true })
 
     await typeCode()
 
     await waitFor(() => expect(mocks.complete).toHaveBeenCalled())
     // The code proved the first step (OI-275: kept with the resume marker).
-    expect(mocks.complete).toHaveBeenCalledWith(
-      { status: "authenticated" },
-      { proof: "code", welcome: "Welcome back" }
-    )
+    expect(mocks.complete).toHaveBeenCalledWith(first, { proof: "code", welcome: "Welcome back" })
     expect(mocks.signInWithEmailCode).toHaveBeenCalledWith({
       pendingId: "handle-1",
       otp: "123456",
