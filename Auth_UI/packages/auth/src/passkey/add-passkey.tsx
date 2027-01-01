@@ -13,9 +13,9 @@ import { loadWebAuthn, type PublicKeyCredentialCreationOptionsJSON } from "./web
 
 /**
  * Adding a passkey (S20 PR C, PK15), in one place for every page that offers it (OI-280 PR B,
- * T-B7): the security page's passkey card, the offer after a sign-in, and the set-up page of a
- * two-step requirement. The flow is the card's, moved here because the account package depends on
- * this one and never the other way round.
+ * T-B7): the security page's passkey card, the offer after a sign-in, the card on the account's
+ * home (OI-357), and the set-up page of a two-step requirement. The flow is the security card's,
+ * here because the account package depends on this one and never the other way round.
  *
  * - The first click asks for the options and loads the helper. The server's gate decides, there
  *   and at every later step, what the person must give: a demand for a fresh proof opens the
@@ -63,6 +63,8 @@ export interface PasskeyAdditionOptions {
   onAdded: (name: string) => void
   /** The dialog closed with nothing added, by Cancel or Escape. */
   onClosed?: () => void
+  /** The window that asks for a fresh proof closed; after a proof the addition goes on by itself. */
+  onReauthenticationClosed?: () => void
   /**
    * The window's way out for a page that must not sign out: an application's pending request
    * would be lost (S23). Absent, the way out signs out, as everywhere else.
@@ -90,6 +92,7 @@ export function usePasskeyAddition({
   onMessage,
   onAdded,
   onClosed,
+  onReauthenticationClosed,
   onSignInAgain,
   onUnavailable,
 }: PasskeyAdditionOptions): PasskeyAddition {
@@ -176,7 +179,11 @@ export function usePasskeyAddition({
       {reauthenticating ? (
         <ReauthenticateDialog
           open
-          onOpenChange={(open) => !open && setReauthenticating(false)}
+          onOpenChange={(open) => {
+            if (open) return
+            setReauthenticating(false)
+            onReauthenticationClosed?.()
+          }}
           description={t("profile.passkeys.needsRecentSignIn")}
           passkey={passkeyOnly}
           onProved={() => void begin()}

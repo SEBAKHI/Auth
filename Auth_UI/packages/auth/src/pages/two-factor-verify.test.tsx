@@ -496,7 +496,10 @@ describe("TwoFactorVerifyPage and the proof of the first step (OI-275)", () => {
     clearPendingTwoFactorChallenge()
   })
 
+  // And the outcome whole: the server's word that it is the account's first sign-in (OI-357).
   it("hands the completion the method the sign-in page recorded for this challenge", async () => {
+    const first = { status: "authenticated", firstSignIn: true }
+    mocks.completeTwoFactor.mockResolvedValue(first)
     const { rememberMethodForChallenge } = await import("../sign-in-method")
     rememberMethodForChallenge("challenge-1", "password")
     renderPage()
@@ -504,7 +507,7 @@ describe("TwoFactorVerifyPage and the proof of the first step (OI-275)", () => {
     await submitRecoveryCode()
 
     expect(mocks.complete).toHaveBeenCalledWith(
-      { status: "authenticated" },
+      first,
       { proof: "password", welcome: "auth.welcomeBack" }
     )
   })

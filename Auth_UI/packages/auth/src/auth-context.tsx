@@ -187,7 +187,8 @@ export function toTwoFactorMethods(
  * new password the account owes before it gets one (OI-318).
  */
 export type SignInOutcome =
-  | { status: "authenticated" }
+  /** `firstSignIn`: the server said this is the first sign-in the account ever completed (OI-357). */
+  | { status: "authenticated"; firstSignIn?: true }
   | { status: "passwordChangeRequired"; ticket: string }
 
 export type LoginResult =
@@ -600,6 +601,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           maskedEmail?: string | null
           sendsRemaining?: number | string | null
         } | null
+        firstSignIn?: boolean | null
       },
       staySignedIn = false
     ): LoginResult => {
@@ -667,7 +669,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStatus("authenticated")
       applyProfilePreferences(data.user)
 
-      return { status: "authenticated" }
+      return data.firstSignIn === true
+        ? { status: "authenticated", firstSignIn: true }
+        : { status: "authenticated" }
     },
     [applyProfilePreferences, queryClient]
   )

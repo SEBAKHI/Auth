@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -335,6 +335,7 @@ function EnrollStep({
   onSignInAgain?: () => void
 }) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const [recoveryCodes, setRecoveryCodes] = React.useState<string>()
   // The account's own factor (S24): an emailed code never satisfies the policy, so
   // such an administrator binds the app in its place, with the proof that it may
@@ -355,7 +356,12 @@ function EnrollStep({
   const addition = usePasskeyAddition({
     passkeyOnly: false,
     onMessage: setPasskeyMessage,
-    onAdded: () => setPasskeyAdded(true),
+    onAdded: () => {
+      setPasskeyAdded(true)
+      // For the next page that reads the account (the home's card, OI-357). Not read again here:
+      // an account that holds a factor would take the step above away.
+      void queryClient.invalidateQueries({ queryKey: ["me"], exact: true, refetchType: "none" })
+    },
     onSignInAgain,
     onUnavailable: notePasskeysOff,
   })

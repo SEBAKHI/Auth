@@ -460,7 +460,7 @@ export const en = {
       body: "A passkey (WebAuthn) lets this device sign you in with your fingerprint, face or screen lock, instead of a password or a code by email. It works only on this site, so a look-alike site cannot use it.",
       add: "Add a passkey",
       notNow: "Not now",
-      dontAsk: "Don't ask on this device",
+      dontAsk: "Don't ask again on this device",
       added: "Passkey added. Next time, sign in with it.",
       notAdded: "No passkey was added. Try again, or continue without one.",
       onlyWayIn: "After this, your password and emailed codes stop signing you in here, only the passkey does, on the devices that hold it; set up an authenticator app too if you need another way in.",

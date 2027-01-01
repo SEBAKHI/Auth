@@ -930,6 +930,40 @@ public class ExternalLoginCommandHandlerTests
         created!.PreferredLanguage.Should().Be(expectedLanguage);
     }
 
+    /// <summary>
+    /// OI-357: the row is inserted as the entity stands, and the first sign-in is told apart by a row
+    /// with no last sign-in. Deliberate break, verified red: the sign-in put on the entity first.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ForANewAccount_InsertsItWithNoSignInOnIt_SoItsFirstSignInIsKnownAsTheFirst()
+    {
+        var command = CreateCommand();
+        var externalUser = CreateExternalUserInfo();
+        User? created = null;
+        DateTime? lastSignInAtInsert = null;
+
+        _providerFactoryMock
+            .Setup(f => f.GetProvider(command.Provider))
+            .Returns(_providerMock.Object);
+        _providerMock
+            .Setup(p => p.ValidateTokenAsync(command.IdToken, command.Nonce, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(externalUser);
+        _userRepositoryMock
+            .Setup(r => r.CreateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
+            .Callback<User, CancellationToken>((user, _) => (created, lastSignInAtInsert) = (user, user.LastLoginAt))
+            .ReturnsAsync((User user, CancellationToken _) => user);
+        _loginResponseBuilderMock
+            .Setup(b => b.BuildAsync(It.IsAny<User>(), command.IpAddress, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AuthenticationMethods>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .ReturnsAsync(CreateLoginResponse());
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsError.Should().BeFalse();
+        created.Should().NotBeNull();
+        lastSignInAtInsert.Should().BeNull();
+        created!.LastLoginAt.Should().NotBeNull("the sign-in is put on the entity after the insert");
+    }
+
     [Fact]
     public async Task Handle_WhenProvisioningIsClosed_RefusesToCreateAnAccountForAnUnknownProviderIdentity()
     {

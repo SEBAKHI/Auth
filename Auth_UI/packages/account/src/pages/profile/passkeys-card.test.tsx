@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import i18n from "@authsystem/i18n"
 import type { Schemas } from "@authsystem/api/types"
@@ -223,6 +223,17 @@ describe("PasskeysCard: when it is shown", () => {
 
     expect(await screen.findByText(i18n.t("profile.passkeys.emptyTitle"))).toBeInTheDocument()
     expect(screen.getByRole("button", { name: i18n.t("profile.passkeys.add") })).toBeEnabled()
+  })
+
+  // OI-357 (G7): that choice ends the offer after a sign-in and the card on the account's home.
+  // Deliberate break, verified red: the addition here hidden by it too.
+  it("offers to add one whatever this browser answered to «Don't ask again on this device»", async () => {
+    window.localStorage.setItem("auth.passkeyOffer.off", "1")
+    onTestFinished(() => window.localStorage.removeItem("auth.passkeyOffer.off"))
+    givenLists(ok(list([])))
+    renderCard()
+
+    expect(await screen.findByRole("button", { name: i18n.t("profile.passkeys.add") })).toBeEnabled()
   })
 
   it("offers no addition while email is off and the account has no qualifying factor (N9)", async () => {

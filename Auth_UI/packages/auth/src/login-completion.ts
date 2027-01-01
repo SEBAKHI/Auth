@@ -281,18 +281,21 @@ export function useLoginCompletion(
         rememberSignedInAccount()
       }
 
-      // The offer to add a passkey (OI-280 PR B: D-S20-12, Q1 (a)), after any
-      // sign-in, whatever its destination, once nothing below claims it first
-      // (an application's set-up, the platform's):
+      // The offer to add a passkey (OI-280 PR B: D-S20-12), after every sign-in
+      // but the account's first (OI-357), whatever its destination, once nothing
+      // below claims it first (an application's set-up, the platform's):
       // the set-up page has precedence, and no offer follows it or itself.
       // Asked here only what this page knows: a sign-in that ended here and not
-      // with a passkey; the deployment's hint, with no passkey request on this
+      // with a passkey, and that the server did not call the account's first;
+      // the deployment's hint, with no passkey request on this
       // page since that answered they do not run; a browser with WebAuthn; and
-      // no «don't ask on this device». The offer's page asks the rest before it
-      // shows anything, and every way out of it comes back here.
+      // no «don't ask again on this device». The offer's page asks the rest before
+      // it shows anything, and every way out of it comes back here.
+      const firstSignIn = result.status === "authenticated" && result.firstSignIn === true
       const offerPasskey = (): boolean => {
         const pathname = pathnameRef.current
         const due =
+          !firstSignIn &&
           options?.endsSignIn !== false &&
           options?.signedInWithPasskey !== true &&
           pathname !== TWO_FACTOR_REQUIRED_PATH &&

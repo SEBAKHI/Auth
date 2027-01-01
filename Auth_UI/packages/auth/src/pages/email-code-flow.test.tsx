@@ -227,19 +227,16 @@ describe("EmailCodeFlow", () => {
 
   it("signs in once the code matched, and remembers the method as one word", async () => {
     answerVerify({ step: "signIn" })
-    mocks.signInWithEmailCode.mockResolvedValue({
-      status: "authenticated",
-    })
+    // The outcome whole: the server's word that it is the account's first sign-in (OI-357).
+    const first = { status: "authenticated", firstSignIn: true }
+    mocks.signInWithEmailCode.mockResolvedValue(first)
     renderFlow({ staySignedIn: true })
 
     await typeCode()
 
     await waitFor(() => expect(mocks.complete).toHaveBeenCalled())
     // The code proved the first step (OI-275: kept with the resume marker).
-    expect(mocks.complete).toHaveBeenCalledWith(
-      { status: "authenticated" },
-      { proof: "code", welcome: "Welcome back" }
-    )
+    expect(mocks.complete).toHaveBeenCalledWith(first, { proof: "code", welcome: "Welcome back" })
     expect(mocks.signInWithEmailCode).toHaveBeenCalledWith({
       pendingId: "handle-1",
       otp: "123456",
@@ -335,16 +332,17 @@ describe("EmailCodeFlow", () => {
     expect(onEnded).toHaveBeenCalledTimes(1)
   })
 
-  it("creates the account at once when nothing is asked", async () => {
+  // Deliberate break, verified red: the outcome handed on without the server's word (OI-357).
+  it("creates the account at once when nothing is asked, and hands on that it is its first sign-in", async () => {
     answerVerify({ step: "completeAccount", passwordRequired: false, nameRequired: false })
-    mocks.completeRegistration.mockResolvedValue({
-      status: "authenticated",
-    })
+    const signedIn = { status: "authenticated", firstSignIn: true }
+    mocks.completeRegistration.mockResolvedValue(signedIn)
     renderFlow()
 
     await typeCode()
 
     await waitFor(() => expect(mocks.complete).toHaveBeenCalled())
+    expect(mocks.complete.mock.calls[0][0]).toEqual(signedIn)
     const input = mocks.completeRegistration.mock.calls[0][0]
     expect(input).toMatchObject({ pendingId: "handle-1", otp: "123456" })
     expect(input).not.toHaveProperty("password")

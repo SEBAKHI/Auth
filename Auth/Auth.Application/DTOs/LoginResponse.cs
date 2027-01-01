@@ -89,6 +89,14 @@ public record LoginResponse : ISessionIssuingResponse
     public EmailCodeNextStep? NextStep { get; init; }
 
     /// <summary>
+    /// Gets whether this is the first sign-in the account ever completed (OI-357): the sign-in
+    /// pages then go straight to where the person was going, with no offer to add a passkey.
+    /// True or null — and then not written — so "not the first" and "not known" read alike.
+    /// Never given to an application: its code exchange leaves it null.
+    /// </summary>
+    public bool? FirstSignIn { get; init; }
+
+    /// <summary>
     /// Gets the plain IdP session token minted for this login. NEVER serialized:
     /// the controller moves it into the HttpOnly IdP session cookie and the
     /// browser is the only place it lives outside the hashed database row.

@@ -1,9 +1,9 @@
 import * as React from "react"
 
 /**
- * The offer to add a passkey after a sign-in (OI-280 PR B, owner decisions D-S20-12 and Q1-Q2):
- * what the completion rule asks before it opens the offer's page, kept small, since that rule
- * travels with every sign-in page.
+ * The offer to add a passkey after every sign-in but the account's first (OI-280 PR B, owner
+ * decisions D-S20-12 and Q2; OI-357): what the completion rule asks before it opens the offer's
+ * page, kept small, since that rule travels with every sign-in page.
  */
 
 /** The offer's page, in both apps, beside the two-step set-up page. */
@@ -18,7 +18,8 @@ export function isPasskeyOfferPath(path: string): boolean {
   return path.split(/[?#]/)[0] === PASSKEY_OFFER_PATH
 }
 /**
- * «Don't ask on this device» (D-B7): one flag for the whole browser, holding neither an address
+ * «Don't ask again on this device» (D-B7), on the offer and on the card of the account's home
+ * (OI-357), one choice for both: one flag for the whole browser, holding neither an address
  * nor an account id (as D-215-4 asked when it was written; the sign-in page's account list, since
  * 2026-11-22, is a list of its own). On a browser two people share, one person's choice stops the offer
  * for both (the private-device default). «Not now» stores nothing (Q2 (a)).
@@ -34,7 +35,7 @@ export function passkeyOfferDeclined(): boolean {
   }
 }
 
-/** «Don't ask on this device». A browser that blocks storage keeps nothing, and asks again. */
+/** «Don't ask again on this device». A browser that blocks storage keeps nothing, and asks again. */
 export function declinePasskeyOffer(): void {
   try {
     window.localStorage.setItem(PASSKEY_OFFER_OFF_KEY, "1")

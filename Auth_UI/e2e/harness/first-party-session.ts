@@ -221,8 +221,8 @@ export class FirstPartyServer {
     return true
   }
 
-  /** A successful sign-in response for `origin`, delivered per the mode. */
-  async answerSignIn(route: Route, user: object, secret: string): Promise<void> {
+  /** A successful sign-in response for `origin`, delivered per the mode; `word`: what it says besides. */
+  async answerSignIn(route: Route, user: object, secret: string, word: object = {}): Promise<void> {
     const origin = (await route.request().allHeaders())["origin"] ?? null
     const { refreshToken, setCookie } = this.#deliver(origin, secret)
     this.#issued += 1
@@ -238,6 +238,7 @@ export class FirstPartyServer {
         user,
         requiresPasswordChange: false,
         requiresTwoFactor: false,
+        ...word,
       },
       setCookie
     )

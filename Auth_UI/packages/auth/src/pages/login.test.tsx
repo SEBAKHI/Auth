@@ -119,6 +119,9 @@ describe("LoginPage: Stay signed in", () => {
   })
 
   it("signs in for a browser session unless ticked", async () => {
+    // Handed on whole: the server's word that it is the account's first sign-in (OI-357).
+    const first = { status: "authenticated", firstSignIn: true }
+    mocks.login.mockResolvedValue(first)
     const user = userEvent.setup()
     renderPage()
 
@@ -128,7 +131,7 @@ describe("LoginPage: Stay signed in", () => {
     // The password proved the first step (OI-275: kept with the resume marker).
     await waitFor(() =>
       expect(mocks.complete).toHaveBeenCalledWith(
-        { status: "authenticated" },
+        first,
         { proof: "password", welcome: "auth.welcomeBack" }
       )
     )

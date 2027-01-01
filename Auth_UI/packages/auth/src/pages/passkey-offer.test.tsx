@@ -12,7 +12,7 @@ import i18n from "@authsystem/i18n"
  * while it decides there is a spinner and nothing else. This device must be able to
  * make a passkey of its own (D-B6), and the account must hold none and be able to
  * add one (N9). Otherwise the sign-in goes on at once. «Add» runs the one addition
- * every page shares; «Not now» stores nothing; «Don't ask on this device» stores one
+ * every page shares; «Not now» stores nothing; «Don't ask again on this device» stores one
  * flag. Every way out is the completion, with the sign-in's own proof.
  *
  * Deliberate breaks, each verified red: an `await` before `startRegistration` in the
@@ -422,7 +422,7 @@ describe("the offer's screen", () => {
     await waitFor(() => expect(pendingPasskeyOfferNavigation()).toBeNull())
   })
 
-  it("says what a passkey is, and offers Add, Not now and Don't ask on this device", async () => {
+  it("says what a passkey is, and offers Add, Not now and Don't ask again on this device", async () => {
     renderOffer()
     await offerShown()
 
@@ -449,7 +449,7 @@ describe("the offer's screen", () => {
     expect(window.localStorage.getItem(PASSKEY_OFFER_OFF_KEY)).toBeNull()
   })
 
-  it("«Don't ask on this device» stores one flag, and goes on", async () => {
+  it("«Don't ask again on this device» stores one flag, and goes on", async () => {
     renderOffer()
     await offerShown()
 
