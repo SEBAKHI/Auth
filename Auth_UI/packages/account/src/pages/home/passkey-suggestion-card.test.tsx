@@ -187,7 +187,7 @@ describe("who the card is for (G5)", () => {
 })
 
 // Deliberate breaks, verified red: the app's own 30 seconds; a stale answer taken as known; the
-// card gone while the account is read again.
+// card gone while the account is read again; an old answer known before the card asks.
 describe("the account it reads (G5)", () => {
   it("is the one the header's menu read, however long ago", async () => {
     const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
@@ -208,6 +208,24 @@ describe("the account it reads (G5)", () => {
 
     await waitFor(() => expect(meReads()).toBe(1))
     await settled()
+    expect(screen.queryByTestId("passkey-suggestion")).not.toBeInTheDocument()
+  })
+
+  it("is not known while it is read again after a passkey was added on another page", async () => {
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    cache.setQueryData(["me"], ME)
+    await cache.invalidateQueries({ queryKey: ["me"] })
+    let answer!: (value: unknown) => void
+    account = new Promise((resolve) => (answer = resolve))
+    await renderPage(cache)
+
+    await waitFor(() => expect(meReads()).toBe(1))
+    await settled()
+    expect(screen.queryByTestId("passkey-suggestion")).not.toBeInTheDocument()
+
+    await act(async () => answer(ok({ ...ME, passkeyCount: 1 })))
+    await settled()
+    expect(cache.getQueryData(["me"])).toMatchObject({ passkeyCount: 1 })
     expect(screen.queryByTestId("passkey-suggestion")).not.toBeInTheDocument()
   })
 

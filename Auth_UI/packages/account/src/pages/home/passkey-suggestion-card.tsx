@@ -58,20 +58,21 @@ export function PasskeySuggestionCard({
   const passkeysOffered = useSignInOptions()?.passkeySignInOffered === true
   const answeredOff = usePasskeysAnsweredOff()
   const worthAsking = passkeysOffered && !answeredOff && !declined && !gone
-  const deviceCanMake = useDeviceCanMakePasskey(worthAsking) === true
+  const asks = useDeviceCanMakePasskey(worthAsking) === true && worthAsking
   // The header's menu reads the account under the same key: what it read serves until something
   // invalidates it, and an invalidated answer is not known again before the next one. One this
   // card knew serves while it is read again: a theme chosen in the header must not blink the card.
   const { data: me, isStale, isFetching } = useQuery({
     queryKey: ["me"],
     queryFn: () => unwrap(api.GET("/api/v1/Users/me")),
-    enabled: worthAsking && deviceCanMake,
+    enabled: asks,
     staleTime: Infinity,
   })
   const [known, setKnown] = React.useState<typeof me>()
-  if (!isStale && me !== known) setKnown(me)
+  // A query that does not ask yet calls any answer fresh, an invalidated one too.
+  if (asks && !isStale && me !== known) setKnown(me)
   const isKnown = known !== undefined && (!isStale || isFetching)
-  const suggested = worthAsking && deviceCanMake && isKnown && mayAddFirstPasskey(known)
+  const suggested = asks && isKnown && mayAddFirstPasskey(known)
 
   // After the commit that removed the card, and its dialog with it: an open dialog keeps the focus.
   React.useEffect(() => {
