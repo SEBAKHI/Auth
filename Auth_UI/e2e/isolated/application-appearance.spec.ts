@@ -1,17 +1,20 @@
 import AxeBuilder from "@axe-core/playwright"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { ar } from "../../packages/i18n/src/locales/ar"
 import { en } from "../../packages/i18n/src/locales/en"
+import { installAnonymousApi } from "./accounts/mock-anonymous-api"
+import { BORDER, DARK, PALE, SELECTED, appearance, custom, outline, primaryOf, seen } from "./appearance-colours"
 import { expectNoShellOverflow } from "./layout-overflow"
 import { fulfillJson, installAuthenticatedApi } from "./mock-authenticated-api"
 
 /**
  * An application's own appearance (an application › Appearance), in the
  * production build: off by default and taking no edit, switched on it edits
- * the same choices as the platform's, its preview tiles are painted by the
- * draft, and the console around it keeps the platform's colours. Saving sends
- * the switch and the whole appearance. Arabic and English, light and dark,
+ * the same choices as the platform's, each its own or the platform's (OI-353),
+ * its preview tiles are painted by what its pages will show, and the console
+ * around it keeps the platform's colours. Saving sends the switch, the whole
+ * appearance and the names of its own choices. Arabic and English, light and dark,
  * 1440px and 375px; every case leaves a screenshot of the card.
  */
 
@@ -20,7 +23,21 @@ const APP_ID = "5d1b7f2e-8c4a-4e6b-9f3d-2a7c1e9b4d60"
 
 async function install(
   page: Page,
-  { mode, language, onPut }: { mode: "light" | "dark"; language: keyof typeof catalogs; onPut?: (body: unknown) => void }
+  {
+    mode,
+    language,
+    onPut,
+    saved,
+    platform,
+  }: {
+    mode: "light" | "dark"
+    language: keyof typeof catalogs
+    onPut?: (body: unknown) => void
+    /** The application's appearance, switched on, as the API sends it. */
+    saved?: { theme: object; themeOwnChoices: string[] }
+    /** The platform's appearance. Read at every answer, so a test may change it. */
+    platform?: object
+  }
 ) {
   await page.addInitScript((value) => localStorage.setItem("theme", value), mode)
   const application = {
@@ -29,8 +46,9 @@ async function install(
     name: "Example CRM",
     isActive: true,
     accessMode: "Restricted",
-    themeEnabled: false,
+    themeEnabled: Boolean(saved),
     theme: null,
+    ...saved,
     redirectUris: [],
     postLogoutRedirectUris: [],
     confidentialRedirectUris: [],
@@ -59,7 +77,10 @@ async function install(
       await fulfillJson(route, { items: [], users: [], organizations: [], totalCount: 0, totalPages: 0 })
       return true
     },
-    { preferredLanguage: language }
+    {
+      preferredLanguage: language,
+      branding: platform && { platformName: "AuthSystem", staySignedInOffered: true, theme: platform },
+    }
   )
 }
 
@@ -129,6 +150,7 @@ for (const language of ["en", "ar"] as const) {
       await expect.poll(() => sent.length).toBe(1)
       expect(sent[0]).toMatchObject({
         enabled: true,
+        ownChoices: ["theme"],
         theme: { base: { preset: "neutral" }, theme: { preset: "violet" }, chart: { preset: "cyan" } },
       })
       await expect(page.getByText(t.applications.appearance.saved)).toBeVisible()
@@ -145,6 +167,117 @@ for (const language of ["en", "ar"] as const) {
     })
   }
 }
+
+/** A platform with a value of its own in every choice a tile shows, and an application that follows it. */
+const PLATFORM = {
+  theme: custom(SELECTED),
+  card: custom(PALE),
+  cardBorder: custom(BORDER),
+  radius: "large",
+  controlSize: { preset: "custom", px: 43 },
+}
+
+for (const mode of ["light", "dark"] as const) {
+  test(`a choice made the application's own moves nothing until something is picked (${mode})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1200 })
+    await install(page, {
+      mode,
+      language: "ar",
+      platform: appearance(PLATFORM),
+      saved: { theme: appearance(), themeOwnChoices: [] },
+    })
+    const { card, t } = await openTab(page, "ar")
+    const names = t.platformSettings.appearance
+    const tile = card.locator(`[data-appearance-scope] [data-mode="${mode}"]`)
+    await expect.poll(async () => (await seen(tile.locator(".bg-card").first())).back).toBe(PALE[mode])
+    // Every colour, corner and height the tiles are painted with. Not their picture: a browser
+    // does not smooth the same round corner alike twice.
+    const painted = () =>
+      page.evaluate(() =>
+        [...document.adoptedStyleSheets]
+          .flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
+          .filter((text) => text.includes("[data-appearance-scope="))
+          .join("")
+      )
+    const before = await painted()
+    expect(before).toContain("--card-outline:")
+
+    for (const name of [names.theme, names.card, names.cardBorder]) await chooseTheme(page, name, names.custom)
+    await card.getByRole("radio", { name: t.applications.appearance.ownHeights }).click()
+
+    await expect(card.getByRole("button", { name: t.common.save, exact: true })).toBeEnabled()
+    expect(await painted()).toBe(before)
+    // One step that does pick something moves it.
+    await card.getByRole("radiogroup", { name: names.radius }).getByRole("radio").nth(1).click()
+    await expect.poll(painted).not.toBe(before)
+  })
+
+  test(`the preview shows what the application's sign-in page shows: its own theme, the rest the platform's (${mode})`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1200 })
+    const platform = appearance(PLATFORM)
+    // Every value it was last saved with is another than the platform's now.
+    const saved = {
+      theme: appearance({ theme: custom(BORDER), card: custom(DARK), radius: "none", controlSize: { preset: "compact" } }),
+      themeOwnChoices: ["theme"],
+    }
+    const look = async (ground: Locator, surface: Locator, button: Locator) => ({
+      ground: (await seen(ground)).back,
+      card: (await seen(surface)).back,
+      text: (await seen(surface)).text,
+      line: await outline(surface),
+      button: (await seen(button)).back,
+      label: (await seen(button)).text,
+      shape: await button.evaluate((element) => [getComputedStyle(element).height, getComputedStyle(element).borderRadius]),
+    })
+    await install(page, { mode, language: "ar", platform, saved })
+    const { card } = await openTab(page, "ar")
+    const tile = card.locator(`[data-appearance-scope] [data-mode="${mode}"]`)
+    const preview = () =>
+      look(tile, tile.locator(".bg-card").first(), tile.locator('[data-slot="button"][data-size="default"]'))
+    const button = await primaryOf(page, saved.theme, mode)
+    await expect
+      .poll(preview)
+      .toMatchObject({ card: PALE[mode], line: BORDER[mode], button, shape: ["43px", expect.any(String)] })
+
+    // The accounts site's own build, which the same suite serves.
+    const pages = await context.newPage()
+    await pages.addInitScript((value) => localStorage.setItem("theme", value), mode)
+    await installAnonymousApi(
+      pages,
+      async (route, url) => {
+        if (url.pathname.toLowerCase() !== "/api/v1/applications/crm/public-branding") return false
+        await fulfillJson(route, { name: "CRM", ...saved })
+        return true
+      },
+      { branding: { theme: platform } }
+    )
+    await pages.goto(`http://localhost:4176/login?client_id=crm&auth_request=${"0123456789abcdef".repeat(4)}`)
+    const form = pages.locator('[data-slot="card"]')
+    await expect
+      .poll(() => look(pages.locator("body"), form, form.locator('button[type="submit"]')))
+      .toEqual(await preview())
+  })
+}
+
+test("the platform's change shows in the open tab, and is no edit of the administrator's", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1200 })
+  const platform = appearance(PLATFORM)
+  await install(page, { mode: "light", language: "ar", platform, saved: { theme: appearance(), themeOwnChoices: ["theme"] } })
+  const { card, t } = await openTab(page, "ar")
+  const shown = async () => (await seen(card.locator('[data-appearance-scope] [data-mode="light"] .bg-card').first())).back
+  await expect.poll(shown).toBe(PALE.light)
+
+  platform.card = custom(DARK)
+  // Its answer is good for five minutes; after them the connection comes back, and it is asked again.
+  await page.clock.setSystemTime(Date.now() + 6 * 60_000)
+  await page.evaluate(() => ["offline", "online"].forEach((name) => dispatchEvent(new Event(name))))
+
+  await expect.poll(shown).toBe(DARK.light)
+  await expect(card.getByRole("button", { name: t.common.save, exact: true })).toBeDisabled()
+})
 
 test("switching tabs keeps an unsaved draft", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1200 })

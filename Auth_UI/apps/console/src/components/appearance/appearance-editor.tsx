@@ -222,11 +222,12 @@ function ColorChoiceField({ role, options = [], config, onChange, platform, onFo
     // itself where it was until one is picked. What stands on a card or a menu
     // is worked out anew: in dark mode a card's fields become a little lighter.
     // The border starts from the cards' own line, fainter than the tables' one.
-    onChange({
-      preset,
-      light: currentColorHex(config, role, "light"),
-      dark: currentColorHex(config, role, "dark"),
-    })
+    // A custom colour the platform chose is taken as it is written: on screen it is rounded.
+    onChange(
+      value?.preset === CUSTOM_PRESET
+        ? value
+        : { preset, light: currentColorHex(config, role, "light"), dark: currentColorHex(config, role, "dark") }
+    )
   }
 
   const item = (name: string) => (

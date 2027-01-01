@@ -235,6 +235,17 @@ describe("application appearance tab", () => {
     expect((await savedBody()).theme.theme).toEqual({ preset: "custom", light: now("light"), dark: now("dark") })
   })
 
+  it("starts it from the platform's custom colour to the letter, which the screen rounds", async () => {
+    const theme = { preset: "custom", light: "#b91c1c", dark: "#facc15" }
+    platformNow = toThemeConfig({ ...PLATFORM, theme })
+    expect(currentColorHex(platformNow, "theme", "dark")).not.toBe(theme.dark)
+    renderTab(application({ themeEnabled: true, theme: OWN, themeOwnChoices: [] }))
+
+    await choose("Theme", "Custom")
+
+    expect((await savedBody()).theme.theme).toEqual(theme)
+  })
+
   it("offers 'as the platform' first in every list, with the platform's colour", async () => {
     renderTab(application({ themeEnabled: true, theme: OWN }))
 

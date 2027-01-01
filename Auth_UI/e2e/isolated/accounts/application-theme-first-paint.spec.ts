@@ -67,7 +67,9 @@ async function installApi(page: Page) {
   }
   // A test may hold the applications' answers back, and count them; and answer an
   // application 404, as the API does once it is unknown or switched off.
-  const answers = { heldMs: 0, answered: 0, missing: new Set<string>() }
+  const answers = { heldMs: 0, answered: 0, missing: new Set<string>(), own: undefined as string[] | undefined }
+  // The platform's: its appearance, and how its branding answers.
+  const platform = { theme: appearance("#dbeafe", "#1e3a8a"), heldMs: 0, fails: false }
   await installAnonymousApi(page, async (route, url) => {
     const match = /^\/api\/v1\/applications\/([^/]+)\/public-branding$/i.exec(url.pathname)
     if (match) {
@@ -78,7 +80,7 @@ async function installApi(page: Page) {
         answers.answered++
         return true
       }
-      await fulfillJson(route, { name: clientId.toUpperCase(), theme: appearances[clientId] ?? null })
+      await fulfillJson(route, { name: clientId.toUpperCase(), theme: appearances[clientId] ?? null, themeOwnChoices: answers.own })
       answers.answered++
       return true
     }
@@ -98,14 +100,13 @@ async function installApi(page: Page) {
   // Registered after the defaults, so it answers first: the platform's branding with its appearance.
   await page.route(
     (url) => url.pathname.toLowerCase() === "/api/v1/platform/branding",
-    (route) =>
-      fulfillJson(route, {
-        platformName: "AuthSystem",
-        staySignedInOffered: true,
-        theme: appearance("#dbeafe", "#1e3a8a"),
-      })
+    async (route) => {
+      if (platform.heldMs) await new Promise((resolve) => setTimeout(resolve, platform.heldMs))
+      if (platform.fails) return fulfillJson(route, { title: "Internal Server Error", code: "Http.Unexpected" }, 500)
+      await fulfillJson(route, { platformName: "AuthSystem", staySignedInOffered: true, theme: platform.theme })
+    }
   )
-  return { appearances, answers }
+  return { appearances, answers, platform }
 }
 
 const background = (page: Page) =>
@@ -195,6 +196,71 @@ for (const language of ["en", "ar"] as const) {
       expect(desk).not.toBe(crm)
       expect(colours(frames)).not.toContain(crm)
       expect(colours(frames).filter((colour) => ![PRESET_LIGHT, platform, desk].includes(colour!))).toEqual([])
+    })
+
+    // OI-353: the base is the platform's for it, so the page's background is the platform's.
+    test("an application that follows the platform: its remembered first frame gives way to the platform's new colours", async ({
+      page,
+    }) => {
+      const { answers, platform } = await installApi(page)
+      answers.own = ["theme"]
+      const before = await settle(page, PLATFORM_PAGE, "auth.ui.theme-css")
+      expect(await settle(page, pageOf("crm"), "auth.ui.theme-css:app:crm")).toBe(before)
+
+      platform.theme = appearance("#fce7f3", "#500724")
+      await sampleFrames(page)
+      await holdAppScripts(page, HOLD_MS)
+      await page.goto(pageOf("crm"))
+      await expect.poll(() => background(page)).not.toBe(PRESET_LIGHT)
+      await expect.poll(() => background(page)).not.toBe(before)
+      const after = await background(page)
+      const frames = await paintedFrames(page)
+      expect(colours(frames).filter((colour) => ![PRESET_LIGHT, before, after].includes(colour!))).toEqual([])
+      expect(colours(frames).slice(-2)).toEqual([before, after])
+
+      // And the next visit begins with them, before any answer.
+      answers.heldMs = platform.heldMs = 2000
+      await page.goto(pageOf("crm"))
+      await page.waitForFunction(() => (document.getElementById("root")?.childElementCount ?? 0) > 0)
+      expect(await background(page)).toBe(after)
+    })
+
+    test("an application that follows the platform is not painted by halves while the platform has not answered", async ({
+      page,
+    }) => {
+      const { answers, platform } = await installApi(page)
+      answers.own = ["theme"]
+      platform.heldMs = 1500
+      await sampleFrames(page)
+      await page.goto(pageOf("crm"))
+      await expect.poll(() => answers.answered).toBe(1)
+      // The application's answer is here, and not yet on the page: not its theme either.
+      const primary = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary"))
+      await page.waitForTimeout(300)
+      const waiting = await primary()
+
+      await expect.poll(() => background(page)).not.toBe(PRESET_LIGHT)
+      const whole = await background(page)
+      expect(await primary()).not.toBe(waiting)
+      expect(colours(await paintedFrames(page)).filter((colour) => colour !== PRESET_LIGHT)).toEqual([whole])
+      expect(await settle(page, PLATFORM_PAGE, "auth.ui.theme-css")).toBe(whole)
+    })
+
+    test("an application that follows the platform shows the values it was saved with when the platform cannot be read", async ({
+      page,
+    }) => {
+      const { answers, platform } = await installApi(page)
+      // Every choice its own: its own base on the page, to compare with.
+      const saved = await settle(page, pageOf("crm"), "auth.ui.theme-css:app:crm")
+      await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("auth.ui.")).forEach((key) => localStorage.removeItem(key)))
+
+      answers.own = ["theme"]
+      platform.fails = true
+      await page.goto(pageOf("crm"))
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+      await expect.poll(() => background(page)).toBe(saved)
+      // Not remembered: the platform's answer is what its first frame waits for.
+      expect(await cached(page, "auth.ui.theme-css:app:crm")).toBeNull()
     })
 
     test("the platform's own pages never show an application's appearance", async ({ page }) => {
