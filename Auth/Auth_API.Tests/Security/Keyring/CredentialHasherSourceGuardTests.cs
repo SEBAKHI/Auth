@@ -43,7 +43,7 @@ public class CredentialHasherSourceGuardTests
         App + "Authentication/Common/ExternalNonceGuard.cs:111 Verify ExternalNonce",
         App + "Authentication/Common/IdpSessionReader.cs:58 Candidates IdpSession",
         App + "Authentication/Common/LoginResponseBuilder.cs:238 Hash RefreshToken",
-        App + "Authentication/Common/LoginResponseBuilder.cs:544 Hash IdpSession",
+        App + "Authentication/Common/LoginResponseBuilder.cs:546 Hash IdpSession",
         // OI-318: the ticket of a sign-in held for a new password, signed and checked under its own purpose.
         App + "Authentication/Common/PasswordChangeTicket.cs:75 Hash PasswordChangeTicket",
         App + "Authentication/Common/PasswordChangeTicket.cs:87 Verify PasswordChangeTicket",
