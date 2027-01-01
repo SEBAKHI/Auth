@@ -239,6 +239,7 @@ export const tr: TranslationResources = {
     level: "Seviye",
     lockoutEnd: "Kilit bitişi",
     logoUrlDark: "Koyu mod logosu",
+    faviconUrl: "Site simgesi",
     logoHeightPx: "Logo yüksekliği",
     loginPanelShown: "Oturum açma sayfalarındaki panel",
     loginPlatformLogoShown: "Panel yokken platform logosu",

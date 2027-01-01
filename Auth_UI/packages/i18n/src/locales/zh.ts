@@ -236,6 +236,7 @@ export const zh: TranslationResources = {
     level: "级别",
     lockoutEnd: "锁定结束",
     logoUrlDark: "深色模式标志",
+    faviconUrl: "网站图标",
     logoHeightPx: "徽标高度",
     loginPanelShown: "登录页上的面板",
     loginPlatformLogoShown: "无面板时的平台徽标",
