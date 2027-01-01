@@ -155,6 +155,40 @@ const lineUnder = (page: Page, locator: Locator) =>
 const settled = (page: Page) =>
   page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)))
 
+/** The colour of a side panel's one line, which stands on the edge that meets the page. */
+async function lineAtThePage(panel: Locator, side: "left" | "right") {
+  const drawn = await panel.evaluate((element) => {
+    const { left, right } = element.getBoundingClientRect()
+    const style = getComputedStyle(element)
+    return {
+      gaps: [Math.round(left), Math.round(document.documentElement.clientWidth - right)],
+      widths: [style.borderLeftWidth, style.borderRightWidth],
+      colours: [style.borderLeftColor, style.borderRightColor],
+    }
+  })
+  // The edge with no room beside it is the window's; the other meets the page.
+  const [outer, inner] = side === "left" ? [0, 1] : [1, 0]
+  expect(drawn.gaps[outer]).toBe(0)
+  expect(drawn.gaps[inner]).toBeGreaterThan(400)
+  expect([drawn.widths[outer], drawn.widths[inner]], `the edges of a panel on the ${side}`).toEqual(["0px", "1px"])
+  return drawn.colours[inner]
+}
+
+for (const language of ["ar", "en"] as const) {
+  test(`the side menu's line stands where it meets the page, open and collapsed: ${language}`, async ({ page }) => {
+    await install(page, "light", appearance(), { language })
+    await page.goto("/users")
+    const menu = page.locator('[data-slot="sidebar-container"]')
+    const side = language === "ar" ? "right" : "left"
+    await expect(menu).toHaveAttribute("data-side", side)
+    for (const width of [256, 56]) {
+      await expect.poll(async () => Math.round((await menu.boundingBox())?.width ?? 0)).toBe(width)
+      await lineAtThePage(menu, side)
+      await page.locator('[data-slot="sidebar-trigger"]').click()
+    }
+  })
+}
+
 for (const mode of MODES) {
   for (const tone of ["pale", "dark"] as const) {
     const theme = chosen(tone)
@@ -477,21 +511,7 @@ for (const mode of MODES) {
       for (const side of ["left", "right"] as const) {
         await sheet.evaluate((element, value) => element.setAttribute("data-side", value), side)
         await settled(page)
-        const drawn = await sheet.evaluate((element) => {
-          const { left, right } = element.getBoundingClientRect()
-          const style = getComputedStyle(element)
-          return {
-            gaps: [Math.round(left), Math.round(document.documentElement.clientWidth - right)],
-            widths: [style.borderLeftWidth, style.borderRightWidth],
-            colours: [style.borderLeftColor, style.borderRightColor],
-          }
-        })
-        // The edge with no room beside it is the window's; the other meets the page.
-        const [outer, inner] = side === "left" ? [0, 1] : [1, 0]
-        expect(drawn.gaps[outer]).toBe(0)
-        expect(drawn.gaps[inner]).toBeGreaterThan(400)
-        expect([drawn.widths[outer], drawn.widths[inner]], `the edges of a ${side} sheet`).toEqual(["0px", "1px"])
-        expect(await onScreen(page, drawn.colours[inner])).toBe(line)
+        expect(await onScreen(page, await lineAtThePage(sheet, side))).toBe(line)
       }
     })
   }
