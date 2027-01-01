@@ -301,6 +301,26 @@ describe("useAppTab", () => {
     await waitFor(() => expect(result.current).toBeNull())
     expect(renderHook(() => useAppTab(null), { wrapper: withClient() }).result.current).toBeNull()
   })
+
+  // Break: `isError` in place of `isLoadingError`.
+  it("is still the application's when a later look fails", async () => {
+    const images = { faviconUrl: "/icon.webp", logoUrl: "/light.webp", logoUrlDark: "/dark.webp" }
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ name: "CRM", ...images }) } as Response)
+      .mockResolvedValue({ ok: false, status: 503 } as Response)
+    const client = new QueryClient()
+    const { result } = renderHook(() => useAppTab("crm"), { wrapper: withClient(client) })
+    await waitFor(() => expect(result.current).toEqual({ name: "CRM", ...images }))
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["public-branding", "crm"] })
+      // The hook hears of it a task later; read before that, the old answer proves nothing.
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(client.getQueryState(["public-branding", "crm"])?.status).toBe("error")
+    expect(result.current).toEqual({ name: "CRM", ...images })
+  })
 })
 
 describe("useAppTheme", () => {

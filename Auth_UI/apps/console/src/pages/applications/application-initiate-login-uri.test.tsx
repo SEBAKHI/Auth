@@ -133,6 +133,8 @@ describe("the initiate login URI in the application dialogs", () => {
 
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
     expect(put.mock.calls[0]?.[1]?.body.initiateLoginUri).toBe(START)
+    // The tab icon is not this dialog's (OI-353), and "" in its place would remove it.
+    expect(put.mock.calls[0]?.[1]?.body).not.toHaveProperty("faviconUrl")
   })
 
   it("the edit dialog removes it with an empty string, never null", async () => {
