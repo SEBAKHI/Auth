@@ -118,6 +118,9 @@ for (const language of ["en", "ar"] as const) {
       await expect(toggle).not.toBeChecked()
       await expect(card.getByRole("combobox", { name: t.platformSettings.appearance.theme })).toBeDisabled()
       await expect(card.getByText(t.applications.appearance.disabledHint)).toBeVisible()
+      // The corners' six options stand on one line.
+      const corners = card.getByRole("radiogroup", { name: t.platformSettings.appearance.radius }).getByRole("radio")
+      expect(await corners.evaluateAll((all) => [all.length, new Set(all.map((each) => each.getBoundingClientRect().top)).size])).toEqual([6, 1])
       await card.screenshot({ path: testInfo.outputPath(`tab-off-${language}-${mode}.png`) })
 
       const consolePrimary = await cssVar(page, "--primary")

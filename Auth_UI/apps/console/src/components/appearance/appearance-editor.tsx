@@ -846,7 +846,8 @@ export function AppearanceEditor({
             ))
           : null}
         <FieldSeparator />
-        <div className="grid gap-7 @lg/field-group:grid-cols-2">
+        {/* With one option more, half a row is too short for the corners. */}
+        <div className={cn("grid gap-7", !inherits && "@lg/field-group:grid-cols-2")}>
           <Field>
             <FieldTitle id="appearance-radius">
               {t("platformSettings.appearance.radius")}
