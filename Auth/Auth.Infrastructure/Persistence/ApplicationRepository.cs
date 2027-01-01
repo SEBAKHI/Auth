@@ -545,7 +545,7 @@ public class ApplicationRepository : IApplicationRepository
     // An application's appearance is always written in full, the shipped preset
     // included: its NULL means "none saved", not "the preset".
     private static string? ThemeJsonOf(AppEntity application) =>
-        application.Theme is null ? null : PlatformSettingsRepository.ThemeJson.Serialize(application.Theme);
+        application.Theme is null ? null : PlatformSettingsRepository.ThemeJson.Serialize(application.Theme, application.ThemeOwnChoices);
 
     /// <inheritdoc />
     public async Task DeleteAsync(Guid id, Guid deletedBy, CancellationToken cancellationToken)
@@ -897,7 +897,10 @@ public class ApplicationRepository : IApplicationRepository
             entity.LoadOrganizationCreation(AllowOrganizationCreation, OrganizationCreatorRoleId);
             entity.LoadDefaultMemberRole(DefaultMemberRoleId);
             entity.LoadMachineOrganizationsRead(AllowMachineOrganizationsRead);
-            entity.LoadAppearance(PlatformSettingsRepository.ThemeJson.ReadOrNull(Theme), ThemeEnabled);
+            entity.LoadAppearance(
+                PlatformSettingsRepository.ThemeJson.ReadOrNull(Theme),
+                PlatformSettingsRepository.ThemeJson.ReadOwn(Theme),
+                ThemeEnabled);
             entity.LoadLogoHeight(LogoHeightPx);
             entity.LoadLoginPanel(LoginPanelShown, LoginPlatformLogoShown);
             entity.LoadDeletionState(IsDeleted, DeletedAt, DeletedBy);

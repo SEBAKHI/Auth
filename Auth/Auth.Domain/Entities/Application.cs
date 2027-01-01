@@ -239,6 +239,14 @@ public class Application : AggregateRoot
     public PlatformTheme? Theme { get; private set; }
 
     /// <summary>
+    /// Gets which choices of <see cref="Theme"/> are the application's own; the rest are the
+    /// platform's, and <see cref="Theme"/> holds for them the values seen at the last save, shown
+    /// only when the platform's cannot be read. Null: saved before the list existed, so every
+    /// choice is its own.
+    /// </summary>
+    public ThemeOwnChoices? ThemeOwnChoices { get; private set; }
+
+    /// <summary>
     /// Gets whether <see cref="Theme"/> replaces the platform's appearance on the accounts pages
     /// this application sends people to. Never true without a <see cref="Theme"/>.
     /// </summary>
@@ -246,8 +254,9 @@ public class Application : AggregateRoot
 
     /// <summary>
     /// Gets the appearance a visitor sent by this application sees instead of the platform's:
-    /// <see cref="Theme"/> while it is switched on, otherwise null (the platform's shows). It
-    /// replaces the platform's as a whole; nothing of the two is ever mixed.
+    /// <see cref="Theme"/> while it is switched on, otherwise null (the platform's shows). The
+    /// page puts the platform's in place of each choice that <see cref="ThemeOwnChoices"/> does
+    /// not name; the server never mixes the two.
     /// </summary>
     public PlatformTheme? EffectiveTheme => ThemeEnabled ? Theme : null;
 
@@ -732,37 +741,45 @@ public class Application : AggregateRoot
     /// with no readable appearance beside it reads as off: the platform's appearance shows. For
     /// repository use only.
     /// </summary>
-    public void LoadAppearance(PlatformTheme? theme, bool enabled)
+    public void LoadAppearance(PlatformTheme? theme, ThemeOwnChoices? own, bool enabled)
     {
         Theme = theme;
+        ThemeOwnChoices = theme is null ? null : own;
         ThemeEnabled = enabled && theme is not null;
     }
 
     /// <summary>
     /// Switches the application's own appearance on or off and, when <paramref name="theme"/> is
-    /// given, replaces it; null keeps the one saved, so switching off never loses it. The theme
-    /// arrives validated: <see cref="PlatformTheme"/> exists only through
-    /// <see cref="PlatformTheme.Create"/>.
+    /// given, replaces it with its list of own choices; null keeps both as saved, so switching
+    /// off never loses them. A theme given without a list makes every choice the application's
+    /// own, as a console from before the list means it. The theme arrives validated:
+    /// <see cref="PlatformTheme"/> exists only through <see cref="PlatformTheme.Create"/>.
     /// </summary>
     /// <returns>
     /// True when anything changed; false, and no change, when the switch and the appearance were
     /// already these. <c>Application.AppearanceThemeRequired</c>, and no change, when it is
     /// switched on with no appearance sent or saved.
     /// </returns>
-    public ErrorOr<bool> SetAppearance(bool enabled, PlatformTheme? theme, Guid modifiedBy)
+    public ErrorOr<bool> SetAppearance(bool enabled, PlatformTheme? theme, ThemeOwnChoices? own, Guid modifiedBy)
     {
         var nextTheme = theme ?? Theme;
+        var nextOwn = theme is null ? ThemeOwnChoices : own ?? ThemeOwnChoices.Every;
         if (enabled && nextTheme is null)
         {
             return ApplicationErrors.AppearanceThemeRequired;
         }
 
-        if (ThemeEnabled == enabled && Equals(Theme, nextTheme))
+        // No list and the list of every choice say the same today: going from one to the other
+        // alone is not a change.
+        if (ThemeEnabled == enabled
+            && Equals(Theme, nextTheme)
+            && Equals(ThemeOwnChoices ?? ThemeOwnChoices.Every, nextOwn ?? ThemeOwnChoices.Every))
         {
             return false;
         }
 
         Theme = nextTheme;
+        ThemeOwnChoices = nextOwn;
         ThemeEnabled = enabled;
         SetModified(modifiedBy);
         return true;

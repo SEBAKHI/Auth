@@ -21813,6 +21813,7 @@ export interface components {
         ApplicationAppearanceDto: {
             enabled?: boolean;
             theme?: null | components["schemas"]["PlatformThemeDto"];
+            ownChoices?: null | string[];
         };
         ApplicationDirectoryPageOfApplicationOrganizationInvitationResponse: {
             items: components["schemas"]["ApplicationOrganizationInvitationResponse"][];
@@ -21867,6 +21868,7 @@ export interface components {
             defaultMemberRoleId?: null | string;
             themeEnabled?: boolean;
             theme?: null | components["schemas"]["PlatformThemeDto"];
+            themeOwnChoices?: null | string[];
             /** Format: int32 */
             logoHeightPx?: null | number | string;
             loginPanelShown?: boolean;
@@ -23827,6 +23829,7 @@ export interface components {
             logoHeightPx?: null | number | string;
             homeUrl?: null | string;
             theme?: null | components["schemas"]["PlatformThemeDto"];
+            themeOwnChoices?: null | string[];
             loginDesign?: null | components["schemas"]["LoginDesignRefDto"];
             loginPanelShown?: boolean;
             loginPlatformLogoShown?: boolean;
@@ -24450,6 +24453,7 @@ export interface components {
         UpdateApplicationAppearanceRequest: {
             enabled: boolean;
             theme: null | components["schemas"]["UpdatePlatformThemeRequest"];
+            ownChoices?: null | string[];
         };
         UpdateApplicationLoginPanelRequest: {
             shown?: null | boolean;

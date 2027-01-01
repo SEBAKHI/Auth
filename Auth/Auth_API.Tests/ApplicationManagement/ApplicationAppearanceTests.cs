@@ -53,7 +53,7 @@ public class ApplicationAppearanceTests
     {
         var application = TestHelpers.CreateApplication();
 
-        var changed = application.SetAppearance(true, Theme(), Admin);
+        var changed = application.SetAppearance(true, Theme(), null, Admin);
 
         changed.Value.Should().BeTrue();
         application.ThemeEnabled.Should().BeTrue();
@@ -66,9 +66,9 @@ public class ApplicationAppearanceTests
     public void SwitchingOff_WithoutATheme_KeepsTheSavedOne_AndItStopsTakingEffect()
     {
         var application = TestHelpers.CreateApplication();
-        application.SetAppearance(true, Theme(), Admin);
+        application.SetAppearance(true, Theme(), null, Admin);
 
-        var changed = application.SetAppearance(false, null, Admin);
+        var changed = application.SetAppearance(false, null, null, Admin);
 
         changed.Value.Should().BeTrue();
         application.ThemeEnabled.Should().BeFalse();
@@ -81,7 +81,7 @@ public class ApplicationAppearanceTests
     {
         var application = TestHelpers.CreateApplication();
 
-        var changed = application.SetAppearance(true, null, Admin);
+        var changed = application.SetAppearance(true, null, null, Admin);
 
         changed.FirstError.Should().Be(ApplicationErrors.AppearanceThemeRequired);
         application.ThemeEnabled.Should().BeFalse();
@@ -92,9 +92,9 @@ public class ApplicationAppearanceTests
     public void SwitchingOn_WithoutATheme_UsesTheSavedOne()
     {
         var application = TestHelpers.CreateApplication();
-        application.LoadAppearance(Theme(), enabled: false);
+        application.LoadAppearance(Theme(), null, enabled: false);
 
-        application.SetAppearance(true, null, Admin).Value.Should().BeTrue();
+        application.SetAppearance(true, null, null, Admin).Value.Should().BeTrue();
 
         application.EffectiveTheme.Should().Be(Theme());
     }
@@ -103,9 +103,9 @@ public class ApplicationAppearanceTests
     public void SavingWhatIsStored_ChangesNothing()
     {
         var application = TestHelpers.CreateApplication();
-        application.LoadAppearance(Theme(), enabled: true);
+        application.LoadAppearance(Theme(), null, enabled: true);
 
-        application.SetAppearance(true, Theme(), Admin).Value.Should().BeFalse();
+        application.SetAppearance(true, Theme(), null, Admin).Value.Should().BeFalse();
         application.ModifiedBy.Should().BeNull();
     }
 
@@ -114,7 +114,7 @@ public class ApplicationAppearanceTests
     {
         var application = TestHelpers.CreateApplication();
 
-        application.LoadAppearance(null, enabled: true);
+        application.LoadAppearance(null, null, enabled: true);
 
         application.ThemeEnabled.Should().BeFalse();
         application.EffectiveTheme.Should().BeNull();
@@ -199,8 +199,8 @@ public class ApplicationAppearanceTests
         var published = harness.Published.Should().ContainSingle().Subject;
         published.ApplicationId.Should().Be(harness.Application.Id);
         published.ApplicationCode.Should().Be("CRM");
-        published.Before.Should().Be(new ApplicationAppearanceSnapshot(false, null));
-        published.After.Should().Be(ApplicationAppearanceSnapshot.Of(true, Theme()));
+        published.Before.Should().Be(new ApplicationAppearanceSnapshot(false, null, null));
+        published.After.Should().BeEquivalentTo(ApplicationAppearanceSnapshot.Of(true, Theme(), null));
         published.TriggeredBy.Should().Be(Admin);
         published.EventId.Should().NotBeEmpty();
     }
@@ -222,7 +222,7 @@ public class ApplicationAppearanceTests
     public async Task Handler_SwitchingOff_KeepsTheTheme_InTheStoreAndTheAnswer()
     {
         var harness = new Harness();
-        harness.Application.LoadAppearance(Theme(), enabled: true);
+        harness.Application.LoadAppearance(Theme(), null, enabled: true);
 
         var result = await harness.Save(false, null);
 
@@ -230,14 +230,14 @@ public class ApplicationAppearanceTests
         result.Value.Theme!.Radius.Should().Be("large");
         harness.Repository.Verify(r => r.UpdateAppearanceAsync(
             It.Is<ApplicationEntity>(a => !a.ThemeEnabled && a.Theme == Theme()), It.IsAny<CancellationToken>()), Times.Once);
-        harness.Published.Should().ContainSingle().Which.After.Should().Be(ApplicationAppearanceSnapshot.Of(false, Theme()));
+        harness.Published.Should().ContainSingle().Which.After.Should().BeEquivalentTo(ApplicationAppearanceSnapshot.Of(false, Theme(), null));
     }
 
     [Fact]
     public async Task Handler_SavingWhatIsStored_WritesNothing_AndPublishesNothing()
     {
         var harness = new Harness();
-        harness.Application.LoadAppearance(Theme(), enabled: true);
+        harness.Application.LoadAppearance(Theme(), null, enabled: true);
 
         var result = await harness.Save(true, Choices());
 
@@ -273,8 +273,8 @@ public class ApplicationAppearanceTests
 
     private static ApplicationAppearanceChangedEvent Changed() => new(
         Guid.NewGuid(), Guid.NewGuid(), "CRM",
-        new ApplicationAppearanceSnapshot(false, null),
-        ApplicationAppearanceSnapshot.Of(true, Theme()),
+        new ApplicationAppearanceSnapshot(false, null, null),
+        ApplicationAppearanceSnapshot.Of(true, Theme(), null),
         Admin,
         DateTimeOffset.UtcNow);
 
@@ -359,7 +359,7 @@ public class ApplicationAppearanceTests
     public async Task PublicBranding_SwitchedOn_CarriesTheWholeTheme()
     {
         var application = TestHelpers.CreateApplication(code: "CRM");
-        application.LoadAppearance(Theme(), enabled: true);
+        application.LoadAppearance(Theme(), null, enabled: true);
 
         var branding = await Branding(application);
 
@@ -377,7 +377,7 @@ public class ApplicationAppearanceTests
     public async Task PublicBranding_SwitchedOff_CarriesNoTheme_ThoughOneIsSaved()
     {
         var application = TestHelpers.CreateApplication(code: "CRM");
-        application.LoadAppearance(Theme(), enabled: false);
+        application.LoadAppearance(Theme(), null, enabled: false);
 
         (await Branding(application)).Theme.Should().BeNull();
     }

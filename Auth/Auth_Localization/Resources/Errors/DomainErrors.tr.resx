@@ -1145,6 +1145,9 @@
   <data name="Application.AllowedScopesInvalid" xml:space="preserve">
     <value>İzin verilen her kapsam (scope) şunlardan biri olmalıdır: openid, profile, email, phone.</value>
   </data>
+  <data name="Application.AppearanceChoiceUnknown" xml:space="preserve">
+    <value>'{0}' bir uygulama görünümü seçeneği değil.</value>
+  </data>
   <data name="Application.AppearanceThemeRequired" xml:space="preserve">
     <value>Bu uygulamanın kendi görünümünü açmak için görünümü de birlikte gönderin.</value>
   </data>

@@ -27,6 +27,8 @@ public class ApplicationAppearancePersistenceTests
         new ThemeSizeChoice("compact"),
         new ThemeSizeChoice("custom", 52)).Value;
 
+    private static readonly ThemeOwnChoices OwnCard = ThemeOwnChoices.FromStored(["card"]);
+
     /// <summary>A database whose every application row has an appearance switched on.</summary>
     private static RecordingDbConnectionFactory SwitchedOnDatabase() =>
         new(
@@ -45,7 +47,7 @@ public class ApplicationAppearancePersistenceTests
                     CreatedAt = DateTime.UtcNow,
                     CreatedBy = Guid.NewGuid(),
                     AllowMachineOrganizationsRead = true,
-                    Theme = PlatformSettingsRepository.ThemeJson.Serialize(Theme()),
+                    Theme = PlatformSettingsRepository.ThemeJson.Serialize(Theme(), OwnCard),
                     ThemeEnabled = true
                 }
                 : null);
@@ -88,6 +90,7 @@ public class ApplicationAppearancePersistenceTests
         applications.Should().NotBeEmpty().And.OnlyContain(application => application != null);
         applications.Should().OnlyContain(application => application!.ThemeEnabled);
         applications.Should().OnlyContain(application => application!.EffectiveTheme == Theme());
+        applications.Should().OnlyContain(application => application!.ThemeOwnChoices == OwnCard);
     }
 
     [Fact]
@@ -95,7 +98,7 @@ public class ApplicationAppearancePersistenceTests
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var application = TestHelpers.CreateApplication();
-        application.SetAppearance(true, Theme(), Guid.NewGuid());
+        application.SetAppearance(true, Theme(), null, Guid.NewGuid());
 
         var written = await new ApplicationRepository(db).UpdateAppearanceAsync(application, CancellationToken.None);
 
@@ -118,7 +121,7 @@ public class ApplicationAppearancePersistenceTests
         // NULL would read back as "none saved", and its visitors would get the platform's.
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var application = TestHelpers.CreateApplication();
-        application.SetAppearance(true, PlatformTheme.Default, Guid.NewGuid());
+        application.SetAppearance(true, PlatformTheme.Default, null, Guid.NewGuid());
 
         await new ApplicationRepository(db).UpdateAppearanceAsync(application, CancellationToken.None);
 
@@ -131,7 +134,7 @@ public class ApplicationAppearancePersistenceTests
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 0);
         var application = TestHelpers.CreateApplication();
-        application.SetAppearance(true, Theme(), Guid.NewGuid());
+        application.SetAppearance(true, Theme(), null, Guid.NewGuid());
 
         (await new ApplicationRepository(db).UpdateAppearanceAsync(application, CancellationToken.None)).Should().BeFalse();
     }
@@ -141,7 +144,7 @@ public class ApplicationAppearancePersistenceTests
     {
         var db = new RecordingDbConnectionFactory(affectedRows: 1);
         var application = TestHelpers.CreateApplication();
-        application.SetAppearance(true, Theme(), Guid.NewGuid());
+        application.SetAppearance(true, Theme(), null, Guid.NewGuid());
 
         await new ApplicationRepository(db).UpdateAsync(application, CancellationToken.None);
 

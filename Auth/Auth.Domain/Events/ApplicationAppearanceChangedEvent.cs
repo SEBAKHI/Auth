@@ -27,11 +27,17 @@ public sealed record ApplicationAppearanceChangedEvent(
 /// <summary>An application's appearance at one moment: the switch and the saved choices.</summary>
 /// <param name="Enabled">Whether it replaced the platform's appearance.</param>
 /// <param name="Theme">The saved choices; null when none was saved.</param>
-public sealed record ApplicationAppearanceSnapshot(bool Enabled, ThemeSnapshot? Theme)
+/// <param name="Own">
+/// The names of the choices that are the application's own, every name for an appearance saved
+/// before the list existed; null when none was saved.
+/// </param>
+public sealed record ApplicationAppearanceSnapshot(bool Enabled, ThemeSnapshot? Theme, IReadOnlyList<string>? Own)
 {
     /// <summary>The snapshot of an application's switch and appearance.</summary>
-    public static ApplicationAppearanceSnapshot Of(bool enabled, PlatformTheme? theme) =>
-        new(enabled, theme is null ? null : ThemeSnapshot.Of(theme));
+    public static ApplicationAppearanceSnapshot Of(bool enabled, PlatformTheme? theme, ThemeOwnChoices? own) =>
+        theme is null
+            ? new(enabled, null, null)
+            : new(enabled, ThemeSnapshot.Of(theme), (own ?? ThemeOwnChoices.Every).Names);
 }
 
 /// <summary>A <see cref="PlatformTheme"/> as plain values, the form an event carries.</summary>

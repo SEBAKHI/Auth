@@ -49,14 +49,27 @@ public sealed class UpdateApplicationAppearanceCommandHandler
             theme = created.Value;
         }
 
+        ThemeOwnChoices? own = null;
+        if (request.OwnChoices is not null)
+        {
+            var named = ThemeOwnChoices.Create(request.OwnChoices);
+            if (named.IsError)
+            {
+                return named.Errors;
+            }
+
+            own = named.Value;
+        }
+
         var application = await _applications.GetByIdAsync(request.ApplicationId, cancellationToken);
         if (application is null)
         {
             return ApplicationErrors.NotFound(request.ApplicationId);
         }
 
-        var before = ApplicationAppearanceSnapshot.Of(application.ThemeEnabled, application.Theme);
-        var changed = application.SetAppearance(request.Enabled, theme, request.ChangedBy);
+        var before = ApplicationAppearanceSnapshot.Of(
+            application.ThemeEnabled, application.Theme, application.ThemeOwnChoices);
+        var changed = application.SetAppearance(request.Enabled, theme, own, request.ChangedBy);
         if (changed.IsError)
         {
             return changed.Errors;
@@ -80,7 +93,8 @@ public sealed class UpdateApplicationAppearanceCommandHandler
                     application.Id,
                     application.Code,
                     before,
-                    ApplicationAppearanceSnapshot.Of(application.ThemeEnabled, application.Theme),
+                    ApplicationAppearanceSnapshot.Of(
+                        application.ThemeEnabled, application.Theme, application.ThemeOwnChoices),
                     request.ChangedBy,
                     _time.GetUtcNow()),
                 CancellationToken.None);
@@ -90,6 +104,7 @@ public sealed class UpdateApplicationAppearanceCommandHandler
         {
             Enabled = application.ThemeEnabled,
             Theme = PlatformThemeDto.FromOrNull(application.Theme),
+            OwnChoices = application.ThemeOwnChoices?.Names,
         };
     }
 }

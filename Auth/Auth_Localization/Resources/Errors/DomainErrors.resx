@@ -1147,6 +1147,9 @@
   <data name="Application.AllowedScopesInvalid" xml:space="preserve">
     <value>Each allowed scope must be one of: openid, profile, email, phone.</value>
   </data>
+  <data name="Application.AppearanceChoiceUnknown" xml:space="preserve">
+    <value>'{0}' is not a choice of an application's appearance.</value>
+  </data>
   <data name="Application.AppearanceThemeRequired" xml:space="preserve">
     <value>To turn on this application's own appearance, send the appearance with it.</value>
   </data>

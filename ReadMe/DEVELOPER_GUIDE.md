@@ -5509,7 +5509,9 @@ The name and logo to show on a sign-in screen, for a person who is not signed in
 **An unknown code and a switched-off application both return 404**, with the same body, so an anonymous caller cannot use this endpoint to discover which applications exist.
 *In code:* `Auth/Auth_API/Modules/ApplicationManagement/Controllers/ApplicationsController.cs:68-85`.
 
-**`theme` is present only while the application's own appearance is switched on**, with the shape of the platform's `theme` ([5.21](#521-platform-settings)). It replaces the platform's appearance as a whole on every accounts page that names the application: the screens of its sign-in flow and the organization step, by the pending request, and the sign-out confirmation (`/logout`), the signed-out page and the expired-request page (`/sign-in-expired`), by the `client_id` in their address. Nothing of the two is ever mixed. Absent or null, the platform's appearance applies; and for the 404 above, such a page is the platform's own, in its appearance and its design.
+**`theme` is present only while the application's own appearance is switched on**, with the shape of the platform's `theme` ([5.21](#521-platform-settings)). It stands in place of the platform's appearance on every accounts page that names the application: the screens of its sign-in flow and the organization step, by the pending request, and the sign-out confirmation (`/logout`), the signed-out page and the expired-request page (`/sign-in-expired`), by the `client_id` in their address. Absent or null, the platform's appearance applies; and for the 404 above, such a page is the platform's own, in its appearance and its design.
+
+**`themeOwnChoices` names the choices of that `theme` that are the application's own**: `base`, `theme`, `chart`, `card`, `cardBorder`, `radius`, `menuAccent` and `heights` (the six heights together). The page takes every other choice from the platform's `theme`, so a change of the platform's shows at its next load; the value `theme` holds for such a choice is the one seen at the last save, for when the platform's appearance cannot be read. Absent, every choice is the application's own: its appearance was saved before the list existed. An empty list is the opposite: every choice is the platform's. The server sends the two and never merges them; the one merge is `mergeAppearance` in `Auth_UI/packages/ui/src/theme/theme-config.ts`.
 
 **`loginDesign` names the design the panel of this application's sign-in pages shows**: `{ "id": …, "contentHash": …, "showPlatformLogo": … }`, for the application's own active design, else the platform's active design. It is absent when neither is active, and the panel stays plain. `contentHash` changes with every save of the content or the texts, so a page keys its copy of the render on it. `showPlatformLogo: false` gives the page's corner to the application's logo in place of the platform's mark; "Secured by" still names the platform. The design itself is fetched from `GET /api/v1/applications/{clientId}/login-design` ([5.21b](#521b-sign-in-page-designs)).
 
@@ -5517,7 +5519,7 @@ The name and logo to show on a sign-in screen, for a person who is not signed in
 
 #### PUT `/api/v1/applications/{id}/appearance`
 
-Switch the application's own appearance on or off, and save it. While it is on, the accounts pages this application sends people to show it in place of the platform's appearance. In the console this is the **Appearance** tab of an application's page.
+Switch the application's own appearance on or off, and save it. While it is on, the accounts pages this application sends people to show it in place of the platform's appearance, except for the choices it leaves to the platform. In the console this is the **Appearance** tab of an application's page.
 
 **Permission:** `applications:update`
 
@@ -5534,13 +5536,16 @@ Switch the application's own appearance on or off, and save it. While it is on, 
     "menuAccent": "subtle",
     "controlSize": { "preset": "default" },
     "tableRowHeight": { "preset": "default" }
-  }
+  },
+  "ownChoices": ["theme", "radius"]
 }
 ```
 
 **`theme` takes the platform appearance's choices and rules** ([5.21](#521-platform-settings)), and a refused choice answers with the same codes (`SystemSettings.Theme…`). It is required to switch the appearance on (`Application.AppearanceThemeRequired` otherwise). To switch it off, it may be left out: the saved appearance is kept for when it is switched on again.
 
-**Response (200):** `{ "enabled": …, "theme": … }`, as stored. Saving what is already stored changes nothing. A change is written to the audit log as `application.appearance.changed`, with the switch and the appearance before and after. `GET /api/v1/applications/{id}` returns both as `themeEnabled` and `theme`.
+**`ownChoices` names the choices that are the application's own**, with the names of `themeOwnChoices` above; every other choice follows the platform. `theme` is still sent whole and valid. Left out or null beside a `theme`, every choice is the application's own; without a `theme` it has no effect, and the saved list stays. Any other name, the side menu's colours and the header's icon size among them, is refused with `Application.AppearanceChoiceUnknown`.
+
+**Response (200):** `{ "enabled": …, "theme": …, "ownChoices": … }`, as stored. Saving what is already stored changes nothing. A change is written to the audit log as `application.appearance.changed`, with the switch, the appearance and its own choices before and after. `GET /api/v1/applications/{id}` returns the three as `themeEnabled`, `theme` and `themeOwnChoices`.
 *In code:* `Auth/Auth.Application/Features/Applications/UpdateApplicationAppearance/`.
 
 #### GET `/api/v1/applications/{id}`

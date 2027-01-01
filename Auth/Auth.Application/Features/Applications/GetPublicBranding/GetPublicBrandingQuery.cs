@@ -46,10 +46,16 @@ public record PublicBrandingDto
 
     /// <summary>
     /// The application's own appearance, present only while it is switched on; null means the
-    /// platform's appearance applies. When present it replaces the platform's as a whole: a
-    /// page never mixes choices of the two.
+    /// platform's appearance applies. When present, the page shows it with the platform's in
+    /// place of each choice that <see cref="ThemeOwnChoices"/> does not name.
     /// </summary>
     public PlatformThemeDto? Theme { get; init; }
+
+    /// <summary>
+    /// The names of the choices of <see cref="Theme"/> that are the application's own. Null:
+    /// every choice is, and <see cref="Theme"/> replaces the platform's as a whole.
+    /// </summary>
+    public IReadOnlyList<string>? ThemeOwnChoices { get; init; }
 
     /// <summary>
     /// The design the application's sign-in pages show in their panel: its own active design,

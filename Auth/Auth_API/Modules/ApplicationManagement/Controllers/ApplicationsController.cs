@@ -432,10 +432,11 @@ public class ApplicationsController : ApiController
     /// <summary>
     /// Switch the application's own appearance on or off, and save it. While it is on, the
     /// accounts pages the application sends people to show it in place of the platform's
-    /// appearance; switching it off keeps it saved. The theme follows the platform's rules.
+    /// appearance, except for the choices it leaves to the platform; switching it off keeps it
+    /// saved. The theme follows the platform's rules.
     /// </summary>
     /// <response code="200">Returns the saved switch and appearance</response>
-    /// <response code="400">Switched on without a theme, or a theme the platform's rules refuse</response>
+    /// <response code="400">Switched on without a theme, a theme the platform's rules refuse, or an unknown own choice</response>
     [HttpPut("{id:guid}/appearance")]
     [RequirePermission(PermissionCodes.Applications.Update)]
     [ProducesResponseType(typeof(ApplicationAppearanceDto), StatusCodes.Status200OK)]
@@ -450,6 +451,7 @@ public class ApplicationsController : ApiController
     {
         var command = new UpdateApplicationAppearanceCommand(id, request.Enabled, request.Theme?.ToChoices())
         {
+            OwnChoices = request.OwnChoices,
             ChangedBy = GetCurrentUserId()
         };
 

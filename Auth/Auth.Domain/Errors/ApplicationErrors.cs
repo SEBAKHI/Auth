@@ -130,6 +130,15 @@ public static class ApplicationErrors
         description: $"Each allowed scope must be one of: {string.Join(", ", OAuthScopes.Supported)}.");
 
     /// <summary>
+    /// An appearance's list of the application's own choices names something that is not one of
+    /// them (<see cref="ValueObjects.ThemeOwnChoices.AllNames"/>).
+    /// </summary>
+    public static Error AppearanceChoiceUnknown(string? name) => Error.Validation(
+        code: "Application.AppearanceChoiceUnknown",
+        description: $"'{name}' is not a choice of an application's appearance. Choose from: {string.Join(", ", ValueObjects.ThemeOwnChoices.AllNames)}.",
+        metadata: new() { ["args"] = new object[] { name ?? string.Empty } });
+
+    /// <summary>
     /// An application's own appearance was switched on with none to show: neither sent nor saved
     /// before. The validator raises it for a request; the entity, for any other caller.
     /// </summary>
