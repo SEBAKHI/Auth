@@ -2261,7 +2261,7 @@ Implications are descriptive only. They are stored and shown in the console, and
 | Method | Path | What it does | Permission |
 |---|---|---|---|
 | GET | `/api/v1/Applications` | Paged list of registered applications | `applications:read` |
-| GET | `/api/v1/Applications/{clientId}/public-branding` | Name, logos (light and dark mode), the application's own appearance while it is switched on, and which design the sign-in panel shows, for a sign-in screen before anyone is signed in. **Anonymous** — the accounts application calls it | Anonymous |
+| GET | `/api/v1/Applications/{clientId}/public-branding` | Name, logos (light and dark mode), the icon of its browser tab, the application's own appearance while it is switched on, and which design the sign-in panel shows, for a sign-in screen before anyone is signed in. **Anonymous** — the accounts application calls it | Anonymous |
 | GET | `/api/v1/Applications/{clientId}/login-design` | The design the panel of this application's sign-in pages shows, rendered for one language, as JSON. Rate limit `sign-in-page`; see [5.21b](#521b-sign-in-page-designs) | Anonymous |
 | GET | `/api/v1/Applications/{id}` | One application | `applications:read` |
 | GET | `/api/v1/Applications/{id}/mfa-readiness` | Of the users who started a session in it in the last 30 days, how many have an authenticator app: `{activeUsers, withQualifyingFactor, withoutQualifyingFactor, windowDays}`. The console shows it before the two-factor requirement is switched on | `applications:read` |
@@ -5506,6 +5506,9 @@ The name and logo to show on a sign-in screen, for a person who is not signed in
 
 **`logoUrlDark` is absent when the application has one logo for both modes.** Show it while the dark theme is active, and the light one otherwise; when either is missing, the other stands in, as for the platform's logos.
 
+**`faviconUrl`, the application's icon for the browser tab, is absent when it has none**, and the answer never puts another image in its place: the page decides. An accounts page that names an application writes the application's `name` to the tab with this icon, else its logo of the current mode, else the platform's icon; every other page carries the platform's name and icon. This does not depend on `theme`: it holds while the application's own appearance is switched off too. A change shows at the page's next load, within a minute of the save.
+*In code:* `Auth_UI/packages/ui/src/branding.tsx`.
+
 **An unknown code and a switched-off application both return 404**, with the same body, so an anonymous caller cannot use this endpoint to discover which applications exist.
 *In code:* `Auth/Auth_API/Modules/ApplicationManagement/Controllers/ApplicationsController.cs:68-85`.
 
@@ -5672,6 +5675,7 @@ Register an application.
 | `name` | yes | — | Display name |
 | `description`, `baseUrl`, `logoUrl`, `contactEmail` | no | null | Descriptive |
 | `logoUrlDark` | no | null | The dark-mode logo, under the same rule as `logoUrl`. Null means the one logo serves both modes |
+| `faviconUrl` | no | null | The icon of the browser tab, under the same rule as `logoUrl`, at most 500 characters. Null means the pages show the logo in its place |
 | `allowSelfRegistration`, `requireTwoFactor`, `requireEmailVerification` | no | `false` | Stored, returned — **and read by nothing** |
 | `sessionTimeoutMinutes` | no | `60` | Stored, returned — **read by nothing** |
 | `maxConcurrentSessions` | no | `5` | Stored, returned — **read by nothing**; the platform-wide setting is the one that applies |
@@ -5693,7 +5697,7 @@ Register an application.
 
 Update an application. Same fields as create **except `code`, which cannot be changed**, and still no `isActive`. The `logoUrl` rule is the create rule, except that resending the value already stored always passes, whoever uploaded it.
 
-**`logoUrlDark`, the dark-mode logo, follows the same rule, but null or absent leaves it UNCHANGED, and the empty string removes it.** It arrived after this contract was published, so a client that does not know it cannot strip it by saving.
+**`logoUrlDark`, the dark-mode logo, and `faviconUrl`, the icon of the browser tab, follow the same rule, but null or absent leaves each UNCHANGED, and the empty string removes it.** They arrived after this contract was published, so a client that does not know them cannot strip them by saving.
 
 **`postLogoutRedirectUris` and `confidentialRedirectUris` are left UNCHANGED when null or absent, and cleared by an empty list**, like `redirectUris`, for the same reason.
 

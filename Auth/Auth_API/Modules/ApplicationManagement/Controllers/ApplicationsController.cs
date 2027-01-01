@@ -305,7 +305,8 @@ public class ApplicationsController : ApiController
             request.InitiateLoginUri,
             request.BackchannelLogoutUri,
             request.ResourceUri,
-            request.DefaultMemberRoleId)
+            request.DefaultMemberRoleId,
+            request.FaviconUrl)
         {
             CreatedBy = userId
         };
@@ -353,7 +354,8 @@ public class ApplicationsController : ApiController
             request.InitiateLoginUri,
             request.BackchannelLogoutUri,
             request.ResourceUri,
-            request.DefaultMemberRoleId)
+            request.DefaultMemberRoleId,
+            request.FaviconUrl)
         {
             ModifiedBy = userId
         };

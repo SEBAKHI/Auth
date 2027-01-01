@@ -28,7 +28,7 @@ public class BackchannelLogoutSchemaTests
         // role for new members (DefaultMemberRoleSchemaTests), and the panel of the application's
         // sign-in pages (ApplicationLoginPanelTests).
         columns.Should().HaveCountGreaterThan(6);
-        columns.Select(c => c.Name).TakeLast(6).Should().Equal(["LogoHeightPx", "BackchannelLogoutUri", "ResourceUri", "DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown"],
+        columns.Select(c => c.Name).TakeLast(7).Should().Equal(["LogoHeightPx", "BackchannelLogoutUri", "ResourceUri", "DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown", "FaviconUrl"],
             "it is appended, so the publish does not rebuild the table");
         columns.Single(c => c.Name == "BackchannelLogoutUri").Definition.Should().MatchRegex(@"^NVARCHAR\(500\)\s+NULL$");
     }

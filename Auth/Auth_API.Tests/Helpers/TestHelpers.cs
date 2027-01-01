@@ -160,7 +160,8 @@ public static class TestHelpers
         bool isActive = true,
         Guid? createdBy = null,
         ApplicationAccessMode accessMode = ApplicationAccessMode.Everyone,
-        string? logoUrlDark = null)
+        string? logoUrlDark = null,
+        string? faviconUrl = null)
     {
         var appId = id ?? Guid.NewGuid();
 
@@ -184,6 +185,7 @@ public static class TestHelpers
             modifiedBy: null,
             accessMode: accessMode);
         application.LoadLogoUrlDark(logoUrlDark);
+        application.LoadFaviconUrl(faviconUrl);
         return application;
     }
 

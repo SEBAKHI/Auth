@@ -1190,6 +1190,9 @@
   <data name="Application.LogoUrlDarkTooLong" xml:space="preserve">
     <value>URL ۵۰۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
   </data>
+  <data name="Application.FaviconUrlTooLong" xml:space="preserve">
+    <value>URL ۵۰۰ حروف سے زیادہ نہیں ہونا چاہیے۔</value>
+  </data>
   <data name="Application.MaxConcurrentSessionsNotPositive" xml:space="preserve">
     <value>بیک وقت سیشنز کی زیادہ سے زیادہ تعداد ۰ سے زیادہ ہونی چاہیے۔</value>
   </data>

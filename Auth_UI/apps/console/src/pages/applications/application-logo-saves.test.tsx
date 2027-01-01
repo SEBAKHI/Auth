@@ -24,6 +24,7 @@ const application = {
   baseUrl: "https://crm.example.test",
   logoUrl: "uploads/old-light.png",
   logoUrlDark: "uploads/old-dark.png",
+  faviconUrl: "uploads/old-icon.png",
   contactEmail: "it@example.test",
   isActive: true,
   accessMode: "Everyone",
@@ -92,12 +93,13 @@ beforeEach(async () => {
   // The server stores what it is sent, and answers with the application.
   let stored = { ...application }
   put.mockImplementation((_path: string, init: { body: Record<string, unknown> }) => {
-    const { logoUrlDark, ...rest } = init.body
+    const { logoUrlDark, faviconUrl, ...rest } = init.body
     stored = {
       ...stored,
       ...rest,
-      // null leaves the dark-mode logo as it is; "" removes it.
+      // null leaves the dark-mode logo and the tab icon as they are; "" removes them.
       ...(logoUrlDark === undefined || logoUrlDark === null ? {} : { logoUrlDark: logoUrlDark || null }),
+      ...(faviconUrl === undefined || faviconUrl === null ? {} : { faviconUrl: faviconUrl || null }),
     } as typeof stored
     return Promise.resolve({ data: stored, error: undefined })
   })
@@ -162,5 +164,24 @@ describe("application page logo saves", () => {
       logoUrl: application.logoUrl,
       logoUrlDark: "",
     })
+  })
+
+  it("the tab icon is saved and removed by itself, over a logo removed meanwhile", async () => {
+    renderPage()
+    await screen.findByTestId("themed-logo")
+    const favicon = logo.favicon as { src: string; persist: Persist }
+    expect(favicon.src).toBe(application.faviconUrl)
+
+    await (logo.persistLight as Persist)(null)
+    await favicon.persist("uploads/new-icon.png")
+    await waitFor(() => expect((logo.favicon as { src: string }).src).toBe("uploads/new-icon.png"))
+    // "" and never null: the API reads null as "leave the icon as it is".
+    await favicon.persist(null)
+
+    expect(put.mock.calls.map(([, init]) => [init.body.logoUrl, init.body.faviconUrl, init.body.logoUrlDark])).toEqual([
+      [null, undefined, undefined],
+      [null, "uploads/new-icon.png", undefined],
+      [null, "", undefined],
+    ])
   })
 })

@@ -51,6 +51,7 @@ export const PUBLISHED_ERROR_CODES = {
   "Application.DelegationNotOpen": "catalog",
   "Application.DelegationRequestLimitInvalid": "#/requestsPerMinutePerPerson",
   "Application.DuplicateCode": "catalog",
+  "Application.FaviconUrlTooLong": "#/faviconUrl",
   "Application.HasActiveOrganizations": "catalog",
   "Application.HasActiveUsers": "catalog",
   "Application.IdRequired": "catalog",

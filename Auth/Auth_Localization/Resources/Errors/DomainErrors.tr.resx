@@ -1190,6 +1190,9 @@
   <data name="Application.LogoUrlDarkTooLong" xml:space="preserve">
     <value>URL 500 karakteri aşmamalıdır.</value>
   </data>
+  <data name="Application.FaviconUrlTooLong" xml:space="preserve">
+    <value>URL 500 karakteri aşmamalıdır.</value>
+  </data>
   <data name="Application.MaxConcurrentSessionsNotPositive" xml:space="preserve">
     <value>Eşzamanlı oturum üst sınırı 0'dan büyük olmalıdır.</value>
   </data>

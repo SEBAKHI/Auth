@@ -30,7 +30,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown], [FaviconUrl],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             WHERE [Id] = @Id AND [IsDeleted] = 0",
@@ -71,7 +71,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown], [FaviconUrl],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy],
                 [IsDeleted], [DeletedAt], [DeletedBy]
             FROM [dbo].[Applications]
@@ -100,7 +100,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown], [FaviconUrl],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy],
                 [IsDeleted], [DeletedAt], [DeletedBy]
             FROM [dbo].[Applications]
@@ -120,7 +120,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown], [FaviconUrl],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             WHERE [Code] = @Code AND [IsDeleted] = 0",
@@ -219,7 +219,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown], [FaviconUrl],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             WHERE [IsDeleted] = 0
@@ -237,7 +237,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown], [FaviconUrl],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             WHERE [IsActive] = 1 AND [IsDeleted] = 0
@@ -298,12 +298,12 @@ public class ApplicationRepository : IApplicationRepository
             INSERT INTO [dbo].[Applications] (
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown], [FaviconUrl],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             ) VALUES (
                 @Id, @Code, @Name, @Description, @BaseUrl, @LogoUrl, @ContactEmail,
                 @IsActive, @AllowSelfRegistration, @RequireTwoFactor, @RequireEmailVerification,
-                @SessionTimeoutMinutes, @MaxConcurrentSessions, @ReauthenticationMaxAgeMinutes, @AccessMode, @AllowedScopes, @AllowOrganizationCreation, @OrganizationCreatorRoleId, @DefaultMemberRoleId, @LogoUrlDark, @InitiateLoginUri, @AllowMachineOrganizationsRead, @Theme, @ThemeEnabled, @LogoHeightPx, @BackchannelLogoutUri, @ResourceUri, @LoginPanelShown, @LoginPlatformLogoShown,
+                @SessionTimeoutMinutes, @MaxConcurrentSessions, @ReauthenticationMaxAgeMinutes, @AccessMode, @AllowedScopes, @AllowOrganizationCreation, @OrganizationCreatorRoleId, @DefaultMemberRoleId, @LogoUrlDark, @InitiateLoginUri, @AllowMachineOrganizationsRead, @Theme, @ThemeEnabled, @LogoHeightPx, @BackchannelLogoutUri, @ResourceUri, @LoginPanelShown, @LoginPlatformLogoShown, @FaviconUrl,
                 @CreatedAt, @CreatedBy, @ModifiedAt, @ModifiedBy
             )",
             new
@@ -337,6 +337,7 @@ public class ApplicationRepository : IApplicationRepository
                 LogoHeightPx = application.LogoHeight?.Px,
                 application.LoginPanelShown,
                 application.LoginPlatformLogoShown,
+                application.FaviconUrl,
                 application.CreatedAt,
                 application.CreatedBy,
                 application.ModifiedAt,
@@ -371,6 +372,7 @@ public class ApplicationRepository : IApplicationRepository
                 [BaseUrl] = @BaseUrl,
                 [LogoUrl] = @LogoUrl,
                 [LogoUrlDark] = @LogoUrlDark,
+                [FaviconUrl] = @FaviconUrl,
                 [InitiateLoginUri] = @InitiateLoginUri,
                 [BackchannelLogoutUri] = @BackchannelLogoutUri,
                 [ResourceUri] = @ResourceUri,
@@ -398,6 +400,7 @@ public class ApplicationRepository : IApplicationRepository
                 application.BaseUrl,
                 application.LogoUrl,
                 application.LogoUrlDark,
+                application.FaviconUrl,
                 application.InitiateLoginUri,
                 application.BackchannelLogoutUri,
                 application.ResourceUri,
@@ -658,7 +661,7 @@ public class ApplicationRepository : IApplicationRepository
             SELECT
                 [Id], [Code], [Name], [Description], [BaseUrl], [LogoUrl], [ContactEmail],
                 [IsActive], [AllowSelfRegistration], [RequireTwoFactor], [RequireEmailVerification],
-                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown],
+                [SessionTimeoutMinutes], [MaxConcurrentSessions], [ReauthenticationMaxAgeMinutes], [AccessMode], [AllowedScopes], [AllowOrganizationCreation], [OrganizationCreatorRoleId], [DefaultMemberRoleId], [LogoUrlDark], [InitiateLoginUri], [AllowMachineOrganizationsRead], [Theme], [ThemeEnabled], [LogoHeightPx], [BackchannelLogoutUri], [ResourceUri], [LoginPanelShown], [LoginPlatformLogoShown], [FaviconUrl],
                 [CreatedAt], [CreatedBy], [ModifiedAt], [ModifiedBy]
             FROM [dbo].[Applications]
             {whereClause}
@@ -832,6 +835,7 @@ public class ApplicationRepository : IApplicationRepository
         public string? BaseUrl { get; init; }
         public string? LogoUrl { get; init; }
         public string? LogoUrlDark { get; init; }
+        public string? FaviconUrl { get; init; }
         public string? InitiateLoginUri { get; init; }
         public string? BackchannelLogoutUri { get; init; }
         public string? ResourceUri { get; init; }
@@ -890,6 +894,7 @@ public class ApplicationRepository : IApplicationRepository
                 AccessMode);
             entity.LoadReauthenticationMaxAge(ReauthenticationMaxAgeMinutes);
             entity.LoadLogoUrlDark(LogoUrlDark);
+            entity.LoadFaviconUrl(FaviconUrl);
             entity.LoadInitiateLoginUri(InitiateLoginUri);
             entity.LoadBackchannelLogoutUri(BackchannelLogoutUri);
             entity.LoadResourceUri(ResourceUri);

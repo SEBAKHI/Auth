@@ -100,7 +100,9 @@ public class UploadedImageRepository : IUploadedImageRepository
                         WHERE r.[LogoUrl] = u.[StorageKey]
                            OR r.[LogoUrl] LIKE N'%/' + u.[StorageKey]
                            OR r.[LogoUrlDark] = u.[StorageKey]
-                           OR r.[LogoUrlDark] LIKE N'%/' + u.[StorageKey])
+                           OR r.[LogoUrlDark] LIKE N'%/' + u.[StorageKey]
+                           OR r.[FaviconUrl] = u.[StorageKey]
+                           OR r.[FaviconUrl] LIKE N'%/' + u.[StorageKey])
              OR EXISTS (SELECT 1 FROM [dbo].[Organizations] r
                         WHERE r.[LogoUrl] = u.[StorageKey]
                            OR r.[LogoUrl] LIKE N'%/' + u.[StorageKey])

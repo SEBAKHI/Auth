@@ -32,6 +32,7 @@ public class UploadedImageSweepSqlTests
         { "Users", "ProfileImageUrl" },
         { "Applications", "LogoUrl" },
         { "Applications", "LogoUrlDark" },
+        { "Applications", "FaviconUrl" },
         { "Organizations", "LogoUrl" },
         { "PlatformSettings", "LogoUrl" },
         { "PlatformSettings", "LogoUrlDark" },

@@ -93,6 +93,10 @@ CREATE TABLE [dbo].[Applications]
     -- platform hides its panel the logo stands. Shown by default.
     -- Declared last, with a named default, for the same reasons as AllowMachineOrganizationsRead.
     [LoginPlatformLogoShown] BIT NOT NULL CONSTRAINT [DF_Applications_LoginPlatformLogoShown] DEFAULT (1),
+    -- The icon the browser tab shows on the pages this application sends people to (OI-353),
+    -- as PlatformSettings.FaviconUrl; NULL means its logo stands in.
+    -- Declared last for the same reason as LogoUrlDark.
+    [FaviconUrl] NVARCHAR(500) NULL,
 
     CONSTRAINT [PK_Applications] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Applications_Code] UNIQUE ([Code]),

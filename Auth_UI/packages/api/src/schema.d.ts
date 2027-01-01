@@ -21842,6 +21842,7 @@ export interface components {
             baseUrl?: null | string;
             logoUrl?: null | string;
             logoUrlDark?: null | string;
+            faviconUrl?: null | string;
             initiateLoginUri?: null | string;
             backchannelLogoutUri?: null | string;
             resourceUri?: null | string;
@@ -22195,6 +22196,7 @@ export interface components {
             resourceUri?: null | string;
             /** Format: uuid */
             defaultMemberRoleId?: null | string;
+            faviconUrl?: null | string;
         };
         CreatedAccountResponse: {
             /** Format: int32 */
@@ -23825,6 +23827,7 @@ export interface components {
             name: string;
             logoUrl?: null | string;
             logoUrlDark?: null | string;
+            faviconUrl?: null | string;
             /** Format: int32 */
             logoHeightPx?: null | number | string;
             homeUrl?: null | string;
@@ -24496,6 +24499,7 @@ export interface components {
             resourceUri?: null | string;
             /** Format: uuid */
             defaultMemberRoleId?: null | string;
+            faviconUrl?: null | string;
         };
         UpdateHiddenLanguagesRequest: {
             hiddenLanguages: null | string[];

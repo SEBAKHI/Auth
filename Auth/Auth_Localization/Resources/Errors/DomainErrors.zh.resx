@@ -1190,6 +1190,9 @@
   <data name="Application.LogoUrlDarkTooLong" xml:space="preserve">
     <value>URL长度不能超过500个字符。</value>
   </data>
+  <data name="Application.FaviconUrlTooLong" xml:space="preserve">
+    <value>URL长度不能超过500个字符。</value>
+  </data>
   <data name="Application.MaxConcurrentSessionsNotPositive" xml:space="preserve">
     <value>最大并发会话数必须大于0。</value>
   </data>

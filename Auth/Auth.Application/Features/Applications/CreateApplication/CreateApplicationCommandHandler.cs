@@ -75,6 +75,8 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             request.CreatedBy,
             request.ReauthenticationMaxAgeMinutes);
 
+        application.SetFaviconUrl(_imageUrlComposer.Decompose(request.FaviconUrl), request.CreatedBy);
+
         // Null means "no allowlist yet"; a list registers it up front so an
         // application can be created ready for the authorization-code flow.
         if (request.RedirectUris is not null)
@@ -152,7 +154,7 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
 
         // Last before the write, so a request refused above claims nothing.
         // Each slot is claimed on its own: a new upload key must be the actor's.
-        foreach (var incoming in new[] { request.LogoUrl, request.LogoUrlDark })
+        foreach (var incoming in new[] { request.LogoUrl, request.LogoUrlDark, request.FaviconUrl })
         {
             var logo = await _imageReferenceGuard.EnsureCanStoreAsync(
                 string.IsNullOrEmpty(incoming) ? null : incoming, stored: null, request.CreatedBy, cancellationToken);
@@ -212,6 +214,7 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             BaseUrl = application.BaseUrl,
             LogoUrl = _imageUrlComposer.Compose(application.LogoUrl),
             LogoUrlDark = _imageUrlComposer.Compose(application.LogoUrlDark),
+            FaviconUrl = _imageUrlComposer.Compose(application.FaviconUrl),
             InitiateLoginUri = application.InitiateLoginUri,
             BackchannelLogoutUri = application.BackchannelLogoutUri,
             ResourceUri = application.ResourceUri,

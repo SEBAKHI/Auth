@@ -27,7 +27,8 @@ namespace Auth_API.Modules.ApplicationManagement.Contracts;
 /// </para>
 /// <para>
 /// <c>LogoUrlDark</c> (the dark-mode logo) is left UNCHANGED when null or
-/// absent, and removed by the empty string.
+/// absent, and removed by the empty string. <c>FaviconUrl</c> (the icon of the browser tab on the
+/// application's sign-in pages, OI-353) follows the same rule.
 /// </para>
 /// <para>
 /// <c>InitiateLoginUri</c> (where invitees are sent after accepting) follows the
@@ -81,4 +82,5 @@ public record UpdateApplicationRequest(
     string? InitiateLoginUri = null,
     string? BackchannelLogoutUri = null,
     string? ResourceUri = null,
-    Guid? DefaultMemberRoleId = null);
+    Guid? DefaultMemberRoleId = null,
+    string? FaviconUrl = null);

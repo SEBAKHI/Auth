@@ -399,15 +399,15 @@ public class ApplicationLoginPanelTests
             ApiSourceScan.SolutionDirectory(), "Auth.Infrastructure", "Persistence", "ApplicationRepository.cs"));
 
     [Fact]
-    public void TheTwoColumns_AreLast_NotNull_EachWithANamedDefaultOfShown()
+    public void TheTwoColumns_AreAppended_NotNull_EachWithANamedDefaultOfShown()
     {
         var columns = OrganizationCreationSchemaTests.DeclaredColumns(TableSource());
 
         columns.Should().HaveCountGreaterThan(3);
-        columns.Select(c => c.Name).TakeLast(3).Should().Equal(
-            ["DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown"],
+        columns.Select(c => c.Name).TakeLast(4).Should().Equal(
+            ["DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown", "FaviconUrl"],
             "they are appended, so the publish does not rebuild the table");
-        foreach (var column in columns.TakeLast(2))
+        foreach (var column in columns.TakeLast(3).Take(2))
         {
             column.Definition.Should().MatchRegex(
                 $@"^BIT\s+NOT NULL\s+CONSTRAINT \[DF_Applications_{column.Name}\] DEFAULT \(1\)$",

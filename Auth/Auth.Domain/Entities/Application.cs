@@ -45,6 +45,12 @@ public class Application : AggregateRoot
     public string? LogoUrlDark { get; private set; }
 
     /// <summary>
+    /// Gets the icon the browser tab shows on the pages this application sends people to, or null
+    /// when it has none of its own (the page then shows its logo of the current mode).
+    /// </summary>
+    public string? FaviconUrl { get; private set; }
+
+    /// <summary>
     /// Gets the address in the application that starts its own sign-in (OpenID Connect Core
     /// 1.0 §4, "Initiating Login from a Third Party"), or null when it has none. Someone who
     /// accepts an invitation carrying one of this application's roles is sent there, with
@@ -518,6 +524,23 @@ public class Application : AggregateRoot
     public void LoadLogoUrlDark(string? logoUrlDark)
     {
         LogoUrlDark = logoUrlDark;
+    }
+
+    /// <summary>
+    /// Hydrates the tab icon without touching audit fields. For repository use only.
+    /// </summary>
+    public void LoadFaviconUrl(string? faviconUrl)
+    {
+        FaviconUrl = faviconUrl;
+    }
+
+    /// <summary>
+    /// Sets or clears the tab icon. Null and blank both mean none.
+    /// </summary>
+    public void SetFaviconUrl(string? faviconUrl, Guid modifiedBy)
+    {
+        FaviconUrl = string.IsNullOrWhiteSpace(faviconUrl) ? null : faviconUrl;
+        SetModified(modifiedBy);
     }
 
     /// <summary>

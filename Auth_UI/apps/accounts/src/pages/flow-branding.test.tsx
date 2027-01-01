@@ -113,6 +113,7 @@ import { SignInExpiredPage } from "./sign-in-expired"
 import { SignedOutPage } from "./signed-out"
 
 const LOGO_URL = `${API_BASE_URL}/uploads/images/shop-logo.webp`
+const ICON_URL = `${API_BASE_URL}/uploads/images/shop-icon.webp`
 const AUTHORIZE = `${API_BASE_URL}/api/v1/auth/authorize?client_id=shop&state=xyz`
 // Everything a crafted link could add to the request. Only the client id is
 // ever read from it; the name and logo come from the endpoint alone.
@@ -472,16 +473,21 @@ describe("the application header on every screen of the flow", () => {
     "$name takes the application's own appearance",
     async (page) => {
       fetch.mockImplementation(
-        answering({ name: "SHOP", logoUrl: LOGO_URL, theme: APPEARANCE, themeOwnChoices: ["theme"] })
+        answering({ name: "SHOP", logoUrl: LOGO_URL, faviconUrl: ICON_URL, theme: APPEARANCE, themeOwnChoices: ["theme"] })
       )
       renderPage(page, AUTHORIZE)
 
       await screen.findByRole("img", { name: "SHOP" })
       // Registered while the answer is on its way (unknown, so the cached one
       // stands), then the application's whole appearance and which of its choices
-      // are its own; never another application's.
-      expect(applicationTheme).toHaveBeenCalledWith("shop", undefined)
-      expect(applicationTheme).toHaveBeenLastCalledWith("shop", toApplicationAppearance(APPEARANCE, ["theme"]))
+      // are its own; never another application's. What the browser tab needs goes with it.
+      expect(applicationTheme).toHaveBeenCalledWith("shop", undefined, undefined)
+      expect(applicationTheme).toHaveBeenLastCalledWith("shop", toApplicationAppearance(APPEARANCE, ["theme"]), {
+        name: "SHOP",
+        faviconUrl: ICON_URL,
+        logoUrl: LOGO_URL,
+        logoUrlDark: null,
+      })
       expect(applicationTheme.mock.calls.map(([clientId]) => clientId)).toEqual(
         applicationTheme.mock.calls.map(() => "shop")
       )
@@ -554,7 +560,7 @@ describe("the application header on every screen of the flow", () => {
       fetch.mockImplementation(answering(null))
       const { container } = renderPage(page, AUTHORIZE)
 
-      await waitFor(() => expect(applicationTheme).toHaveBeenLastCalledWith("shop", null))
+      await waitFor(() => expect(applicationTheme).toHaveBeenLastCalledWith("shop", null, null))
       const panel = await screen.findByTestId("design-panel")
       expect(panel).toHaveAttribute("data-client-id", "")
       expect(panel).toHaveAttribute("data-design-id", PLATFORM_DESIGN.id)

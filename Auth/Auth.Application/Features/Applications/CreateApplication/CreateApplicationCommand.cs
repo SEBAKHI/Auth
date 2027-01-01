@@ -45,6 +45,10 @@ namespace Auth.Application.Features.Applications.CreateApplication;
 /// indicator, OI-293 P1): sign-in is then accepted only when it names exactly this address.
 /// Null, absent or blank means none.
 /// </param>
+/// <param name="FaviconUrl">
+/// The icon the browser tab shows on the application's sign-in pages (OI-353). Null, absent or
+/// empty means none.
+/// </param>
 public record CreateApplicationCommand(
     string Code,
     string Name,
@@ -69,7 +73,8 @@ public record CreateApplicationCommand(
     string? InitiateLoginUri = null,
     string? BackchannelLogoutUri = null,
     string? ResourceUri = null,
-    Guid? DefaultMemberRoleId = null) : IRequest<ErrorOr<ApplicationDto>>
+    Guid? DefaultMemberRoleId = null,
+    string? FaviconUrl = null) : IRequest<ErrorOr<ApplicationDto>>
 {
     /// <summary>
     /// The ID of the user creating this application (for audit).

@@ -1192,6 +1192,9 @@
   <data name="Application.LogoUrlDarkTooLong" xml:space="preserve">
     <value>URL must not exceed 500 characters.</value>
   </data>
+  <data name="Application.FaviconUrlTooLong" xml:space="preserve">
+    <value>URL must not exceed 500 characters.</value>
+  </data>
   <data name="Application.MaxConcurrentSessionsNotPositive" xml:space="preserve">
     <value>Maximum concurrent sessions must be greater than 0.</value>
   </data>

@@ -23,6 +23,9 @@ public class UpdateApplicationCommandValidator : AbstractValidator<UpdateApplica
         RuleFor(x => x.LogoUrlDark)
             .MaximumLength(500).WithErrorCode(ApplicationErrors.LogoUrlDarkTooLong.Code)
             .When(x => x.LogoUrlDark is not null);
+        RuleFor(x => x.FaviconUrl)
+            .MaximumLength(500).WithErrorCode(ApplicationErrors.FaviconUrlTooLong.Code)
+            .When(x => x.FaviconUrl is not null);
         RuleFor(x => x.InitiateLoginUri!)
             .IsValidInitiateLoginUri()
             .When(x => !string.IsNullOrWhiteSpace(x.InitiateLoginUri));

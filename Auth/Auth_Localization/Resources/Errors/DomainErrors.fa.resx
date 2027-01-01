@@ -1190,6 +1190,9 @@
   <data name="Application.LogoUrlDarkTooLong" xml:space="preserve">
     <value>آدرس URL نباید بیش از ۵۰۰ کاراکتر باشد.</value>
   </data>
+  <data name="Application.FaviconUrlTooLong" xml:space="preserve">
+    <value>آدرس URL نباید بیش از ۵۰۰ کاراکتر باشد.</value>
+  </data>
   <data name="Application.MaxConcurrentSessionsNotPositive" xml:space="preserve">
     <value>حداکثر نشست‌های همزمان باید بیشتر از ۰ باشد.</value>
   </data>

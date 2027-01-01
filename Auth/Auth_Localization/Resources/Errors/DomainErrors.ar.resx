@@ -1192,6 +1192,9 @@
   <data name="Application.LogoUrlDarkTooLong" xml:space="preserve">
     <value>يجب ألا يتجاوز الرابط 500 حرفًا.</value>
   </data>
+  <data name="Application.FaviconUrlTooLong" xml:space="preserve">
+    <value>يجب ألا يتجاوز الرابط 500 حرفًا.</value>
+  </data>
   <data name="Application.MaxConcurrentSessionsNotPositive" xml:space="preserve">
     <value>يجب أن يكون الحد الأقصى للجلسات المتزامنة أكبر من 0.</value>
   </data>

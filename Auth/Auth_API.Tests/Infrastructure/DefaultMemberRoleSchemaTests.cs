@@ -33,7 +33,7 @@ public class DefaultMemberRoleSchemaTests
         // Only a later batch follows it: the panel of the application's sign-in pages
         // (ApplicationLoginPanelTests).
         columns.Should().HaveCountGreaterThan(4);
-        columns.Select(c => c.Name).TakeLast(4).Should().Equal(["ResourceUri", "DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown"],
+        columns.Select(c => c.Name).TakeLast(5).Should().Equal(["ResourceUri", "DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown", "FaviconUrl"],
             "it is appended, so the publish does not rebuild the table");
         columns.Single(c => c.Name == "DefaultMemberRoleId").Definition.Should().MatchRegex(@"^UNIQUEIDENTIFIER\s+NULL$",
             "no NOT NULL existing rows could not satisfy, and no DEFAULT whose constraint a later publish must name");

@@ -116,8 +116,9 @@ public class LogoHeightTests
         // the hidden languages: HiddenLanguagesTests; the sign-in panel switch; the application's
         // back-channel logout address: BackchannelLogoutSchemaTests; the application's resource
         // address: ResourceUriSchemaTests; the application's default role for new members:
-        // DefaultMemberRoleSchemaTests; the panel of its sign-in pages: ApplicationLoginPanelTests).
-        var later = table == "PlatformSettings" ? 6 : 5;
+        // DefaultMemberRoleSchemaTests; the panel of its sign-in pages: ApplicationLoginPanelTests; its
+        // tab icon: ApplicationFaviconTests).
+        const int later = 6;
 
         columns.Should().NotBeEmpty();
         var column = columns[^(1 + later)];

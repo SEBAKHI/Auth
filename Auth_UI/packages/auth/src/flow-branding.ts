@@ -11,6 +11,7 @@ import {
   useAppBranding,
   useAppKnown,
   useAppLoginDesign,
+  useAppTab,
   useAppTheme,
 } from "./use-app-branding"
 
@@ -65,9 +66,9 @@ export interface FlowBranding {
  * and none of them can forget a part of it.
  *
  * Its parts, all from the public-branding endpoint and never from the URL: the
- * name and the logos, the application's own appearance while it has one switched
- * on (in place of the platform's), the design its panel shows or that it goes
- * without one, and the trust marker naming the platform. An application the server does not know, or has
+ * name and the logos, the browser tab's name and icon, the application's own appearance
+ * while it has one switched on (in place of the platform's), the design its panel shows or
+ * that it goes without one, and the trust marker naming the platform. An application the server does not know, or has
  * switched off, names nothing: the page is the platform's own, in its appearance
  * and its design.
  *
@@ -80,7 +81,7 @@ export function useFlowBranding(named: NamedApplication): FlowBranding {
   const clientId = "clientId" in named ? named.clientId || null : getReturnToClientId(named.returnTo)
   const appBranding = useAppBranding(clientId)
   const known = useAppKnown(clientId)
-  useApplicationTheme(clientId, useAppTheme(clientId))
+  useApplicationTheme(clientId, useAppTheme(clientId), useAppTab(clientId))
   const appDesign = useAppLoginDesign(clientId)
   const { name: platformName, isPending: brandingPending } = useBranding()
 

@@ -516,7 +516,7 @@ describe("BrandingProvider — an application's own appearance", () => {
 
   /** A page of the application's flow, as `useFlowBranding` registers it. */
   function FlowPage({ theme }: { theme: ReturnType<typeof toApplicationAppearance> | undefined }) {
-    useApplicationTheme("crm", theme)
+    useApplicationTheme("crm", theme, null)
     return null
   }
 

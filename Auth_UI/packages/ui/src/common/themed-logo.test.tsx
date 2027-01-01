@@ -9,14 +9,18 @@ const theme = vi.hoisted(() => ({ resolved: "light" as "light" | "dark" }))
 vi.mock("@authsystem/ui/theme-provider", () => ({
   useResolvedTheme: () => theme.resolved,
 }))
-// The dialog's slots upload through the real AvatarMenu; nothing here uploads.
+// The dialog's slots open the real AvatarMenu; a removal reaches the slot's own save.
 vi.mock("@authsystem/api/use-logo", () => ({
-  useLogo: () => ({ onChange: vi.fn(), onRemove: vi.fn(), pending: false }),
+  useLogo: ({ persist }: { persist: (key: string | null) => Promise<void> }) => ({
+    onChange: vi.fn(),
+    onRemove: () => void persist(null),
+    pending: false,
+  }),
 }))
 
 import { ThemedLogo } from "./themed-logo"
 
-function renderLogo(canEdit = true) {
+function renderLogo(canEdit = true, favicon?: React.ComponentProps<typeof ThemedLogo>["favicon"]) {
   return render(
     <ThemedLogo
       name="CMS"
@@ -25,6 +29,7 @@ function renderLogo(canEdit = true) {
       canEdit={canEdit}
       persistLight={vi.fn()}
       persistDark={vi.fn()}
+      favicon={favicon}
       invalidate={vi.fn()}
       successMessage="Saved"
       dialogTitle="Application logo"
@@ -60,6 +65,24 @@ describe("ThemedLogo", () => {
     // white wordmark meant for dark pages is invisible on a light tile.
     expect(dialog.querySelector('[data-mode="light"]')?.classList.contains("light")).toBe(true)
     expect(dialog.querySelector('[data-mode="dark"]')?.classList.contains("dark")).toBe(true)
+    // The platform's page has its icon beside the logo, not here.
+    expect(within(dialog).queryByRole("button", { name: "Favicon" })).toBeNull()
+  })
+
+  it("has one circle for the tab icon, in the page's mode, saved by itself", async () => {
+    const user = userEvent.setup()
+    const persist = vi.fn(() => Promise.resolve())
+    renderLogo(true, { src: "https://cdn.test/icon.webp", persist })
+    await user.click(screen.getByRole("button", { name: /avatar/i }))
+    await user.click(await screen.findByRole("menuitem", { name: "Change" }))
+
+    const dialog = await screen.findByRole("dialog", { name: "Application logo" })
+    const circle = within(dialog).getByRole("button", { name: "Favicon" })
+    expect(circle.closest("[data-mode]")).toBeNull()
+
+    await user.click(circle)
+    await user.click(await screen.findByRole("menuitem", { name: "Remove" }))
+    expect(persist).toHaveBeenCalledExactlyOnceWith(null)
   })
 
   it("offers no menu to a reader", () => {

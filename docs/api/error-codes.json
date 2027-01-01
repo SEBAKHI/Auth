@@ -240,6 +240,12 @@
       "source": "catalog"
     },
     {
+      "code": "Application.FaviconUrlTooLong",
+      "status": 400,
+      "source": "catalog",
+      "pointer": "#/faviconUrl"
+    },
+    {
       "code": "Application.HasActiveOrganizations",
       "status": 409,
       "source": "catalog"

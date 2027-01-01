@@ -90,3 +90,39 @@ test("Back to the organization page asks the server for its state again", async 
   await expect.poll(() => reads.length).toBe(2)
   expect(reads[1]).toBe(reads[0])
 })
+
+// OI-353: the browser brings the document back as it left it, tab included; nothing may put the
+// next page's name on it, in either direction.
+test("Back to an application's page, and Forward to the platform's, each bring their own tab", async ({ page }) => {
+  await page.addInitScript((key) => {
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key)) + 1))
+    })
+  }, RESTORED_KEY)
+  await installAnonymousApi(
+    page,
+    async (route, url) => {
+      if (url.pathname.toLowerCase() !== "/api/v1/applications/crm/public-branding") return false
+      await fulfillJson(route, { name: "CRM", faviconUrl: "https://auth.example.com/uploads/images/crm-tab.webp" })
+      return true
+    },
+    { branding: { faviconUrl: "https://auth.example.com/uploads/images/acme-tab.webp" } }
+  )
+  const tabIs = async (name: string, icon: string) => {
+    await expect(page).toHaveTitle(name)
+    await expect(page.locator("link[rel=icon]")).toHaveAttribute("href", `https://auth.example.com/uploads/images/${icon}`)
+  }
+  const restored = () => page.evaluate((key) => sessionStorage.getItem(key), RESTORED_KEY)
+
+  await page.goto("/signed-out?client_id=crm")
+  await tabIs("CRM", "crm-tab.webp")
+  await page.goto("/signed-out")
+  await tabIs("AuthSystem", "acme-tab.webp")
+
+  await page.evaluate(() => history.back())
+  await tabIs("CRM", "crm-tab.webp")
+  await expect.poll(restored).toBe("1")
+  await page.evaluate(() => history.forward())
+  await tabIs("AuthSystem", "acme-tab.webp")
+  await expect.poll(restored).toBe("2")
+})
