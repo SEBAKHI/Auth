@@ -9,10 +9,12 @@ import {
   useBranding,
   useThemePreview,
 } from "./branding"
+import { buildThemeVars, themeCss } from "./theme/build-theme"
 import {
   DEFAULT_THEME_CONFIG,
   THEME_ENGINE_VERSION,
   themeConfigKey,
+  toApplicationAppearance,
   toThemeConfig,
 } from "./theme/theme-config"
 
@@ -496,7 +498,7 @@ describe("BrandingProvider — an application's own appearance", () => {
     radius: "large",
     menuAccent: "subtle",
   }
-  const crm = toThemeConfig({ ...platform, theme: { preset: "violet" }, radius: "small" })
+  const crm = toApplicationAppearance({ ...platform, theme: { preset: "violet" }, radius: "small" }, null)
   const PLATFORM_RADIUS = "--radius:0.875rem;"
   const APP_RADIUS = "--radius:0.45rem;"
 
@@ -513,7 +515,7 @@ describe("BrandingProvider — an application's own appearance", () => {
   const sheet = () => document.getElementById("platform-theme")?.textContent ?? null
 
   /** A page of the application's flow, as `useFlowBranding` registers it. */
-  function FlowPage({ theme }: { theme: ReturnType<typeof toThemeConfig> | null | undefined }) {
+  function FlowPage({ theme }: { theme: ReturnType<typeof toApplicationAppearance> | undefined }) {
     useApplicationTheme("crm", theme)
     return null
   }
@@ -593,6 +595,61 @@ describe("BrandingProvider — an application's own appearance", () => {
     view.rerender(tree(null, null))
 
     await waitFor(() => expect(sheet()).toContain(PLATFORM_RADIUS))
+  })
+
+  // OI-353: its colour its own, its corners left to the platform. Small corners are the
+  // value its row holds from its last save.
+  const follower = crm && { ...crm, own: ["theme" as const] }
+  const VIOLET = themeCss(buildThemeVars(crm!.theme)).match(/--primary:[^;]+;/)![0]
+  const remembered = (radius: string) => ({
+    [APP_KEY]: JSON.stringify({ key: "before", css: `html:root{${radius}--primary:oklch(0.1 0.1 1);}` }),
+  })
+  const settled = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+
+  it("follows the platform in the choices left to it, and replaces the frame remembered from before", async () => {
+    const storage = stubLocalStorage(remembered("--radius:0;"))
+
+    renderWith(<FlowPage theme={follower} />, "crm")
+
+    await waitFor(() => expect(sheet()).toContain(PLATFORM_RADIUS))
+    expect(sheet()).toContain(VIOLET)
+    expect(JSON.parse(storage.get(APP_KEY)!).css).toBe(sheet())
+  })
+
+  it("shows nothing new while the platform has not answered, and the whole of it when it does", async () => {
+    stubLocalStorage()
+    let answer!: (value: object) => void
+    get.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    renderWith(<FlowPage theme={follower} />, null)
+    await settled()
+    // Neither its colour over the shipped preset nor the values of its last save.
+    expect(sheet()).toBeNull()
+
+    answer({ data: { platformName: "Acme", theme: platform } })
+    await waitFor(() => expect(sheet()).toContain(PLATFORM_RADIUS))
+    expect(sheet()).toContain(VIOLET)
+  })
+
+  it("keeps its remembered frame while the platform has not answered", async () => {
+    stubLocalStorage(remembered(PLATFORM_RADIUS))
+    get.mockReturnValue(new Promise(() => {}))
+
+    renderWith(<FlowPage theme={follower} />, "crm")
+
+    await settled()
+    expect(sheet()).toBe(`html:root{${PLATFORM_RADIUS}--primary:oklch(0.1 0.1 1);}`)
+  })
+
+  it("shows the values of its last save when the platform cannot be read, and does not remember them", async () => {
+    const storage = stubLocalStorage()
+    get.mockRejectedValue(new Error("network"))
+
+    renderWith(<FlowPage theme={follower} />, null)
+
+    await waitFor(() => expect(sheet()).toContain(APP_RADIUS))
+    expect(sheet()).toContain(VIOLET)
+    expect(storage.has(APP_KEY)).toBe(false)
   })
 })
 

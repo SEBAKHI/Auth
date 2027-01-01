@@ -176,6 +176,17 @@ describe("the colours of cards, of their border and of the side menu", () => {
   })
 })
 
+it("offers nothing 'as the platform' in the platform's own editor", async () => {
+  open()
+  expect(screen.queryByText("As the platform")).toBeNull()
+  expect(screen.queryByRole("radiogroup", { name: "Heights" })).toBeNull()
+  for (const { id } of screen.getAllByRole("combobox")) {
+    await userEvent.click(document.getElementById(id)!)
+    expect((await screen.findAllByRole("option")).map((each) => each.textContent)).not.toContain("As the platform")
+    await userEvent.keyboard("{Escape}")
+  }
+})
+
 describe("the heights of each device", () => {
   const SLOTS = [
     ["Tablet", "Control height", "controlSizeTablet"],

@@ -19,7 +19,7 @@ public sealed record class ThemeOwnChoices
     /// Every name a list may hold: the one place they are stated. <c>heights</c> is the six
     /// heights together, since a row is judged against the controls beside it. The side menu's
     /// colours and the header's icon size are the platform's alone, so they are not among them.
-    /// The sites' copy is held to this list by <c>own-choices.seam.test.ts</c>.
+    /// The sites' copy is held to this list by <c>theme-config.test.ts</c>.
     /// </summary>
     public static readonly IReadOnlyList<string> AllNames =
     [

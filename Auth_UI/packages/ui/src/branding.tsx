@@ -12,10 +12,14 @@ import { API_BASE_URL } from "@authsystem/api/env"
 import { platformFaviconUrl } from "@authsystem/api/platform-favicon"
 import type { Schemas } from "@authsystem/api/types"
 import { readCachedBranding, writeCachedBranding } from "@authsystem/ui/branding-cache"
-import { applyPlan, type ThemePlan } from "@authsystem/ui/theme/theme-plan"
+import { applicationPlan, applyPlan, type ThemePlan } from "@authsystem/ui/theme/theme-plan"
 import { applyPlatformFonts, fontUrlsFrom } from "@authsystem/ui/theme/platform-fonts"
 import { writeCachedTheme } from "@authsystem/ui/theme/apply-theme"
-import { toThemeConfig, type ThemeConfig } from "@authsystem/ui/theme/theme-config"
+import {
+  toThemeConfig,
+  type ApplicationAppearance,
+  type ThemeConfig,
+} from "@authsystem/ui/theme/theme-config"
 
 export const BRANDING_QUERY_KEY = ["platform-branding"] as const
 
@@ -198,10 +202,9 @@ function useAppliedTheme(plan: ThemePlan) {
 
 /**
  * An application's own appearance, as a page of its flow knows it: the
- * appearance (`ThemeConfig`), none (null: the platform's shows), or not known
- * yet (undefined).
+ * appearance, none (null: the platform's shows), or not known yet (undefined).
  */
-export type ApplicationTheme = { clientId: string; theme: ThemeConfig | null | undefined }
+export type ApplicationTheme = { clientId: string; appearance: ApplicationAppearance | null | undefined }
 
 type ApplicationThemeRegistry = (value: ApplicationTheme) => () => void
 
@@ -209,21 +212,26 @@ const ApplicationThemeContext = React.createContext<ApplicationThemeRegistry | n
 
 /**
  * Puts the application's own appearance on the page in place of the
- * platform's for as long as the calling component is mounted. A no-op outside
+ * platform's, which shows through in each choice left to it
+ * (`mergeAppearance`), for as long as the calling component is mounted. A no-op outside
  * a BrandingProvider that takes applications' appearances (the console's,
  * which never recolours with an application's).
  */
-export function useApplicationTheme(clientId: string | null, theme: ThemeConfig | null | undefined) {
+export function useApplicationTheme(
+  clientId: string | null,
+  appearance: ApplicationAppearance | null | undefined
+) {
   const register = React.useContext(ApplicationThemeContext)
-  const themeKey = theme === undefined ? "unknown" : JSON.stringify(theme)
+  const appearanceKey = appearance === undefined ? "unknown" : JSON.stringify(appearance)
   React.useEffect(() => {
     if (!register || !clientId) return
     const value: ApplicationTheme = {
       clientId,
-      theme: themeKey === "unknown" ? undefined : (JSON.parse(themeKey) as ThemeConfig | null),
+      appearance:
+        appearanceKey === "unknown" ? undefined : (JSON.parse(appearanceKey) as ApplicationAppearance | null),
     }
     return register(value)
-  }, [register, clientId, themeKey])
+  }, [register, clientId, appearanceKey])
 }
 
 /** Uploads are served by the API host; resolve relative keys against it. */
@@ -418,22 +426,23 @@ export function BrandingProvider({
   }, [applicationScope])
   const application: ApplicationTheme | null =
     registrations.at(-1)?.value ??
-    (!registered && applicationScope ? { clientId: applicationScope, theme: undefined } : null)
+    (!registered && applicationScope ? { clientId: applicationScope, appearance: undefined } : null)
 
   // An application now known to show the platform's appearance: its cached
   // one must not paint its next first frame.
-  const forgetClientId = application?.theme === null ? application.clientId : null
+  const forgetClientId = application?.appearance === null ? application.clientId : null
   React.useEffect(() => {
     if (forgetClientId) writeCachedTheme(null, forgetClientId)
   }, [forgetClientId])
 
   const platformPlan: ThemePlan =
     savedThemeKey === null ? { kind: "keep" } : { kind: "apply", config: savedTheme, scope: null }
+  const platformTheme = savedThemeKey !== null ? savedTheme : query.isError ? null : undefined
   const plan: ThemePlan = preview
     ? { kind: "apply", config: preview }
-    : application?.theme
-      ? { kind: "apply", config: application.theme, scope: application.clientId }
-      : application && application.theme === undefined
+    : application?.appearance
+      ? applicationPlan(application.clientId, application.appearance, platformTheme)
+      : application && application.appearance === undefined
         ? { kind: "cached", scope: application.clientId, fallback: platformPlan }
         : platformPlan
   useAppliedTheme(plan)

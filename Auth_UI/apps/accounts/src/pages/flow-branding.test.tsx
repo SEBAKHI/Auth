@@ -95,7 +95,7 @@ vi.mock("@authsystem/ui/common/theme-toggle", () => ({
 import { API_BASE_URL } from "@authsystem/api/env"
 import { ForcePasswordChangePage } from "@authsystem/auth/pages/force-password-change"
 import { PANELLESS_APPLICATIONS_KEY } from "@authsystem/ui/panelless-applications"
-import { toThemeConfig } from "@authsystem/ui/theme/theme-config"
+import { toApplicationAppearance } from "@authsystem/ui/theme/theme-config"
 import { ForgotPasswordPage } from "@authsystem/auth/pages/forgot-password"
 import { VerifyEmailPage } from "@authsystem/auth/pages/verify-email-page"
 
@@ -471,15 +471,17 @@ describe("the application header on every screen of the flow", () => {
   it.each(PAGES)(
     "$name takes the application's own appearance",
     async (page) => {
-      fetch.mockImplementation(answering({ name: "SHOP", logoUrl: LOGO_URL, theme: APPEARANCE }))
+      fetch.mockImplementation(
+        answering({ name: "SHOP", logoUrl: LOGO_URL, theme: APPEARANCE, themeOwnChoices: ["theme"] })
+      )
       renderPage(page, AUTHORIZE)
 
       await screen.findByRole("img", { name: "SHOP" })
       // Registered while the answer is on its way (unknown, so the cached one
-      // stands), then the application's whole appearance in place of the
-      // platform's; never another application's.
+      // stands), then the application's whole appearance and which of its choices
+      // are its own; never another application's.
       expect(applicationTheme).toHaveBeenCalledWith("shop", undefined)
-      expect(applicationTheme).toHaveBeenLastCalledWith("shop", toThemeConfig(APPEARANCE))
+      expect(applicationTheme).toHaveBeenLastCalledWith("shop", toApplicationAppearance(APPEARANCE, ["theme"]))
       expect(applicationTheme.mock.calls.map(([clientId]) => clientId)).toEqual(
         applicationTheme.mock.calls.map(() => "shop")
       )

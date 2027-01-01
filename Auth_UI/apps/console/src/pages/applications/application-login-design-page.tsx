@@ -6,8 +6,9 @@ import { useParams } from "react-router-dom"
 import { api } from "@authsystem/api/client"
 import { unwrap } from "@authsystem/api/helpers"
 import { useAuth } from "@authsystem/auth/auth-context"
+import { useBranding, useThemePreview } from "@authsystem/ui/branding"
 import { Skeleton } from "@authsystem/ui/skeleton"
-import { toThemeConfig } from "@authsystem/ui/theme/theme-config"
+import { mergeAppearance, toApplicationAppearance } from "@authsystem/ui/theme/theme-config"
 
 import { LoginDesignPage } from "@/components/login-designs/login-design-page"
 import { PERMISSIONS } from "@/lib/constants"
@@ -30,12 +31,13 @@ export function ApplicationLoginDesignPage() {
     queryFn: () =>
       unwrap(api.GET("/api/v1/Applications/{id}", { params: { path: { id: applicationId } } })),
   })
-  const themeEnabled = application.data?.themeEnabled
-  const theme = application.data?.theme
-  const appearance = React.useMemo(
-    () => (themeEnabled && theme ? toThemeConfig(theme) : null),
-    [themeEnabled, theme]
-  )
+  const { themeEnabled, theme, themeOwnChoices } = application.data ?? {}
+  const { isPending: platformUnknown } = useBranding()
+  const { savedTheme } = useThemePreview()
+  const appearance = React.useMemo(() => {
+    const own = themeEnabled ? toApplicationAppearance(theme, themeOwnChoices) : null
+    return own && mergeAppearance(own, platformUnknown ? own.theme : savedTheme)
+  }, [themeEnabled, theme, themeOwnChoices, platformUnknown, savedTheme])
   const scope = React.useMemo(() => ({ kind: "application" as const, applicationId }), [applicationId])
 
   // The preview needs the application's appearance; the editor waits for it, but a failed
