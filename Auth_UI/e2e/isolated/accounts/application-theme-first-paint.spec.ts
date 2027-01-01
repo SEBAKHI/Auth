@@ -69,7 +69,7 @@ async function installApi(page: Page) {
   // application 404, as the API does once it is unknown or switched off.
   const answers = { heldMs: 0, answered: 0, missing: new Set<string>(), own: undefined as string[] | undefined }
   // The platform's: its appearance, and how its branding answers.
-  const platform = { theme: appearance("#dbeafe", "#1e3a8a"), heldMs: 0, fails: false }
+  const platform = { theme: appearance("#dbeafe", "#1e3a8a"), heldMs: 0, held: undefined as Promise<void> | undefined, fails: false }
   await installAnonymousApi(page, async (route, url) => {
     const match = /^\/api\/v1\/applications\/([^/]+)\/public-branding$/i.exec(url.pathname)
     if (match) {
@@ -102,6 +102,7 @@ async function installApi(page: Page) {
     (url) => url.pathname.toLowerCase() === "/api/v1/platform/branding",
     async (route) => {
       if (platform.heldMs) await new Promise((resolve) => setTimeout(resolve, platform.heldMs))
+      await platform.held
       if (platform.fails) return fulfillJson(route, { title: "Internal Server Error", code: "Http.Unexpected" }, 500)
       await fulfillJson(route, { platformName: "AuthSystem", staySignedInOffered: true, theme: platform.theme })
     }
@@ -225,24 +226,30 @@ for (const language of ["en", "ar"] as const) {
       expect(await background(page)).toBe(after)
     })
 
-    test("an application that follows the platform is not painted by halves while the platform has not answered", async ({
+    test("an application that follows the platform shows the look it was saved with until the platform answers, never a half", async ({
       page,
     }) => {
       const { answers, platform } = await installApi(page)
+      // Every choice its own: its own base on the page, to compare with.
+      const saved = await settle(page, pageOf("crm"), "auth.ui.theme-css:app:crm")
+      const primary = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary"))
+      const savedPrimary = await primary()
+      await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("auth.ui.")).forEach((key) => localStorage.removeItem(key)))
+
       answers.own = ["theme"]
-      platform.heldMs = 1500
+      let answer!: () => void
+      platform.held = new Promise<void>((resolve) => (answer = resolve))
       await sampleFrames(page)
       await page.goto(pageOf("crm"))
-      await expect.poll(() => answers.answered).toBe(1)
-      // The application's answer is here, and not yet on the page: not its theme either.
-      const primary = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary"))
-      await page.waitForTimeout(300)
-      const waiting = await primary()
+      await expect.poll(() => background(page)).toBe(saved)
+      expect(await primary()).toBe(savedPrimary)
+      // Not remembered: the next visit's first frame is not to begin with it.
+      expect(await cached(page, "auth.ui.theme-css:app:crm")).toBeNull()
 
-      await expect.poll(() => background(page)).not.toBe(PRESET_LIGHT)
+      answer()
+      await expect.poll(() => background(page)).not.toBe(saved)
       const whole = await background(page)
-      expect(await primary()).not.toBe(waiting)
-      expect(colours(await paintedFrames(page)).filter((colour) => colour !== PRESET_LIGHT)).toEqual([whole])
+      expect(colours(await paintedFrames(page)).filter((colour) => colour !== PRESET_LIGHT)).toEqual([saved, whole])
       expect(await settle(page, PLATFORM_PAGE, "auth.ui.theme-css")).toBe(whole)
     })
 

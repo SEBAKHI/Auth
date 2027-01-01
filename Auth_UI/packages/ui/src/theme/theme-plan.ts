@@ -39,10 +39,11 @@ export type ThemePlan =
  * The plan for an application's own appearance. `platform` is the platform's appearance,
  * undefined while it is not known yet, and null when it cannot be read.
  *
- * One that leaves nothing to the platform does not wait for it. Any other shows nothing new
- * until the platform answers, never its own choices over the shipped colours; and when the
- * platform cannot be read, the values it was saved with, which are not remembered: the next
- * first frame must not show them where the platform answers again.
+ * One that leaves nothing to the platform does not wait for it. Any other shows, until the
+ * platform answers, the look this browser remembers for it, or else the values it was saved
+ * with: a whole appearance, never its own choices over the shipped colours. Those values show
+ * too when the platform cannot be read. They are not remembered: the next first frame must not
+ * begin with them where the platform answers again.
  */
 export function applicationPlan(
   clientId: string,
@@ -52,9 +53,8 @@ export function applicationPlan(
   if (platform || application.own.length === OWN_CHOICE_NAMES.length) {
     return { kind: "apply", config: mergeAppearance(application, platform ?? application.theme), scope: clientId }
   }
-  return platform === null
-    ? { kind: "apply", config: application.theme }
-    : { kind: "cached", scope: clientId, fallback: { kind: "keep" } }
+  const saved: ThemePlan = { kind: "apply", config: application.theme }
+  return platform === null ? saved : { kind: "cached", scope: clientId, fallback: saved }
 }
 
 export function applyPlan(plan: ThemePlan): (() => void) | undefined {

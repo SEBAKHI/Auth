@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { ar } from "../../packages/i18n/src/locales/ar"
 import { en } from "../../packages/i18n/src/locales/en"
+import { fr } from "../../packages/i18n/src/locales/fr"
 import { installAnonymousApi } from "./accounts/mock-anonymous-api"
 import { BORDER, DARK, PALE, SELECTED, appearance, custom, outline, primaryOf, seen } from "./appearance-colours"
 import { expectNoShellOverflow } from "./layout-overflow"
@@ -18,7 +19,7 @@ import { fulfillJson, installAuthenticatedApi } from "./mock-authenticated-api"
  * 1440px and 375px; every case leaves a screenshot of the card.
  */
 
-const catalogs = { en, ar } as const
+const catalogs = { en, ar, fr } as const
 const APP_ID = "5d1b7f2e-8c4a-4e6b-9f3d-2a7c1e9b4d60"
 
 async function install(
@@ -170,6 +171,27 @@ for (const language of ["en", "ar"] as const) {
     })
   }
 }
+
+// The card clips what is wider than itself, so the page's own width says nothing of it.
+test("on a narrow phone every button of the card can be reached (fr)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 900 })
+  await install(page, { mode: "light", language: "fr" })
+  const { card, t } = await openTab(page, "fr")
+  await card.getByRole("switch", { name: t.applications.appearance.enable }).click()
+  await card.getByRole("radio", { name: t.applications.appearance.ownHeights }).click()
+
+  const outside = await card.evaluate((element) => {
+    const edge = element.getBoundingClientRect()
+    const all = [...element.querySelectorAll('[role="radio"]')]
+    const cut = all.filter((each) => {
+      const box = each.getBoundingClientRect()
+      return box.left < edge.left || box.right > edge.right
+    })
+    return { all: all.length, cut: cut.map((each) => each.textContent) }
+  })
+  expect(outside.all).toBeGreaterThan(14)
+  expect(outside.cut).toEqual([])
+})
 
 /** A platform with a value of its own in every choice a tile shows, and an application that follows it. */
 const PLATFORM = {

@@ -241,7 +241,7 @@ public class Application : AggregateRoot
     /// <summary>
     /// Gets which choices of <see cref="Theme"/> are the application's own; the rest are the
     /// platform's, and <see cref="Theme"/> holds for them the values seen at the last save, shown
-    /// only when the platform's cannot be read. Null: saved before the list existed, so every
+    /// only while the platform's are not known. Null: saved before the list existed, so every
     /// choice is its own.
     /// </summary>
     public ThemeOwnChoices? ThemeOwnChoices { get; private set; }

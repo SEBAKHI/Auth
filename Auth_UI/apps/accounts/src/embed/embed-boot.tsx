@@ -4,7 +4,7 @@ import * as React from "react"
 import { initI18n } from "@authsystem/i18n"
 import { setHiddenLanguages } from "@authsystem/i18n/hidden-languages"
 import { readCachedBranding, writeCachedBranding } from "@authsystem/ui/branding-cache"
-import { applyCachedTheme, writeCachedTheme } from "@authsystem/ui/theme/apply-theme"
+import { applyCachedTheme, readCachedTheme, writeCachedTheme } from "@authsystem/ui/theme/apply-theme"
 import { applyCachedFonts, applyPlatformFonts, fontUrlsFrom } from "@authsystem/ui/theme/platform-fonts"
 import { HEADER_ICON_SIZE_PX, toApplicationAppearance, toThemeConfig } from "@authsystem/ui/theme/theme-config"
 import { applicationPlan, applyPlan, type ThemePlan } from "@authsystem/ui/theme/theme-plan"
@@ -25,7 +25,7 @@ import { hostClient, hostLanguage, readParentOrigin } from "./protocol"
  * otherwise. The header icon size stays the platform's, set apart (`keepPlatformHeaderSize`).
  *
  * `application` is the application's read, or null when none was made: no application named,
- * or a panel, which wears the look the bar has just cached (`cached`). A read that failed
+ * or a panel that wears the look the bar has just cached (`cached`). A read that failed
  * keeps the application's cached look too, else the platform's, as its sign-in pages do while
  * they wait. Null keeps what is on the page: the platform's answer is not there to decide.
  */
@@ -61,8 +61,9 @@ export function keepPlatformHeaderSize(theme: PlatformBranding["theme"] | undefi
 /**
  * The platform's fonts, hidden languages and, under an application's look, header icon size,
  * as soon as the platform answers; then the appearance `embedThemePlan` picks, once the
- * application's read (made by the bar alone, side by side with the platform's) has answered
- * too. Exported for its test.
+ * application's read (made by the bar, side by side with the platform's) has answered too. A
+ * panel reads the application only where the bar could leave it nothing to wear: without the
+ * platform's appearance the bar caches no look. Exported for its test.
  */
 export async function applyBranding(clientId: string | null, isPanel: boolean): Promise<void> {
   const platformRead = fetchPlatformBranding()
@@ -89,12 +90,11 @@ export async function applyBranding(clientId: string | null, isPanel: boolean): 
   if (clientId && applicationRead && application.status === "fulfilled" && !application.value?.theme) {
     writeCachedTheme(null, clientId)
   }
-  const plan = embedThemePlan(
-    // The copy this browser keeps stands in for a read that failed, as on the sign-in pages.
-    platform.status === "fulfilled" ? platform.value : (readCachedBranding() ?? null),
-    clientId,
-    applicationRead ? application : null
-  )
+  // The copy this browser keeps stands in for a read that failed, as on the sign-in pages.
+  const known = platform.status === "fulfilled" ? platform.value : (readCachedBranding() ?? null)
+  const bare = clientId && isPanel && !known && !readCachedTheme(clientId)
+  const [panelRead] = bare ? await Promise.allSettled([fetchApplicationBranding(clientId)]) : [null]
+  const plan = embedThemePlan(known, clientId, applicationRead ? application : panelRead)
   if (plan) applyPlan(plan)
 }
 

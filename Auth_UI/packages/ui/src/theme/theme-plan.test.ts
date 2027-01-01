@@ -21,12 +21,11 @@ describe("applicationPlan", () => {
     })
   })
 
-  it("shows nothing new until the platform answers: what this browser remembers, or what is on the page", () => {
-    expect(applicationPlan("crm", some, undefined)).toEqual({
-      kind: "cached",
-      scope: "crm",
-      fallback: { kind: "keep" },
-    })
+  it("shows what this browser remembers until the platform answers, or else the values it was saved with, whole", () => {
+    const plan = applicationPlan("crm", some, undefined)
+    expect(plan).toEqual({ kind: "cached", scope: "crm", fallback: { kind: "apply", config: theme } })
+    // Not remembered: the next first frame is the platform's answer to give.
+    expect((plan as { fallback: object }).fallback).not.toHaveProperty("scope")
   })
 
   it("shows the values it was saved with when the platform cannot be read, and does not remember them", () => {

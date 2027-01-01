@@ -17,7 +17,7 @@ public record UpdateApplicationAppearanceRequest(bool Enabled, UpdatePlatformThe
     /// <summary>
     /// The choices of the theme that are the application's own, by name: base, theme, chart,
     /// card, cardBorder, radius, menuAccent, and heights (all six together). The rest follow the
-    /// platform's appearance; the values sent for them are kept for when it cannot be read. Left
+    /// platform's appearance; the values sent for them are kept for when it is not known. Left
     /// out, every choice is the application's own. Without a theme it has no effect.
     /// </summary>
     public IReadOnlyList<string?>? OwnChoices { get; init; }

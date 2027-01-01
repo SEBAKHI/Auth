@@ -884,6 +884,7 @@ export function AppearanceEditor({
               type="single"
               spacing={0}
               variant="outline"
+              className="flex-wrap"
               value={follows("menuAccent") ? AS_PLATFORM : value.menuAccent}
               aria-labelledby="appearance-menu-accent"
               onValueChange={(next) => {
@@ -915,6 +916,7 @@ export function AppearanceEditor({
                 type="single"
                 spacing={0}
                 variant="outline"
+                className="flex-wrap"
                 value={follows("heights") ? AS_PLATFORM : "own"}
                 aria-labelledby="appearance-heights"
                 onValueChange={(next) => {

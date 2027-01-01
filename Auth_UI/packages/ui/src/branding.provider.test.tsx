@@ -616,15 +616,15 @@ describe("BrandingProvider — an application's own appearance", () => {
     expect(JSON.parse(storage.get(APP_KEY)!).css).toBe(sheet())
   })
 
-  it("shows nothing new while the platform has not answered, and the whole of it when it does", async () => {
-    stubLocalStorage()
+  it("shows the look of its last save while the platform has not answered, and the platform's choices when it does", async () => {
+    const storage = stubLocalStorage()
     let answer!: (value: object) => void
     get.mockReturnValue(new Promise((resolve) => (answer = resolve)))
 
     renderWith(<FlowPage theme={follower} />, null)
-    await settled()
-    // Neither its colour over the shipped preset nor the values of its last save.
-    expect(sheet()).toBeNull()
+    // The whole of it, never its own colour alone over the shipped preset; and not remembered.
+    await waitFor(() => expect(sheet()).toBe(themeCss(buildThemeVars(crm!.theme))))
+    expect(storage.has(APP_KEY)).toBe(false)
 
     answer({ data: { platformName: "Acme", theme: platform } })
     await waitFor(() => expect(sheet()).toContain(PLATFORM_RADIUS))
