@@ -266,7 +266,10 @@ describe("application appearance tab", () => {
   })
 
   it("asks for heights only while they are its own, and previews the computer's while they are not", async () => {
-    renderTab(application({ themeEnabled: true, theme: { ...OWN, controlSizePhone: { preset: "custom", px: 47 } } }))
+    // The platform's phone has that height too: only the computer's own is free of it.
+    const controlSizePhone = { preset: "custom", px: 47 }
+    platformNow = toThemeConfig({ ...PLATFORM, controlSizePhone })
+    renderTab(application({ themeEnabled: true, theme: { ...OWN, controlSizePhone } }))
 
     await userEvent.click(option("Phone", "Heights for"))
     expect(previewCss()).toContain("--control-height:2.9375rem;")
