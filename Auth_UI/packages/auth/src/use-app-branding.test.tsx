@@ -3,6 +3,8 @@ import { act, renderHook, waitFor } from "@testing-library/react"
 import type * as React from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { OWN_CHOICE_NAMES } from "@authsystem/ui/theme/theme-config"
+
 import {
   safeHomeUrl,
   useAppBranding,
@@ -48,7 +50,7 @@ describe("useAppBranding", () => {
         logoUrlDark: null,
         logoHeightPx: null,
         homeUrl: null,
-        theme: null,
+        appearance: null,
         loginDesign: null,
         loginPanelShown: true,
         loginPlatformLogoShown: true,
@@ -133,7 +135,7 @@ describe("useAppBranding", () => {
       logoUrlDark: null,
       logoHeightPx: null,
       homeUrl: null,
-      theme: null,
+      appearance: null,
       loginDesign: null,
       loginPanelShown: true,
       loginPlatformLogoShown: true,
@@ -282,10 +284,12 @@ describe("useAppTheme", () => {
     const { result } = renderHook(() => useAppTheme("crm"), { wrapper: withClient() })
 
     expect(result.current).toBeUndefined()
-    resolve(answer({ name: "CRM", theme: violet }))
+    resolve(answer({ name: "CRM", theme: violet, themeOwnChoices: ["theme", "heights"] }))
 
-    await waitFor(() =>
-      expect(result.current).toEqual({
+    await waitFor(() => expect(result.current).toBeDefined())
+    expect(result.current).toEqual({
+      own: ["theme", "heights"],
+      theme: {
         base: { preset: "neutral", light: null, dark: null },
         theme: { preset: "violet", light: null, dark: null },
         chart: { preset: "cyan", light: null, dark: null },
@@ -304,8 +308,15 @@ describe("useAppTheme", () => {
         controlSizePhone: null,
         tableRowHeightTablet: null,
         tableRowHeightPhone: null,
-      })
-    )
+      },
+    })
+  })
+
+  it("has every choice of its own when the server names none: saved before the list existed", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(answer({ name: "CRM", theme: violet }))
+    const { result } = renderHook(() => useAppTheme("crm"), { wrapper: withClient() })
+
+    await waitFor(() => expect(result.current?.own).toEqual(OWN_CHOICE_NAMES))
   })
 
   it("is none when the server sends no appearance (switched off, or none saved)", async () => {

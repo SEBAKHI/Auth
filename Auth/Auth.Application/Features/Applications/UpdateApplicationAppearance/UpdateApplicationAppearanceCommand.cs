@@ -24,6 +24,13 @@ public sealed record UpdateApplicationAppearanceCommand(
     bool Enabled,
     ThemeChoices? Theme) : IRequest<ErrorOr<ApplicationAppearanceDto>>
 {
+    /// <summary>
+    /// The names of the choices of <see cref="Theme"/> that are the application's own
+    /// (<see cref="ThemeOwnChoices.AllNames"/>); the rest follow the platform. Null makes every
+    /// choice its own. Without a theme it has no effect: the saved list stays with the saved one.
+    /// </summary>
+    public IReadOnlyList<string?>? OwnChoices { get; init; }
+
     /// <summary>The administrator saving it.</summary>
     public Guid ChangedBy { get; init; }
 }

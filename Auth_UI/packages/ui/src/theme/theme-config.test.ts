@@ -1,15 +1,23 @@
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+
 import { describe, expect, it } from "vitest"
 
 import {
   CONTROL_HEIGHT,
   DEFAULT_THEME_CONFIG,
   DEVICES,
+  OWN_CHOICE_NAMES,
   TABLE_ROW_HEIGHT,
   heightsOn,
+  mergeAppearance,
   sizePx,
   themeConfigKey,
+  toApplicationAppearance,
   toThemeConfig,
   toThemeRequest,
+  type OwnChoice,
+  type ThemeConfig,
 } from "./theme-config"
 
 const NOTHING_OPTIONAL = {
@@ -215,3 +223,131 @@ describe("toThemeRequest — the header icon size", () => {
     expect(toThemeRequest(DEFAULT_THEME_CONFIG).headerIconSize).toBe("default")
   })
 })
+
+/** OI-353: an application's appearance takes each choice that is not its own from the platform's. */
+describe("an application's appearance over the platform's", () => {
+  const colour = (id: string) => ({ preset: "custom", light: `#${id}`, dark: `#${id.replace("0", "1")}` })
+  const px = (value: number) => ({ preset: "custom" as const, px: value })
+  // No slot has the value of another, nor the platform's the application's.
+  const platform: ThemeConfig = {
+    base: colour("a00001"),
+    theme: colour("a00002"),
+    chart: colour("a00003"),
+    card: colour("a00004"),
+    cardBorder: colour("a00005"),
+    sidebar: colour("a00006"),
+    sidebarActive: colour("a00007"),
+    radius: "large",
+    menuAccent: "bold",
+    headerIconSize: "small",
+    controlSize: px(50),
+    tableRowHeight: px(61),
+    controlSizeTablet: px(51),
+    tableRowHeightTablet: px(62),
+    controlSizePhone: px(52),
+    tableRowHeightPhone: px(63),
+  }
+  const application: ThemeConfig = {
+    base: colour("b00001"),
+    theme: colour("b00002"),
+    chart: colour("b00003"),
+    card: colour("b00004"),
+    cardBorder: colour("b00005"),
+    sidebar: null,
+    sidebarActive: null,
+    radius: "none",
+    menuAccent: "subtle",
+    headerIconSize: "default",
+    controlSize: px(30),
+    tableRowHeight: px(41),
+    controlSizeTablet: px(31),
+    tableRowHeightTablet: px(42),
+    controlSizePhone: px(32),
+    tableRowHeightPhone: px(43),
+  }
+  const SLOTS: Record<OwnChoice, (keyof ThemeConfig)[]> = {
+    base: ["base"],
+    theme: ["theme"],
+    chart: ["chart"],
+    card: ["card"],
+    cardBorder: ["cardBorder"],
+    radius: ["radius"],
+    menuAccent: ["menuAccent"],
+    heights: [
+      "controlSize",
+      "tableRowHeight",
+      "controlSizeTablet",
+      "tableRowHeightTablet",
+      "controlSizePhone",
+      "tableRowHeightPhone",
+    ],
+  }
+  const NAMES = Object.keys(SLOTS) as OwnChoice[]
+  const of = (config: ThemeConfig, names: OwnChoice[]) =>
+    Object.fromEntries(names.flatMap((name) => SLOTS[name]).map((slot) => [slot, config[slot]]))
+  // The platform's alone, never followed: the side menu's colours and the header's icon size.
+  const SHELL = { sidebar: null, sidebarActive: null, headerIconSize: "default" }
+
+  it.each(NAMES)("has its own %s beside the platform's every other choice", (name) => {
+    const others = NAMES.filter((each) => each !== name)
+    expect(mergeAppearance({ theme: application, own: [name] }, platform)).toEqual({
+      ...SHELL,
+      ...of(platform, others),
+      ...of(application, [name]),
+    })
+  })
+
+  it.each(NAMES)("has the platform's %s beside its own every other choice", (name) => {
+    const others = NAMES.filter((each) => each !== name)
+    expect(mergeAppearance({ theme: application, own: others }, platform)).toEqual({
+      ...SHELL,
+      ...of(platform, [name]),
+      ...of(application, others),
+    })
+  })
+
+  it("is the saved one itself when every choice is its own, and the platform's when none is", () => {
+    expect(mergeAppearance({ theme: application, own: NAMES }, platform)).toEqual(application)
+    expect(mergeAppearance({ theme: application, own: [] }, platform)).toEqual({ ...platform, ...SHELL })
+  })
+
+  it("leaves a card to its own base where the platform's has no colour", () => {
+    const plain = { ...platform, card: null, cardBorder: null }
+    const merged = mergeAppearance({ theme: application, own: ["base"] }, plain)
+    expect(merged).toMatchObject({ base: application.base, card: null, cardBorder: null })
+  })
+
+  it("reads no list as every choice its own, and an empty list as none", () => {
+    expect(toApplicationAppearance(application, null)?.own).toEqual(NAMES)
+    expect(toApplicationAppearance(application, undefined)?.own).toEqual(NAMES)
+    expect(toApplicationAppearance(application, [])?.own).toEqual([])
+    expect(toApplicationAppearance(application, ["heights", "sidebar", "base"])?.own).toEqual(["base", "heights"])
+    expect(toApplicationAppearance(application, [])?.theme).toEqual(application)
+    expect(toApplicationAppearance(null, ["base"])).toBeNull()
+  })
+
+  it("names the choices as the API does", () => {
+    const names = domainSource("ThemeOwnChoices.cs").match(/AllNames =\s*\[([^\]]+)\]/)![1]
+    const slots = domainSource("PlatformTheme.cs")
+    const named = names
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .map((entry) =>
+        entry.startsWith('"')
+          ? JSON.parse(entry)
+          : slots.match(new RegExp(`const string ${entry.replace("PlatformTheme.", "")} = "(\\w+)"`))![1]
+      )
+    expect(named).toHaveLength(8)
+    expect(OWN_CHOICE_NAMES).toEqual(named)
+  })
+})
+
+/** A value object of the API's domain, read where it is written. */
+function domainSource(name: string): string {
+  for (let dir = process.cwd(); dir !== dirname(dir); dir = dirname(dir)) {
+    const file = join(dir, "Auth/Auth.Domain/ValueObjects", name)
+    if (existsSync(file)) return readFileSync(file, "utf8")
+  }
+  throw new Error(`${name} not found above ${process.cwd()}`)
+}

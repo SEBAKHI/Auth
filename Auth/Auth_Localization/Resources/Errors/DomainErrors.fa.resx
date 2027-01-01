@@ -1145,6 +1145,9 @@
   <data name="Application.AllowedScopesInvalid" xml:space="preserve">
     <value>هر دامنهٔ مجاز (scope) باید یکی از این‌ها باشد: openid، profile، email، phone.</value>
   </data>
+  <data name="Application.AppearanceChoiceUnknown" xml:space="preserve">
+    <value>'{0}' از گزینه‌های ظاهر برنامه نیست.</value>
+  </data>
   <data name="Application.AppearanceThemeRequired" xml:space="preserve">
     <value>برای روشن کردن ظاهر اختصاصی این برنامه، ظاهر را همراه آن بفرستید.</value>
   </data>

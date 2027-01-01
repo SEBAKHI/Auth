@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { API_BASE_URL } from "@authsystem/api/env"
 import type { LoginDesignRef } from "@authsystem/ui/branding"
-import { toThemeConfig, type ThemeConfig } from "@authsystem/ui/theme/theme-config"
+import { toApplicationAppearance, type ApplicationAppearance } from "@authsystem/ui/theme/theme-config"
 
 export interface AppBranding {
   name: string
@@ -17,10 +17,11 @@ export interface AppBranding {
    */
   homeUrl: string | null
   /**
-   * The application's own appearance, in place of the platform's on the pages
-   * of its flow; null while it shows the platform's (switched off, or none).
+   * The application's own appearance, in place of the platform's on the pages of its flow
+   * except for the choices it leaves to it; null while it shows the platform's (switched
+   * off, or none).
    */
-  theme: ThemeConfig | null
+  appearance: ApplicationAppearance | null
   /**
    * The design its sign-in pages show in their panel: its own active design, else the
    * platform's, as the server decided; null for the plain panel, and for no panel.
@@ -72,7 +73,8 @@ async function fetchAppBranding(
     logoUrlDark?: string | null
     logoHeightPx?: number | string | null
     homeUrl?: string | null
-    theme?: Parameters<typeof toThemeConfig>[0]
+    theme?: Parameters<typeof toApplicationAppearance>[0]
+    themeOwnChoices?: string[] | null
     loginDesign?: LoginDesignRef | null
     loginPanelShown?: boolean
     loginPlatformLogoShown?: boolean
@@ -84,9 +86,9 @@ async function fetchAppBranding(
         logoUrlDark: data.logoUrlDark ?? null,
         logoHeightPx: data.logoHeightPx == null ? null : Number(data.logoHeightPx),
         homeUrl: safeHomeUrl(data.homeUrl),
-        // The whole appearance or none: the server sends it only while it is
-        // switched on, and it replaces the platform's, never merged with it.
-        theme: data.theme ? toThemeConfig(data.theme) : null,
+        // The server sends it only while it is switched on, with the names of its own
+        // choices; the provider puts the platform's in place of the others.
+        appearance: toApplicationAppearance(data.theme, data.themeOwnChoices),
         loginDesign: data.loginDesign ?? null,
         loginPanelShown: data.loginPanelShown !== false,
         loginPlatformLogoShown: data.loginPlatformLogoShown !== false,
@@ -144,11 +146,11 @@ export function useAppKnown(clientId: string | null): boolean | undefined {
  * leaves it unknown: the page keeps what it shows, and the application's cached
  * copy is not forgotten for a failure, which says nothing about its appearance.
  */
-export function useAppTheme(clientId: string | null): ThemeConfig | null | undefined {
+export function useAppTheme(clientId: string | null): ApplicationAppearance | null | undefined {
   const query = useAppBrandingQuery(clientId)
   if (!clientId) return null
   if (query.data === undefined) return undefined
-  return query.data?.theme ?? null
+  return query.data?.appearance ?? null
 }
 
 /**

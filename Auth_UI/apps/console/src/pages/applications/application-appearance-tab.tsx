@@ -30,19 +30,29 @@ import { Skeleton } from "@authsystem/ui/skeleton"
 import { Spinner } from "@authsystem/ui/spinner"
 import { Switch } from "@authsystem/ui/switch"
 import {
+  DEFAULT_THEME_CONFIG,
+  OWN_CHOICE_NAMES,
+  mergeAppearance,
   themeConfigKey,
-  toThemeConfig,
+  toApplicationAppearance,
   toThemeRequest,
-  type ThemeConfig,
+  type ApplicationAppearance,
 } from "@authsystem/ui/theme/theme-config"
 
 import { AppearanceEditor } from "../../components/appearance/appearance-editor"
-import { isAppearanceSavable } from "../../components/appearance/appearance-rules"
+import { isAppearanceSavable, withBase } from "../../components/appearance/appearance-rules"
 import { LogoDisplaySizeCard } from "../../components/logo-display-size/logo-display-size-card"
 import { useReportUnsaved, useUnsavedParts, type UnsavedState } from "../../lib/unsaved-state"
 
 type ApplicationDto = Schemas["ApplicationDto"]
-type Appearance = { enabled: boolean; theme: ThemeConfig }
+type Draft = ApplicationAppearance & { enabled: boolean }
+
+/**
+ * What an administrator chose: which choices are the application's own, and the values of
+ * those alone. The values the draft holds for the others are the platform's, never an edit.
+ */
+const chosenKey = (appearance: ApplicationAppearance) =>
+  `${appearance.own}|${themeConfigKey(mergeAppearance(appearance, DEFAULT_THEME_CONFIG))}`
 
 /** The preview's stylesheet scope: the console itself never takes the application's colours. */
 const PREVIEW_SCOPE = "application-appearance"
@@ -56,14 +66,15 @@ const APPEARANCE_PARTS = ["logoSize", "appearance"] as const
  * to show it in place of the platform's; off, they show the platform's, and
  * the saved appearance is kept.
  *
- * The editor starts from the application's saved appearance or, when there is
- * none, from the platform's: "inherits the platform's" is where the
- * administrator begins. Only the preview tiles are painted with it.
+ * Each choice is the application's own or the platform's, which the editor and
+ * its preview follow as it changes (`mergeAppearance`). An application with no
+ * saved appearance begins with every choice the platform's. Only the preview
+ * tiles are painted with it.
  *
  * Seeded once, at mount: the page mounts it per application and keeps it
  * mounted across tab switches, so neither a refetch nor a tab overwrites what
- * is being edited. It waits for the platform's appearance, which it may start
- * from, to be known.
+ * is being edited. It waits for the platform's appearance, which it takes
+ * choices from, to be known.
  */
 export default function ApplicationAppearanceTab(props: {
   application: ApplicationDto
@@ -152,49 +163,54 @@ function ApplicationAppearanceCard({
   )
   const appId = application.id as string
 
-  const [saved, setSaved] = React.useState(() => ({
+  // What the editor shows before any edit: the saved one, or the platform's in every choice.
+  const [saved, setSaved] = React.useState<Draft>(() => ({
     enabled: application.themeEnabled ?? false,
-    theme: application.theme ? toThemeConfig(application.theme) : null,
+    ...(toApplicationAppearance(application.theme, application.themeOwnChoices) ?? {
+      theme: platformTheme,
+      own: [],
+    }),
   }))
-  // What the editor shows before any edit: the saved one, or the platform's.
-  const [start, setStart] = React.useState(() => saved.theme ?? platformTheme)
-  const [draft, setDraft] = React.useState<Appearance>(() => ({ enabled: saved.enabled, theme: start }))
+  const [draft, setDraft] = React.useState(saved)
+  // What its pages would show: the platform's as it is now, in each choice left to it.
+  const shown = mergeAppearance(draft, platformTheme)
 
-  const themeEdited = themeConfigKey(draft.theme) !== themeConfigKey(start)
-  const isDirty = draft.enabled !== saved.enabled || themeEdited
+  const appearanceEdited = chosenKey(draft) !== chosenKey(saved)
+  const isDirty = draft.enabled !== saved.enabled || appearanceEdited
 
   const save = useMutation({
-    mutationFn: async ({ next, sendTheme }: { next: Appearance; sendTheme: boolean }) => {
+    mutationFn: async ({ enabled, appearance }: { enabled: boolean; appearance: ApplicationAppearance | null }) => {
       const { data, error } = await api.PUT("/api/v1/Applications/{id}/appearance", {
         params: { path: { id: appId } },
-        // Off with nothing edited sends no theme: the saved one stays, and an
-        // untouched copy of the platform's is never stored as the application's.
-        body: { enabled: next.enabled, theme: sendTheme ? toThemeRequest(next.theme) : null },
+        // Off with nothing edited sends no appearance: the saved one stays.
+        body: {
+          enabled,
+          theme: appearance && toThemeRequest(appearance.theme),
+          ownChoices: appearance && appearance.own,
+        },
       })
       if (error) throw error
       return data
     },
     onSuccess: (data) => {
-      const stored = {
-        enabled: data?.enabled ?? false,
-        theme: data?.theme ? toThemeConfig(data.theme) : null,
-      }
+      const enabled = data?.enabled ?? false
+      const stored = toApplicationAppearance(data?.theme, data?.ownChoices)
       // The page's read of the application, at once: every later save on the
       // page builds on what is stored, not on what it rendered before.
       queryClient.setQueryData<ApplicationDto>(["applications", appId], (old) =>
-        old ? { ...old, themeEnabled: stored.enabled, theme: data?.theme ?? null } : old
+        old
+          ? { ...old, themeEnabled: enabled, theme: data?.theme ?? null, themeOwnChoices: data?.ownChoices ?? null }
+          : old
       )
       void queryClient.invalidateQueries({ queryKey: ["applications"] })
-      setSaved(stored)
-      if (stored.theme) setStart(stored.theme)
-      setDraft((current) => ({ enabled: stored.enabled, theme: stored.theme ?? current.theme }))
+      setSaved((current) => ({ ...current, ...stored, enabled }))
+      setDraft((current) => ({ ...current, ...stored, enabled }))
       toast.success(t("applications.appearance.saved"))
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
 
   useReportUnsaved(onUnsavedChange, isDirty, save.isPending)
-  const isPlatforms = themeConfigKey(draft.theme) === themeConfigKey(platformTheme)
   const switchId = `application-appearance-enabled-${appId}`
 
   return (
@@ -225,8 +241,20 @@ function ApplicationAppearanceCard({
           {/* Off, the editor shows what would apply and takes no edit. */}
           <FieldSet disabled={!draft.enabled || !canUpdate}>
             <AppearanceEditor
-              value={draft.theme}
-              onChange={(update) => setDraft((current) => ({ ...current, theme: update(current.theme) }))}
+              value={shown}
+              onChange={(update, choice) =>
+                setDraft((current) => ({
+                  ...current,
+                  theme: update(mergeAppearance(current, platformTheme)),
+                  own: OWN_CHOICE_NAMES.filter((name) => name === choice || current.own.includes(name)),
+                }))
+              }
+              inherits={{
+                platform: platformTheme,
+                own: draft.own,
+                onFollow: (choice) =>
+                  setDraft((current) => ({ ...current, own: current.own.filter((name) => name !== choice) })),
+              }}
               previewName={application.name ?? ""}
               previewScope={PREVIEW_SCOPE}
             />
@@ -236,8 +264,16 @@ function ApplicationAppearanceCard({
       {canUpdate ? (
         <CardFooter className="flex-wrap gap-2">
           <Button
-            disabled={!isDirty || !isAppearanceSavable(draft.theme) || save.isPending}
-            onClick={() => save.mutate({ next: draft, sendTheme: draft.enabled || themeEdited })}
+            disabled={!isDirty || !isAppearanceSavable(shown) || save.isPending}
+            onClick={() =>
+              save.mutate({
+                enabled: draft.enabled,
+                appearance:
+                  draft.enabled || appearanceEdited
+                    ? { theme: withBase(shown, shown.base), own: draft.own }
+                    : null,
+              })
+            }
           >
             {save.isPending ? <Spinner data-icon="inline-start" /> : null}
             {t("common.save")}
@@ -245,16 +281,16 @@ function ApplicationAppearanceCard({
           <Button
             variant="outline"
             disabled={!isDirty || save.isPending}
-            onClick={() => setDraft({ enabled: saved.enabled, theme: start })}
+            onClick={() => setDraft(saved)}
           >
             {t("platformSettings.appearance.revert")}
           </Button>
           <Button
             variant="ghost"
-            disabled={!draft.enabled || isPlatforms || save.isPending}
-            onClick={() => setDraft((current) => ({ ...current, theme: platformTheme }))}
+            disabled={!draft.enabled || draft.own.length === 0 || save.isPending}
+            onClick={() => setDraft((current) => ({ ...current, own: [] }))}
           >
-            {t("applications.appearance.copyPlatform")}
+            {t("applications.appearance.allAsPlatform")}
           </Button>
         </CardFooter>
       ) : null}

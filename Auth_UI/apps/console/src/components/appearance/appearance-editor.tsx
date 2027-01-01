@@ -68,12 +68,20 @@ import {
   themeConfigKey,
   toThemeConfig,
   type Device,
+  type OwnChoice,
 } from "@authsystem/ui/theme/theme-config"
 import { isHexColor } from "@authsystem/ui/theme/oklch"
 import { ToggleGroup, ToggleGroupItem } from "@authsystem/ui/toggle-group"
 import { cn } from "@authsystem/ui/utils"
 
-import { SCALES, devicesToCorrect, heightProblem, type HeightKind } from "./appearance-rules"
+import {
+  SCALES,
+  devicesToCorrect,
+  heightProblem,
+  isBaseName,
+  withBase,
+  type HeightKind,
+} from "./appearance-rules"
 
 /*
  * The appearance editor: the choices of shadcn/ui's theme builder, the colours
@@ -94,9 +102,15 @@ type Role = RegistryRole | SurfaceRole
 const FOLLOW = "follow"
 /** The option of a device's height that is left as the computer's. */
 const AS_COMPUTER = "computer"
+/** The option of an application's choice that is left to the platform. */
+const AS_PLATFORM = "platform"
 
-const isBaseName = (name: string) =>
-  (BASE_COLOR_NAMES as readonly string[]).includes(name)
+/** What an application's appearance takes from: the platform's, in each choice not its own. */
+type Inheritance = {
+  platform: ThemeConfig
+  own: readonly OwnChoice[]
+  onFollow: (choice: OwnChoice) => void
+}
 
 /** A colour dot next to a picker entry. The colour is data, not styling. */
 function Swatch({ color }: { color: string | undefined }) {
@@ -175,13 +189,15 @@ function ColorChip({
 type ColorChoiceFieldProps = {
   config: ThemeConfig
   onChange: (next: ColorChoice) => void
+  /** The option that leaves the colour to the platform; an application's alone. */
+  platform?: { appearance: ThemeConfig; chosen: boolean; onChoose: () => void }
 } & (
   | { role: RegistryRole; options: readonly string[]; onFollow?: undefined }
   // No registry name for these: they follow another colour, or are custom.
   | { role: SurfaceRole; options?: undefined; onFollow: () => void }
 )
 
-function ColorChoiceField({ role, options = [], config, onChange, onFollow }: ColorChoiceFieldProps) {
+function ColorChoiceField({ role, options = [], config, onChange, platform, onFollow }: ColorChoiceFieldProps) {
   const { t } = useTranslation()
   const { resolvedTheme } = useTheme()
   const id = `appearance-${role}`
@@ -190,6 +206,10 @@ function ColorChoiceField({ role, options = [], config, onChange, onFollow }: Co
   const accents = options.filter((name) => !isBaseName(name))
 
   const choose = (preset: string) => {
+    if (preset === AS_PLATFORM) {
+      platform?.onChoose()
+      return
+    }
     if (preset === FOLLOW) {
       onFollow?.()
       return
@@ -202,11 +222,12 @@ function ColorChoiceField({ role, options = [], config, onChange, onFollow }: Co
     // itself where it was until one is picked. What stands on a card or a menu
     // is worked out anew: in dark mode a card's fields become a little lighter.
     // The border starts from the cards' own line, fainter than the tables' one.
-    onChange({
-      preset,
-      light: currentColorHex(config, role, "light"),
-      dark: currentColorHex(config, role, "dark"),
-    })
+    // A custom colour the platform chose is taken as it is written: on screen it is rounded.
+    onChange(
+      value?.preset === CUSTOM_PRESET
+        ? value
+        : { preset, light: currentColorHex(config, role, "light"), dark: currentColorHex(config, role, "dark") }
+    )
   }
 
   const item = (name: string) => (
@@ -216,7 +237,7 @@ function ColorChoiceField({ role, options = [], config, onChange, onFollow }: Co
     </SelectItem>
   )
 
-  const custom = value?.preset === CUSTOM_PRESET ? value : null
+  const custom = value?.preset === CUSTOM_PRESET && !platform?.chosen ? value : null
   const setMode = (mode: ColorMode, hex: string) =>
     onChange({ ...custom, preset: CUSTOM_PRESET, [mode]: hex })
 
@@ -234,11 +255,22 @@ function ColorChoiceField({ role, options = [], config, onChange, onFollow }: Co
         </FieldDescription>
       </FieldContent>
       <div className="flex flex-col gap-2 @md/field-group:items-end">
-        <Select value={value?.preset ?? FOLLOW} onValueChange={choose}>
+        <Select value={platform?.chosen ? AS_PLATFORM : (value?.preset ?? FOLLOW)} onValueChange={choose}>
           <SelectTrigger id={id} className="w-full @md/field-group:w-56">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
+            {platform ? (
+              <SelectGroup>
+                <SelectItem value={AS_PLATFORM}>
+                  <Swatch
+                    color={currentColorHex({ ...config, [role]: platform.appearance[role] }, role, resolvedTheme)}
+                  />
+                  {t("applications.appearance.asPlatform")}
+                </SelectItem>
+              </SelectGroup>
+            ) : null}
+            {platform && options.length > 0 ? <SelectSeparator /> : null}
             {onFollow ? (
               <SelectGroup>
                 <SelectItem value={FOLLOW}>
@@ -642,27 +674,6 @@ function ReadabilityWarnings({
 }
 
 /**
- * The appearance after the base colour changed. A monochrome theme or chart
- * colour belongs to its base: on another base it becomes that base's own, and
- * on a custom base (which has no registry entry) it becomes custom, seeded
- * with what was on screen — shadcn's picker does the same.
- */
-function withBase(config: ThemeConfig, base: ColorChoice): ThemeConfig {
-  const next = { ...config, base }
-  const follow = (role: "theme" | "chart"): ColorChoice => {
-    const current = config[role]
-    if (!isBaseName(current.preset)) return current
-    if (base.preset !== CUSTOM_PRESET) return { preset: base.preset }
-    return {
-      preset: CUSTOM_PRESET,
-      light: currentColorHex(config, role, "light"),
-      dark: currentColorHex(config, role, "dark"),
-    }
-  }
-  return { ...next, theme: follow("theme"), chart: follow("chart") }
-}
-
-/**
  * The preview's own stylesheet: the appearance being edited, for the inside of
  * `[data-appearance-scope="<scope>"]` alone (build-theme.ts `themeCss`), at the
  * heights of the device being edited rather than of this window.
@@ -743,6 +754,10 @@ function HeaderIconSizeField({
  *
  * `offersShell` is the platform's alone: an application's sign-in pages have no
  * side menu and no header, so its appearance offers no choice for them.
+ *
+ * `inherits` is an application's alone: every choice it can make may also be left
+ * to the platform. `value` is then what its pages show (`mergeAppearance`), and
+ * an edit names the choice it makes the application's own.
  */
 export function AppearanceEditor({
   value,
@@ -750,20 +765,33 @@ export function AppearanceEditor({
   previewName,
   previewScope,
   offersShell = false,
+  inherits,
 }: {
   value: ThemeConfig
-  onChange: (update: (current: ThemeConfig) => ThemeConfig) => void
+  onChange: (update: (current: ThemeConfig) => ThemeConfig, choice?: OwnChoice) => void
   previewName: string
   previewScope: string
   offersShell?: boolean
+  inherits?: Inheritance
 }) {
   const { t } = useTranslation()
   const [device, setDevice] = React.useState<Device>("computer")
-  const set = (choice: Partial<ThemeConfig>) => onChange((current) => ({ ...current, ...choice }))
+  const set = (values: Partial<ThemeConfig>, choice?: OwnChoice) =>
+    onChange((current) => ({ ...current, ...values }), choice)
   const baseOptions = [...BASE_COLOR_NAMES]
   const themeOptions = isBaseName(value.base.preset)
     ? [value.base.preset, ...ACCENT_COLOR_NAMES]
     : ACCENT_COLOR_NAMES
+  // A gray theme is named after the base it stands on, which the platform may have changed
+  // since the application chose it: the fields name it as it is drawn.
+  const config = withBase(value, value.base)
+  const follows = (choice: OwnChoice) => inherits !== undefined && !inherits.own.includes(choice)
+  const platformOption = (choice: OwnChoice) =>
+    inherits && {
+      appearance: inherits.platform,
+      chosen: follows(choice),
+      onChoose: () => inherits.onFollow(choice),
+    }
 
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
@@ -771,42 +799,55 @@ export function AppearanceEditor({
         <ColorChoiceField
           role="base"
           options={baseOptions}
-          config={value}
-          onChange={(base) => onChange((current) => withBase(current, base))}
+          config={config}
+          platform={platformOption("base")}
+          onChange={(base) => onChange((current) => withBase(current, base), "base")}
         />
         <FieldSeparator />
         <ColorChoiceField
           role="theme"
           options={themeOptions}
-          config={value}
-          onChange={(theme) => onChange((current) => ({ ...current, theme }))}
+          config={config}
+          platform={platformOption("theme")}
+          onChange={(theme) => set({ theme }, "theme")}
         />
         <FieldSeparator />
         <ColorChoiceField
           role="chart"
           options={themeOptions}
-          config={value}
-          onChange={(chart) => onChange((current) => ({ ...current, chart }))}
+          config={config}
+          platform={platformOption("chart")}
+          onChange={(chart) => set({ chart }, "chart")}
         />
-        {(offersShell
-          ? (["card", "cardBorder", "sidebar", "sidebarActive"] as const)
-          : (["card", "cardBorder"] as const)
-        ).map(
-          (role) => (
-            <React.Fragment key={role}>
-              {/* The border belongs to the cards' colour: no line parts the two. */}
-              {role === "cardBorder" ? null : <FieldSeparator />}
-              <ColorChoiceField
-                role={role}
-                config={value}
-                onChange={(choice) => set({ [role]: choice })}
-                onFollow={() => set({ [role]: null })}
-              />
-            </React.Fragment>
-          )
-        )}
+        {(["card", "cardBorder"] as const).map((role) => (
+          <React.Fragment key={role}>
+            {/* The border belongs to the cards' colour: no line parts the two. */}
+            {role === "cardBorder" ? null : <FieldSeparator />}
+            <ColorChoiceField
+              role={role}
+              config={config}
+              platform={platformOption(role)}
+              onChange={(choice) => set({ [role]: choice }, role)}
+              onFollow={() => set({ [role]: null }, role)}
+            />
+          </React.Fragment>
+        ))}
+        {offersShell
+          ? (["sidebar", "sidebarActive"] as const).map((role) => (
+              <React.Fragment key={role}>
+                <FieldSeparator />
+                <ColorChoiceField
+                  role={role}
+                  config={config}
+                  onChange={(choice) => set({ [role]: choice })}
+                  onFollow={() => set({ [role]: null })}
+                />
+              </React.Fragment>
+            ))
+          : null}
         <FieldSeparator />
-        <div className="grid gap-7 @lg/field-group:grid-cols-2">
+        {/* With one option more, half a row is too short for the corners. */}
+        <div className={cn("grid gap-7", !inherits && "@lg/field-group:grid-cols-2")}>
           <Field>
             <FieldTitle id="appearance-radius">
               {t("platformSettings.appearance.radius")}
@@ -816,14 +857,18 @@ export function AppearanceEditor({
               spacing={0}
               variant="outline"
               className="flex-wrap"
-              value={value.radius}
+              value={follows("radius") ? AS_PLATFORM : value.radius}
               aria-labelledby="appearance-radius"
               onValueChange={(next) => {
                 // An empty value is the group deselecting itself on a second click.
                 if (!next) return
-                onChange((current) => ({ ...current, radius: next as RadiusName }))
+                if (next === AS_PLATFORM) inherits?.onFollow("radius")
+                else set({ radius: next as RadiusName }, "radius")
               }}
             >
+              {inherits ? (
+                <ToggleGroupItem value={AS_PLATFORM}>{t("applications.appearance.asPlatform")}</ToggleGroupItem>
+              ) : null}
               {RADIUS_OPTIONS.map((option) => (
                 <ToggleGroupItem key={option.name} value={option.name}>
                   {t(`platformSettings.appearance.radii.${option.name}`)}
@@ -839,13 +884,18 @@ export function AppearanceEditor({
               type="single"
               spacing={0}
               variant="outline"
-              value={value.menuAccent}
+              className="flex-wrap"
+              value={follows("menuAccent") ? AS_PLATFORM : value.menuAccent}
               aria-labelledby="appearance-menu-accent"
               onValueChange={(next) => {
                 if (!next) return
-                onChange((current) => ({ ...current, menuAccent: next as MenuAccent }))
+                if (next === AS_PLATFORM) inherits?.onFollow("menuAccent")
+                else set({ menuAccent: next as MenuAccent }, "menuAccent")
               }}
             >
+              {inherits ? (
+                <ToggleGroupItem value={AS_PLATFORM}>{t("applications.appearance.asPlatform")}</ToggleGroupItem>
+              ) : null}
               {MENU_ACCENT_OPTIONS.map((option) => (
                 <ToggleGroupItem key={option} value={option}>
                   {t(`platformSettings.appearance.menuAccents.${option}`)}
@@ -859,17 +909,43 @@ export function AppearanceEditor({
         </div>
         <FieldSeparator />
         <div className="grid gap-7">
-          <DeviceField value={device} config={value} onChange={setDevice} />
-          {(["control", "row"] as const).map((kind) => (
-            <SizeChoiceField
-              // A number being typed belongs to one device's height.
-              key={`${device}-${kind}`}
-              kind={kind}
-              device={device}
-              config={value}
-              onChange={(size) => set({ [HEIGHT_SLOTS[device][kind]]: size })}
-            />
-          ))}
+          {inherits ? (
+            <Field>
+              <FieldTitle id="appearance-heights">{t("applications.appearance.heights")}</FieldTitle>
+              <ToggleGroup
+                type="single"
+                spacing={0}
+                variant="outline"
+                className="flex-wrap"
+                value={follows("heights") ? AS_PLATFORM : "own"}
+                aria-labelledby="appearance-heights"
+                onValueChange={(next) => {
+                  if (!next) return
+                  // Its own start as the platform's are now: nothing moves until one is changed.
+                  if (next === AS_PLATFORM) inherits.onFollow("heights")
+                  else set({}, "heights")
+                }}
+              >
+                <ToggleGroupItem value={AS_PLATFORM}>{t("applications.appearance.asPlatform")}</ToggleGroupItem>
+                <ToggleGroupItem value="own">{t("applications.appearance.ownHeights")}</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+          ) : null}
+          {follows("heights") ? null : (
+            <>
+              <DeviceField value={device} config={value} onChange={setDevice} />
+              {(["control", "row"] as const).map((kind) => (
+                <SizeChoiceField
+                  // A number being typed belongs to one device's height.
+                  key={`${device}-${kind}`}
+                  kind={kind}
+                  device={device}
+                  config={value}
+                  onChange={(size) => set({ [HEIGHT_SLOTS[device][kind]]: size }, "heights")}
+                />
+              ))}
+            </>
+          )}
         </div>
         {offersShell ? (
           <>
@@ -883,7 +959,11 @@ export function AppearanceEditor({
           </>
         ) : null}
       </FieldGroup>
-      <ScopedAppearance config={value} scope={previewScope} device={device} />
+      <ScopedAppearance
+        config={value}
+        scope={previewScope}
+        device={follows("heights") ? "computer" : device}
+      />
       <AppearancePreview name={previewName} scope={previewScope} offersShell={offersShell} />
     </div>
   )

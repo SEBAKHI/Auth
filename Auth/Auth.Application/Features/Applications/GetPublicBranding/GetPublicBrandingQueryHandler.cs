@@ -59,9 +59,11 @@ public class GetPublicBrandingQueryHandler
             // anonymous endpoint. The rule is shared with the launch after an accepted
             // invitation (OI-192), so the two can never disagree about it.
             HomeUrl = ApplicationLaunchTarget.HomeUrlOf(application),
-            // The whole object or nothing: the page applies it in place of the platform's, never
-            // merged with it, and an application whose switch is off shows the platform's.
+            // The values as saved and which of them are the application's own: the page puts the
+            // platform's in place of the others, and this answer never mixes the two. An
+            // application whose switch is off shows the platform's.
             Theme = PlatformThemeDto.FromOrNull(application.EffectiveTheme),
+            ThemeOwnChoices = application.ThemeEnabled ? application.ThemeOwnChoices?.Names : null,
             // The application's own design, else the platform's, and none without a panel:
             // decided in one place.
             LoginDesign = LoginDesignRefDto.FromOrNull(

@@ -154,6 +154,12 @@
       "source": "catalog"
     },
     {
+      "code": "Application.AppearanceChoiceUnknown",
+      "status": 400,
+      "source": "catalog",
+      "pointer": null
+    },
+    {
       "code": "Application.AppearanceThemeRequired",
       "status": 400,
       "source": "catalog",

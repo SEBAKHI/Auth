@@ -12,6 +12,7 @@ import {
   expectReadable,
   onScreen,
   outline,
+  primaryOf,
   seen,
 } from "../appearance-colours"
 import { fulfillJson, installAnonymousApi, loginResponse } from "./mock-anonymous-api"
@@ -43,7 +44,13 @@ const TEXTS = {
 
 async function install(
   page: Page,
-  { mode, language, platform, application }: { mode: Mode; language: Language; platform: object; application?: object }
+  {
+    mode,
+    language,
+    platform,
+    application,
+    own,
+  }: { mode: Mode; language: Language; platform: object; application?: object; own?: string[] }
 ) {
   await page.addInitScript(
     ([theme, code]) => {
@@ -67,7 +74,7 @@ async function install(
     async (route, url) => {
       const path = url.pathname.toLowerCase()
       if (path === "/api/v1/applications/crm/public-branding") {
-        await fulfillJson(route, { name: "CRM", theme: application ?? null })
+        await fulfillJson(route, { name: "CRM", theme: application ?? null, themeOwnChoices: own })
         return true
       }
       if (path === "/api/v1/auth/login") {
@@ -144,6 +151,28 @@ for (const language of LANGUAGES) {
         })
       }
     }
+
+    test(`the form of an application with a theme of its own takes the platform's card, and its next one (${language}, ${mode})`, async ({
+      page,
+    }, testInfo) => {
+      const platform = appearance({ card: custom(PALE), cardBorder: custom(BORDER) })
+      // The card it was last saved with is neither the platform's card of now nor its next one.
+      const application = appearance({ theme: custom(SELECTED), card: custom(MENU.dark), cardBorder: custom(SELECTED) })
+      await install(page, { mode, language, platform, application, own: ["theme"] })
+      const form = page.locator('[data-slot="card"]')
+      const looks = async () => ({
+        card: (await seen(form)).back,
+        line: await outline(form),
+        button: (await seen(form.locator('button[type="submit"]'))).back,
+      })
+      for (const [when, card] of [["before", PALE], ["after", DARK]] as const) {
+        platform.card = custom(card)
+        await page.goto(`/login?client_id=crm&auth_request=${HANDLE}`)
+        await expect.poll(looks).toEqual({ card: card[mode], line: BORDER[mode], button: await primaryOf(page, application, mode) })
+        await expectReadable(page)
+        await page.screenshot({ path: testInfo.outputPath(`own-theme-${when}-${language}-${mode}.png`) })
+      }
+    })
 
     test(`a menu over the sign-in form wears the application's card, not the platform's (${language}, ${mode})`, async ({ page }) => {
       const own = appearance({ card: custom(PALE), cardBorder: custom(BORDER) })

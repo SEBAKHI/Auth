@@ -1,4 +1,6 @@
+import { currentColorHex } from "@authsystem/ui/theme/build-theme"
 import {
+  BASE_COLOR_NAMES,
   CONTROL_HEIGHT,
   CUSTOM_PRESET,
   DEVICES,
@@ -6,6 +8,7 @@ import {
   TABLE_ROW_HEIGHT,
   heightsOn,
   isValidCustomPx,
+  type ColorChoice,
   type Device,
   type SizeScale,
   type ThemeConfig,
@@ -44,6 +47,34 @@ export function devicesToCorrect(config: ThemeConfig): Device[] {
       heightProblem(config, device, "control") !== null ||
       heightProblem(config, device, "row") !== null
   )
+}
+
+export const isBaseName = (name: string) =>
+  (BASE_COLOR_NAMES as readonly string[]).includes(name)
+
+/**
+ * The appearance after the base colour changed. A monochrome theme or chart
+ * colour belongs to its base: on another base it becomes that base's own, and
+ * on a custom base (which has no registry entry) it becomes custom, seeded
+ * with what was on screen — shadcn's picker does the same.
+ *
+ * Given the base it already has, it makes an application's appearance one the
+ * API accepts: of two choices that go together, one can be the platform's and
+ * change on its own.
+ */
+export function withBase(config: ThemeConfig, base: ColorChoice): ThemeConfig {
+  const next = { ...config, base }
+  const follow = (role: "theme" | "chart"): ColorChoice => {
+    const current = config[role]
+    if (!isBaseName(current.preset)) return current
+    if (base.preset !== CUSTOM_PRESET) return { preset: base.preset }
+    return {
+      preset: CUSTOM_PRESET,
+      light: currentColorHex(config, role, "light"),
+      dark: currentColorHex(config, role, "dark"),
+    }
+  }
+  return { ...next, theme: follow("theme"), chart: follow("chart") }
 }
 
 /** Whether an appearance can be saved: its heights follow the API's rules. */

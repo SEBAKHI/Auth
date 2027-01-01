@@ -235,6 +235,7 @@ public class CreateApplicationCommandHandler : IRequestHandler<CreateApplication
             DefaultMemberRoleId = application.DefaultMemberRoleId,
             ThemeEnabled = application.ThemeEnabled,
             Theme = PlatformThemeDto.FromOrNull(application.Theme),
+            ThemeOwnChoices = application.ThemeOwnChoices?.Names,
             LogoHeightPx = application.LogoHeight?.Px,
             LoginPanelShown = application.LoginPanelShown,
             LoginPlatformLogoShown = application.LoginPlatformLogoShown,

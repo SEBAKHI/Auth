@@ -310,6 +310,58 @@ export function toThemeConfig(dto: ThemeDto | null | undefined): ThemeConfig {
 }
 
 /**
+ * The choices of an application's appearance that are its own or the platform's, and what each
+ * holds: the heights go all six together, since a row is judged against the controls beside it.
+ * The side menu's colours and the header's icon size are the platform's alone, so they are not
+ * here. The names are the API's (`ThemeOwnChoices.cs`, held equal by a test).
+ */
+const OWN_CHOICES = {
+  base: ["base"],
+  theme: ["theme"],
+  chart: ["chart"],
+  card: ["card"],
+  cardBorder: ["cardBorder"],
+  radius: ["radius"],
+  menuAccent: ["menuAccent"],
+  heights: DEVICES.flatMap((device) => Object.values(HEIGHT_SLOTS[device])),
+} satisfies Record<string, (keyof ThemeConfig)[]>
+
+export type OwnChoice = keyof typeof OWN_CHOICES
+export const OWN_CHOICE_NAMES = Object.keys(OWN_CHOICES) as OwnChoice[]
+
+/**
+ * An application's saved appearance: a whole one, and which of its choices are its own. For the
+ * others `theme` holds the platform's values of the last save.
+ */
+export type ApplicationAppearance = { theme: ThemeConfig; own: OwnChoice[] }
+
+/**
+ * An application's appearance as the API sends it, or null when it sends none. One without a
+ * list was saved before the list existed: every choice is its own. An empty list names none.
+ */
+export function toApplicationAppearance(
+  theme: ThemeDto | null | undefined,
+  own: readonly string[] | null | undefined
+): ApplicationAppearance | null {
+  if (!theme) return null
+  return {
+    theme: toThemeConfig(theme),
+    own: own ? OWN_CHOICE_NAMES.filter((name) => own.includes(name)) : OWN_CHOICE_NAMES,
+  }
+}
+
+/**
+ * What an application's pages show: its own choices, and the platform's in place of every other.
+ * The one place the two are put together. A card left to a platform that has no card colour
+ * follows the base in the result, which may be the application's own.
+ */
+export function mergeAppearance(application: ApplicationAppearance, platform: ThemeConfig): ThemeConfig {
+  const followed = OWN_CHOICE_NAMES.filter((name) => !application.own.includes(name))
+  const slots = followed.flatMap((name): (keyof ThemeConfig)[] => OWN_CHOICES[name])
+  return { ...application.theme, ...Object.fromEntries(slots.map((slot) => [slot, platform[slot]])) }
+}
+
+/**
  * The request body for saving a configuration: colours travel only with a
  * custom colour choice, pixels only with a custom size.
  */

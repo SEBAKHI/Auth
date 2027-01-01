@@ -1147,6 +1147,9 @@
   <data name="Application.AllowedScopesInvalid" xml:space="preserve">
     <value>يجب أن يكون كل نطاق مسموح به (scope) واحدًا من: openid، profile، email، phone.</value>
   </data>
+  <data name="Application.AppearanceChoiceUnknown" xml:space="preserve">
+    <value>'{0}' ليس من خيارات مظهر التطبيق.</value>
+  </data>
   <data name="Application.AppearanceThemeRequired" xml:space="preserve">
     <value>لتشغيل المظهر الخاص بهذا التطبيق، أرسل المظهر معه.</value>
   </data>

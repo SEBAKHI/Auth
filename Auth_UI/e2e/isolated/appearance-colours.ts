@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright"
 import { expect, type Locator, type Page } from "@playwright/test"
 
 import { buildThemeVars } from "../../packages/ui/src/theme/build-theme"
-import { DEFAULT_THEME_CONFIG } from "../../packages/ui/src/theme/theme-config"
+import { DEFAULT_THEME_CONFIG, toThemeConfig } from "../../packages/ui/src/theme/theme-config"
 import { actionable, describeViolations } from "./axe-known-gaps"
 
 /**
@@ -114,6 +114,10 @@ export const onScreen = (page: Page, ...colours: string[]) =>
     }
     return `#${[...draw.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((each) => each.toString(16).padStart(2, "0")).join("")}`
   }, colours)
+
+/** The colour of an appearance's buttons on the screen: the theme's own, as near to it as the engine writes one. */
+export const primaryOf = (page: Page, theme: object, mode: "light" | "dark") =>
+  onScreen(page, buildThemeVars(toThemeConfig(theme))[mode].primary)
 
 /** A colour of the preset at a share of its strength, as `bg-muted/50` paints it. */
 export const faint = (colour: string, percent: number) => colour.replace(")", ` / ${percent}%)`)

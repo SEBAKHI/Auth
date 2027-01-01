@@ -1,6 +1,7 @@
 import type { Frame, Locator, Page } from "@playwright/test"
 import { mkdirSync } from "node:fs"
 
+import { onScreen, primaryOf } from "../isolated/appearance-colours"
 import { fulfillJson } from "../isolated/mock-authenticated-api"
 import { HOSTS, ORIGINS, expect, test, type HarnessApi } from "./fixtures"
 import { headersFor } from "./web-config-model"
@@ -551,6 +552,28 @@ test("wears the linked application's own appearance, named by client-id, with th
   const colour = await colourAt(page, signInButton)
   expect(Math.max(...colour.map((value, index) => Math.abs(value - CRM_GREEN[index])))).toBeLessThanOrEqual(8)
   await shot(page, "8-application-look-sign-in")
+})
+
+test("takes from the platform what the linked application leaves to it (OI-353)", async ({ page, api, attacker }) => {
+  const platform = { headerIconSize: "small", radius: "large", card: { preset: "custom", light: "#fef3c7", dark: "#fef3c7" } }
+  await serveIdentityProvider(api, { endSession: 0 }, PERSON, {
+    branding: { theme: platform },
+    // Saved with square corners and no colour for its cards; its green alone is its own.
+    application: async () => ({ ...CRM_LOOK, themeOwnChoices: ["theme"] }),
+  })
+  await signIn(page)
+  await page.goto(attacker.serve(HOSTS.linkedApp, "/", linkedAppPage("Crm", `client-id="crm" signout-href="${SIGN_OUT}"`), APP_CSP))
+  const bar = await frameAt(page, /\/embed\/v1\/bar\.html\?.*client=crm/)
+  const grid = bar.getByRole("button", { name: "Applications" })
+  await expect(grid).toBeVisible()
+  await expect.poll(() => radiusOf(bar)).toBe(PLATFORM_RADIUS)
+  await expect.poll(() => grid.evaluate((element) => element.getBoundingClientRect().height)).toBe(36)
+  await bar.getByRole("button", { name: "Maya Haddad" }).click()
+  const account = await frameAt(page, /\/embed\/v1\/panel\.html\?.*panel=account/)
+  await expect.poll(() => account.getByRole("menu").evaluate((menu) => getComputedStyle(menu).backgroundColor)).toBe("rgb(254, 243, 199)")
+  const primary = await account.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary"))
+  expect(await onScreen(page, primary)).toBe(await primaryOf(page, CRM_LOOK.theme, "light"))
+  await shot(page, "11-follows-the-platform-account-panel")
 })
 
 test("its panels wear the cards' colour and border of the linked application, and the frame around them no colour at all (OI-352)", async ({

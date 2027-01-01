@@ -129,6 +129,13 @@ public class ApplicationDto
     public PlatformThemeDto? Theme { get; set; }
 
     /// <summary>
+    /// The names of the choices of <see cref="Theme"/> that are the application's own; the rest
+    /// follow the platform's appearance. Null while it was saved before the list existed: every
+    /// choice is its own.
+    /// </summary>
+    public IReadOnlyList<string>? ThemeOwnChoices { get; set; }
+
+    /// <summary>
     /// The height in pixels the logo is shown at on the application's sign-in pages, or null
     /// while none is chosen (<c>LogoHeights.ApplicationDefaultPx</c> applies). Changed through
     /// the dedicated logo-height endpoint, never through an update.
@@ -185,6 +192,9 @@ public class ApplicationAppearanceDto
 
     /// <summary>The saved appearance, kept while switched off; null when none was ever saved.</summary>
     public PlatformThemeDto? Theme { get; set; }
+
+    /// <summary>As <see cref="ApplicationDto.ThemeOwnChoices"/>.</summary>
+    public IReadOnlyList<string>? OwnChoices { get; set; }
 }
 
 /// <summary>

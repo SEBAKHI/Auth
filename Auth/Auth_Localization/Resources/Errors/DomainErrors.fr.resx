@@ -1145,6 +1145,9 @@
   <data name="Application.AllowedScopesInvalid" xml:space="preserve">
     <value>Chaque portée autorisée (scope) doit être l'une des suivantes : openid, profile, email, phone.</value>
   </data>
+  <data name="Application.AppearanceChoiceUnknown" xml:space="preserve">
+    <value>« {0} » n'est pas un choix de l'apparence d'une application.</value>
+  </data>
   <data name="Application.AppearanceThemeRequired" xml:space="preserve">
     <value>Pour activer l'apparence propre à cette application, envoyez l'apparence avec la demande.</value>
   </data>

@@ -6,8 +6,11 @@ import {
 } from "@authsystem/ui/theme/apply-theme"
 import {
   DEFAULT_THEME_CONFIG,
+  OWN_CHOICE_NAMES,
   THEME_ENGINE_VERSION,
+  mergeAppearance,
   themeConfigKey,
+  type ApplicationAppearance,
   type ThemeConfig,
 } from "@authsystem/ui/theme/theme-config"
 
@@ -31,6 +34,28 @@ export type ThemePlan =
   | { kind: "keep" }
   | { kind: "apply"; config: ThemeConfig; scope?: ThemeScope }
   | { kind: "cached"; scope: string; fallback: ThemePlan }
+
+/**
+ * The plan for an application's own appearance. `platform` is the platform's appearance,
+ * undefined while it is not known yet, and null when it cannot be read.
+ *
+ * One that leaves nothing to the platform does not wait for it. Any other shows, until the
+ * platform answers, the look this browser remembers for it, or else the values it was saved
+ * with: a whole appearance, never its own choices over the shipped colours. Those values show
+ * too when the platform cannot be read. They are not remembered: the next first frame must not
+ * begin with them where the platform answers again.
+ */
+export function applicationPlan(
+  clientId: string,
+  application: ApplicationAppearance,
+  platform: ThemeConfig | null | undefined
+): ThemePlan {
+  if (platform || application.own.length === OWN_CHOICE_NAMES.length) {
+    return { kind: "apply", config: mergeAppearance(application, platform ?? application.theme), scope: clientId }
+  }
+  const saved: ThemePlan = { kind: "apply", config: application.theme }
+  return platform === null ? saved : { kind: "cached", scope: clientId, fallback: saved }
+}
 
 export function applyPlan(plan: ThemePlan): (() => void) | undefined {
   if (plan.kind === "keep") return undefined

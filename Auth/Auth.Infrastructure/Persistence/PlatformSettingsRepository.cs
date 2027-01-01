@@ -283,9 +283,10 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
 
         /// <summary>
         /// The stored form of any appearance, the shipped preset included: for an
-        /// application, NULL means "none saved", not "the preset".
+        /// application, NULL means "none saved", not "the preset". An application's row also
+        /// names the choices that are its own (<c>own</c>); the platform's never does.
         /// </summary>
-        public static string Serialize(PlatformTheme theme) =>
+        public static string Serialize(PlatformTheme theme, ThemeOwnChoices? own = null) =>
             JsonSerializer.Serialize(
                 new ThemeRow(
                     Row(theme.Base),
@@ -307,6 +308,7 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
                     ControlSizePhone = Element(theme.Optional.ControlSizePhone),
                     TableRowHeightTablet = Element(theme.Optional.TableRowHeightTablet),
                     TableRowHeightPhone = Element(theme.Optional.TableRowHeightPhone),
+                    Own = own is null ? null : JsonSerializer.SerializeToElement(own.Names, Options),
                 },
                 Options);
 
@@ -318,6 +320,33 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
         /// </summary>
         public static PlatformTheme? ReadOrNull(string? json)
         {
+            if (ReadRow(json) is not { } row)
+            {
+                return null;
+            }
+
+            var headerIconSize = HeaderIconSize(row.HeaderIconSize);
+            var theme = Create(row, Size(row.ControlSize), Size(row.TableRowHeight), headerIconSize);
+            if (theme.IsError)
+            {
+                theme = Create(row, ThemeSizeChoice.Default, ThemeSizeChoice.Default, headerIconSize);
+            }
+
+            return theme.IsError ? null : WithOptional(theme.Value, row);
+        }
+
+        /// <summary>
+        /// The choices an application's row names as its own. No list, or one that is not a list,
+        /// is null: every choice, which is what the row was saved as. An empty list names none.
+        /// </summary>
+        public static ThemeOwnChoices? ReadOwn(string? json) =>
+            ReadRow(json)?.Own is { ValueKind: JsonValueKind.Array } own
+                ? ThemeOwnChoices.FromStored(
+                    [.. own.EnumerateArray().Select(name => name.ValueKind == JsonValueKind.String ? name.GetString() : null)])
+                : null;
+
+        private static ThemeRow? ReadRow(string? json)
+        {
             if (string.IsNullOrWhiteSpace(json))
             {
                 return null;
@@ -325,20 +354,7 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
 
             try
             {
-                var row = JsonSerializer.Deserialize<ThemeRow>(json, Options);
-                if (row is null)
-                {
-                    return null;
-                }
-
-                var headerIconSize = HeaderIconSize(row.HeaderIconSize);
-                var theme = Create(row, Size(row.ControlSize), Size(row.TableRowHeight), headerIconSize);
-                if (theme.IsError)
-                {
-                    theme = Create(row, ThemeSizeChoice.Default, ThemeSizeChoice.Default, headerIconSize);
-                }
-
-                return theme.IsError ? null : WithOptional(theme.Value, row);
+                return JsonSerializer.Deserialize<ThemeRow>(json, Options);
             }
             catch (JsonException)
             {
@@ -480,6 +496,7 @@ public class PlatformSettingsRepository : IPlatformSettingsRepository
             public JsonElement? ControlSizePhone { get; init; }
             public JsonElement? TableRowHeightTablet { get; init; }
             public JsonElement? TableRowHeightPhone { get; init; }
+            public JsonElement? Own { get; init; }
         }
     }
 

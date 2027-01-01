@@ -36,6 +36,7 @@ export const PUBLISHED_ERROR_CODES = {
   "Application.AccessNoteTooLong": "#/note",
   "Application.AllowedScopesInvalid": "#/allowedScopes",
   "Application.AlreadyEnabledForOrganization": "catalog",
+  "Application.AppearanceChoiceUnknown": "catalog",
   "Application.AppearanceThemeRequired": "#/theme",
   "Application.BackchannelLogoutUriInvalid": "#/backchannelLogoutUri",
   "Application.BaseUrlTooLong": "#/baseUrl",

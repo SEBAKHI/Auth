@@ -36,6 +36,20 @@ describe("embedThemePlan", () => {
     })
   })
 
+  it("takes from the platform each choice the application leaves to it, and its saved ones without the platform's", () => {
+    const application = fulfilled({ name: "Crm", theme: APP_THEME, themeOwnChoices: ["theme"] } as ApplicationBranding)
+    const own = { preset: "custom", light: "#0a7d32", dark: "#2fbf5f" }
+    expect(embedThemePlan(PLATFORM, "crm", application)).toMatchObject({
+      kind: "apply",
+      scope: "crm",
+      // The header icon size is not one of them: its frame takes it apart (`keepPlatformHeaderSize`).
+      config: { radius: "large", theme: own, headerIconSize: "default" },
+    })
+    const without = embedThemePlan(null, "crm", application)
+    expect(without).toMatchObject({ kind: "apply", config: { radius: "none", theme: own } })
+    expect(without).not.toHaveProperty("scope")
+  })
+
   it.each([
     ["the page names no application", null, null],
     ["IAM does not know the application, or switched it off (404)", "nobody", fulfilled(null)],
@@ -97,6 +111,42 @@ describe("applyBranding", () => {
     expect(document.documentElement.style.getPropertyValue("--header-button")).toBe("2.25rem")
   })
 
+  it("follows the platform's copy this browser keeps when the platform's read fails", async () => {
+    const css = () => document.getElementById("platform-theme")?.textContent ?? ""
+    serve({ name: "Crm", theme: APP_THEME, themeOwnChoices: ["theme"] } as ApplicationBranding)
+    await applyBranding("crm", false)
+    await vi.waitFor(() => expect(css()).toContain("--radius:0.875rem;"))
+
+    document.getElementById("platform-theme")!.remove()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/Platform/branding")
+        ? new Response(null, { status: 503 })
+        : Response.json({ name: "Crm", theme: APP_THEME, themeOwnChoices: ["theme"] })
+    )
+    await applyBranding("crm", false)
+    await vi.waitFor(() => expect(css()).toContain("--radius:0.875rem;"))
+  })
+
+  it("dresses a panel as its bar when the platform cannot be read and this browser remembers nothing", async () => {
+    const css = () => document.getElementById("platform-theme")?.textContent ?? ""
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    document.getElementById("platform-theme")?.remove()
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/Platform/branding")
+        ? new Response(null, { status: 503 })
+        : Response.json({ name: "Crm", theme: APP_THEME, themeOwnChoices: ["theme"] })
+    )
+    await applyBranding("crm", false)
+    await vi.waitFor(() => expect(css()).toContain("--radius:0;"))
+    const bar = css()
+
+    // Its own document: nothing of the bar's reaches it but what the browser keeps.
+    document.getElementById("platform-theme")!.remove()
+    await applyBranding("crm", true)
+    await vi.waitFor(() => expect(css()).toBe(bar))
+  })
+
   it("forgets the cached look of an application now known to have none", async () => {
     window.localStorage.setItem("auth.ui.theme-css:app:plain", JSON.stringify({ key: "k", css: "x", at: 1 }))
     serve({ name: "Plain", theme: null } as ApplicationBranding)
@@ -106,7 +156,21 @@ describe("applyBranding", () => {
 
   it("reads the application's branding from the bar alone: a panel wears the look the bar cached", async () => {
     const fetchMock = serve({ name: "Crm", theme: APP_THEME } as ApplicationBranding)
+    const asked = () => fetchMock.mock.calls.map(([url]) => url)
     await applyBranding("crm", true)
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${API_BASE_URL}/api/v1/Platform/branding`])
+    expect(asked()).toEqual([`${API_BASE_URL}/api/v1/Platform/branding`])
+
+    // Nor where the platform cannot be read, while this browser keeps its branding or the application's look.
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    for (const kept of ["the platform's branding", "the application's look"]) {
+      if (kept === "the application's look") {
+        window.localStorage.clear()
+        window.localStorage.setItem("auth.ui.theme-css:app:crm", JSON.stringify({ key: "k", css: "x", at: 1 }))
+      }
+      fetchMock.mockClear()
+      fetchMock.mockResolvedValue(new Response(null, { status: 503 }))
+      await applyBranding("crm", true)
+      expect(asked(), kept).toEqual([`${API_BASE_URL}/api/v1/Platform/branding`])
+    }
   })
 })
