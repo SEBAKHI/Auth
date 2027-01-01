@@ -1,4 +1,4 @@
-import { getReturnToClientId, getValidReturnTo } from "@authsystem/auth/return-to"
+import { getReturnToClientId, getValidReturnTo, validateReturnToUrl } from "@authsystem/auth/return-to"
 
 /**
  * The pages that name an application by the `client_id` of their own address,
@@ -38,4 +38,15 @@ export function themeScopeFor({
     return new URLSearchParams(search).get("client_id") || null
   }
   return getReturnToClientId(getValidReturnTo(search))
+}
+
+/**
+ * Whether the page this document opens on holds a pending request in its history entry, where
+ * the steps after the sign-in form keep it (`login-completion.ts`), and not in its address: a
+ * reload there. `usr` is where the router stores a page's state. Read once, at boot, and by the
+ * tab alone: the platform's name must not stand on it while the application's page loads.
+ */
+export function holdsRequestInHistory(historyState: unknown): boolean {
+  const state = (historyState as { usr?: { returnTo?: unknown } | null } | null)?.usr
+  return typeof state?.returnTo === "string" && validateReturnToUrl(state.returnTo) !== null
 }

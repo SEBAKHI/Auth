@@ -239,6 +239,7 @@ export const fr: TranslationResources = {
     level: "Niveau",
     lockoutEnd: "Fin du verrouillage",
     logoUrlDark: "Logo du mode sombre",
+    faviconUrl: "Favicon",
     logoHeightPx: "Hauteur du logo",
     loginPanelShown: "Panneau sur les pages de connexion",
     loginPlatformLogoShown: "Logo de la plateforme sans le panneau",

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { API_BASE_URL } from "@authsystem/api/env"
-import type { LoginDesignRef } from "@authsystem/ui/branding"
+import type { ApplicationTab, LoginDesignRef } from "@authsystem/ui/branding"
 import { toApplicationAppearance, type ApplicationAppearance } from "@authsystem/ui/theme/theme-config"
 
 export interface AppBranding {
@@ -9,6 +9,8 @@ export interface AppBranding {
   logoUrl: string | null
   /** The dark-mode logo; null when the application has one logo for both modes. */
   logoUrlDark: string | null
+  /** The icon of the browser tab; null when it has none, and its logo stands in. */
+  faviconUrl: string | null
   /** The height its logo is drawn at, in pixels; null while none is chosen (the default). */
   logoHeightPx: number | null
   /**
@@ -71,6 +73,7 @@ async function fetchAppBranding(
     name?: string
     logoUrl?: string | null
     logoUrlDark?: string | null
+    faviconUrl?: string | null
     logoHeightPx?: number | string | null
     homeUrl?: string | null
     theme?: Parameters<typeof toApplicationAppearance>[0]
@@ -84,6 +87,7 @@ async function fetchAppBranding(
         name: data.name,
         logoUrl: data.logoUrl ?? null,
         logoUrlDark: data.logoUrlDark ?? null,
+        faviconUrl: data.faviconUrl ?? null,
         logoHeightPx: data.logoHeightPx == null ? null : Number(data.logoHeightPx),
         homeUrl: safeHomeUrl(data.homeUrl),
         // The server sends it only while it is switched on, with the names of its own
@@ -151,6 +155,19 @@ export function useAppTheme(clientId: string | null): ApplicationAppearance | nu
   if (!clientId) return null
   if (query.data === undefined) return undefined
   return query.data?.appearance ?? null
+}
+
+/**
+ * What the application puts on the browser tab, from the same answer as `useAppBranding`:
+ * undefined while it is asked; null for an unknown or inactive application, and after a
+ * failed request, when the page's header is the platform's and so is its tab.
+ */
+export function useAppTab(clientId: string | null): ApplicationTab | null | undefined {
+  const query = useAppBrandingQuery(clientId)
+  if (!clientId || query.isLoadingError) return null
+  if (!query.data) return query.data
+  const { name, faviconUrl, logoUrl, logoUrlDark } = query.data
+  return { name, faviconUrl, logoUrl, logoUrlDark }
 }
 
 /**

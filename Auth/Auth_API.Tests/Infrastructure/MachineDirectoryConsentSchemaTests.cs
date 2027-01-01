@@ -33,7 +33,7 @@ public class MachineDirectoryConsentSchemaTests
         // default role for new members (DefaultMemberRoleSchemaTests), and the panel of the
         // application's sign-in pages (ApplicationLoginPanelTests).
         names.Should().HaveCountGreaterThan(10);
-        names.TakeLast(10).Should().Equal(["InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri", "ResourceUri", "DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown"],
+        names.TakeLast(11).Should().Equal(["InitiateLoginUri", "AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri", "ResourceUri", "DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown", "FaviconUrl"],
             "it is appended, so the publish does not rebuild the table");
     }
 

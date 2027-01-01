@@ -92,6 +92,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
         // Read before Update overwrites it: an unchanged logo needs no claim.
         var storedLogoUrl = application.LogoUrl;
         var storedLogoUrlDark = application.LogoUrlDark;
+        var storedFaviconUrl = application.FaviconUrl;
 
         // The dark-mode logo arrived after this contract was published, so a
         // client that does not know it must not strip it: null leaves it as it
@@ -173,6 +174,12 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             return disjoint.Errors;
         }
 
+        // The tab icon (OI-353): null leaves it, the empty string removes it.
+        if (request.FaviconUrl is not null)
+        {
+            application.SetFaviconUrl(_imageUrlComposer.Decompose(request.FaviconUrl), request.ModifiedBy);
+        }
+
         // The initiate-login URI (OI-192) arrived after this contract too, and the console's
         // logo uploads re-send the body without it: null leaves it as it is, and the empty
         // string removes it, as for the dark-mode logo.
@@ -235,6 +242,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
                  {
                      (request.LogoUrl, storedLogoUrl),
                      (requestedLogoUrlDark, storedLogoUrlDark),
+                     (application.FaviconUrl, storedFaviconUrl),
                  })
         {
             var logo = await _imageReferenceGuard.EnsureCanStoreAsync(
@@ -349,6 +357,7 @@ public class UpdateApplicationCommandHandler : IRequestHandler<UpdateApplication
             BaseUrl = application.BaseUrl,
             LogoUrl = _imageUrlComposer.Compose(application.LogoUrl),
             LogoUrlDark = _imageUrlComposer.Compose(application.LogoUrlDark),
+            FaviconUrl = _imageUrlComposer.Compose(application.FaviconUrl),
             InitiateLoginUri = application.InitiateLoginUri,
             BackchannelLogoutUri = application.BackchannelLogoutUri,
             ResourceUri = application.ResourceUri,

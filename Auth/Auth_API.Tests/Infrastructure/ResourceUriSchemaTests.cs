@@ -31,7 +31,7 @@ public class ResourceUriSchemaTests
     /// </summary>
     private static readonly Dictionary<string, string[]> LaterBatchColumns = new()
     {
-        ["Applications"] = ["DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown"],
+        ["Applications"] = ["DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown", "FaviconUrl"],
         ["AuthorizationRequests"] = ["SourceKey", "SourceWideKey", "CompletedByUserId"],
     };
 

@@ -240,6 +240,7 @@ export const en = {
     level: "Level",
     lockoutEnd: "Locked until",
     logoUrlDark: "Dark-mode logo",
+    faviconUrl: "Favicon",
     logoHeightPx: "Logo height",
     loginPanelShown: "Panel on the sign-in pages",
     loginPlatformLogoShown: "Platform logo without the panel",

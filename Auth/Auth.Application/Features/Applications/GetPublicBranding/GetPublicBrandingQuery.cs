@@ -7,7 +7,7 @@ namespace Auth.Application.Features.Applications.GetPublicBranding;
 /// <summary>
 /// Anonymous query for the minimal public branding of an application, shown on
 /// the hosted login page during an authorize flow. Exposes nothing beyond the
-/// display name, the logos, for an application a browser can sign in to its home
+/// display name, the logos and the tab icon, for an application a browser can sign in to its home
 /// address, and its own appearance while that is switched on.
 /// </summary>
 /// <param name="ClientId">The application code acting as the public client id.</param>
@@ -26,6 +26,12 @@ public record PublicBrandingDto
     /// modes (clients fall back to <see cref="LogoUrl"/>).
     /// </summary>
     public string? LogoUrlDark { get; init; }
+
+    /// <summary>
+    /// The icon of the browser tab, or null when the application has none of its own. The page
+    /// decides what stands in (the logo of the mode it is shown in, which only it knows).
+    /// </summary>
+    public string? FaviconUrl { get; init; }
 
     /// <summary>
     /// The height in pixels the logo is shown at above the sign-in form, or null while none is

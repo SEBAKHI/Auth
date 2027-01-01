@@ -238,6 +238,7 @@ export const fa: TranslationResources = {
     level: "سطح",
     lockoutEnd: "پایان قفل",
     logoUrlDark: "لوگوی حالت تیره",
+    faviconUrl: "آیکون سایت",
     logoHeightPx: "ارتفاع لوگو",
     loginPanelShown: "پنل در صفحه‌های ورود",
     loginPlatformLogoShown: "لوگوی پلتفرم بدون پنل",

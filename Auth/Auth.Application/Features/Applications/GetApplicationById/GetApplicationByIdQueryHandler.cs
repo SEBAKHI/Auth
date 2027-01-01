@@ -55,6 +55,7 @@ public class GetApplicationByIdQueryHandler : IRequestHandler<GetApplicationById
             BaseUrl = application.BaseUrl,
             LogoUrl = _imageUrlComposer.Compose(application.LogoUrl),
             LogoUrlDark = _imageUrlComposer.Compose(application.LogoUrlDark),
+            FaviconUrl = _imageUrlComposer.Compose(application.FaviconUrl),
             InitiateLoginUri = application.InitiateLoginUri,
             BackchannelLogoutUri = application.BackchannelLogoutUri,
             ResourceUri = application.ResourceUri,

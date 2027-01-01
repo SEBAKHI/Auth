@@ -10,6 +10,7 @@ import {
   useAppBranding,
   useAppKnown,
   useAppLoginDesign,
+  useAppTab,
   useAppTheme,
 } from "./use-app-branding"
 
@@ -48,6 +49,7 @@ describe("useAppBranding", () => {
         name: "Portal",
         logoUrl: "/logo.svg",
         logoUrlDark: null,
+        faviconUrl: null,
         logoHeightPx: null,
         homeUrl: null,
         appearance: null,
@@ -133,6 +135,7 @@ describe("useAppBranding", () => {
       name: "Portal",
       logoUrl: "/logo.svg",
       logoUrlDark: null,
+      faviconUrl: null,
       logoHeightPx: null,
       homeUrl: null,
       appearance: null,
@@ -261,6 +264,62 @@ describe("safeHomeUrl (OI-145)", () => {
     undefined,
   ])("withholds %s", (raw) => {
     expect(safeHomeUrl(raw)).toBeNull()
+  })
+})
+
+/**
+ * What the application puts on the browser tab. Break: read a failure as unknown, as the
+ * appearance does (the tab would wait for ever under a header that is the platform's).
+ */
+describe("useAppTab", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it("is unknown while asked, then the name and the images the server names, appearance or none", async () => {
+    let resolve!: (value: Response) => void
+    vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise<Response>((r) => (resolve = r)))
+    const { result } = renderHook(() => useAppTab("crm"), { wrapper: withClient() })
+
+    expect(result.current).toBeUndefined()
+    const images = { faviconUrl: "/icon.webp", logoUrl: "/light.webp", logoUrlDark: "/dark.webp" }
+    resolve({ ok: true, json: () => Promise.resolve({ name: "CRM", theme: null, ...images }) } as Response)
+    await waitFor(() => expect(result.current).toEqual({ name: "CRM", ...images }))
+  })
+
+  it("names no icon for an answer without the field: an API from before it", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(portal())
+    const { result } = renderHook(() => useAppTab("portal"), { wrapper: withClient() })
+
+    await waitFor(() =>
+      expect(result.current).toEqual({ name: "Portal", faviconUrl: null, logoUrl: "/logo.svg", logoUrlDark: null })
+    )
+  })
+
+  it.each([404, 503])("is the platform's after a %i, and without a client", async (status) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: false, status } as Response)
+    const { result } = renderHook(() => useAppTab("crm"), { wrapper: withClient() })
+
+    await waitFor(() => expect(result.current).toBeNull())
+    expect(renderHook(() => useAppTab(null), { wrapper: withClient() }).result.current).toBeNull()
+  })
+
+  // Break: `isError` in place of `isLoadingError`.
+  it("is still the application's when a later look fails", async () => {
+    const images = { faviconUrl: "/icon.webp", logoUrl: "/light.webp", logoUrlDark: "/dark.webp" }
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ name: "CRM", ...images }) } as Response)
+      .mockResolvedValue({ ok: false, status: 503 } as Response)
+    const client = new QueryClient()
+    const { result } = renderHook(() => useAppTab("crm"), { wrapper: withClient(client) })
+    await waitFor(() => expect(result.current).toEqual({ name: "CRM", ...images }))
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["public-branding", "crm"] })
+      // The hook hears of it a task later; read before that, the old answer proves nothing.
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(client.getQueryState(["public-branding", "crm"])?.status).toBe("error")
+    expect(result.current).toEqual({ name: "CRM", ...images })
   })
 })
 

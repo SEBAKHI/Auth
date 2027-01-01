@@ -16,14 +16,20 @@ import { router } from "./routes"
 /**
  * `applicationScope`: the application the first frame was painted for, or
  * null (`theme-scope.ts`). It also turns on applications' own appearances,
- * which the console never shows.
+ * which the console never shows. `requestInHistory`: the same module's other fact.
  */
-export function App({ applicationScope }: { applicationScope: string | null }) {
+export function App({
+  applicationScope,
+  requestInHistory,
+}: {
+  applicationScope: string | null
+  requestInHistory: boolean
+}) {
   return (
     <DirectionProvider>
       <AppVersionMonitor />
       <QueryClientProvider client={queryClient}>
-        <BrandingProvider applicationScope={applicationScope}>
+        <BrandingProvider applicationScope={applicationScope} requestInHistory={requestInHistory}>
           <AuthProvider>
             <ThemeSync />
             <TooltipProvider delayDuration={300}>

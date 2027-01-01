@@ -7,7 +7,7 @@ vi.mock("@authsystem/api/env", () => ({
   API_BASE_URL: "https://api.example.com",
 }))
 
-import { CLIENT_ID_PAGES, themeScopeFor } from "./theme-scope"
+import { CLIENT_ID_PAGES, holdsRequestInHistory, themeScopeFor } from "./theme-scope"
 
 /**
  * The first frame of an accounts page is painted with one scope's cached
@@ -55,6 +55,26 @@ describe("themeScopeFor", () => {
     ["another path on the API's origin", "/login", `?returnTo=${encodeURIComponent("https://api.example.com/elsewhere?client_id=crm")}`],
   ])("is the platform's for %s", (_name, pathname, search) => {
     expect(themeScopeFor(at(pathname, search))).toBeNull()
+  })
+})
+
+/** The steps after the sign-in form keep the request in the router's state; a reload there keeps it. */
+describe("holdsRequestInHistory", () => {
+  const request = `https://api.example.com/api/v1/auth/authorize/resume?client_id=crm&auth_request=${HANDLE}`
+
+  it("is so for an entry whose state holds a valid request", () => {
+    expect(holdsRequestInHistory({ usr: { returnTo: request, from: "/" }, key: "k", idx: 1 })).toBe(true)
+  })
+
+  it.each([
+    ["no state", null],
+    ["an entry of the router without the page's own state", { usr: null, key: "k", idx: 0 }],
+    ["a page's state without a request", { usr: { from: "/profile" } }],
+    ["a sign-in with no application waiting", { usr: { returnTo: null } }],
+    ["a request on another origin", { usr: { returnTo: request.replace("api.example.com", "evil.example") } }],
+    ["a request that is not text", { usr: { returnTo: { client_id: "crm" } } }],
+  ])("is not for %s", (_case, state) => {
+    expect(holdsRequestInHistory(state)).toBe(false)
   })
 })
 

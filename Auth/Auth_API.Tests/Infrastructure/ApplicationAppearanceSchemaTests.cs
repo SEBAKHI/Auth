@@ -33,7 +33,7 @@ public class ApplicationAppearanceSchemaTests
         // (ResourceUriSchemaTests), and the default role for new members (DefaultMemberRoleSchemaTests),
         // and the panel of the application's sign-in pages (ApplicationLoginPanelTests).
         names.Should().HaveCountGreaterThan(9);
-        names.TakeLast(9).Should().Equal(["AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri", "ResourceUri", "DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown"],
+        names.TakeLast(10).Should().Equal(["AllowMachineOrganizationsRead", "Theme", "ThemeEnabled", "LogoHeightPx", "BackchannelLogoutUri", "ResourceUri", "DefaultMemberRoleId", "LoginPanelShown", "LoginPlatformLogoShown", "FaviconUrl"],
             "they are appended, so the publish does not rebuild the table");
     }
 

@@ -21,6 +21,12 @@ public class ApplicationDto
     public string? LogoUrlDark { get; set; }
 
     /// <summary>
+    /// Public URL of the icon the browser tab shows on the application's sign-in pages, or null
+    /// when it has none of its own (the page shows its logo of the current mode).
+    /// </summary>
+    public string? FaviconUrl { get; set; }
+
+    /// <summary>
     /// The address in the application that starts its own sign-in, where an invitee is
     /// sent after accepting an invitation that gave them one of its roles; null when none.
     /// </summary>

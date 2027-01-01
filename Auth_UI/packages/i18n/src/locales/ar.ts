@@ -237,6 +237,7 @@ export const ar: TranslationResources = {
     level: "المستوى",
     lockoutEnd: "انتهاء القفل",
     logoUrlDark: "شعار الوضع الداكن",
+    faviconUrl: "أيقونة الموقع",
     logoHeightPx: "ارتفاع الشعار",
     loginPanelShown: "اللوحة في صفحات الدخول",
     loginPlatformLogoShown: "شعار المنصة بلا لوحة",

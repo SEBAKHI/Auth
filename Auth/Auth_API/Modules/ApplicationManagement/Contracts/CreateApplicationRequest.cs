@@ -46,6 +46,10 @@ namespace Auth_API.Modules.ApplicationManagement.Contracts;
 /// one of its roles: absolute https (http on localhost only), no fragment, no user
 /// information, at most 500 characters. Null, absent or blank means none.
 /// </para>
+/// <para>
+/// <c>FaviconUrl</c> is the icon of the browser tab on the application's sign-in pages
+/// (OI-353), under the same rule as the logos. Null, absent or empty means none.
+/// </para>
 /// </summary>
 public record CreateApplicationRequest(
     string Code,
@@ -71,4 +75,5 @@ public record CreateApplicationRequest(
     string? InitiateLoginUri = null,
     string? BackchannelLogoutUri = null,
     string? ResourceUri = null,
-    Guid? DefaultMemberRoleId = null);
+    Guid? DefaultMemberRoleId = null,
+    string? FaviconUrl = null);

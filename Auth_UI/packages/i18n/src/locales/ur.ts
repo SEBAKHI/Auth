@@ -239,6 +239,7 @@ export const ur: TranslationResources = {
     level: "سطح",
     lockoutEnd: "لاک آؤٹ ختم",
     logoUrlDark: "تاریک موڈ کا لوگو",
+    faviconUrl: "ویب سائٹ آئیکن",
     logoHeightPx: "لوگو کی اونچائی",
     loginPanelShown: "سائن اِن صفحات پر پینل",
     loginPlatformLogoShown: "پینل کے بغیر پلیٹ فارم کا لوگو",

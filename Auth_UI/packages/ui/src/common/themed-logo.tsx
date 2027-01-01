@@ -28,7 +28,8 @@ import { useResolvedTheme } from "@authsystem/ui/theme-provider"
  * standing in when that one is missing). An editor's menu offers View and
  * Change; Change opens a dialog with one circle per mode, each with its own
  * View / Change / Remove — so the page keeps a single mark, and both slots are
- * one click away.
+ * one click away. A record with an icon of its own for the browser tab
+ * (`favicon`) has its circle under them, for both modes.
  */
 export function ThemedLogo({
   name,
@@ -38,6 +39,7 @@ export function ThemedLogo({
   canEdit,
   persistLight,
   persistDark,
+  favicon,
   invalidate,
   successMessage,
   dialogTitle,
@@ -57,6 +59,7 @@ export function ThemedLogo({
   canEdit: boolean
   persistLight: (logoKey: string | null) => Promise<void>
   persistDark: (logoKey: string | null) => Promise<void>
+  favicon?: { src?: string | null; persist: (logoKey: string | null) => Promise<void> }
   invalidate: () => void
   successMessage: string
   dialogTitle: string
@@ -80,6 +83,7 @@ export function ThemedLogo({
   const slots = [
     { mode: "light", src: lightSrc, persist: persistLight, label: t("platformSettings.logoLight") },
     { mode: "dark", src: darkSrc, persist: persistDark, label: t("platformSettings.logoDark") },
+    ...(favicon ? [{ mode: undefined, ...favicon, label: t("platformSettings.favicon") }] : []),
   ] as const
 
   return (
@@ -115,10 +119,10 @@ export function ThemedLogo({
           <div className="grid grid-cols-2 gap-3">
             {slots.map((slot) => (
               <div
-                key={slot.mode}
+                key={slot.label}
                 data-mode={slot.mode}
                 className={cn(
-                  slot.mode,
+                  slot.mode ?? "col-span-2",
                   "flex flex-col items-center gap-2 rounded-2xl bg-background p-4 text-foreground ring-1 ring-foreground/10"
                 )}
               >
@@ -129,6 +133,7 @@ export function ThemedLogo({
                   canEdit
                   persist={slot.persist}
                   surface={slot.mode}
+                  frame={slot.mode ? "logo" : "favicon"}
                   bare={bare}
                   invalidate={invalidate}
                   successMessage={successMessage}

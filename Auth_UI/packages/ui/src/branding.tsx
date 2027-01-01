@@ -200,38 +200,50 @@ function useAppliedTheme(plan: ThemePlan) {
   React.useEffect(() => applyPlan(JSON.parse(key) as ThemePlan), [key])
 }
 
-/**
- * An application's own appearance, as a page of its flow knows it: the
- * appearance, none (null: the platform's shows), or not known yet (undefined).
- */
-export type ApplicationTheme = { clientId: string; appearance: ApplicationAppearance | null | undefined }
+/** What an application puts on the browser tab, in place of the platform's name and icon. */
+export type ApplicationTab = {
+  name: string
+  /** Its own icon; without one, its logo of the current mode stands in. */
+  faviconUrl: string | null
+  logoUrl: string | null
+  logoUrlDark: string | null
+}
 
-type ApplicationThemeRegistry = (value: ApplicationTheme) => () => void
+/**
+ * An application, as a page of its flow knows it. Its own appearance, none (null: the
+ * platform's shows), or not known yet (undefined); and the same three for its tab, which
+ * does not depend on the appearance's switch.
+ */
+export type ApplicationTheme = {
+  clientId: string
+  appearance: ApplicationAppearance | null | undefined
+  tab: ApplicationTab | null | undefined
+}
+
+/** Null: the page names no application. */
+type ApplicationThemeRegistry = (value: ApplicationTheme | null) => (() => void) | undefined
 
 const ApplicationThemeContext = React.createContext<ApplicationThemeRegistry | null>(null)
 
 /**
  * Puts the application's own appearance on the page in place of the
  * platform's, which shows through in each choice left to it
- * (`mergeAppearance`), for as long as the calling component is mounted. A no-op outside
- * a BrandingProvider that takes applications' appearances (the console's,
- * which never recolours with an application's).
+ * (`mergeAppearance`), and its name and icon on the browser tab, for as long as the
+ * calling component is mounted. A no-op outside a BrandingProvider that takes
+ * applications' appearances (the console's, which is never an application's page).
  */
 export function useApplicationTheme(
   clientId: string | null,
-  appearance: ApplicationAppearance | null | undefined
+  appearance: ApplicationAppearance | null | undefined,
+  tab: ApplicationTab | null | undefined
 ) {
   const register = React.useContext(ApplicationThemeContext)
-  const appearanceKey = appearance === undefined ? "unknown" : JSON.stringify(appearance)
+  // A part not known yet is left out of the key, and so reads back as undefined.
+  const key = JSON.stringify({ appearance, tab })
   React.useEffect(() => {
-    if (!register || !clientId) return
-    const value: ApplicationTheme = {
-      clientId,
-      appearance:
-        appearanceKey === "unknown" ? undefined : (JSON.parse(appearanceKey) as ApplicationAppearance | null),
-    }
-    return register(value)
-  }, [register, clientId, appearanceKey])
+    if (!register) return
+    return register(clientId ? { clientId, ...(JSON.parse(key) as Omit<ApplicationTheme, "clientId">) } : null)
+  }, [register, clientId, key])
 }
 
 /** Uploads are served by the API host; resolve relative keys against it. */
@@ -240,11 +252,19 @@ function toAbsolute(url: string | null | undefined): string | null {
   return url.startsWith("/") ? `${API_BASE_URL}${url}` : url
 }
 
+/** Uploaded images are WebP, the HTML's stable copy PNG: the browser reads the type from the file. */
+function setTabIcon(href: string | null) {
+  const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+  if (!link || !href) return
+  link.removeAttribute("type")
+  if (link.href !== href) link.href = href
+}
+
 export { pickLogo }
 
 /**
  * Fetches the public platform branding (anonymous endpoint) and applies it to
- * the browser tab (title + favicon). Screens read the name/logo via
+ * the browser tab (title + favicon), which it alone writes. Screens read the name/logo via
  * `useBranding` — the sidebar header and the auth layout both do.
  *
  * `applicationScope` turns on applications' own appearances (the accounts
@@ -252,6 +272,10 @@ export { pickLogo }
  * appearance in place of the platform's (`useApplicationTheme`). Its value is
  * the application the first frame was painted for (`applyCachedTheme`), or
  * null. Left out (the console), applications' appearances never apply.
+ *
+ * `requestInHistory`: the page this document opened on holds its request in the history
+ * entry, not in its address (a reload of the second step), so its application is not known
+ * before the page stands. The tab waits for the page, as it does under `applicationScope`.
  *
  * `fresh` asks the server on every read, past the browser's own copy of the
  * answer (`max-age=60`, OI-325). The console sets it: it saves the branding and
@@ -261,10 +285,12 @@ export { pickLogo }
 export function BrandingProvider({
   children,
   applicationScope,
+  requestInHistory = false,
   fresh = false,
 }: {
   children: React.ReactNode
   applicationScope?: string | null
+  requestInHistory?: boolean
   fresh?: boolean
 }) {
   const { t } = useTranslation()
@@ -315,27 +341,6 @@ export function BrandingProvider({
   React.useEffect(() => {
     if (fontsKey) void applyPlatformFonts(JSON.parse(fontsKey))
   }, [fontsKey])
-
-  React.useEffect(() => {
-    // While pending, `name` is the compiled-in product name — writing it made
-    // the accounts tab read "Auth Console" for a beat. The document's own title
-    // is the better placeholder: leave it alone until the truth arrives.
-    if (isPending) return
-    document.title = name
-  }, [name, isPending])
-
-  // The HTML names the icon already (favicon-link.ts), so the first paint is right. This
-  // follows a change made while the page is open: the uploaded image by its own address,
-  // which a new upload changes, where the stable copy may sit in the browser's cache for an hour.
-  React.useEffect(() => {
-    if (isPending) return
-    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-    const href = faviconUrl ?? STABLE_FAVICON
-    if (!link || !href) return
-    // Uploaded images are WebP, the stable copy PNG: the browser reads the type from the file.
-    link.removeAttribute("type")
-    if (link.href !== href) link.href = href
-  }, [faviconUrl, isPending])
 
   const staySignedInOffered = query.data
     ? query.data.staySignedInOffered !== false
@@ -409,7 +414,7 @@ export function BrandingProvider({
   const [preview, setThemePreview] = React.useState<ThemeConfig | null>(null)
 
   // The application of the page's flow, latest registration first. Until a
-  // page registers one, the application the first frame was painted for
+  // page says which one it names, or none, the application the first frame was painted for
   // (`applicationScope`) stands in, so the platform's colours do not replace
   // its cached ones before its flow says what it shows.
   const [registrations, setRegistrations] = React.useState<{ id: number; value: ApplicationTheme }[]>([])
@@ -418,15 +423,58 @@ export function BrandingProvider({
   const registry = React.useMemo<ApplicationThemeRegistry | null>(() => {
     if (applicationScope === undefined) return null
     return (value) => {
-      const id = ++nextId.current
       setRegistered(true)
+      if (!value) return
+      const id = ++nextId.current
       setRegistrations((current) => [...current, { id, value }])
       return () => setRegistrations((current) => current.filter((entry) => entry.id !== id))
     }
   }, [applicationScope])
   const application: ApplicationTheme | null =
     registrations.at(-1)?.value ??
-    (!registered && applicationScope ? { clientId: applicationScope, appearance: undefined } : null)
+    (!registered && applicationScope
+      ? { clientId: applicationScope, appearance: undefined, tab: undefined }
+      : null)
+
+  // The browser tab, the application's or the platform's. Undefined leaves it as it is: while
+  // it is not known whose page this is, no name is written that the next moment corrects. And
+  // while the platform's answer is pending, `name` is the compiled-in product name: the
+  // document's own title is the better placeholder.
+  const applicationTab = application ? application.tab : !registered && requestInHistory ? undefined : null
+  const platformTab = isPending ? undefined : { name, icon: faviconUrl ?? STABLE_FAVICON }
+  const tab = applicationTab
+    ? {
+        name: applicationTab.name,
+        icon:
+          toAbsolute(applicationTab.faviconUrl) ??
+          pickLogo(toAbsolute(applicationTab.logoUrl), toAbsolute(applicationTab.logoUrlDark), resolvedTheme) ??
+          faviconUrl ??
+          STABLE_FAVICON,
+      }
+    : applicationTab === null
+      ? platformTab
+      : undefined
+  const tabName = tab?.name
+  const tabIcon = tab?.icon
+  const tabClientId = applicationTab && application ? application.clientId : null
+  const [documentTitle] = React.useState(() => document.title)
+
+  // An application's name leaves the tab with its page, whatever comes next: until the next
+  // page's is known, the document's own title stands, as on a page just opened.
+  React.useEffect(() => {
+    if (tabName === undefined) return
+    document.title = tabName
+    if (tabClientId) return () => void (document.title = documentTitle)
+  }, [tabName, tabClientId, documentTitle])
+
+  // The HTML names the platform's icon already (favicon-link.ts), so its first paint is right.
+  // This follows a change made while the page is open: the uploaded image by its own address,
+  // which a new upload changes, where the stable copy may sit in the browser's cache for an hour.
+  React.useEffect(() => {
+    if (!tabIcon) return
+    setTabIcon(tabIcon)
+    if (tabClientId) return () => setTabIcon(STABLE_FAVICON)
+  }, [tabIcon, tabClientId])
 
   // An application now known to show the platform's appearance: its cached
   // one must not paint its next first frame.

@@ -61,6 +61,10 @@ namespace Auth.Application.Features.Applications.UpdateApplication;
 /// to everyone (OI-293 P3). Null leaves it UNCHANGED, like <c>OrganizationCreatorRoleId</c> (the
 /// logo upload re-sends the body without it); the empty GUID clears it.
 /// </param>
+/// <param name="FaviconUrl">
+/// The icon the browser tab shows on the application's sign-in pages (OI-353). Null leaves it
+/// UNCHANGED, like <c>LogoUrlDark</c>; the empty string removes it.
+/// </param>
 public record UpdateApplicationCommand(
     Guid Id,
     string Name,
@@ -85,7 +89,8 @@ public record UpdateApplicationCommand(
     string? InitiateLoginUri = null,
     string? BackchannelLogoutUri = null,
     string? ResourceUri = null,
-    Guid? DefaultMemberRoleId = null) : IRequest<ErrorOr<ApplicationDto>>
+    Guid? DefaultMemberRoleId = null,
+    string? FaviconUrl = null) : IRequest<ErrorOr<ApplicationDto>>
 {
     /// <summary>
     /// The ID of the user modifying this application (for audit).

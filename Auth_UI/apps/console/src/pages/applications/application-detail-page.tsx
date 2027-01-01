@@ -827,11 +827,11 @@ export function ApplicationDetailPage() {
   const creatorRole = rolesQuery.data?.find((role) => role.id === creatorRoleId)
 
   /**
-   * Saves one logo slot. The update is a full replace: every setting the
+   * Saves one logo slot, or the tab icon. The update is a full replace: every setting the
    * contract accepts has to be resent, or changing the logo quietly resets it
    * (`redirectUris`, `postLogoutRedirectUris`, `confidentialRedirectUris`,
-   * `allowedScopes` and the dark-mode logo are the exceptions: the API reads
-   * null as "leave them alone"). It is built from the application as cached
+   * `allowedScopes`, the dark-mode logo and the tab icon are the exceptions: the
+   * API reads null as "leave them alone"). It is built from the application as cached
    * when the save is SENT, not as this page rendered it: a save that started
    * earlier (a logo still uploading) would otherwise send back a logo removed
    * or replaced in the meantime. The saves run one after another, and each
@@ -839,7 +839,7 @@ export function ApplicationDetailPage() {
    */
   const queueSave = useSaveQueue()
   const persistLogo = React.useCallback(
-    (slot: { logoUrl: string | null } | { logoUrlDark: string }) => queueSave(async () => {
+    (slot: { logoUrl: string | null } | { logoUrlDark: string } | { faviconUrl: string }) => queueSave(async () => {
       const current = queryClient.getQueryData<ApplicationDto>(["applications", appId]) ?? app
       if (!current) return
       const { data, error } = await api.PUT("/api/v1/Applications/{id}", {
@@ -923,6 +923,11 @@ export function ApplicationDetailPage() {
                   persistLogo({ logoUrlDark: logoKey ?? "" })
                 }
                 persistLight={(logoKey) => persistLogo({ logoUrl: logoKey })}
+                favicon={{
+                  src: app.faviconUrl,
+                  // "" removes it, as for the dark-mode logo.
+                  persist: (logoKey) => persistLogo({ faviconUrl: logoKey ?? "" }),
+                }}
               />
             }
             actions={

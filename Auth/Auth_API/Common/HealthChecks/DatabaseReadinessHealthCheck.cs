@@ -138,6 +138,10 @@ public sealed class DatabaseReadinessHealthCheck : IHealthCheck
             "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'LoginPanelShown') IS NOT NULL THEN 1 ELSE 0 END"),
         new("Applications.LoginPlatformLogoShown column",
             "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'LoginPlatformLogoShown') IS NOT NULL THEN 1 ELSE 0 END"),
+        // An application's tab icon (OI-353): every application read selects it, the public
+        // branding included, and the upload sweep names it, so the same fail without it.
+        new("Applications.FaviconUrl column",
+            "SELECT CASE WHEN COL_LENGTH('dbo.Applications', 'FaviconUrl') IS NOT NULL THEN 1 ELSE 0 END"),
         // The consent page (OI-293 P5): every sign-in to an application that acts for its users
         // reads it, its page writes it, and every token exchange reads it, so those fail with
         // "Invalid object name" without it.

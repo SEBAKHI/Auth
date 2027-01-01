@@ -19,7 +19,7 @@ import { installChunkLoadRecovery } from "@authsystem/ui/common/chunk-recovery"
 import { applyCachedTheme } from "@authsystem/ui/theme/apply-theme"
 import { applyCachedFonts } from "@authsystem/ui/theme/platform-fonts"
 import { ThemeProvider } from "@authsystem/ui/theme-provider.tsx"
-import { themeScopeFor } from "./theme-scope"
+import { holdsRequestInHistory, themeScopeFor } from "./theme-scope"
 
 // Registered before anything is imported on demand: a chunk removed by a deploy
 // can fail during preload, which never reaches a route error boundary.
@@ -32,6 +32,7 @@ installChunkLoadRecovery()
 // it switched on; otherwise, and on every other page, the platform's.
 const themeScope = themeScopeFor(window.location)
 applyCachedTheme(themeScope)
+const requestInHistory = holdsRequestInHistory(window.history.state)
 
 // The platform's fonts from the last visit, fetched beside the locale bundle: the first frame
 // waits for them briefly (CACHED_FONTS_BUDGET_MS), so a returning visitor does not see the
@@ -48,7 +49,7 @@ void Promise.allSettled([initI18n(), cachedFonts]).then(() => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <ThemeProvider>
-        <App applicationScope={themeScope} />
+        <App applicationScope={themeScope} requestInHistory={requestInHistory} />
       </ThemeProvider>
     </StrictMode>
   )
