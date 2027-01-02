@@ -22,7 +22,7 @@ namespace Auth_API.Tests.Authentication.FirstParty;
 
 /// <summary>
 /// OI-154: every action that hands a browser a session says how long its cookies
-/// live, under the default <c>PersonChooses</c>. Three carry the person's "Stay
+/// live, under the default <c>PersonChooses</c>. Some carry the person's "Stay
 /// signed in" choice; every other sign-in mints a browser session even when a
 /// client sends the field; the refresh follows the IdP session the request
 /// presents. A new exit fails here until it is classified, and the builder's
@@ -55,7 +55,9 @@ public class StaySignedInExitCoverageTests
         [$"{nameof(AuthController)}.{nameof(AuthController.Login)}"] = (Lifetime.PersonsChoice, typeof(LoginCommand)),
         [$"{nameof(AuthController)}.{nameof(AuthController.ExternalLogin)}"] = (Lifetime.PersonsChoice, typeof(ExternalLoginCommand)),
         [$"{nameof(TwoFactorController)}.{nameof(TwoFactorController.Verify)}"] = (Lifetime.PersonsChoice, typeof(VerifyTwoFactorLoginCommand)),
-        [$"{nameof(AuthController)}.{nameof(AuthController.CompleteRegistration)}"] = (Lifetime.BrowserSession, typeof(CompleteRegistrationCommand)),
+        // OI-359: the sign-in page creates accounts too, and its box is the new person's choice;
+        // the sign-up's own pages show no box and send false.
+        [$"{nameof(AuthController)}.{nameof(AuthController.CompleteRegistration)}"] = (Lifetime.PersonsChoice, typeof(CompleteRegistrationCommand)),
         [$"{nameof(AuthController)}.{nameof(AuthController.VerifyEmail)}"] = (Lifetime.BrowserSession, typeof(VerifyEmailCommand)),
         [$"{nameof(AuthController)}.{nameof(AuthController.RecoverAccount)}"] = (Lifetime.BrowserSession, typeof(RecoverAccountCommand)),
         [$"{nameof(AuthController)}.{nameof(AuthController.RecoverAccountExternal)}"] = (Lifetime.BrowserSession, typeof(RecoverAccountExternalCommand)),
@@ -129,7 +131,7 @@ public class StaySignedInExitCoverageTests
         ["VerifyTwoFactorLoginCommandHandler.cs"] = "request.StaySignedIn",
         ["SignInWithEmailCodeCommandHandler.cs"] = "request.StaySignedIn",
         ["VerifyEmailCommandHandler.cs"] = "<none>",
-        ["CompleteRegistrationCommandHandler.cs"] = "<none>",
+        ["CompleteRegistrationCommandHandler.cs"] = "request.StaySignedIn",
         ["AccountDeletionRecoverer.cs"] = "<none>",
         ["ExchangeAuthorizationCodeCommandHandler.cs"] = "<none>",
         ["VerifyPasskeyAssertionCommandHandler.cs"] = "request.StaySignedIn",
@@ -150,7 +152,7 @@ public class StaySignedInExitCoverageTests
     }
 
     [Fact]
-    public void EveryBuilderCall_PassesTheChoiceOnlyFromTheThreeCarryingCommands()
+    public void EveryBuilderCall_PassesTheChoiceOnlyFromTheCarryingCommands()
     {
         var callers = new List<(string Name, string Argument)>();
         foreach (var (file, source) in ApiSourceScan.ProductionSources())

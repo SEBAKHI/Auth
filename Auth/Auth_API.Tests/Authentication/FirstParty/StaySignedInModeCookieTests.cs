@@ -2,6 +2,7 @@ using System.Net;
 using Auth.Application.Configuration;
 using Auth.Application.DTOs;
 using Auth.Application.Features.Authentication.Common;
+using Auth.Application.Features.Authentication.CompleteRegistration;
 using Auth.Application.Features.Authentication.Login;
 using Auth.Application.Features.Authentication.VerifyEmail;
 using Auth.Application.Interfaces;
@@ -102,6 +103,16 @@ public class StaySignedInModeCookieTests
                 return (ErrorOr<VerifyEmailResult>)new VerifyEmailResult(login.Value);
             });
 
+    /// <summary>The created account's first session answers as its handler does: the body's choice, through the builder.</summary>
+    private static void AnswerRegistrationThroughTheBuilder(FirstPartyHost host, StaySignedInPolicy mode) =>
+        host.Sender
+            .Setup(s => s.Send(It.IsAny<CompleteRegistrationCommand>(), It.IsAny<CancellationToken>()))
+            .Returns((IRequest<ErrorOr<LoginResponse>> request, CancellationToken cancellationToken) =>
+                Builder(mode).BuildAsync(
+                    TestHelpers.CreateUser(twoFactorEnabled: false), null, null, null, AuthenticationMethods.EmailCode,
+                    passwordProven: false, cancellationToken,
+                    persistent: ((CompleteRegistrationCommand)request).StaySignedIn));
+
     private static string? Header(HttpResponseMessage response, string name) =>
         SetCookies(response).SingleOrDefault(header => header.StartsWith(name + "=", StringComparison.Ordinal));
 
@@ -179,11 +190,44 @@ public class StaySignedInModeCookieTests
         }
     }
 
+    /// <summary>
+    /// OI-359: the account the sign-in page creates keeps the page's tick, and the administrator
+    /// still decides over it. Deliberate breaks, verified red: the controller passes false (the
+    /// ticked row), and the builder ignores the setting (the last row).
+    /// </summary>
+    [Theory]
+    [InlineData(StaySignedInPolicy.PersonChooses, ",\"staySignedIn\":true", true)]
+    [InlineData(StaySignedInPolicy.PersonChooses, ",\"staySignedIn\":false", false)]
+    [InlineData(StaySignedInPolicy.PersonChooses, "", false)]
+    [InlineData(StaySignedInPolicy.AlwaysBrowserSession, ",\"staySignedIn\":true", false)]
+    public async Task ACreatedAccount_StaysSignedIn_OnlyWhenTicked_AndTheAdministratorDecidesOverIt(
+        StaySignedInPolicy mode, string stay, bool outlivesTheBrowser)
+    {
+        await using var host = await StartAsync(mode);
+        AnswerRegistrationThroughTheBuilder(host, mode);
+
+        var response = await host.PostAsync(
+            "/api/v1/auth/registration/complete", $$"""{"pendingId":"p","otp":"123456"{{stay}}}""", origin: ConsoleApp);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        foreach (var cookie in new[] { "auth_idp", ConsoleCookie })
+        {
+            if (outlivesTheBrowser)
+            {
+                ShouldLast(Header(response, cookie), SessionLifetimeSeconds, $"{cookie}: ticked");
+            }
+            else
+            {
+                ShouldBeABrowserSessionCookie(Header(response, cookie), $"{cookie}: {mode} with '{stay}'");
+            }
+        }
+    }
+
     [Fact]
     public async Task AlwaysStaySignedIn_TheEmailVerificationSignIn_OutlivesTheBrowser()
     {
         // An exit that passes no choice follows the administrator too: the setting
-        // is applied in the builder, not in the three handlers that carry the tick.
+        // is applied in the builder, not in the handlers that carry the tick.
         await using var host = await StartAsync(StaySignedInPolicy.AlwaysStaySignedIn);
         AnswerVerifyEmailThroughTheBuilder(host, StaySignedInPolicy.AlwaysStaySignedIn);
 

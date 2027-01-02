@@ -257,7 +257,7 @@ public class CompleteRegistrationCommandHandler : IRequestHandler<CompleteRegist
             loginResponse = await _loginResponseBuilder.BuildAsync(
                 user, request.IpAddress, request.UserAgent, request.DeviceId,
                 methods,
-                passwordProven: false, cancellationToken);
+                passwordProven: false, cancellationToken, persistent: request.StaySignedIn);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

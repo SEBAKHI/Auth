@@ -123,5 +123,5 @@ public class SharedValidationRulesTests
     }
     /// <summary>The sign-up completion with a given password; the other fields are valid and beside the point.</summary>
     private static CompleteRegistrationCommand CompleteWith(string password)
-        => new("handle", "123456", password, "John", "Doe", TimeZone: null, CreateOrganization: false, DeviceId: null, IpAddress: null, UserAgent: null);
+        => new("handle", "123456", password, "John", "Doe", TimeZone: null, CreateOrganization: false, StaySignedIn: false, DeviceId: null, IpAddress: null, UserAgent: null);
 }

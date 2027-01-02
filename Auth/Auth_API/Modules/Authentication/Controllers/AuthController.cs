@@ -221,6 +221,7 @@ public class AuthController : ApiController
             request.LastName,
             request.TimeZone,
             request.CreateOrganization,
+            request.StaySignedIn,
             GetDeviceId(request.DeviceId),
             GetClientIpAddress(),
             GetUserAgent());

@@ -101,9 +101,9 @@ public sealed class PasswordBreachCheckBehaviorTests
         Candidate(new ChangePasswordCommand(Guid.NewGuid(), "the current one", Password)).Should().Be(Password);
         Candidate(new ResetPasswordCommand("a-link", Password)).Should().Be(Password);
         Candidate(new CreateUserCommand("a@example.com", Password, "A", "B")).Should().Be(Password);
-        Candidate(new CompleteRegistrationCommand("a-pending-id", "123456", Password, null, null, null, false, null, null, null))
+        Candidate(new CompleteRegistrationCommand("a-pending-id", "123456", Password, null, null, null, false, false, null, null, null))
             .Should().Be(Password);
-        Candidate(new CompleteRegistrationCommand("a-pending-id", "123456", "   ", null, null, null, false, null, null, null))
+        Candidate(new CompleteRegistrationCommand("a-pending-id", "123456", "   ", null, null, null, false, false, null, null, null))
             .Should().BeNull("a sign-up that sends no password has none checked");
         Candidate(new RegisterWithInvitationCommand("a-token", Password, "A", "B")).Should().Be(Password);
         Candidate(new RegisterWithInvitationCommand("a-token", null, "A", "B")).Should().BeNull();

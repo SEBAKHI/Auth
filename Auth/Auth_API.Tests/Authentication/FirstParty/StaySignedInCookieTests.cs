@@ -1,5 +1,6 @@
 using System.Net;
 using Auth.Application.DTOs;
+using Auth.Application.Features.Authentication.CompleteRegistration;
 using Auth.Application.Features.Authentication.ExternalLogin;
 using Auth.Application.Features.Authentication.Login;
 using Auth.Application.Features.Authentication.RefreshToken;
@@ -97,11 +98,13 @@ public class StaySignedInCookieTests
         { LoginPath, """{"email":"a@b.c","password":"x"STAY}""", typeof(LoginCommand) },
         { "/api/v1/auth/external-login", """{"provider":"google","idToken":"x"STAY}""", typeof(ExternalLoginCommand) },
         { "/api/v1/auth/2fa/verify", """{"challengeToken":"c","code":"123456"STAY}""", typeof(VerifyTwoFactorLoginCommand) },
+        // OI-359. Deliberate break, verified red: the controller passes false.
+        { "/api/v1/auth/registration/complete", """{"pendingId":"p","otp":"123456"STAY}""", typeof(CompleteRegistrationCommand) },
     };
 
     [Theory]
     [MemberData(nameof(CarryingExits))]
-    public async Task TheThreeCarryingExits_PassTheChoiceToTheirCommand_AndAbsentIsFalse(
+    public async Task TheCarryingExits_PassTheChoiceToTheirCommand_AndAbsentIsFalse(
         string path, string bodyTemplate, Type commandType)
     {
         foreach (var (stay, expected) in new[] { (",\"staySignedIn\":true", true), ("", false) })

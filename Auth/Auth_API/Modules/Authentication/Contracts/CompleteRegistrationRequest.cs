@@ -29,4 +29,10 @@ public record CompleteRegistrationRequest
     public bool CreateOrganization { get; init; } = false;
 
     public string? DeviceId { get; init; }
+
+    /// <summary>
+    /// The person's "Stay signed in" choice on the sign-in page (OI-359). Optional: absent,
+    /// the session ends with the browser.
+    /// </summary>
+    public bool StaySignedIn { get; init; }
 }

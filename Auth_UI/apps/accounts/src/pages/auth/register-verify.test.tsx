@@ -233,7 +233,8 @@ describe("RegisterVerifyPage", () => {
 
     await waitFor(() => expect(mocks.complete).toHaveBeenCalled())
     const input = mocks.completeRegistration.mock.calls[0][0]
-    expect(input).toMatchObject({ pendingId: "handle-1", otp: "123456" })
+    // No box on the sign-up's own pages (OI-359). Deliberate break, verified red: the page passes true.
+    expect(input).toMatchObject({ pendingId: "handle-1", otp: "123456", staySignedIn: false })
     expect(input.password).toBeUndefined()
     expect(input.firstName).toBeUndefined()
     expect(window.sessionStorage.getItem(PENDING_REGISTRATION_STORAGE_KEY)).toBeNull()

@@ -22124,6 +22124,7 @@ export interface components {
             timeZone?: null | string;
             createOrganization?: boolean;
             deviceId?: null | string;
+            staySignedIn?: boolean;
         };
         ConfirmedSecretOperationRequest: {
             /** Format: uuid */
