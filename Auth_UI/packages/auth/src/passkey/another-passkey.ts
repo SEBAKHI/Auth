@@ -41,9 +41,11 @@ export function additionNeedsPasskey(
 }
 
 /**
- * Whether the offer suggests a passkey to an account that holds one: none of the ways it came in by
- * on this browser is a passkey, the addition can be finished without the one it holds, and there is
- * room for another.
+ * Whether the offer suggests a passkey to an account that holds one: this browser keeps the account
+ * and none of the ways it came in by is a passkey (an entry from before the ways were kept says none
+ * yet), the addition can be finished without the one it holds, and there is room for another. A
+ * browser that does not keep the account (a Google or Apple sign-in, storage blocked) cannot know
+ * that its passkey is here, nor learn it from the addition: offered there, it would be at every sign-in.
  */
 export function mayAddPasskeyForThisBrowser(
   account: Pick<
@@ -58,7 +60,8 @@ export function mayAddPasskeyForThisBrowser(
   return (
     held > 0 &&
     held < MAX_PASSKEYS_PER_ACCOUNT &&
-    here?.ways?.includes("passkey") !== true &&
+    here !== undefined &&
+    here.ways?.includes("passkey") !== true &&
     !additionNeedsPasskey(account, administersPlatform)
   )
 }

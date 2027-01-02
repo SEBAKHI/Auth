@@ -11,8 +11,8 @@ import i18n from "@authsystem/i18n"
  * OI-280 PR B (T-B9, V-B8): the offer's page decides before it shows anything, and
  * while it decides there is a spinner and nothing else. This device must be able to
  * make a passkey of its own (D-B6), and the account must hold none and be able to
- * add one (N9), or hold one that never worked on this browser and be able to add
- * another without it (OI-358 B). Otherwise the sign-in goes on at once. «Add» runs the one addition
+ * add one (N9), or hold one that is not among the ways this browser keeps for it and be
+ * able to add another without it (OI-358 B). Otherwise the sign-in goes on at once. «Add» runs the one addition
  * every page shares; «Not now» stores nothing; «Don't ask again on this device» stores one
  * flag. Every way out is the completion, with the sign-in's own proof.
  *
@@ -20,8 +20,9 @@ import i18n from "@authsystem/i18n"
  * click; the screen shown before the account answered; the way out left with
  * `endsSignIn: false`. REVIEW 160, each verified red: the sentence shown to everyone (F2); the
  * restore hook removed (F4); the deadline removed (F5); a visit with no sign-in behind it leaving
- * the sign-in's rule (F9). OI-358 B, each verified red: the offer where the passkey works; to an
- * administrator; with email off; the browser's list read again while the screen stands.
+ * the sign-in's rule (F9). OI-358 B, each verified red: the offer where the passkey works; on a
+ * browser that does not keep the account; to an administrator; while the server withholds its
+ * permissions; with email off; past the limit; the browser's list read again while the screen stands.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -224,17 +225,31 @@ describe("the offer decides before it shows anything (e, f, g)", () => {
       givenWaysHere("password", "passkey")
       givenAccount(HOLDER)
     }],
+    // A Google or Apple sign-in keeps no entry, so nothing here could ever say that the passkey works.
+    ["the account holds a passkey and this browser does not keep the account", () => givenAccount(HOLDER)],
+    // Each of these keeps the account, so that its own condition alone ends the offer.
     ["the account holds a passkey and administers the platform", () => {
+      givenWaysHere("code")
       mocks.permissions = ["users:read"]
       givenAccount(HOLDER)
     }],
     ["it administers, and the server withholds its permissions", () => {
+      givenWaysHere("code")
       mocks.mfaRequirement = "passkey"
       givenAccount(HOLDER)
     }],
-    ["the account holds a passkey and email is off", () => givenAccount({ ...HOLDER, emailCodeAvailable: false })],
-    ["the account holds as many as it may", () => givenAccount({ ...HOLDER, passkeyCount: 10 })],
-    ["the account says nothing of its passkeys", () => givenAccount({ ...ME, passkeyCount: undefined })],
+    ["the account holds a passkey and email is off", () => {
+      givenWaysHere("code")
+      givenAccount({ ...HOLDER, emailCodeAvailable: false })
+    }],
+    ["the account holds as many as it may", () => {
+      givenWaysHere("code")
+      givenAccount({ ...HOLDER, passkeyCount: 10 })
+    }],
+    ["the account says nothing of its passkeys", () => {
+      givenWaysHere("code")
+      givenAccount({ ...ME, passkeyCount: undefined })
+    }],
     ["adding one would end in N9: email off and no factor (g)", () => givenAccount({ ...ME, emailCodeAvailable: false })],
     ["the account cannot be read", () => givenAccount("fails")],
     ["the deployment says passkeys do not run", () => {

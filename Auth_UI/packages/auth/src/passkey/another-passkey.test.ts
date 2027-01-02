@@ -17,7 +17,7 @@ import {
  * server's, held by the table of RegisterPasskeyCommandHandlerTests.
  *
  * Deliberate breaks, each verified red: the administrator's half dropped, and the email's; the ways
- * of this browser not read; the limit not read.
+ * of this browser not read; an account this browser does not keep offered one; the limit not read.
  */
 describe("whether the addition needs the passkey the account holds (D4)", () => {
   const FACTORS = {
@@ -51,10 +51,14 @@ describe("whether the offer suggests one to an account that holds one (D5)", () 
     { administers = false, here = [entry(ID, ["code"])] } = {}
   ) => mayAddPasskeyForThisBrowser({ ...ACCOUNT, ...account }, administers, here)
 
-  it("does, where it came in by other ways, or has no entry, or one from before the ways were kept", () => {
+  it("does, where it came in by other ways, or has an entry from before the ways were kept", () => {
     expect(offered()).toBe(true)
-    expect(offered({}, { here: [] })).toBe(true)
     expect(offered({}, { here: [entry(ID)] })).toBe(true)
+  })
+
+  it("does not where this browser does not keep the account: it cannot know, nor learn, that its passkey is here", () => {
+    expect(offered({}, { here: [] })).toBe(false)
+    expect(offered({}, { here: [entry("another", ["code"])] })).toBe(false)
   })
 
   it("does not once its passkey worked here, whatever else did, and however the id is written", () => {

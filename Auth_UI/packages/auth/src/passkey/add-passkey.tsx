@@ -20,7 +20,8 @@ import { loadWebAuthn, type PublicKeyCredentialCreationOptionsJSON } from "./web
  * - The first click asks for the options and loads the helper. The server's gate decides, there
  *   and at every later step, what the person must give: a demand for a fresh proof opens the
  *   window where the person stands (the passkey alone where the gate takes nothing less, T-C7),
- *   and the addition goes on from there.
+ *   and the addition goes on from there. The account is read again with it: the page may have
+ *   been open since before email was switched off, and then the passkey alone is what the gate takes.
  * - Then a dialog (`AddPasskeyDialog`): a name, the emailed code when the gate asks for one, and
  *   the confirm, which calls `startRegistration` before awaiting anything (T-C2). It also sends the
  *   same answer again with the code when the time a sign-in by code counts for ran out between the
@@ -113,6 +114,13 @@ export function usePasskeyAddition({
     void queryClient.invalidateQueries({ queryKey: ["me"], exact: true })
   }, [onMessage, queryClient, t])
 
+  // The gate wants a fresh proof, at the options or later: the window, and the account read again,
+  // so that the page's `passkeyOnly` says what the gate takes now (OI-358 B).
+  const reauthenticate = React.useCallback(() => {
+    setReauthenticating(true)
+    void queryClient.invalidateQueries({ queryKey: ["me"], exact: true })
+  }, [queryClient])
+
   const begin = React.useCallback(async () => {
     if (startingRef.current) return
     startingRef.current = true
@@ -133,7 +141,7 @@ export function usePasskeyAddition({
     } catch (error) {
       const codes = getErrorCodes(error)
       if (codes.includes("Auth.ReauthenticationRequired")) {
-        setReauthenticating(true)
+        reauthenticate()
       } else if (codes.includes("Passkey.EmailRequired")) {
         emailRequired()
       } else {
@@ -144,7 +152,7 @@ export function usePasskeyAddition({
       startingRef.current = false
       setStarting(false)
     }
-  }, [emailRequired, onMessage, onUnavailable])
+  }, [emailRequired, onMessage, onUnavailable, reauthenticate])
 
   const dialogs = (
     <>
@@ -167,7 +175,7 @@ export function usePasskeyAddition({
           }}
           onReauthenticate={() => {
             setRegistration(null)
-            setReauthenticating(true)
+            reauthenticate()
           }}
           onEmailRequired={() => {
             setRegistration(null)
