@@ -921,14 +921,21 @@ function registrationOptions(emailCodeRequired: boolean) {
  * with the application's callback, or once with `bounce`, as the server answers a
  * session short of the application's second step. `isNew`: nobody has the address until the
  * sign-up by code creates the account, and that sign-in alone is called its first (OI-357).
+ * `passkeyElsewhere`: the account holds a passkey of another device, and its sign-ins name it, so
+ * the browser keeps the ways that worked (OI-358 B).
  */
 async function serveOffer(
   api: HarnessApi,
   state: OfferServer,
   landing: string,
-  account: { hasPassword: boolean; codeAfterPassword?: boolean; bounce?: string; isNew?: boolean },
+  account: { hasPassword: boolean; codeAfterPassword?: boolean; bounce?: string; isNew?: boolean; passkeyElsewhere?: boolean },
   branding: Record<string, unknown>
 ) {
+  const held = account.passkeyElsewhere ? 1 : 0
+  const signIn = (route: Route) =>
+    account.passkeyElsewhere
+      ? fulfillJson(route, signInAnswer(PERSON))
+      : api.firstParty.answerSignIn(route, PERSON, "oi280b-secret")
   await api.useAuthenticated(
     [],
     async (route: Route, url: URL) => {
@@ -948,12 +955,12 @@ async function serveOffer(
         return true
       }
       if (path === "/api/v1/auth/passkeys/lookup") {
-        await fulfillJson(route, { passkey: false })
+        await fulfillJson(route, { passkey: account.passkeyElsewhere === true })
         return true
       }
       if (path === "/api/v1/auth/passkeys/assertion/verify" && method === "POST") {
         state.passkeySignIns += 1
-        await api.firstParty.answerSignIn(route, PERSON, "oi280b-secret")
+        await signIn(route)
         return true
       }
       if (path === "/api/v1/auth/email-code/start" && method === "POST") {
@@ -980,7 +987,7 @@ async function serveOffer(
       }
       if (path === "/api/v1/auth/email-code/sign-in" && method === "POST") {
         state.codeSignIns += 1
-        await api.firstParty.answerSignIn(route, PERSON, "oi280b-secret")
+        await signIn(route)
         return true
       }
       if (path === "/api/v1/users/me/applications") {
@@ -1003,8 +1010,8 @@ async function serveOffer(
           twoFactorEnabled: false,
           totpEnabled: false,
           emailCodeEnabled: false,
-          qualifyingMfa: state.registered.length > 0,
-          passkeyCount: state.registered.length,
+          qualifyingMfa: held + state.registered.length > 0,
+          passkeyCount: held + state.registered.length,
           emailCodeAvailable: true,
         })
         return true
@@ -1152,6 +1159,44 @@ test("oi280b: the offer after a passwordless account's sign-in by code: «add» 
   expect(state.windowProofs).toBe(0)
   expect(state.registrationCodeSends).toBe(0)
   expect(state.registered).toHaveLength(1)
+})
+
+/**
+ * OI-358 (B): the account's passkey is on another device. Its first sign-in on this browser gets the
+ * offer, and the passkey added there is the way the next one starts with. Deliberate break, verified
+ * red: the page's second condition removed (no offer for an account that holds one).
+ */
+test("oi358b: a passkey of another device: the offer adds one here, and the next sign-in opens the window by itself", async ({
+  page,
+  api,
+}) => {
+  await attachVirtualAuthenticator(page)
+  const state = newOfferServer()
+  await serveOffer(
+    api,
+    state,
+    `${ORIGINS.accounts}/never`,
+    { hasPassword: false, passkeyElsewhere: true },
+    CODE_FIRST_WITH_PASSKEYS
+  )
+  await withoutSuggestion(page)
+
+  await page.goto(`${ORIGINS.accounts}/login`)
+  await signInByCode(page)
+  await expect(offerHeading(page)).toBeVisible(FIRST_LOAD)
+  await page.getByRole("button", { name: en.auth.passkeyOffer.add }).click()
+  const dialog = page.getByRole("dialog", { name: en.profile.passkeys.addTitle })
+  await dialog.getByRole("button", { name: en.profile.passkeys.create }).click()
+  await expect.poll(() => new URL(page.url()).pathname, FIRST_LOAD).toBe("/")
+  expect(state.registered).toHaveLength(1)
+  expect(state.passkeySignIns).toBe(0)
+
+  // One press on the account: the window opens, and the virtual authenticator answers it.
+  await nextVisit(page, PERSON.email)
+  await expect.poll(() => state.passkeySignIns, FIRST_LOAD).toBe(1)
+  await expect.poll(() => new URL(page.url()).pathname, FIRST_LOAD).toBe("/")
+  await expect(offerHeading(page)).toHaveCount(0)
+  expect(state.codeSignIns).toBe(1)
 })
 
 /**

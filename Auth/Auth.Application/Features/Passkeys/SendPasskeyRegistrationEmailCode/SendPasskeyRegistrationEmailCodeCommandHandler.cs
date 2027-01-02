@@ -21,10 +21,11 @@ namespace Auth.Application.Features.Passkeys.SendPasskeyRegistrationEmailCode;
 /// <para>
 /// A code is minted only while it can be used: for a session the registration would accept
 /// (<see cref="PasskeyRegistrationGate"/>, which refuses a first passkey while email is off),
-/// while the bind needs it — no qualifying factor yet — and while the account holds a live
+/// while the bind needs it — the gate's word: a first passkey, or one beside a passkey from a
+/// session that proved one factor (OI-358 B) — and while the account holds a live
 /// registration challenge. That mirrors the app's sender, which mints only while an app is
-/// being set up. Otherwise it answers <c>EmailCodeRequired: false</c> and sends nothing (a
-/// qualifying factor already), or <c>TwoFactor.SetupRequired</c> when no registration was
+/// being set up. Otherwise it answers <c>EmailCodeRequired: false</c> and sends nothing (the
+/// session proved two factors, or the mailbox just now), or <c>TwoFactor.SetupRequired</c> when no registration was
 /// started.
 /// </para>
 /// <para>

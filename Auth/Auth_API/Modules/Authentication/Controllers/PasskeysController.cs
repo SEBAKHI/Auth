@@ -81,8 +81,10 @@ public class PasskeysController : ApiController
     /// </summary>
     /// <remarks>
     /// Needs a recent sign-in that proved a first factor, and two factors when the account
-    /// already has a qualifying one (<c>Auth.ReauthenticationRequired</c>). <c>emailCodeRequired</c>
-    /// says whether completing it needs the code emailed to the account (its first factor).
+    /// already has a qualifying one (<c>Auth.ReauthenticationRequired</c>), unless that one is a
+    /// passkey alone, the account holds no platform permission and email is on: then the proof of a
+    /// first passkey is enough. <c>emailCodeRequired</c> says whether completing it needs the code
+    /// emailed to the account.
     /// </remarks>
     [HttpPost("registration/options")]
     [EnableRateLimiting("login")]
@@ -114,12 +116,13 @@ public class PasskeysController : ApiController
     }
 
     /// <summary>
-    /// Emails the code an account enters before it binds a passkey as its first qualifying
-    /// second factor, to its confirmed address. A fresh code supersedes any earlier one.
+    /// Emails the code an account enters before it binds a first passkey, or one more beside it
+    /// from a session that proved one factor, to its confirmed address. A fresh code supersedes any
+    /// earlier one.
     /// </summary>
     /// <remarks>
     /// Answers <c>emailCodeRequired: false</c>, and sends nothing, while no code is needed:
-    /// email off, or a qualifying factor already. <c>TwoFactor.SetupRequired</c> when no
+    /// the session proved two factors, or the mailbox just now. <c>TwoFactor.SetupRequired</c> when no
     /// registration was started. The code is never returned.
     /// </remarks>
     [HttpPost("registration/email-code")]
@@ -499,7 +502,7 @@ public sealed record PasskeyRegistrationOptionsResponse(JsonElement Options, Dat
 /// <summary>The answer to a passkey registration.</summary>
 /// <param name="Credential">The browser's <c>PublicKeyCredential</c>, as JSON (RegistrationResponseJSON).</param>
 /// <param name="Name">The name the owner gives the passkey; blank takes a default.</param>
-/// <param name="EmailCode">The code emailed for a first qualifying factor, when one is needed.</param>
+/// <param name="EmailCode">The code emailed to the account's address, when one is needed.</param>
 public sealed record CompletePasskeyRegistrationRequest(JsonElement Credential, string? Name, string? EmailCode)
 {
     // The code is a secret while it lives.

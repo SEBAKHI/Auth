@@ -19,7 +19,7 @@ import { loadWebAuthn, type PublicKeyCredentialCreationOptionsJSON } from "./web
  *
  * - The first click asks for the options and loads the helper. The server's gate decides, there
  *   and at every later step, what the person must give: a demand for a fresh proof opens the
- *   window where the person stands (the passkey alone for an account whose factor is one, T-C7),
+ *   window where the person stands (the passkey alone where the gate takes nothing less, T-C7),
  *   and the addition goes on from there.
  * - Then a dialog (`AddPasskeyDialog`): a name, the emailed code when the gate asks for one, and
  *   the confirm, which calls `startRegistration` before awaiting anything (T-C2). It also sends the
@@ -53,8 +53,8 @@ function optionsUsableUntil(expiresAt: string): number | null {
 
 export interface PasskeyAdditionOptions {
   /**
-   * The account's only qualifying factor is a passkey, and passkeys run: adding needs a two-factor
-   * session, which comes from the passkey alone (PK7, T-C7).
+   * The addition needs the passkey the account holds (`additionNeedsPasskey`, OI-358 B): the window
+   * then asks for that passkey alone (T-C7).
    */
   passkeyOnly: boolean
   /** What the page says about the addition, or null to clear it: one place on each page. */

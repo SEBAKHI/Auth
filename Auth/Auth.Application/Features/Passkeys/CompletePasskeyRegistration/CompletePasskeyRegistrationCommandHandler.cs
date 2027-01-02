@@ -99,7 +99,7 @@ public sealed class CompletePasskeyRegistrationCommandHandler
             return allowed.Errors;
         }
 
-        // 3. The emailed code of a first qualifying factor: asked for before anything is
+        // 3. The emailed code, when the gate asks for one: asked for before anything is
         //    spent, then counted and checked before the challenge is.
         Guid? bindCodeId = null;
         if (allowed.Value.EmailCodeRequired)

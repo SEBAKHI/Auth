@@ -16,6 +16,7 @@ import { Spinner } from "@authsystem/ui/spinner"
 import { useFlowBranding } from "../flow-branding"
 import { useLoginCompletion, type PasskeyOfferExit } from "../login-completion"
 import { usePasskeyAddition } from "../passkey/add-passkey"
+import { mayAddPasskeyForThisBrowser, useAdministersPlatform } from "../passkey/another-passkey"
 import { mayAddFirstPasskey, useDeviceCanMakePasskey } from "../passkey/first-passkey"
 import {
   clearPasskeyOfferNavigation,
@@ -26,6 +27,7 @@ import {
 } from "../passkey/passkey-offer"
 import { PasskeyOnlyNotice } from "../passkey/passkey-only-notice"
 import { useReloadOnRestore } from "../reload-on-restore"
+import { readRememberedAccounts } from "../remembered-accounts"
 import { FullScreenLoader } from "../require-auth"
 import { toAccountsSearch } from "../return-to"
 import type { SignInProof } from "../sign-in-marker"
@@ -66,7 +68,8 @@ function readExit(state: unknown): PasskeyOfferExit {
  * - this device can make a passkey of its own (a built-in fingerprint, face or PIN, D-B6): a
  *   computer without one would only be sent to a phone's QR code;
  * - the account holds none, and adding one cannot end in N9 (email off with no factor), read from
- *   the account itself (`/Users/me`, D-B9).
+ *   the account itself (`/Users/me`, D-B9); or it holds one that never signed it in on this browser,
+ *   and can add another without it (OI-358 B).
  *
  * Any of them false, or a read that fails, and the sign-in goes on at once, as if no offer existed.
  * Otherwise the screen: what a passkey is, «Add a passkey», «Not now» (nothing stored, the next
@@ -131,13 +134,18 @@ export function PasskeyOfferPage() {
     retry: false,
   })
   const account = me.isFetchedAfterMount && me.isSuccess ? me.data : null
+  // Read once, as the sign-in that led here left it: a device that says it holds the account's
+  // passkey writes it there, and must not take the screen away from under its own sentence.
+  const [accountsHere] = React.useState(readRememberedAccounts)
+  const administersPlatform = useAdministersPlatform()
   const [outOfTime, setOutOfTime] = React.useState(false)
   const offered =
     !outOfTime &&
     !passkeysOff &&
     deviceCanMake === true &&
     account !== null &&
-    mayAddFirstPasskey(account)
+    (mayAddFirstPasskey(account) ||
+      mayAddPasskeyForThisBrowser(account, administersPlatform, accountsHere))
   const decidedAgainst =
     outOfTime || passkeysOff || deviceCanMake === false || (me.isFetchedAfterMount && !offered)
   React.useEffect(() => {
@@ -164,6 +172,7 @@ export function PasskeyOfferPage() {
   }, [navigate, returnTo, reason])
 
   const addition = usePasskeyAddition({
+    // Never offered where the addition needs the passkey itself.
     passkeyOnly: false,
     onMessage: setMessage,
     onAdded: () => {

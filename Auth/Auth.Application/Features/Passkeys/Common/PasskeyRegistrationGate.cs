@@ -18,10 +18,12 @@ namespace Auth.Application.Features.Passkeys.Common;
 /// by emailed code proved its mailbox only, and a passkey added from there would be a door
 /// of the mailbox holder's own;</item>
 /// <item>when the account already holds a qualifying second factor (FA2), a session that
-/// proved two (FA11 (11-2)): a further factor needs the proof the account already has;</item>
-/// <item>when it holds none, the fresh code emailed to its confirmed address, checked before
-/// the bind (ARR-1049, X02's code) — so a first passkey needs email sending on: with it off
-/// the gate refuses (<c>Passkey.EmailRequired</c>, REVIEW 150 F13, D-150-3 (c)). Unless the
+/// proved two (FA11 (11-2)): a further factor needs the proof the account already has. Except an
+/// account whose only factor is a passkey, that holds no platform permission, while email is on
+/// (OI-358 B): it adds another with the proof of its first, the step below;</item>
+/// <item>when it holds none, or is that account in a session that proved one factor, the fresh
+/// code emailed to its confirmed address, checked before the bind (ARR-1049, X02's code) — so a
+/// first passkey needs email sending on: with it off the gate refuses (<c>Passkey.EmailRequired</c>, REVIEW 150 F13, D-150-3 (c)). Unless the
 /// session proved the mailbox with an emailed code within
 /// <c>Passkeys:CodeSignInProofMinutes</c> (OI-280 PR B), by its sign-in or in the window: that
 /// code already proved the mailbox, so a second one is not asked for (D-S20-14, D-S20-21). Never
@@ -74,6 +76,17 @@ namespace Auth.Application.Features.Passkeys.Common;
 /// such an account's only qualifying factor: it signs in with full platform authority, and the other
 /// doors then refuse the real administrator (<see cref="PasskeyOnlyAdministratorRule"/>). Read only
 /// when the exemption would otherwise apply, so nearly every request pays nothing.
+/// </para>
+/// <para>
+/// A passkey for a second device (OI-358 B, owner decision, 2027-01-02). A passkey of another
+/// device proves nothing here, so an account whose only factor is one could never add a second from
+/// a device that holds none. It now gives what its first one asked for. The price, accepted by the
+/// owner: whoever stole the mailbox, and the password where there is one, can add a passkey beside
+/// the owner's. Before, they reached the same by removing the owner's passkey first, which the owner
+/// notices. Three accounts stay out of it: one with the authenticator app, or a stolen password would
+/// add a door that never asks for the app; one with a platform permission, for the reason above and
+/// whatever the enforcement switch says; and any account while email is off, whose mailbox cannot be
+/// proved. A session that proved two factors is asked for no code, as before.
 /// </para>
 /// </remarks>
 public sealed class PasskeyRegistrationGate
@@ -132,8 +145,16 @@ public sealed class PasskeyRegistrationGate
             return AuthErrors.ReauthenticationRequired;
         }
 
+        // Read once: Email:Enabled is hot, and one request decides once.
+        var emailOn = _emailProofPolicy.IsRequired;
         var factors = await _twoFactorStateStore.GetQualifyingFactorsAsync(userId, cancellationToken);
-        if (factors.HasAny && !methods.IsMfaSatisfied)
+
+        // OI-358 B: with the proof of a first passkey. The platform claims last, only where they decide.
+        var besideItsPasskey = factors.IsPasskeyOnly
+            && !methods.IsMfaSatisfied
+            && emailOn
+            && !await _platformAuthority.HoldsPlatformAuthorityAsync(userId, cancellationToken);
+        if (factors.HasAny && !methods.IsMfaSatisfied && !besideItsPasskey)
         {
             _logger.LogInformation(
                 "Adding a passkey for user {UserId} beside a qualifying second factor asked for a two-factor sign-in first",
@@ -141,8 +162,6 @@ public sealed class PasskeyRegistrationGate
             return AuthErrors.ReauthenticationRequired;
         }
 
-        // Read once: Email:Enabled is hot, and one request decides once.
-        var emailOn = _emailProofPolicy.IsRequired;
         if (!factors.HasAny && !emailOn)
         {
             _logger.LogInformation(
@@ -151,13 +170,20 @@ public sealed class PasskeyRegistrationGate
             return PasskeyErrors.EmailRequired;
         }
 
-        var emailCodeRequired = !factors.HasAny && emailOn;
-        if (emailCodeRequired
-            && MailboxJustProved(session.Value)
-            && !await _platformAuthority.HoldsPlatformAuthorityAsync(userId, cancellationToken))
+        if (besideItsPasskey)
         {
             _logger.LogInformation(
-                "Adding a first passkey for user {UserId} asks for no emailed code: the session proved the mailbox with an emailed code, within the time it counts",
+                "Adding a passkey for user {UserId} beside another goes on from a session that proved one factor, with the proof of a first passkey",
+                userId);
+        }
+
+        var emailCodeRequired = besideItsPasskey || (!factors.HasAny && emailOn);
+        if (emailCodeRequired
+            && MailboxJustProved(session.Value)
+            && (besideItsPasskey || !await _platformAuthority.HoldsPlatformAuthorityAsync(userId, cancellationToken)))
+        {
+            _logger.LogInformation(
+                "Adding a passkey for user {UserId} asks for no emailed code: the session proved the mailbox with an emailed code, within the time it counts",
                 userId);
             emailCodeRequired = false;
         }

@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   cancelCeremony: vi.fn(),
   signal: vi.fn(),
   logout: vi.fn(),
+  permissions: [] as string[],
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }))
@@ -37,7 +38,9 @@ vi.mock("@authsystem/auth/passkey/webauthn", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@authsystem/auth/passkey/webauthn")>()),
   loadWebAuthn: mocks.loadWebAuthn,
 }))
-vi.mock("@authsystem/auth/auth-context", () => ({ useAuth: () => ({ logout: mocks.logout }) }))
+vi.mock("@authsystem/auth/auth-context", () => ({
+  useAuth: () => ({ logout: mocks.logout, permissions: mocks.permissions, mfaRequirement: "none" }),
+}))
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }))
 
 import { setAccessToken } from "@authsystem/api/token-store"
@@ -153,6 +156,8 @@ beforeEach(() => {
   mocks.del.mockReset()
   mocks.signal.mockReset().mockResolvedValue(undefined)
   mocks.logout.mockReset()
+  mocks.permissions = []
+  proofOptions = PROOF_OPTIONS
   mocks.toastSuccess.mockReset()
   mocks.toastError.mockReset()
   mocks.startRegistration.mockReset().mockResolvedValue(CREATED)
@@ -724,12 +729,32 @@ describe("PasskeysCard: adding a passkey", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
-  it("asks for the passkey alone in place, for an account whose factor is one (T-C7), and its way out names it", async () => {
+  // OI-358 B. Deliberate break, verified red: the window narrowed for every account whose factor is
+  // a passkey, as before: somebody whose passkey is elsewhere could not go on from it.
+  it("asks an ordinary account whose factor is a passkey for what the gate takes, its password too", async () => {
     proofOptions = { ...PROOF_OPTIONS, passkey: true }
     givenLists(ok(list([LAPTOP])))
     mocks.post.mockResolvedValue(problem(403, "Auth.ReauthenticationRequired"))
     const user = userEvent.setup()
     renderCard({ ...ME, qualifyingMfa: true, totpEnabled: false })
+
+    await user.click(await screen.findByRole("button", { name: i18n.t("profile.passkeys.add") }))
+
+    const dialog = await screen.findByRole("dialog", { name: i18n.t("auth.reauthenticate.title") })
+    expect(await within(dialog).findByLabelText(i18n.t("auth.password"))).toBeInTheDocument()
+    expect(within(dialog).queryByText(i18n.t("auth.reauthenticate.passkeyBody"))).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["administers the platform", ["users:read"], true],
+    ["has no email to prove its mailbox with", [], false],
+  ])("asks for the passkey alone in place, for an account whose factor is one and that %s (T-C7), and its way out names it", async (_label, permissions, emailCodeAvailable) => {
+    mocks.permissions = permissions
+    proofOptions = { ...PROOF_OPTIONS, passkey: true }
+    givenLists(ok(list([LAPTOP])))
+    mocks.post.mockResolvedValue(problem(403, "Auth.ReauthenticationRequired"))
+    const user = userEvent.setup()
+    renderCard({ ...ME, qualifyingMfa: true, totpEnabled: false, emailCodeAvailable })
 
     await user.click(await screen.findByRole("button", { name: i18n.t("profile.passkeys.add") }))
 

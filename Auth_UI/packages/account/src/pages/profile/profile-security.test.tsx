@@ -44,7 +44,7 @@ const { logout, toastError, toastInfo } = vi.hoisted(() => ({
 // The sign-in-again dialog signs out through the session; nothing else here
 // reads it.
 vi.mock("@authsystem/auth/auth-context", () => ({
-  useAuth: () => ({ logout }),
+  useAuth: () => ({ logout, permissions: [], mfaRequirement: "none" }),
 }))
 
 vi.mock("sonner", () => ({

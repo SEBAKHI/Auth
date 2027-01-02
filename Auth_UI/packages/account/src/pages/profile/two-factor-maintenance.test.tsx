@@ -32,7 +32,7 @@ const { logout, toastError, toastInfo } = vi.hoisted(() => ({
 }))
 
 vi.mock("@authsystem/auth/auth-context", () => ({
-  useAuth: () => ({ logout }),
+  useAuth: () => ({ logout, permissions: [], mfaRequirement: "none" }),
 }))
 
 vi.mock("sonner", () => ({
@@ -478,6 +478,27 @@ describe("the two-step section with passkeys (S20 PR C)", () => {
     const app = screen.getByText("profile.twoFactor")
     expect(card.compareDocumentPosition(app) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
+
+  it("still asks for the passkey alone before the app is set up, whoever the account is (OI-358 B)", async () => {
+    // A passkey beside a passkey is eased for an ordinary account; the app beside it is not.
+    get.mockImplementation(async (path: string) =>
+      path === "/api/v1/auth/passkeys"
+        ? { data: LIST, error: undefined, response: { status: 200 } }
+        : path === "/api/v1/auth/reauthentication"
+          ? { data: { passkey: true, password: true, emailCode: false, secondStep: "None", canProveInPlace: true } }
+          : { data: undefined }
+    )
+    post.mockResolvedValue(problem(403, "Auth.ReauthenticationRequired"))
+    const user = userEvent.setup()
+    renderTab({ ...ME, twoFactorEnabled: false, totpEnabled: false, qualifyingMfa: true, passkeyCount: 1, emailCodeAvailable: true })
+    await screen.findByTestId("passkeys-card")
+
+    await user.click(screen.getByRole("button", { name: "profile.enableTwoFactor" }))
+
+    const dialog = await screen.findByRole("dialog", { name: "auth.reauthenticate.title" })
+    expect(await within(dialog).findByText("auth.reauthenticate.passkeyBody")).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText("auth.password")).not.toBeInTheDocument()
+  }, 15_000)
 
   it("says the passkey needs the app when the switch-off is refused for it (D-150-5)", async () => {
     givenRemaining(5)

@@ -83,7 +83,8 @@ export interface ReauthenticationProof {
  *
  * An account whose qualifying second factor is a passkey (S20, T-C7) cannot prove two
  * factors with its password or the emailed code, so a change that needs two factors
- * asks for the passkey alone (`passkey`). Removing the password needs the password
+ * asks for the passkey alone (`passkey`): the authenticator app's set-up, and another
+ * passkey where `additionNeedsPasskey` says so (OI-358 B). Removing the password needs the password
  * itself (`passwordOnly`).
  */
 export function ReauthenticateDialog({

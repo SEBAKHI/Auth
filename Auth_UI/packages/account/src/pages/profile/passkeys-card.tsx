@@ -9,6 +9,7 @@ import { getErrorCodes, getErrorMessage } from "@authsystem/api/errors"
 import { toNumber } from "@authsystem/api/helpers"
 import type { Schemas } from "@authsystem/api/types"
 import { usePasskeyAddition } from "@authsystem/auth/passkey/add-passkey"
+import { additionNeedsPasskey, useAdministersPlatform } from "@authsystem/auth/passkey/another-passkey"
 import { passkeyFailureMessage, withRetryAfter } from "@authsystem/auth/passkey/passkey-errors"
 import { ReauthenticateDialog } from "@authsystem/auth/reauthenticate-dialog"
 import { Alert, AlertDescription } from "@authsystem/ui/alert"
@@ -66,11 +67,11 @@ type Passkey = Schemas["PasskeyDto"]
  *
  * - Add in two clicks, through the one addition every page shares
  *   (`usePasskeyAddition`, OI-280 PR B): the first asks for the options and loads
- *   the helper, opening a dialog with a name and, for a first qualifying factor
- *   while email is on, the emailed code (X02); its confirm calls
+ *   the helper, opening a dialog with a name and, when the gate asks for it, the
+ *   emailed code (X02); its confirm calls
  *   `startRegistration` before awaiting anything (T-C2). A demand for a fresh proof
- *   opens the window that takes it where the person stands, the passkey alone for
- *   an account whose factor is one (T-C7), and the addition goes on from there.
+ *   opens the window that takes it where the person stands, the passkey alone where
+ *   the gate takes nothing less (T-C7, OI-358 B), and the addition goes on from there.
  * - No "add" while email is off and the account has no qualifying factor (N9,
  *   D-150-3 (c)): the first passkey needs the emailed proof, so the card says to
  *   add the authenticator app first. `Passkey.EmailRequired` is the fallback.
@@ -97,11 +98,9 @@ export function PasskeysCard({
   const [removing, setRemoving] = React.useState<Passkey | null>(null)
   const [renamingId, setRenamingId] = React.useState<string | null>(null)
 
-  // The account's only qualifying factor is a passkey, and passkeys run: adding
-  // needs a two-factor session, which comes from the passkey alone (PK7, T-C7).
-  // Removing does not: a recent password or code will do, or a person who lost
-  // that passkey could never remove it.
-  const passkeyOnly = me.qualifyingMfa === true && me.totpEnabled !== true
+  // Removing never needs the passkey itself: a recent password or code will do, or a
+  // person who lost that passkey could never remove it.
+  const passkeyOnly = additionNeedsPasskey(me, useAdministersPlatform())
 
   // N9 (D-150-3 (c)): the first qualifying factor needs the emailed proof, and
   // email is off. The server refuses it (Passkey.EmailRequired); the card says
