@@ -3789,7 +3789,7 @@ export const tr: TranslationResources = {
       namePlaceholder: "İş dizüstü bilgisayarı",
       nameHint: "Geçiş anahtarlarınızı birbirinden ayırabilmeniz için. Varsayılan ad için boş bırakın.",
       nameTooLong: "Daha kısa bir ad kullanın: en fazla {{max}} karakter.",
-      emailCodeNeeded: "Bu, hesabınızın ilk ikinci faktörü; bu yüzden önce e-postanıza gönderilen bir kod gerekir.",
+      emailCodeNeeded: "Geçiş anahtarı eklemek için önce e-postanıza gönderilen bir kod gerekir.",
       emailCode: "E-postadaki kod",
       create: "Geçiş anahtarını oluştur",
       alreadyOnThisDevice: "Bu cihazda hesabınız için zaten bir geçiş anahtarı var.",

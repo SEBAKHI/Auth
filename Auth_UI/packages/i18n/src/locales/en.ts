@@ -3801,7 +3801,7 @@ export const en = {
       namePlaceholder: "Work laptop",
       nameHint: "So you can tell your passkeys apart. Leave it empty for a default name.",
       nameTooLong: "Use a shorter name: at most {{max}} characters.",
-      emailCodeNeeded: "This is your account's first second factor, so it needs a code sent to your email first.",
+      emailCodeNeeded: "Adding a passkey needs a code sent to your email first.",
       emailCode: "Code from the email",
       create: "Create the passkey",
       alreadyOnThisDevice: "This device already holds a passkey for your account.",
