@@ -3133,7 +3133,8 @@ MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...
   "firstName": "Jane",
   "lastName": "Doe",
   "timeZone": "Europe/Istanbul",
-  "createOrganization": false
+  "createOrganization": false,
+  "staySignedIn": false
 }
 ```
 
@@ -3148,6 +3149,7 @@ MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...
 | ‏اسم الشخص؛ ومع إطفائه يجوز إغفال الاثنين | ‏متى كان `Registration:NameAtSignUp` مفعّلًا (كما يُشحن) | ‏`firstName` و`lastName` |
 | ‏منطقة زمنية من قائمة IANA مثل `Europe/Istanbul`؛ وإن أُغفلت بقي الملف الشخصي على الوضع التلقائي | ‏لا | ‏`timeZone` |
 | ‏إن كان `true` أنشأ مؤسسة شخصية للمستخدم (الافتراضي: `false`) | ‏لا | ‏`createOrganization` |
+| ‏خانة «ابقَ مسجَّلًا» في صفحة الدخول حين تُنشئ تلك الصفحة الحساب: مع `true` تبقى الجلسة بعد إغلاق المتصفّح كما في `login`؛ ومع `false` أو غياب الحقل تنتهي بإغلاقه (وهو الافتراضي، وما ترسله `/register` إذ لا تعرض خانة). ويبقى `IdentityProvider:StaySignedInMode` هو الحاكم فوقه | ‏لا | ‏`staySignedIn` |
 
 **‏الاستجابة (200): استجابة دخول كاملة** — ‏رمز وصول ورمز تحديث ومستخدم — ‏وكعكة دخول مزوّد الهوية تُضبَط على الاستجابة نفسها، تماماً كما تفعل `POST /api/v1/auth/login`. **‏والشخص الآن مسجَّل الدخول وعنوانه مؤكَّد. ولا توجد خطوة تحقق منفصلة ولا نداء دخول منفصل.**
 

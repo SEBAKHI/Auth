@@ -208,6 +208,7 @@ export function EmailCodeFlow({
             pendingId: pending.pendingId,
             otp,
             timeZone: detectedTimeZone(),
+            staySignedIn,
           }),
           otp,
           t("auth.accountCreated")
@@ -232,6 +233,7 @@ export function EmailCodeFlow({
             otp: stage.otp,
             ...fields,
             timeZone: detectedTimeZone(),
+            staySignedIn,
           })
           if (result.status === "authenticated" && fields.password) {
             await offerCredential(pending.email, fields.password)

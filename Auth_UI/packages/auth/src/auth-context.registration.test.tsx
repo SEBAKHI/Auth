@@ -59,6 +59,7 @@ function Probe() {
             firstName: "Jane",
             lastName: "Doe",
             timeZone: "Europe/Istanbul",
+            staySignedIn: false,
           }).then((value) => {
             result = value
           })
@@ -114,7 +115,7 @@ describe("AuthProvider.completeRegistration", () => {
     const [path, options] = post.mock.calls[0] as [string, { body: object }]
     expect(path).toBe("/api/v1/Auth/registration/complete")
     expect(Object.keys(options.body).sort()).toEqual(
-      ["firstName", "lastName", "otp", "password", "pendingId", "timeZone"].sort()
+      ["firstName", "lastName", "otp", "password", "pendingId", "staySignedIn", "timeZone"].sort()
     )
     expect(options.body).toEqual({
       pendingId: "handle-1",
@@ -123,6 +124,7 @@ describe("AuthProvider.completeRegistration", () => {
       firstName: "Jane",
       lastName: "Doe",
       timeZone: "Europe/Istanbul",
+      staySignedIn: false,
     })
 
     expect(result).toEqual({ status: "authenticated" })
@@ -185,6 +187,7 @@ describe("AuthProvider.completeRegistration", () => {
           password: "NewPass1!",
           firstName: "Jane",
           lastName: "Doe",
+          staySignedIn: false,
         }).catch((error: unknown) => {
           thrown = error
         })

@@ -28,8 +28,8 @@ public class CompleteRegistrationCommandHandlerTests
     private static readonly DateTime Now = new(2026, 9, 10, 12, 0, 0, DateTimeKind.Utc);
 
     private static CompleteRegistrationCommand Command(
-        string otp = "123456", string password = "ValidPass1!", bool createOrganization = false) =>
-        new("handle-1", otp, password, "Jane", "Doe", null, createOrganization, "device-1", "203.0.113.7", "TestAgent/1.0");
+        string otp = "123456", string password = "ValidPass1!", bool createOrganization = false, bool staySignedIn = false) =>
+        new("handle-1", otp, password, "Jane", "Doe", null, createOrganization, staySignedIn, "device-1", "203.0.113.7", "TestAgent/1.0");
 
     // ── The invariant and the door ──────────────────────────────────────────
 
@@ -410,6 +410,22 @@ public class CompleteRegistrationCommandHandlerTests
         scenario.Dispatched[1].Should().Contain(typeof(UserLoggedInEvent)).And.NotContain(typeof(UserCreatedEvent));
     }
 
+    /// <summary>OI-359. Deliberate break, verified red: the handler passes no choice to the builder.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheStaySignedInChoice_ReachesTheNewAccountsSession(bool staySignedIn)
+    {
+        var scenario = new Scenario();
+
+        var result = await scenario.RunAsync(Command(staySignedIn: staySignedIn));
+
+        result.IsError.Should().BeFalse();
+        var build = scenario.Session.Invocations.Single(i => i.Method.Name == "BuildAsync");
+        var persistent = Array.FindIndex(build.Method.GetParameters(), p => p.Name == "persistent");
+        build.Arguments[persistent].Should().Be(staySignedIn);
+    }
+
     [Fact]
     public async Task TheOrganization_IsOptional_AndOffByDefault()
     {
@@ -461,7 +477,7 @@ public class CompleteRegistrationCommandHandlerTests
     // ── OI-215 (V8): what a sign-up gives follows the Registration switches ──
 
     private static CompleteRegistrationCommand Bare(string? password = null, string? firstName = null, string? lastName = null) =>
-        new("handle-1", "123456", password, firstName, lastName, null, false, "device-1", "203.0.113.7", "TestAgent/1.0");
+        new("handle-1", "123456", password, firstName, lastName, null, false, false, "device-1", "203.0.113.7", "TestAgent/1.0");
 
     private static AuthenticationMethods SessionMethods(Scenario scenario) =>
         (AuthenticationMethods)scenario.Session.Invocations.Single(i => i.Method.Name == "BuildAsync").Arguments[4];

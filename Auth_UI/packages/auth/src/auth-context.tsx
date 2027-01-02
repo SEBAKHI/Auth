@@ -130,6 +130,8 @@ export interface CompleteRegistrationInput {
   firstName?: string
   lastName?: string
   timeZone?: string
+  /** The sign-in page's "Stay signed in" answer (OI-359); false where there is no box. */
+  staySignedIn: boolean
 }
 
 /** The code of a sign-in by emailed code, presented to finish it (OI-215). */
@@ -586,8 +588,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // verify step completes the session), a new password to choose first (no
   // tokens either), or a full token response.
   // `staySignedIn` rides with a challenge to the second factor, in memory only;
-  // only the password, provider and emailed-code sign-ins have one to give
-  // (OI-154, OI-215).
+  // only the password, provider, emailed-code, passkey and new-account sign-ins
+  // have one to give (OI-154, OI-215, OI-359).
   const adoptLoginResponse = React.useCallback(
     (
       data: {
@@ -864,6 +866,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             firstName: input.firstName ?? null,
             lastName: input.lastName ?? null,
             timeZone: input.timeZone ?? null,
+            staySignedIn: input.staySignedIn,
           },
         }
       )
@@ -871,7 +874,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw error ?? new Error("Registration failed")
       }
 
-      return adoptLoginResponse(data)
+      return adoptLoginResponse(data, input.staySignedIn)
     },
     [adoptLoginResponse]
   )

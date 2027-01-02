@@ -135,6 +135,24 @@ describe("Stay signed in, on the wire (OI-154)", () => {
     expect(bodyOf("/api/v1/Auth/external-login").staySignedIn).toBe(false)
   })
 
+  // OI-359. Deliberate breaks, verified red: the field left out of the body, and the
+  // answer adopted without the choice.
+  it.each([true, false])("a new account sends the choice, and its session is adopted with it (%s)", async (stay) => {
+    post.mockImplementation(async (path: string) =>
+      path === "/api/v1/auth/2fa/verify" ? SIGNED_IN : CHALLENGED
+    )
+    const { completeRegistration, completeTwoFactor } = renderProvider()
+
+    await act(() =>
+      completeRegistration({ pendingId: "handle-1", otp: "123456", staySignedIn: stay }).then(() => undefined)
+    )
+    expect(bodyOf("/api/v1/Auth/registration/complete").staySignedIn).toBe(stay)
+
+    // What the adoption keeps of the choice shows only at a second step, as for the other sign-ins.
+    await act(() => completeTwoFactor("challenge-1", "123456", "totp").then(() => undefined))
+    expect(bodyOf("/api/v1/auth/2fa/verify").staySignedIn).toBe(stay)
+  })
+
   it.each([
     ["password", true],
     ["password", false],

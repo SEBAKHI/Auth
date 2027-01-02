@@ -76,7 +76,7 @@ const CODE = { pendingId: "handle-1", otp: "123456", requireFullProof: false, st
 const DOORS: [string, (auth: Auth) => Promise<unknown>][] = [
   ["the password", (a) => a.login(USER.email, "pw")],
   ["the emailed code", (a) => a.signInWithEmailCode(CODE)],
-  ["sign-up by code", (a) => a.completeRegistration({ pendingId: "handle-1", otp: "123456" })],
+  ["sign-up by code", (a) => a.completeRegistration({ pendingId: "handle-1", otp: "123456", staySignedIn: false })],
   ["Google or Apple", (a) => a.loginExternal("google", "id-token")],
   ["the second step", (a) => a.completeTwoFactor("challenge-1", "123456", "totp")],
   ["an owed password", (a) => a.signInWithNewPassword("ticket-1", "NewPass1!", "NewPass1!")],

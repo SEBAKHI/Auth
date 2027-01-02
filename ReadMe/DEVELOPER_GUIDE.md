@@ -2825,7 +2825,8 @@ The third request, and the only one that creates anything. It takes the handle, 
   "firstName": "Jane",
   "lastName": "Doe",
   "timeZone": "Europe/Istanbul",
-  "createOrganization": false
+  "createOrganization": false,
+  "staySignedIn": false
 }
 ```
 
@@ -2837,6 +2838,7 @@ The third request, and the only one that creates anything. It takes the handle, 
 | `firstName`, `lastName` | When `Registration:NameAtSignUp` is on (as shipped) | The person's name; off, both may be omitted |
 | `timeZone` | No | An IANA zone such as `Europe/Istanbul`; omitted, the profile stays on automatic |
 | `createOrganization` | No | If `true`, creates a personal organization for the user (default: `false`) |
+| `staySignedIn` | No | The «Stay signed in» box of the sign-in page, when that page creates the account: `true`, the session outlives the browser, as for `login`; `false` or absent, it ends with the browser (the default, and what `/register` sends: it shows no box). `IdentityProvider:StaySignedInMode` still decides over it |
 
 **Response (200): a full login response** — access token, refresh token and user — and the identity-provider sign-in cookie is set on the same response, exactly as `POST /api/v1/auth/login` does. **The person is now signed in, with a confirmed address. There is no separate verification and no separate login call.**
 

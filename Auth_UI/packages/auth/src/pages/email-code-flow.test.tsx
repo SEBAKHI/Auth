@@ -420,6 +420,29 @@ describe("EmailCodeFlow", () => {
     expect(screen.queryByRole("heading", { name: "Complete your account" })).toBeNull()
   })
 
+  // OI-359. Deliberate break, verified red: each of the two calls without the box's answer.
+  it.each([
+    ["with nothing to ask", true, false],
+    ["with nothing to ask", false, false],
+    ["with fields", true, true],
+    ["with fields", false, true],
+  ])("creates a new account %s, with the box's answer (%s)", async (_, staySignedIn, nameRequired) => {
+    answerVerify({ step: "completeAccount", passwordRequired: false, nameRequired })
+    mocks.completeRegistration.mockResolvedValue({ status: "authenticated" })
+    renderFlow({ staySignedIn })
+    await typeCode()
+    if (nameRequired) {
+      const user = userEvent.setup()
+      await user.type(await screen.findByLabelText(/^first name$/i), "Jane")
+      await user.type(screen.getByLabelText(/^last name$/i), "Doe")
+      await user.click(screen.getByRole("button", { name: /create account/i }))
+    }
+
+    await waitFor(() => expect(mocks.complete).toHaveBeenCalled())
+    expect(mocks.completeRegistration).toHaveBeenCalledTimes(1)
+    expect(mocks.completeRegistration.mock.calls[0][0].staySignedIn).toBe(staySignedIn)
+  })
+
   it("sends only the names when only the names are asked", async () => {
     answerVerify({ step: "completeAccount", passwordRequired: false, nameRequired: true })
     mocks.completeRegistration.mockResolvedValue({

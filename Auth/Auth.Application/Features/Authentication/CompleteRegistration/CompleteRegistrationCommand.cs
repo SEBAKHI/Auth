@@ -26,6 +26,7 @@ namespace Auth.Application.Features.Authentication.CompleteRegistration;
 /// <param name="LastName">The new account's last name; optional likewise.</param>
 /// <param name="TimeZone">IANA time zone, or null for UTC.</param>
 /// <param name="CreateOrganization">Whether to create the personal organization; off by default.</param>
+/// <param name="StaySignedIn">The person's "Stay signed in" choice on the sign-in page (OI-359); false from a page with no box.</param>
 /// <param name="DeviceId">The calling browser's own identifier, for the session.</param>
 /// <param name="IpAddress">The caller's address as the gateway forwarded it.</param>
 /// <param name="UserAgent">The caller's user agent.</param>
@@ -37,6 +38,7 @@ public record CompleteRegistrationCommand(
     string? LastName,
     string? TimeZone,
     bool CreateOrganization,
+    bool StaySignedIn,
     string? DeviceId,
     string? IpAddress,
     string? UserAgent) : IRequest<ErrorOr<LoginResponse>>, IArgon2idWork, ICandidatePasswordRequest
