@@ -35,6 +35,16 @@ export function PasskeyButton({
   buttonRef?: React.Ref<HTMLButtonElement>
 }) {
   const { t } = useTranslation()
+  // The window took the focus from the button that opened it, which cannot hold it
+  // while disabled: it comes back once the button can be pressed, unless the person
+  // moved elsewhere.
+  const openedBy = React.useRef<HTMLButtonElement | null>(null)
+  const ready = ceremony.phase === "ready" && !disabled
+  React.useEffect(() => {
+    if (!ready || !openedBy.current) return
+    if (document.activeElement === document.body) openedBy.current.focus()
+    openedBy.current = null
+  }, [ready])
   if (ceremony.phase === "unavailable" || ceremony.phase === "checking") return null
   const busy = ceremony.phase === "busy"
 
@@ -45,8 +55,11 @@ export function PasskeyButton({
         type="button"
         variant={variant}
         className="w-full"
-        disabled={disabled || ceremony.phase !== "ready"}
-        onClick={ceremony.start}
+        disabled={!ready}
+        onClick={(event) => {
+          openedBy.current = event.currentTarget
+          ceremony.start()
+        }}
       >
         {busy || ceremony.phase === "preparing" ? (
           <Spinner data-icon="inline-start" />

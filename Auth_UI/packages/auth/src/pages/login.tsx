@@ -120,9 +120,10 @@ interface LocationState {
   email?: string
   /**
    * The method to open with: a sign-in by code from another screen that needs
-   * the password lands here with the password first, not with a second code.
+   * the password lands here with the password first, not with a second code. A
+   * door on another page that answered `Auth.PasskeyRequired` sends "passkey".
    */
-  method?: SignInMethod
+  method?: SignInMethod | "passkey"
   /**
    * "Use a different account" was pressed on the account list: this history
    * entry is the address field, and the one before it the list, so the
@@ -313,8 +314,9 @@ export function LoginPage({
   const [pendingLookup, setPendingLookup] =
     React.useState<AbortController | null>(null)
   const lookingUp = pendingLookup !== null
-  // The "sign in again" dialog of a passkey account (T-C7), and an application's
-  // requirement only the passkey meets (`mfa_passkey`), put the passkey first.
+  // The "sign in again" dialog of a passkey account (T-C7), an application's
+  // requirement only the passkey meets (`mfa_passkey`), and another page's door
+  // that asked for it (`state.method`) put the passkey first.
   const [passkeyAsked] = React.useState(isPasskeySignInRequested)
   const passkeyButtonRef = React.useRef<HTMLButtonElement>(null)
   const passkeyScreenButtonRef = React.useRef<HTMLButtonElement>(null)
@@ -369,7 +371,10 @@ export function LoginPage({
   const accountsView =
     step.kind === "credentials" && showAccounts && accounts.length > 0
   // Under these the server already said passkeys run here: a first failure is said.
-  const passkeyExpected = passkeyAsked || reason?.reason === "mfa_passkey"
+  const passkeyExpected =
+    passkeyAsked ||
+    state?.method === "passkey" ||
+    reason?.reason === "mfa_passkey"
   const wayFor = (
     address: string,
     chosen: SignInMethod | null,
@@ -532,23 +537,30 @@ export function LoginPage({
     if (passkeyNotice && passkeyReady) passkeyButtonRef.current?.focus()
   }, [passkeyNotice, passkeyReady])
   const onPasskeyScreen = step.kind === "passkey"
-  // The other ways stand once a window of this arrival ended without a sign-in, or
-  // the passkey's options could not be had (OI-358, owner 2027-01-02): the press
-  // on "Try another way" is spared. They stay while the person tries again, and the
-  // next arrival starts without them. A window of the arrival before, still open
-  // now, is not this one's; options that had failed already are.
-  const [arrived, setArrived] = React.useState({ arrival: 0, cameToNothing: 0 })
-  if (arrived.arrival !== passkeyArrival) {
+  // Whether a window of this step ended without a sign-in, or the passkey's
+  // options could not be had. A window of the step before, still open now, is not
+  // this one's; options that had failed already are.
+  const [arrived, setArrived] = React.useState({ step, cameToNothing: 0 })
+  if (arrived.step !== step) {
     setArrived({
-      arrival: passkeyArrival,
+      step,
       cameToNothing:
         passkey.cameToNothing +
         (passkey.phase === "busy" ? 1 : 0) -
         (passkey.phase === "failed" ? 1 : 0),
     })
   }
-  const waysAfterWindow =
-    onPasskeyScreen && passkey.cameToNothing > arrived.cameToNothing
+  const cameToNothingHere = passkey.cameToNothing > arrived.cameToNothing
+  // The other ways then stand on the passkey screen (OI-358, owner 2027-01-02): the
+  // press on "Try another way" is spared. They stay while the person tries again,
+  // and the next arrival starts without them.
+  const waysAfterWindow = onPasskeyScreen && cameToNothingHere
+  // A refusal's sentence is about the step and the address it came on, and goes
+  // with them: the next step's button shows its own.
+  const passkeyHere = {
+    ...passkey,
+    message: cameToNothingHere ? passkey.message : null,
+  }
   // Not once the other ways are open: the focus moved to the first of them, and
   // options arriving late must not pull it back (REVIEW 185 F12). The ways a window
   // left in sight take no focus: a repeated Enter, left from closing the window,
@@ -730,14 +742,17 @@ export function LoginPage({
     }
   }
 
-  const sendCode = async (values: z.infer<typeof schema>) => {
+  /** True when the code's start was refused, which the toast then says. */
+  const sendCode = async (values: z.infer<typeof schema>): Promise<boolean> => {
     const bot = await botCheck.prepare("email-code")
-    if (!bot.proceed) return
+    if (!bot.proceed) return false
     try {
       const pending = await startEmailCode(values.email, i18n.language, bot.token)
       setStep({ kind: "code", pending })
+      return false
     } catch (error) {
       toast.error(getErrorMessage(error))
+      return true
     } finally {
       if (bot.token) botCheck.spent()
     }
@@ -775,14 +790,13 @@ export function LoginPage({
     const way = wayFor(values.email, chosen, answer)
     // The server said passkeys run here, for this address, or one signed in here.
     if (answer === "passkey" || way === "passkey") confirmPasskeys()
-    if (way === "passkey") {
-      setOtherWaysOpen(false)
-      setPasskeyArrival((arrival) => arrival + 1)
-      setStep({ kind: "passkey", email: values.email })
-      return
-    }
-    if (way === "code") return sendCode(values)
-    toPasswordStep(values.email)
+    if (way === "password") return toPasswordStep(values.email)
+    // A code that could not be sent leaves an account that holds a passkey with
+    // that passkey, never with the address alone.
+    if (way === "code" && !((await sendCode(values)) && answer === "passkey")) return
+    setOtherWaysOpen(false)
+    setPasskeyArrival((arrival) => arrival + 1)
+    setStep({ kind: "passkey", email: values.email })
   }
 
   const onSubmit = async (values: z.infer<typeof schema>) => {
@@ -797,7 +811,7 @@ export function LoginPage({
     if (passkeysMayRun) {
       return continueAfterAddress(values, chosenFor(values.email, "field"))
     }
-    return sendCode(values)
+    await sendCode(values)
   }
 
   // The list's code item (T-A8): the code for the address on the screen, as
@@ -906,7 +920,7 @@ export function LoginPage({
           onPasswordRequired={continueWithPassword}
           // The code proved this address: the passkey screen, with no other way.
           onPasskeyRequired={(notice) => toPasskeyOnly(step.pending.email, notice)}
-          passkey={holdsPasskey(step.pending.email) ? passkey : undefined}
+          passkey={holdsPasskey(step.pending.email) ? passkeyHere : undefined}
         />
       </React.Suspense>
     )
@@ -1080,7 +1094,7 @@ export function LoginPage({
                 </Alert>
               ) : null}
               <PasskeyButton
-                ceremony={passkey}
+                ceremony={passkeyHere}
                 label={t("auth.passkey.signIn")}
                 variant="default"
                 buttonRef={passkeyScreenButtonRef}
@@ -1235,12 +1249,12 @@ export function LoginPage({
               </Alert>
             ) : null}
             {/* The three passkey-first entries (T-A6): the "sign in again" of a
-                passkey account, `mfa_passkey`, and a door's notice. Each comes
-                from the person's own session or the server, never from a typed
-                address. There is no passkey button for every visitor (D-S20-11). */}
+                passkey account, `mfa_passkey`, and a door, here or on another page.
+                Each comes from the person's own session or the server, never from a
+                typed address. There is no passkey button for every visitor (D-S20-11). */}
             {passkeyLeads && step.kind === "credentials" ? (
               <PasskeyButton
-                ceremony={passkey}
+                ceremony={passkeyHere}
                 label={t("auth.passkey.signIn")}
                 variant="default"
                 buttonRef={passkeyButtonRef}
@@ -1328,7 +1342,7 @@ export function LoginPage({
             !step.afterCode &&
             holdsPasskey(step.email) ? (
               <PasskeyButton
-                ceremony={passkey}
+                ceremony={passkeyHere}
                 label={t("auth.passkey.signIn")}
                 disabled={form.formState.isSubmitting}
               />

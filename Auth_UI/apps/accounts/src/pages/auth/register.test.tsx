@@ -132,6 +132,7 @@ function Landing() {
     <div data-testid="landing">
       {location.pathname}
       {location.search}
+      {JSON.stringify(location.state)}
     </div>
   )
 }
@@ -170,7 +171,9 @@ describe("RegisterPage: a provider's account that signs in with its passkey", ()
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Continue with Google" }))
 
-    expect(await screen.findByTestId("landing")).toHaveTextContent(`/login${RETURN_TO_QUERY}`)
+    const landing = await screen.findByTestId("landing")
+    expect(landing).toHaveTextContent(`/login${RETURN_TO_QUERY}`)
+    expect(landing).toHaveTextContent('"method":"passkey"')
     expect(toast.error).not.toHaveBeenCalled()
   })
 })

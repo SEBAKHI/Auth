@@ -95,10 +95,15 @@ function renderPage() {
         { pathname: "/two-factor", state: { challengeToken: "challenge-1" } },
       ]}
     >
-      <TwoFactorVerifyPage />
+      <Routes>
+        <Route path="/login" element={<SignIn />} />
+        <Route path="*" element={<TwoFactorVerifyPage />} />
+      </Routes>
     </MemoryRouter>
   )
 }
+
+const SignIn = () => <p data-testid="sign-in">{JSON.stringify(useLocation().state)}</p>
 
 async function submitRecoveryCode() {
   const user = userEvent.setup()
@@ -537,7 +542,7 @@ describe("TwoFactorVerifyPage: the account signs in with its passkey (S20)", () 
     mocks.returnTo = "https://api.example.com/api/v1/auth/authorize?client_id=app"
   })
 
-  it("keeps the sentence, takes no further code, and links to the sign-in page", async () => {
+  it("keeps the sentence, takes no further code, and links to the sign-in page, asking it for the passkey", async () => {
     mocks.completeTwoFactor.mockRejectedValue(problem(403, "Auth.PasskeyRequired"))
     renderPage()
 
@@ -553,5 +558,8 @@ describe("TwoFactorVerifyPage: the account signs in with its passkey (S20)", () 
     expect(screen.getByRole("button", { name: "auth.verify" })).toBeDisabled()
     expect(mocks.toastError).not.toHaveBeenCalled()
     expect(mocks.complete).not.toHaveBeenCalled()
+
+    await userEvent.setup().click(screen.getByRole("link", { name: "auth.passkey.signInWithYourPasskey" }))
+    expect(screen.getByTestId("sign-in")).toHaveTextContent('{"method":"passkey"}')
   })
 })

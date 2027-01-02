@@ -221,12 +221,13 @@ export function startSignedInAccountWithPasskey(): void {
 
 /**
  * The account removed its password: the newest way left leads, and the emailed
- * code, which such an account always has, where none is left.
+ * code, which such an account always has, comes last where it is not there
+ * already: the start once a passkey is gone too, never a password step.
  */
 export function dropSignedInAccountPassword(): void {
   changeSignedInAccountWays((ways) => {
     const left = ways.filter((way) => way !== "password")
-    return left.length > 0 ? left : ["code"]
+    return left.includes("code") ? left : [...left, "code"]
   })
 }
 

@@ -702,8 +702,11 @@ message to every address, and only its kind differs (a sign-in code, the registr
 only by the mailbox's holder. After the code matched, the server names the next step.
 **One exception, while passkeys run** (OI-280, D-S20-10): after the address and **Continue** (**Continue with email** in code mode), the page asks
 whether the address holds a live passkey here (`POST auth/passkeys/lookup`). A holder whose passkey last worked
-in that browser gets the passkey screen, and the code goes out only when chosen from its other ways; any other
-holder gets the next step with **Sign in with a passkey** under its main button (OI-358); every other address —
+in that browser gets the passkey screen, and the code goes out only when chosen from its other ways. So does a
+holder listed in that browser before its ways were kept, until its next sign-in, and every holder where the
+passkey was asked for: by a door that answered `Auth.PasskeyRequired`, by an application (`mfa_passkey`), or by
+"sign in again". Any other holder gets the next step with **Sign in with a passkey** under its main button
+(OI-358), or the passkey screen when that step's code could not be sent; every other address —
 unknown, without a passkey, or one the question could not answer in time — goes on to the next step, said nothing. The
 price the owner accepted: anyone can learn whether an address holds a passkey here, at that question's own
 limit per client address (20 a minute), and a penetration test that follows OWASP will report it. An address

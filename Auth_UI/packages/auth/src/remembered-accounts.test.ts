@@ -313,7 +313,8 @@ describe("the ways that worked here, with their account (OI-358)", () => {
     it.each<[SignInWay[] | undefined, SignInWay[]]>([
       [["password"], ["code"]],
       [["password", "code"], ["code"]],
-      [["passkey", "password"], ["passkey"]],
+      [["code", "password"], ["code"]],
+      [["passkey", "password"], ["passkey", "code"]],
       // Kept before the ways were: nothing is known but that the password is gone.
       [undefined, ["code"]],
     ])("takes a removed password out of %j: %j leads, and the others keep theirs (T11)", (ways, left) => {

@@ -219,7 +219,7 @@ export function VerifyEmailPage() {
                     pathname: "/login",
                     search: toAccountsSearch(returnTo, reason),
                   }}
-                  state={{ from }}
+                  state={{ from, method: "passkey" }}
                 >
                   {t("auth.passkey.signInWithYourPasskey")}
                 </Link>

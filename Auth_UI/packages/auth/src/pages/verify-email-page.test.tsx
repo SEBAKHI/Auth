@@ -63,7 +63,11 @@ const AUTHORIZE =
 
 function Landing() {
   const location = useLocation()
-  return <div data-testid="landing">{location.pathname}</div>
+  return (
+    <div data-testid="landing" data-state={JSON.stringify(location.state)}>
+      {location.pathname}
+    </div>
+  )
 }
 
 function renderWith(state: unknown) {
@@ -211,7 +215,7 @@ describe("VerifyEmailPage", () => {
 
   // S20 PR C, IN 5: a backstop. The address is confirmed, and the account signs
   // in with its passkey alone: the sentence stays, with the way to the passkey.
-  it("keeps the sentence that asks for the passkey, with the way to the sign-in page", async () => {
+  it("keeps the sentence that asks for the passkey, with the way to the sign-in page, asking it for the passkey", async () => {
     completeEmailVerification.mockRejectedValue({
       status: 403,
       code: "Auth.PasskeyRequired",
@@ -233,5 +237,10 @@ describe("VerifyEmailPage", () => {
       screen.getByRole("link", { name: i18n.t("auth.passkey.signInWithYourPasskey") })
     ).toHaveAttribute("href", "/login")
     expect(completion.complete).not.toHaveBeenCalled()
+
+    await userEvent.setup().click(
+      screen.getByRole("link", { name: i18n.t("auth.passkey.signInWithYourPasskey") })
+    )
+    expect(screen.getByTestId("landing").dataset.state).toContain('"method":"passkey"')
   })
 })

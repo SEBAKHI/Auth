@@ -34,7 +34,8 @@ const PASSKEY_OPTIONS = {
 
 async function install(
   page: Page,
-  { passkeys, theme = "light", language = "en" }: { passkeys: boolean; theme?: "light" | "dark"; language?: string }
+  { passkeys, theme = "light", language = "en", primaryMethod = "password" }:
+    { passkeys: boolean; theme?: "light" | "dark"; language?: string; primaryMethod?: "password" | "code" }
 ) {
   await page.addInitScript(
     ([themeValue, languageValue]) => {
@@ -58,6 +59,10 @@ async function install(
         else await fulfillJson(route, { title: "Not Found" }, 404)
         return true
       }
+      if (path === "/api/v1/auth/email-code/start") {
+        await fulfillJson(route, { pendingId: "p", maskedEmail: "h***@example.com", expiresAt: "2099-01-01T00:00:00Z" })
+        return true
+      }
       return false
     },
     // OI-280: the deployment's hint, as the API sends it while passkeys run, with
@@ -65,7 +70,7 @@ async function install(
     // both other ways.
     {
       branding: passkeys
-        ? { passkeySignInOffered: true, codeSignInOffered: true, primaryMethod: "password" }
+        ? { passkeySignInOffered: true, codeSignInOffered: true, primaryMethod }
         : undefined,
     }
   )
@@ -124,6 +129,33 @@ test("the sign-in page shows no passkey button to every visitor while passkeys r
   await expect(page.getByTestId("passkey-sign-in")).toHaveCount(0)
   await expect(page.getByRole("button", { name: /passkey/i })).toHaveCount(0)
 })
+
+// A browser takes the focus from a disabled button; jsdom does not. Deliberate break, verified red: the button does not take it back.
+for (const method of ["password", "code"] as const) {
+  test(`a closed window gives the focus back to the passkey button of the ${method} step`, async ({ page }) => {
+    await install(page, { passkeys: true, primaryMethod: method })
+    // Open long enough for the browser to drop the focus, as a real window is.
+    await page.addInitScript(() => {
+      navigator.credentials.get = (request) =>
+        new Promise((_, reject) => {
+          if (request?.mediation === "conditional") return
+          setTimeout(() => {
+            document.body.dataset.focusLost = String(document.activeElement === document.body)
+            reject(Object.assign(new Error("cancelled"), { name: "NotAllowedError" }))
+          }, 500)
+        })
+    })
+    await page.goto("/login")
+    await page.getByLabel("Email").fill("holder@example.com")
+    await page.getByRole("button", { name: /^Continue( with email)?$/ }).click()
+
+    const passkey = page.getByRole("button", { name: "Sign in with a passkey" })
+    await passkey.click()
+    await expect(page.locator("body")).toHaveAttribute("data-focus-lost", "true")
+    await expect(passkey).toBeEnabled()
+    await expect(passkey).toBeFocused()
+  })
+}
 
 test("the recovery page offers to cancel the deletion with a passkey while passkeys run", async ({ page }) => {
   await install(page, { passkeys: true })

@@ -8,8 +8,8 @@ import type { SignInOptions } from "@authsystem/ui/branding"
 
 /**
  * OI-215 on the sign-in page. Before the code, only what the visitor already
- * knows decides the page: the deployment's options, the method that last
- * worked on this browser, and their own click (D-215-2, D-215-4, D-215-6).
+ * knows decides the page: the deployment's options, the way that last worked on
+ * this browser for that account (OI-358), and their own click (D-215-2, D-215-6).
  */
 
 const mocks = vi.hoisted(() => ({

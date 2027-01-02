@@ -185,6 +185,7 @@ describe("RegisterVerifyPage", () => {
     const landing = await screen.findByTestId("landing")
     expect(landing).toHaveTextContent(`/login${RETURN_TO_QUERY}`)
     expect(landing).toHaveTextContent(PENDING.email)
+    expect(landing).toHaveTextContent('"method":"passkey"')
     expect(readPendingRegistration()).toBeNull()
     expect(mocks.complete).not.toHaveBeenCalled()
   })

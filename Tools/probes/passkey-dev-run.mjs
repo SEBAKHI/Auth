@@ -45,18 +45,22 @@
  *
  * Scenarios (positional argument). Each makes its own fresh accounts, so a rerun on
  * the same database needs nothing reset. While passkeys run, the sign-in page asks for the
- * address first, and Continue asks the server whether it holds a passkey (OI-280): a holder
- * gets the passkey screen, whose list («Try another way») holds the password. That screen
- * opens the browser's window by itself (OI-280 PR B, T-B14), and the virtual authenticator
- * answers it, so nothing is clicked there; a leg that means to use the password has the device
- * refuse that window (no user verification), which the page takes as the person closing it.
+ * address first, and Continue asks the server whether it holds a passkey (OI-280). A browser
+ * that does not know the account gets the next step (the password, or the code), and a holder's
+ * carries «Sign in with a passkey» under its button (OI-358), which a leg that means to use the
+ * passkey presses. An account whose passkey last worked in that browser gets the passkey screen,
+ * which opens the browser's window by itself (OI-280 PR B, T-B14): the virtual authenticator
+ * answers it and nothing is clicked. So does a page that asked for the passkey; a leg that means
+ * to use the password there has the device refuse that window (no user verification), which the
+ * page takes as the person closing it, and the screen then shows the other ways.
  *   add-and-sign-in     Signs in to the console (password, then the app's code), adds
  *                       a passkey in Profile › Security, renames it, reads its row
  *                       (RP ID localhost, user-verified, live), the passkey.registered
  *                       audit row and the outbox rows written for the account; then
- *                       signs in at the accounts app with the address and Continue (the
- *                       passkey screen opens the window by itself), and reads the row's
- *                       LastUsedAt and that sign-in's own user.login audit row.
+ *                       signs in at the accounts app with the address, Continue and the
+ *                       passkey under the next step, and reads the row's LastUsedAt and that
+ *                       sign-in's own user.login audit row. Signed out, its row in the list
+ *                       leads to the passkey screen, whose window opens by itself.
  *   lookup              OI-280's question after the address, on the real engine: a holder
  *                       answers true; an account without a passkey and an unknown address
  *                       answer false, byte-identical, with the same header names, no cookie
@@ -77,7 +81,7 @@
  *   app-return          The owner's condition: a registered public client with a
  *                       localhost callback served here. From a real authorize request,
  *                       signs in at the accounts app with the suggestion, then through
- *                       the address and the passkey screen's own window (OI-280), each ending
+ *                       the address and the passkey under the next step (OI-358), each ending
  *                       on the callback with a code the token endpoint redeems. Then an
  *                       application that requires two steps,
  *                       enforcement on, for an account whose only factor is a passkey:
@@ -103,9 +107,10 @@
  *                       (a younger one it revokes) with its own code; a timed lock from
  *                       wrong passwords admits it and moves no count.
  *   passkey-only-admin  A passkey-only administrator's password shows the API's sentence
- *                       and the passkey first; then the passkey signs in, with the
- *                       platform authority; then, on a session past the window, the window
- *                       asks for that passkey alone, and the addition goes on from it.
+ *                       on the passkey screen, whose own window signs in; then the passkey
+ *                       signs in to the console, with the platform authority; then, on a
+ *                       session past the window, the window asks for that passkey alone, and
+ *                       the addition goes on from it.
  *   recovery            An account in its deletion grace period: the passkey sign-in goes
  *                       to the recovery page, whose passkey choice cancels the deletion.
  *   proof-password      A session past the window adds a passkey: the window opens where
@@ -399,21 +404,19 @@ async function typePassword(page, { email, password }) {
   const instead = page.getByRole("button", { name: "Sign in with a password instead" })
   if (!(await field.isVisible()) && (await instead.isVisible())) await instead.click()
   if (!(await field.isVisible())) {
-    // While passkeys run, the address comes first (OI-280). A holder's address leads to the
-    // passkey screen, which opens the browser's window by itself (OI-280 PR B, T-B14): the
-    // device refuses it here (no user verification), as a person who means to use the
-    // password closes it, and the password is in the screen's list.
+    // While passkeys run, the address comes first (OI-280), then the password. Where the
+    // passkey is this account's way here, the passkey screen comes instead and opens the
+    // browser's window by itself (OI-280 PR B, T-B14): the device refuses it here (no user
+    // verification), as a person who means to use the password closes it, and the screen then
+    // shows the other ways by itself (OI-358).
     const device = authenticators.get(page)
     await device?.verifies(false)
     try {
       await continueButton(page).click()
-      const another = page.getByTestId("try-another-way")
-      await field.or(another).first().waitFor({ timeout: 30_000 })
+      const ways = page.getByTestId("other-ways")
+      await field.or(ways).first().waitFor({ timeout: 30_000 })
       if (!(await field.isVisible())) {
-        // The refused window leaves the screen as it was, its button ready (T-B14).
-        await passkeyButton(page).and(page.locator(":enabled")).waitFor({ timeout: 30_000 })
-        await another.click()
-        await page.getByTestId("other-ways").getByRole("button", { name: "Sign in with a password instead" }).click()
+        await ways.getByRole("button", { name: "Sign in with a password instead" }).click()
         await field.waitFor({ timeout: 30_000 })
       }
     } finally {
@@ -425,15 +428,26 @@ async function typePassword(page, { email, password }) {
 }
 
 /**
- * A holder's address, then Continue: the passkey screen, which opens the browser's window by
- * itself once its options are in hand (OI-280 PR B, T-B14), and the virtual authenticator
- * answers it. Nothing is clicked. Resolves with the sign-in's answer.
+ * A holder's address in a browser that does not know it, then Continue: the next step, with the
+ * passkey under its button (OI-358), which is pressed; the virtual authenticator answers.
+ * Resolves with the sign-in's answer.
  */
-async function signInOnPasskeyScreen(page, email) {
+async function signInWithPasskey(page, email) {
   const answered = page.waitForResponse((response) => response.url().endsWith("/assertion/verify"), { timeout: 30_000 })
   await page.getByLabel("Email").fill(email)
   await continueButton(page).click()
+  await pressPasskey(page)
   return answered
+}
+
+/** Whether a passkey sign-in that began after `since` is on the account's row. */
+const passkeyUsedSince = (userId, since) =>
+  sql(`SELECT COUNT(*) FROM dbo.UserPasskeys WHERE UserId = '${userId}' AND LastUsedAt >= '${since}';`)[0] === "1"
+
+/** Signed out at this origin, with the list of accounts that signed in here kept. */
+async function signedOutHere(page) {
+  await page.context().clearCookies()
+  await page.evaluate(() => localStorage.removeItem("auth.refreshToken"))
 }
 
 /**
@@ -645,7 +659,7 @@ async function addAndSignIn() {
     await page.goto(`${accountsUrl()}/login`)
     // Taken here, after the password sign-ins above: this sign-in's own row, or nothing.
     const beforeAccounts = sqlNow()
-    await signInOnPasskeyScreen(page, account.email)
+    await signInWithPasskey(page, account.email)
     await page.waitForURL(left("/login"), { timeout: 30_000 })
     const used = sql(`SELECT CASE WHEN LastUsedAt >= '${beforeAccounts}' THEN 'used' ELSE 'unused' END FROM dbo.UserPasskeys WHERE UserId = '${account.id}' AND Name = N'DevRun renamed'`)
     check("passkey sign-in at accounts", used[0] === "used", JSON.stringify(used))
@@ -655,6 +669,15 @@ async function addAndSignIn() {
       if (login.length === 0) await sleep(500)
     }
     check("audit user.login of that sign-in", login.length === 1, login[0] ?? "none")
+
+    // The next visit: the account is in the list, and its passkey is the way that last worked
+    // here, so the passkey screen's own window is the sign-in (OI-358).
+    await signedOutHere(page)
+    await page.goto(`${accountsUrl()}/login`)
+    const beforeReturn = sqlNow()
+    await page.locator("[data-account]", { hasText: account.email }).click()
+    await page.waitForURL(left("/login"), { timeout: 30_000 })
+    check("the next visit: its row, and the window opens by itself", passkeyUsedSince(account.id, beforeReturn))
   })
 }
 
@@ -936,13 +959,13 @@ async function appReturn() {
       await clear()
 
       // OI-280: no button for every visitor any more. The address, Continue, and the passkey
-      // screen, whose window opens by itself (PR B, T-B14): nothing is clicked.
+      // under the next step (OI-358).
       await withoutSuggestion(page)
       const byScreen = authorizeRequest(plain, callback)
       await page.goto(byScreen.url)
       await page.waitForURL(`${accountsUrl()}/login?**`, { timeout: 30_000 })
-      await signInOnPasskeyScreen(page, account.email)
-      await landedOnCallback(page, "from an application, the address, the passkey screen's own window, back to it", plain, callback, byScreen.verifier)
+      await signInWithPasskey(page, account.email)
+      await landedOnCallback(page, "from an application, the address, the passkey under the next step, back to it", plain, callback, byScreen.verifier)
       await clear()
 
       // The application requires two steps, and this account's only factor is a passkey.
@@ -951,7 +974,7 @@ async function appReturn() {
       const atOnce = authorizeRequest(twoStep, callback)
       await page.goto(atOnce.url)
       await page.waitForURL(`${accountsUrl()}/login?**`, { timeout: 30_000 })
-      await signInOnPasskeyScreen(page, account.email)
+      await signInWithPasskey(page, account.email)
       await landedOnCallback(page, "under two steps, the passkey at once, back to the application", twoStep, callback, atOnce.verifier)
       await clear()
 
@@ -1119,8 +1142,7 @@ async function locks() {
     if (locked.status !== 204) throw new Inconclusive(`cannot lock: ${locked.status} ${locked.text.slice(0, 200)}`)
     await page.goto(`${accountsUrl()}/login`)
     // A locked account still answers that it holds a passkey: the sign-in judges the lock.
-    // The screen's own window is the attempt (T-B14).
-    const answered = await signInOnPasskeyScreen(page, account.email)
+    const answered = await signInWithPasskey(page, account.email)
     const refused = await answered.json().catch(() => ({}))
     const refusal = page.getByTestId("passkey-message")
     await refusal.waitFor({ timeout: 30_000 })
@@ -1148,7 +1170,7 @@ async function locks() {
     }
     await clear()
     await page.goto(`${accountsUrl()}/login`)
-    await signInOnPasskeyScreen(page, account.email)
+    await signInWithPasskey(page, account.email)
     await page.waitForURL(left("/login"), { timeout: 30_000 })
     const after = rowOf(account.id)
     check("a timed lock admits the passkey", true, `row before ${JSON.stringify(before)}`)
@@ -1172,17 +1194,10 @@ async function passkeyOnlyAdmin() {
     await note.waitFor({ timeout: 30_000 })
     const noted = await note.innerText()
     check("the password shows the API's sentence", noted.length > 0 && new URL(page.url()).pathname === "/login", noted.slice(0, 160))
-    const leads = await page.evaluate(() => {
-      const button = document.querySelector('[data-testid="passkey-sign-in"] button')
-      const address = document.querySelector('input[type="email"]')
-      return Boolean(button && address && button.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING)
-    })
-    check("and the passkey comes first", leads)
-
-    await pressPasskey(page)
     await page.waitForURL(left("/login"), { timeout: 30_000 })
+    check("and the passkey screen's own window signs in", true)
     await page.goto(`${consoleUrl()}/login`)
-    await signInOnPasskeyScreen(page, account.email)
+    await signInWithPasskey(page, account.email)
     await page.waitForURL(left("/login"), { timeout: 30_000 })
     await page.goto(`${consoleUrl()}/users`)
     await page.locator('[data-slot="sidebar-inset"]').waitFor({ timeout: 30_000 })
@@ -1224,7 +1239,7 @@ async function recovery() {
 
     await page.goto(`${accountsUrl()}/login`)
     // An account waiting for its deletion still answers that it holds a passkey (OI-280).
-    await signInOnPasskeyScreen(page, account.email)
+    await signInWithPasskey(page, account.email)
     await page.waitForURL((url) => url.pathname === "/account-recovery", { timeout: 30_000 })
     check("the passkey sign-in goes to the recovery page", true)
     await pressPasskey(page, "Cancel the deletion with your passkey")
