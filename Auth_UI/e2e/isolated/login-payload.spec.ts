@@ -202,7 +202,7 @@ test("the passkey helper is never downloaded while passkeys do not run", async (
 test("the passkey helper arrives as its own chunk, only after the options answered", async ({ page }) => {
   await answerPasskeyOptions(page, 200)
   // OI-280: the deployment says passkeys may run, and this address has one, so
-  // the page leads to the passkey screen, whose button the helper serves.
+  // its next step carries the passkey button, which the helper serves (OI-358).
   await page.route(
     (url) => url.pathname.toLowerCase() === "/api/v1/platform/branding",
     (route) =>
@@ -226,7 +226,7 @@ test("the passkey helper arrives as its own chunk, only after the options answer
   })
 
   await page.goto("/login")
-  // No passkey button for every visitor (D-S20-11): the address, then the passkey screen.
+  // No passkey button for every visitor (D-S20-11): the address, then the step that carries it.
   await expect(
     page.getByRole("button", { name: "Continue", exact: true })
   ).toBeVisible()

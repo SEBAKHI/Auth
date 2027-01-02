@@ -27,6 +27,7 @@ import {
 import { Input } from "@authsystem/ui/input"
 import { Spinner } from "@authsystem/ui/spinner"
 
+import { startSignedInAccountWithPasskey } from "../remembered-accounts"
 import { passkeyFailureMessage, withRetryAfter } from "./passkey-errors"
 import { PASSKEY_NAME_MAX_CODE_POINTS } from "./passkey-name"
 import {
@@ -154,6 +155,11 @@ export function AddPasskeyDialog({
         },
       })
       if (error || !data) throw withRetryAfter(error ?? new Error("Passkey registration failed"), response)
+      // This device holds it: the account starts with it here (OI-358). One made
+      // on a phone or a security key is no faster way in on this browser.
+      if (credential.authenticatorAttachment !== "cross-platform") {
+        startSignedInAccountWithPasskey()
+      }
       onAdded(data.name)
     } catch (error) {
       const codes = getErrorCodes(error)
@@ -242,10 +248,12 @@ export function AddPasskeyDialog({
         busyRef.current = false
         setBusy(false)
         if (isCeremonyCancelled(error)) return
+        const alreadyHere = isAlreadyOnThisDevice(error)
+        if (alreadyHere) startSignedInAccountWithPasskey()
         // What the ceremony raised is the browser's, whatever its name: never the
         // server's unknown fault, and no sign-in advice to a person signed in.
         setMessage(
-          isAlreadyOnThisDevice(error)
+          alreadyHere
             ? t("profile.passkeys.alreadyOnThisDevice")
             : t("profile.passkeys.deviceRefused")
         )

@@ -14,8 +14,9 @@ import type { SignInReason } from "../sign-in-reason"
  * (D-S20-10, D-S20-11, D-S20-15, D-S20-16): while passkeys may run here there is
  * no passkey button for every visitor; after the address and "Continue" the page
  * asks the server whether it has a passkey, and only the answer `passkey` leads
- * to the passkey screen, with "Try another way". Every other answer is the next
- * step as before. While passkeys do not run, the page is as it was.
+ * to the passkey screen, with "Try another way", and since OI-358 only for an
+ * account this browser last signed in with a passkey, or where the passkey was
+ * asked for. Every other answer is the next step as before. While passkeys do not run, the page is as it was.
  *
  * Deliberate breaks, each verified red: the code sent before the lookup answers;
  * an `await` before `startAuthentication` in the passkey screen's click; one item
@@ -101,6 +102,8 @@ vi.mock("./email-code-flow", () => ({
 }))
 
 import { usePasskeyRequiredReporter } from "../passkey/passkey-required"
+import type { PasskeyCeremony } from "../passkey/use-passkey-sign-in"
+import { REMEMBERED_ACCOUNTS_KEY, type SignInWay } from "../remembered-accounts"
 import {
   FULL_PROOF_KEY,
   isFullProofRequested,
@@ -214,6 +217,15 @@ function serverWithLookup(
   )
 }
 
+/** Passkeys run here and every address has one, but their options cannot be had. */
+function optionsFail() {
+  mocks.post.mockImplementation(async (path: string) =>
+    path === LOOKUP_PATH
+      ? { data: { passkey: true }, response: response(200) }
+      : { error: { status: 500 }, response: response(500) }
+  )
+}
+
 /** The paths the page posted, in order, without the page-load options. */
 function posted(): string[] {
   return mocks.post.mock.calls
@@ -264,9 +276,25 @@ async function signInWithPassword() {
   await user.click(screen.getByRole("button", { name: "auth.signIn" }))
 }
 
-/** The address, then the first screen's button: "Continue", or "Continue with email" in code mode. */
+/** Accounts this browser last signed in with their passkey: it starts them with it (OI-358). */
+function passkeyWorkedHereFor(...emails: string[]) {
+  window.localStorage.setItem(
+    REMEMBERED_ACCOUNTS_KEY,
+    JSON.stringify(emails.map((email) => ({ id: email, email, name: null, ways: ["passkey"] })))
+  )
+}
+
+/**
+ * The address, then the first screen's button: "Continue", or "Continue with email" in
+ * code mode. An account in the list is pressed there: the other door of the same rule.
+ */
 async function continueWith(email: string, button?: string) {
   const user = userEvent.setup()
+  const listed = document.querySelector(`button[data-account="${email}"]`)
+  if (listed) {
+    await user.click(listed)
+    return
+  }
   await user.type(screen.getByLabelText("auth.email"), email)
   const name =
     button ??
@@ -308,11 +336,8 @@ async function onPasskeyScreen(
   return button
 }
 
-/** The list "Try another way" opens: its items' names, in order. */
+/** The other ways, in sight once the window ended without a sign-in (OI-358): their names, in order. */
 async function otherWays(): Promise<string[]> {
-  await userEvent
-    .setup()
-    .click(screen.getByRole("button", { name: "auth.passkey.tryAnotherWay" }))
   const list = await screen.findByTestId("other-ways")
   return [...list.querySelectorAll("button, a")].map(
     (item) => item.textContent ?? ""
@@ -784,7 +809,9 @@ describe("the first screen while passkeys may run (OI-280, D-S20-11)", () => {
 })
 
 describe("the passkey screen (OI-280, T-A7)", () => {
-  it("shows the address as the chip back to it, the passkey button focused, and one link; nothing is sent before the person chooses", async () => {
+  beforeEach(() => passkeyWorkedHereFor("holder@example.com"))
+
+  it("shows the address as the chip back to it, the passkey button focused, and the other ways after the window; nothing is sent before the person chooses", async () => {
     serverWithLookup()
     mocks.branding.signInOptions = PASSKEYS_CODE_OFFERED_PASSWORD_FIRST
     renderPage()
@@ -800,10 +827,7 @@ describe("the passkey screen (OI-280, T-A7)", () => {
     ).toBeInTheDocument()
     expect(button).toHaveAttribute("data-variant", "default")
     await waitFor(() => expect(button).toHaveFocus())
-    expect(
-      screen.getByRole("button", { name: "auth.passkey.tryAnotherWay" })
-    ).toBeInTheDocument()
-    expect(screen.queryByTestId("other-ways")).toBeNull()
+    expect(screen.getByTestId("other-ways")).toBeInTheDocument()
     // No code and no password field. The window the screen opened by itself
     // (T-B14), refused here, sent nothing either; the button calls nothing more.
     expect(posted()).toEqual([LOOKUP_PATH])
@@ -845,7 +869,7 @@ describe("the passkey screen (OI-280, T-A7)", () => {
     expect(precedes(note, screen.getByTestId("address-chip"))).toBe(true)
   })
 
-  it("signs in through the completion rule from the button's click, with no proof, no method remembered, and saying it was a passkey (T-C2, T-C6, OI-280 PR B)", async () => {
+  it("signs in through the completion rule from the button's click, with no proof, no browser-wide word, and saying it was a passkey (T-C2, T-C6, OI-280 PR B)", async () => {
     serverWithLookup()
     mocks.loginWithPasskey.mockResolvedValue(SIGNED_IN)
     mocks.branding.signInOptions = PASSKEYS_PASSWORD_ONLY
@@ -917,6 +941,9 @@ describe("the passkey screen (OI-280, T-A7)", () => {
   })
 
   it("goes back to the address with what was typed", async () => {
+    // A typed address reaches this screen where the passkey was asked for (T-C7).
+    window.localStorage.clear()
+    requestPasskeySignIn()
     serverWithLookup()
     mocks.branding.signInOptions = PASSKEYS_PASSWORD_ONLY
     renderPage()
@@ -995,6 +1022,8 @@ describe("the passkey screen (OI-280, T-A7)", () => {
  * removed, so it runs whenever the page renders again (the cancel case).
  */
 describe("the passkey screen opens the browser's window by itself (T-B14)", () => {
+  beforeEach(() => passkeyWorkedHereFor("holder@example.com", "holder.two@example.com"))
+
   /** The first screen fetches options that answer only when released. */
   function serverWithHeldOptions() {
     let release: (answer: unknown) => void = () => {}
@@ -1088,7 +1117,7 @@ describe("the passkey screen opens the browser's window by itself (T-B14)", () =
 
     await waitFor(() => expect(mocks.loginWithPasskey).toHaveBeenCalledWith(CREDENTIAL, false))
   })
-  it("a browser's refusal (NotAllowedError) leaves the screen as it is: the button focused, the link, and nothing said", async () => {
+  it("a browser's refusal (NotAllowedError) leaves the button focused, the other ways in sight, and nothing said", async () => {
     serverWithLookup()
     mocks.startAuthentication.mockRejectedValueOnce(notAllowed())
     mocks.branding.signInOptions = PASSKEYS_PASSWORD_ONLY
@@ -1102,7 +1131,7 @@ describe("the passkey screen opens the browser's window by itself (T-B14)", () =
     await waitFor(() => expect(button).toBeEnabled())
     await waitFor(() => expect(button).toHaveFocus())
     expect(screen.queryByTestId("passkey-message")).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "auth.passkey.tryAnotherWay" })).toBeInTheDocument()
+    expect(screen.getByTestId("other-ways")).toBeInTheDocument()
     expect(mocks.toastError).not.toHaveBeenCalled()
     expect(mocks.complete).not.toHaveBeenCalled()
   })
@@ -1165,7 +1194,6 @@ describe("the passkey screen opens the browser's window by itself (T-B14)", () =
     await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1))
 
     await userEvent.setup().click(screen.getByRole("button", { description: "auth.useDifferentEmail" }))
-    await userEvent.setup().clear(await screen.findByLabelText("auth.email"))
     await continueWith("holder.two@example.com")
 
     await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(2))
@@ -1194,15 +1222,25 @@ describe("the passkey screen opens the browser's window by itself (T-B14)", () =
 })
 
 describe("Try another way (OI-280, T-A8, D-S20-16)", () => {
+  beforeEach(() =>
+    passkeyWorkedHereFor("holder@example.com", "holder.one@example.com", "holder.two@example.org")
+  )
+
   // Owner, 2026-11-24: the link stays until pressed, then goes; the ways show with
   // no line above them. Deliberate breaks, verified red: the link kept after the
   // press; the heading shown again; the focus left where the link was.
   it("opens the ways in place, under the passkey button, which stays; the link goes, and no heading shows", async () => {
+    // No window opens by itself under the cookies note (T-B14): the link is there to press.
+    window.localStorage.setItem("auth.cookieCheck", "blocked")
     serverWithLookup()
     mocks.branding.signInOptions = PASSKEYS_CODE_OFFERED_PASSWORD_FIRST
     renderPage()
-    const button = await onPasskeyScreen()
+    const button = await onPasskeyScreen(undefined, { autoOpens: false })
+    expect(screen.queryByTestId("other-ways")).toBeNull()
 
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "auth.passkey.tryAnotherWay" }))
     const items = await otherWays()
 
     expect(items).toEqual([
@@ -1465,6 +1503,14 @@ async function expectOnlyWayScreen(email: string) {
   expect(mocks.toastError).not.toHaveBeenCalled()
 }
 
+/** Once the window it opened has ended, the screen still offers no other way (T6). */
+async function expectNoOtherWayAfterWindow() {
+  await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(screen.getByRole("button", { name: PASSKEY })).toBeEnabled())
+  expect(screen.queryByTestId("other-ways")).toBeNull()
+  expect(screen.queryByTestId("try-another-way")).toBeNull()
+}
+
 // Owner, 2026-11-24: on a device without the passkey, the page went back to the
 // address and offered the same refused ways again, a loop with no way out.
 // Deliberate breaks, verified red: back to the address as before; the other ways
@@ -1481,7 +1527,7 @@ describe("the doors that ask for the passkey (IN 5, D-S20-4 (ii-s))", () => {
     await signInWithPassword()
 
     await expectOnlyWayScreen("admin@example.com")
-    await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1))
+    await expectNoOtherWayAfterWindow()
     const passkey = await passkeyButton()
     expect(passkey).toHaveAttribute("data-variant", "default")
     await waitFor(() => expect(passkey).toHaveFocus())
@@ -1597,6 +1643,7 @@ describe("the doors that ask for the passkey (IN 5, D-S20-4 (ii-s))", () => {
   // break, verified red (both): `setOtherWaysOpen(false)` removed from the
   // refusal, so the window never opens by itself on that arrival.
   it("the password from the open list: the only-way screen, and the window opens by itself on that arrival", async () => {
+    passkeyWorkedHereFor("holder@example.com")
     serverWithLookup()
     mocks.login.mockRejectedValue(PASSKEY_REQUIRED)
     mocks.branding.signInOptions = PASSKEYS_CODE_OFFERED_PASSWORD_FIRST
@@ -1612,10 +1659,11 @@ describe("the doors that ask for the passkey (IN 5, D-S20-4 (ii-s))", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "auth.signIn" }))
 
     await expectOnlyWayScreen("holder@example.com")
-    await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1))
+    await expectNoOtherWayAfterWindow()
   })
 
   it("the code from the open list: the only-way screen, and the window opens by itself on that arrival", async () => {
+    passkeyWorkedHereFor("holder@example.com")
     serverWithLookup()
     mocks.branding.signInOptions = PASSKEYS_CODE_OFFERED_PASSWORD_FIRST
     renderPage()
@@ -1631,7 +1679,7 @@ describe("the doors that ask for the passkey (IN 5, D-S20-4 (ii-s))", () => {
     act(() => (flow.onPasskeyRequired as (notice: string) => void)(PASSKEY_REQUIRED.detail))
 
     await expectOnlyWayScreen("holder@example.com")
-    await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1))
+    await expectNoOtherWayAfterWindow()
   })
 
   it("a provider under the form hands the refusal to the page, which stays: the provider's account is not the address's", async () => {
@@ -1732,7 +1780,8 @@ describe("the three passkey-first entries keep the leading button (T-A6)", () =>
       welcome: "auth.welcomeBack",
     })
     expect(window.sessionStorage.getItem(FULL_PROOF_KEY)).toBeNull()
-    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBe("password")
+    // The browser-wide word is written no more (OI-358): the way goes with the account.
+    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBeNull()
   })
 
   it("an application's requirement only the passkey meets (mfa_passkey) puts it first too", async () => {
@@ -1776,5 +1825,417 @@ describe("the three passkey-first entries keep the leading button (T-A6)", () =>
 
     await continueWith("someone@example.com")
     await waitFor(() => expect(posted()).toEqual([LOOKUP_PATH]))
+  })
+})
+
+/**
+ * OI-358 (owner, 2027-01-02): the address starts with the way that last worked
+ * here for its account, and a window that closed without a sign-in leaves the
+ * other ways in sight. Each guarantee and trap below was broken once on purpose
+ * and seen red.
+ */
+describe("the way each account starts with (OI-358)", () => {
+  type Opens = "passkey" | "password" | "code"
+
+  function remember(ways: Record<string, SignInWay[] | undefined>) {
+    window.localStorage.setItem(
+      REMEMBERED_ACCOUNTS_KEY,
+      JSON.stringify(
+        Object.entries(ways).map(([email, way]) => ({ id: email, email, name: null, ways: way }))
+      )
+    )
+  }
+
+  /** The address typed, from the list's "Use a different account" where there is a list. */
+  async function typeAddress(email: string) {
+    const another = screen.queryByTestId("use-another-account")
+    if (another) await userEvent.setup().click(another)
+    await userEvent.setup().clear(await screen.findByLabelText("auth.email"))
+    await continueWith(email)
+  }
+
+  async function expectStep(step: Opens) {
+    if (step === "passkey") {
+      await screen.findByRole("heading", { name: "auth.passkey.screenTitle" })
+    } else if (step === "code") {
+      await screen.findByText("code flow")
+    } else {
+      await screen.findByLabelText("auth.password")
+      await screen.findByTestId("address-chip")
+    }
+  }
+
+  const PASSWORD = PASSKEYS_CODE_OFFERED_PASSWORD_FIRST
+  const CODE = PASSKEYS_CODE_FIRST
+  const EMAIL_OFF = PASSKEYS_PASSWORD_ONLY
+
+  // holder@ has a passkey and plain@ has none. `carries`: the passkey stands second (G5).
+  it.each<[string, SignInOptions, string, SignInWay[] | null | undefined, Opens, boolean]>([
+    ["unknown here, with a passkey, password platform", PASSWORD, "holder@example.com", null, "password", true],
+    ["unknown here, with a passkey, code platform", CODE, "holder@example.com", null, "code", true],
+    ["unknown here, without a passkey", CODE, "plain@example.com", null, "code", false],
+    ["a passkey worked here", CODE, "holder@example.com", ["passkey", "code"], "passkey", false],
+    ["a password worked here, and it holds a passkey", CODE, "holder@example.com", ["password", "passkey"], "password", true],
+    ["a code worked here, and it holds a passkey", PASSWORD, "holder@example.com", ["code"], "code", true],
+    ["a code worked here", PASSWORD, "plain@example.com", ["code"], "code", false],
+    ["a passkey worked here, removed since", PASSWORD, "plain@example.com", ["passkey", "code"], "code", false],
+    ["a code worked here, and email is off now (T10)", EMAIL_OFF, "holder@example.com", ["code", "passkey"], "passkey", false],
+    ["listed before the ways were kept (G8)", CODE, "holder@example.com", undefined, "passkey", false],
+  ])("%s: both doors open the same step", async (_, options, email, ways, step, carries) => {
+    for (const door of ["field", "row"] as const) {
+      if (door === "row" && ways === null) continue
+      remember(ways === null ? {} : { [email]: ways })
+      serverWithLookup()
+      mocks.startAuthentication.mockRejectedValue(notAllowed())
+      mocks.branding.signInOptions = options
+      mocks.flowProps.length = 0
+      const { unmount } = renderPage()
+      await optionsAsked()
+      if (door === "row") await continueWith(email)
+      else await typeAddress(email)
+
+      await expectStep(step)
+      if (step === "password") {
+        expect(screen.queryByTestId("passkey-sign-in") !== null).toBe(carries)
+      } else if (step === "code") {
+        expect(mocks.flowProps.at(-1)!.passkey !== undefined).toBe(carries)
+      }
+      if (step !== "passkey") expect(mocks.startAuthentication).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
+  it("two accounts on one browser never change each other's start (G2), and the old word is left as it was", async () => {
+    window.localStorage.setItem(LAST_SIGN_IN_METHOD_KEY, "password")
+    remember({ "plain.code@example.com": ["code"], "plain.password@example.com": ["password"] })
+    serverWithLookup()
+    mocks.branding.signInOptions = PASSWORD
+    renderPage()
+    await optionsAsked()
+
+    await continueWith("plain.code@example.com")
+    await expectStep("code")
+    act(() => (mocks.flowProps.at(-1)!.onChangeAddress as () => void)())
+    await continueWith("plain.password@example.com")
+    await expectStep("password")
+    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBe("password")
+  })
+
+  it("a way chosen for one row does not carry over to another (T12)", async () => {
+    remember({ "holder@example.com": ["passkey"], "plain@example.com": ["password"] })
+    serverWithLookup()
+    mocks.branding.signInOptions = PASSWORD
+    renderPage()
+    await onPasskeyScreen()
+    await userEvent.setup().click(await screen.findByRole("button", { name: "auth.signInWithEmailCode" }))
+    await expectStep("code")
+    act(() => (mocks.flowProps.at(-1)!.onChangeAddress as () => void)())
+
+    await continueWith("plain@example.com")
+    await expectStep("password")
+
+    // And it holds for the address it was made for.
+    await userEvent.setup().click(screen.getByTestId("address-chip"))
+    await continueWith("holder@example.com")
+    await expectStep("code")
+  })
+
+  it.each([
+    [
+      "an application's requirement only the passkey meets",
+      () => {
+        mocks.completion.reason = { reason: "mfa_passkey", method: "password" } as SignInReason
+      },
+    ],
+    ["the sign-in again of a passkey account", () => requestPasskeySignIn()],
+    ["a door on another page that answered so", () => ({ method: "passkey" })],
+  ])("%s leads to the passkey whatever worked here (T7)", async (_, given) => {
+    const state = given()
+    remember({ "holder@example.com": ["password", "code"] })
+    serverWithLookup()
+    mocks.branding.signInOptions = PASSWORD
+    renderPage({ state })
+    expect(await passkeyButton()).toHaveAttribute("data-variant", "default")
+    await onPasskeyScreen()
+  })
+
+  it("a code refused leaves a holder with the passkey screen, and anyone else on the address, the refusal said", async () => {
+    serverWithLookup()
+    const server = mocks.post.getMockImplementation()!
+    mocks.post.mockImplementation(async (path: string, init: unknown) =>
+      path === CODE_START_PATH
+        ? { error: { status: 429, code: "RateLimit.Exceeded", detail: "Wait." }, response: response(429) }
+        : server(path, init)
+    )
+    mocks.startAuthentication.mockRejectedValue(notAllowed())
+    mocks.branding.signInOptions = CODE
+    renderPage()
+    await optionsAsked()
+
+    await continueWith("plain@example.com")
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(1))
+    expect(screen.getByLabelText("auth.email")).toHaveValue("plain@example.com")
+    expect(mocks.startAuthentication).not.toHaveBeenCalled()
+
+    await typeAddress("holder@example.com")
+    await expectStep("passkey")
+    expect(screen.getByTestId("address-chip")).toHaveTextContent("holder@example.com")
+    expect(mocks.toastError).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1))
+  })
+
+  it("the sentence of a passkey refused goes with its step and its address; that of the options stays", async () => {
+    remember({ "holder@example.com": ["passkey"], "holder.two@example.com": ["password"] })
+    serverWithLookup()
+    mocks.branding.signInOptions = PASSWORD
+    renderPage()
+    const button = await onPasskeyScreen()
+    mocks.startAuthentication.mockResolvedValue(CREDENTIAL)
+    mocks.loginWithPasskey.mockRejectedValue({ status: 400, code: "Passkey.VerificationFailed" })
+    await userEvent.setup().click(button)
+    expect(await screen.findByTestId("passkey-message")).toBeInTheDocument()
+
+    // The next step of the same address, then another account of the list.
+    const nextAccount = async () => {
+      await userEvent.setup().click(screen.getByTestId("address-chip"))
+      await continueWith("holder.two@example.com")
+    }
+    const password = screen.getByRole("button", { name: "auth.signInWithPasswordInstead" })
+    for (const move of [() => userEvent.setup().click(password), nextAccount]) {
+      await move()
+      await expectStep("password")
+      expect(await passkeyButton()).toBeEnabled()
+      expect(screen.queryByTestId("passkey-message")).toBeNull()
+    }
+
+    // Refused here, it is said here; then the options fail, which every step says.
+    optionsFail()
+    await userEvent.setup().click(await passkeyButton())
+    expect(await screen.findByTestId("passkey-message")).toBeInTheDocument()
+    await screen.findByRole("button", { name: "common.retry" })
+    await nextAccount()
+    await expectStep("password")
+    expect(screen.getByTestId("passkey-message")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "common.retry" })).toBeEnabled()
+  })
+
+  it.each<[string, SignInOptions, SignInWay[], Opens]>([
+    ["a code worked here", CODE_OPTIONS, ["code"], "code"],
+    ["a password worked here", { ...CODE_OPTIONS, primaryMethod: "code" }, ["password"], "password"],
+    ["a passkey worked here, then a code", CODE_OPTIONS, ["passkey", "code"], "code"],
+  ])("with passkeys off, %s: both doors start with it", async (_, options, ways, step) => {
+    for (const door of ["field", "row"] as const) {
+      remember({ "holder@example.com": ways })
+      serverWithLookup()
+      mocks.branding.signInOptions = options
+      const { unmount } = renderPage()
+      await optionsAsked()
+      if (door === "row") {
+        await continueWith("holder@example.com")
+        await expectStep(step)
+      } else {
+        await userEvent.setup().click(await screen.findByTestId("use-another-account"))
+        await userEvent.setup().type(await screen.findByLabelText("auth.email"), "holder@example.com")
+        // The password joins the address on this screen; the code is one press away.
+        expect(screen.queryByLabelText("auth.password") !== null).toBe(step === "password")
+        if (step === "code") {
+          await userEvent.setup().click(screen.getByRole("button", { name: "auth.continueWithEmail" }))
+          await expectStep("code")
+        }
+      }
+      expect(posted()).not.toContain(LOOKUP_PATH)
+      expect(mocks.startAuthentication).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
+  it("keeps what was typed on the password step when the window closes, and signs in once (G5, T9)", async () => {
+    serverWithLookup()
+    mocks.branding.signInOptions = PASSWORD
+    let close!: (error: Error) => void
+    mocks.startAuthentication.mockReturnValue(new Promise((_, reject) => (close = reject)))
+    let answer!: (result: unknown) => void
+    mocks.login.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    renderPage()
+    await optionsAsked()
+    await continueWith("holder@example.com")
+    const field = await screen.findByLabelText("auth.password")
+    await userEvent.setup().type(field, "typed")
+    const passkey = await passkeyButton()
+    const submit = screen.getByRole("button", { name: "auth.signIn" })
+    expect(precedes(submit, passkey)).toBe(true)
+    expect(passkey).toHaveAttribute("data-variant", "secondary")
+
+    // One press, over this step; while the window is open the password goes nowhere.
+    await userEvent.setup().click(passkey)
+    expect(mocks.startAuthentication).toHaveBeenCalledTimes(1)
+    expect(submit).toBeDisabled()
+    await userEvent.setup().type(field, "{Enter}")
+    expect(mocks.login).not.toHaveBeenCalled()
+
+    await act(async () => close(notAllowed()))
+    expect(screen.getByLabelText("auth.password")).toHaveValue("typed")
+    // The person moved there meanwhile, so the button does not take the focus back.
+    expect(field).toHaveFocus()
+    expect(screen.queryByTestId("other-ways")).toBeNull()
+    expect(posted()).toEqual([LOOKUP_PATH])
+
+    // While the password is checked, no window.
+    await userEvent.setup().click(submit)
+    await waitFor(() => expect(mocks.login).toHaveBeenCalledTimes(1))
+    expect(await passkeyButton()).toBeDisabled()
+    await act(async () => answer(SIGNED_IN))
+  })
+
+  it("hands the code screen its own ceremony: closed, the code sent still stands (G5, T8)", async () => {
+    serverWithLookup()
+    mocks.branding.signInOptions = CODE
+    mocks.startAuthentication.mockRejectedValue(notAllowed())
+    renderPage()
+    await optionsAsked()
+    await continueWith("holder@example.com")
+    await expectStep("code")
+    const pending = mocks.flowProps.at(-1)!.pending
+
+    await act(async () => (mocks.flowProps.at(-1)!.passkey as PasskeyCeremony).start())
+
+    expect(mocks.startAuthentication).toHaveBeenCalledTimes(1)
+    expect(screen.getByText("code flow")).toBeInTheDocument()
+    expect(mocks.flowProps.at(-1)!.pending).toBe(pending)
+    expect(posted()).toEqual([LOOKUP_PATH, CODE_START_PATH])
+  })
+
+  it("has no passkey on the password step that finishes a sign-in by code", async () => {
+    serverWithLookup()
+    mocks.branding.signInOptions = CODE
+    renderPage()
+    await optionsAsked()
+    await continueWith("holder@example.com")
+    await expectStep("code")
+    act(() =>
+      (mocks.flowProps.at(-1)!.onPasswordRequired as (email: string) => void)("holder@example.com")
+    )
+
+    expect(await screen.findByRole("heading", { name: "auth.passwordToFinishTitle" })).toBeInTheDocument()
+    expect(screen.queryByTestId("passkey-sign-in")).toBeNull()
+  })
+})
+
+describe("the passkey screen after a window that came to nothing (OI-358, G6)", () => {
+  beforeEach(() => {
+    passkeyWorkedHereFor("holder@example.com", "holder.two@example.com")
+    serverWithLookup()
+    mocks.branding.signInOptions = PASSKEYS_CODE_OFFERED_PASSWORD_FIRST
+  })
+
+  it.each<[string, () => void]>([
+    ["the person closes it", () => mocks.startAuthentication.mockRejectedValue(notAllowed())],
+    [
+      "the device refuses",
+      () =>
+        mocks.startAuthentication.mockRejectedValue(
+          Object.assign(new Error("broken"), { name: "NotReadableError" })
+        ),
+    ],
+    [
+      "the browser refuses a window without a press, before it was ever shown",
+      () =>
+        mocks.startAuthentication.mockImplementation(() => {
+          const refused = Promise.reject(notAllowed())
+          refused.catch(() => {})
+          return refused
+        }),
+    ],
+    [
+      "the server refuses the passkey",
+      () => mocks.loginWithPasskey.mockRejectedValue({ status: 401, code: "Auth.PasskeyInvalid" }),
+    ],
+    [
+      "the options cannot be had",
+      () =>
+        // Refused once the person is on the screen, not before: that is what is counted.
+        mocks.post.mockImplementation(async (path: string) => {
+          if (path === LOOKUP_PATH) return { data: { passkey: true }, response: response(200) }
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          return { data: undefined, error: { status: 500 }, response: response(500) }
+        }),
+    ],
+  ])("%s: the other ways stand in place of the link, under the button", async (_, given) => {
+    given()
+    renderPage()
+    await optionsAsked()
+    await continueWith("holder@example.com")
+
+    const list = await screen.findByTestId("other-ways")
+    expect(screen.queryByTestId("try-another-way")).toBeNull()
+    expect(
+      within(list).getAllByRole("button").map((item) => item.textContent)
+    ).toEqual(["auth.signInWithEmailCode", "auth.signInWithPasswordInstead"])
+    expect(precedes(screen.getByTestId("passkey-sign-in"), list)).toBe(true)
+    expect(list).not.toContainElement(document.activeElement as HTMLElement)
+  })
+
+  it("gives the passkey button the focus back (T5), and keeps the ways while the person tries again", async () => {
+    renderPage()
+    const button = await onPasskeyScreen()
+    await waitFor(() => expect(button).toHaveFocus())
+    mocks.startAuthentication.mockReturnValue(new Promise(() => {}))
+
+    await userEvent.setup().click(button)
+
+    expect(button).toBeDisabled()
+    expect(screen.getByTestId("other-ways")).toBeInTheDocument()
+  })
+
+  it("starts the next address with the link, until its own window ends (T4)", async () => {
+    const closes: Array<(error: Error) => void> = []
+    mocks.startAuthentication.mockImplementation(
+      () => new Promise((_, reject) => closes.push(reject))
+    )
+    renderPage()
+    await optionsAsked()
+    await continueWith("holder@example.com")
+    await waitFor(() => expect(closes).toHaveLength(1))
+    // Left with the first window still open; it ends on the second address's screen.
+    await userEvent.setup().click(screen.getByTestId("address-chip"))
+    await continueWith("holder.two@example.com")
+    expect(await screen.findByTestId("try-another-way")).toBeInTheDocument()
+
+    await act(async () => closes[0](notAllowed()))
+    await waitFor(() => expect(closes).toHaveLength(2))
+    expect(screen.getByTestId("try-another-way")).toBeInTheDocument()
+    expect(screen.queryByTestId("other-ways")).toBeNull()
+
+    await act(async () => closes[1](notAllowed()))
+    expect(await screen.findByTestId("other-ways")).toBeInTheDocument()
+  })
+
+  it("shows the other ways at once where the options had failed before the arrival", async () => {
+    optionsFail()
+    // The passkey was asked for, so the first failure is said before any address.
+    requestPasskeySignIn()
+    renderPage()
+    await screen.findByRole("button", { name: "common.retry" })
+    const asked = mocks.post.mock.calls.length
+
+    await continueWith("holder@example.com")
+
+    expect(await screen.findByTestId("other-ways")).toBeInTheDocument()
+    expect(screen.queryByTestId("try-another-way")).toBeNull()
+    // Nothing failed again on this screen: what failed before is what is counted.
+    expect(mocks.post.mock.calls.slice(asked).map(([path]) => path)).toEqual([LOOKUP_PATH])
+  })
+
+  it("starts a new arrival with the link after a window that had closed before it", async () => {
+    renderPage()
+    await onPasskeyScreen()
+    await screen.findByTestId("other-ways")
+    mocks.startAuthentication.mockReturnValue(new Promise(() => {}))
+
+    await userEvent.setup().click(screen.getByTestId("address-chip"))
+    await continueWith("holder.two@example.com")
+
+    expect(await screen.findByTestId("try-another-way")).toBeInTheDocument()
+    expect(screen.queryByTestId("other-ways")).toBeNull()
   })
 })

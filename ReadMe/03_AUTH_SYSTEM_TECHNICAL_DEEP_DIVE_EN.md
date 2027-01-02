@@ -693,16 +693,21 @@ is a five-minute cleanup pass. The multi-instance consequence is stated in secti
 
 **Every visitor sees two ways in: the password, and a six-digit code emailed to the address** (OI-215). Which
 one comes first is the deployment's choice (`Registration:PasswordAtSignUp` off puts the code first), or the
-method that last worked on that browser — one word in its storage, never the address. Before the code, only
+way that last worked in that browser for that account (OI-358): kept with the account in the browser's own list,
+after a sign-in only, so two people who share a browser never change each other's start. Before the code, only
 what the visitor already knows decides the page: the options, their own click, and an add-only reason from the
 proof window's way out, "sign in again". Nothing about the address — whether it has an account, a password, an app or
 authority — changes the page, the answer, its timing class or the number of messages: the start sends one
 message to every address, and only its kind differs (a sign-in code, the registration code, or a notice), seen
 only by the mailbox's holder. After the code matched, the server names the next step.
 **One exception, while passkeys run** (OI-280, D-S20-10): after the address and **Continue** (**Continue with email** in code mode), the page asks
-whether the address holds a live passkey here (`POST auth/passkeys/lookup`). A holder gets the passkey screen,
-and the code goes out only when chosen from **Try another way**; every other address — unknown, without a
-passkey, or one the question could not answer in time — goes on to the next step as before, said nothing. The
+whether the address holds a live passkey here (`POST auth/passkeys/lookup`). A holder whose passkey last worked
+in that browser gets the passkey screen, and the code goes out only when chosen from its other ways. So does a
+holder listed in that browser before its ways were kept, until its next sign-in, and every holder where the
+passkey was asked for: by a door that answered `Auth.PasskeyRequired`, by an application (`mfa_passkey`), or by
+"sign in again". Any other holder gets the next step with **Sign in with a passkey** under its main button
+(OI-358), or the passkey screen when that step's code could not be sent; every other address —
+unknown, without a passkey, or one the question could not answer in time — goes on to the next step, said nothing. The
 price the owner accepted: anyone can learn whether an address holds a passkey here, at that question's own
 limit per client address (20 a minute), and a penetration test that follows OWASP will report it. An address
 without a passkey reads exactly as an unknown one, so nothing more is learnt. While passkeys are off, the

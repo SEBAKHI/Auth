@@ -36,7 +36,7 @@ import { ReauthenticateDialog } from "../reauthenticate-dialog"
 import { markRecoveryCodeSignIn } from "../recovery-code-notice"
 import { useReloadOnRestore } from "../reload-on-restore"
 import { toAccountsSearch, validateReturnToUrl } from "../return-to"
-import { passkeySignInEnded, requestFullProof } from "../sign-in-method"
+import { requestFullProof, signInEnded } from "../sign-in-method"
 import { TwoFactorEnrollment } from "../two-factor-enrollment"
 
 /** Router state of the application mode, as the completion rule writes it. */
@@ -628,7 +628,7 @@ function PasskeyStep({
       if (result.status === "twoFactorRequired") {
         return { message: t("auth.mfaRequiredCheckFailed") }
       }
-      passkeySignInEnded()
+      signInEnded()
       onSignedIn(result)
       return { leaving: true }
     } catch (error) {

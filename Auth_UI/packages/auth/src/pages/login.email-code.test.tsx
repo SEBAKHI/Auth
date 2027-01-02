@@ -8,8 +8,8 @@ import type { SignInOptions } from "@authsystem/ui/branding"
 
 /**
  * OI-215 on the sign-in page. Before the code, only what the visitor already
- * knows decides the page: the deployment's options, the method that last
- * worked on this browser, and their own click (D-215-2, D-215-4, D-215-6).
+ * knows decides the page: the deployment's options, the way that last worked on
+ * this browser for that account (OI-358), and their own click (D-215-2, D-215-6).
  */
 
 const mocks = vi.hoisted(() => ({
@@ -183,16 +183,15 @@ describe("LoginPage: the code and the password", () => {
     expect(passwordLink()).toBeInTheDocument()
   })
 
-  it("opens with the method that last worked on this browser", () => {
+  it("opens with the deployment's method, never the one another person used here (OI-358)", () => {
     window.localStorage.setItem(LAST_SIGN_IN_METHOD_KEY, "password")
     renderPage()
 
-    expect(passwordField()).toBeInTheDocument()
-    expect(codeLink()).toBeInTheDocument()
+    expect(passwordField()).toBeNull()
+    expect(screen.getByRole("button", { name: "auth.continueWithEmail" })).toBeInTheDocument()
   })
 
-  it("ignores a remembered code where no code can be sent", () => {
-    window.localStorage.setItem(LAST_SIGN_IN_METHOD_KEY, "code")
+  it("asks for the password where no code can be sent", () => {
     mocks.branding.signInOptions = { ...PASSWORD_FIRST, codeSignInOffered: false }
     renderPage()
 
@@ -227,7 +226,7 @@ describe("LoginPage: the code and the password", () => {
     })
   })
 
-  it("asks only the password when the code sign-in needs it, and remembers the password", async () => {
+  it("asks only the password when the code sign-in needs it, and says the password proved it", async () => {
     mocks.post.mockResolvedValue({
       data: {
         pendingId: "handle-1",
@@ -254,7 +253,11 @@ describe("LoginPage: the code and the password", () => {
 
     await waitFor(() => expect(mocks.complete).toHaveBeenCalled())
     expect(mocks.login).toHaveBeenCalledWith("jane@one.example", "pw", false, undefined)
-    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBe("password")
+    expect(mocks.complete).toHaveBeenCalledWith(
+      { status: "authenticated" },
+      { proof: "password", welcome: "auth.welcomeBack" }
+    )
+    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBeNull()
   })
 
   it("says one thing for every wrong pair, and where an account without a password goes", async () => {

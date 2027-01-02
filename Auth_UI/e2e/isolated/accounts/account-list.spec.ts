@@ -94,10 +94,10 @@ test("a sign-in keeps its account, and the next visit picks it instead of typing
   await page.getByLabel("Password").fill("pw")
   await page.getByRole("button", { name: "Sign in" }).click()
 
-  // Kept as the token names it, not as the field read.
+  // Kept as the token names it, not as the field read, with its way in (OI-358).
   await expect
     .poll(() => page.evaluate((key) => window.localStorage.getItem(key), ACCOUNTS_KEY))
-    .toBe(JSON.stringify([{ id: ADA.id, email: ADA.email, name: "Ada Lovelace" }]))
+    .toBe(JSON.stringify([{ id: ADA.id, email: ADA.email, name: "Ada Lovelace", ways: ["password"] }]))
 
   // Next visit, signed out: the list, and no address field.
   await page.evaluate(() => window.localStorage.removeItem("auth.refreshToken"))

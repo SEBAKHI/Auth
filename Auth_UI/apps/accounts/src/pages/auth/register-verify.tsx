@@ -63,7 +63,7 @@ export function RegisterVerifyPage() {
       // sign-in page has the passkey, and asks again at any other door it tries.
       onPasskeyRequired={() => {
         clearRegistrationFlow()
-        navigate({ pathname: "/login", search }, { state: { email: pending.email } })
+        navigate({ pathname: "/login", search }, { state: { email: pending.email, method: "passkey" } })
       }}
     />
   )

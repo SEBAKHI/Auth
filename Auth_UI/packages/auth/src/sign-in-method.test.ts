@@ -2,23 +2,25 @@ import { beforeEach, describe, expect, it } from "vitest"
 
 import type { SignInOptions } from "@authsystem/ui/branding"
 
+import type { RememberedAccount, SignInWay } from "./remembered-accounts"
 import {
   challengeEnded,
   FULL_PROOF_KEY,
   isFullProofRequested,
   LAST_SIGN_IN_METHOD_KEY,
-  primarySignInMethod,
   readLastSignInMethod,
   rememberMethodForChallenge,
   requestFullProof,
   signInEnded,
+  startingWay,
+  type StartingWayFacts,
 } from "./sign-in-method"
 
 /**
- * D-215-4: the sign-in page remembers, on this browser, the method that last
- * ended in a session — one word, nothing about the account; the accounts are
- * remembered-accounts.ts's since 2026-11-22 — and the "sign in again"
- * dialog's add-only reason rides through the sign-out in this tab only.
+ * OI-358: one rule for the way an address starts with, and the "sign in again"
+ * dialog's add-only reason, which rides through the sign-out in this tab only.
+ * The browser-wide word of D-215-4 is read for entries kept before the rule and
+ * written by nothing.
  */
 
 const OPTIONS: SignInOptions = {
@@ -28,16 +30,6 @@ const OPTIONS: SignInOptions = {
   selfRegistrationOpen: true,
   passwordAtSignUp: false,
   nameAtSignUp: false,
-}
-
-/** Every value in a storage area, whatever its key. */
-function storedValues(storage: Storage): string[] {
-  const values: string[] = []
-  for (let index = 0; index < storage.length; index += 1) {
-    const key = storage.key(index)
-    if (key !== null) values.push(storage.getItem(key) ?? "")
-  }
-  return values
 }
 
 /** Makes both storage accessors throw; returns the undo. */
@@ -61,60 +53,103 @@ function blockStorage(): () => void {
   }
 }
 
-describe("the remembered sign-in method", () => {
+const PASSWORD_FIRST: SignInOptions = { ...OPTIONS, primaryMethod: "password" }
+const EMAIL_OFF: SignInOptions = { ...OPTIONS, codeSignInOffered: false }
+
+/** An account this browser does not know, without a passkey, in a code deployment. */
+const UNKNOWN: StartingWayFacts = {
+  options: OPTIONS,
+  account: undefined,
+  chosen: null,
+  passkeyAsked: false,
+  serverNamed: null,
+  lookup: "none",
+  lastMethod: null,
+}
+
+function known(...ways: SignInWay[]): RememberedAccount {
+  return { id: "id-1", email: "ada@example.com", name: null, ways }
+}
+
+/** Listed before the ways were kept. */
+const OLD_ENTRY: RememberedAccount = { id: "id-1", email: "ada@example.com", name: null }
+
+describe("the way an address starts with (OI-358, G1)", () => {
+  it.each<[string, Partial<StartingWayFacts>, SignInWay]>([
+    // Each source alone.
+    ["the deployment's code", {}, "code"],
+    ["the deployment's password", { options: PASSWORD_FIRST }, "password"],
+    ["no branding yet", { options: null }, "password"],
+    ["a passkey that worked here", { account: known("passkey"), lookup: "passkey" }, "passkey"],
+    ["a password that worked here", { account: known("password") }, "password"],
+    ["a code that worked here", { options: PASSWORD_FIRST, account: known("code") }, "code"],
+    ["the server's word", { serverNamed: "password" }, "password"],
+    ["the passkey asked for", { passkeyAsked: true, lookup: "passkey" }, "passkey"],
+    ["the person's choice", { chosen: "password" }, "password"],
+    // Each against the next.
+    [
+      "the way that worked here before the deployment's",
+      { options: PASSWORD_FIRST, account: known("code", "password") },
+      "code",
+    ],
+    [
+      "the server's word before the way that worked here",
+      { account: known("passkey", "password"), lookup: "passkey", serverNamed: "code" },
+      "code",
+    ],
+    [
+      "the passkey asked for before the way that worked here (T7)",
+      { account: known("password"), passkeyAsked: true, lookup: "passkey" },
+      "passkey",
+    ],
+    [
+      "the passkey asked for before the server's word",
+      { passkeyAsked: true, lookup: "passkey", serverNamed: "code" },
+      "passkey",
+    ],
+    [
+      "the person's choice before everything",
+      {
+        chosen: "code",
+        account: known("passkey"),
+        passkeyAsked: true,
+        lookup: "passkey",
+        serverNamed: "password",
+      },
+      "code",
+    ],
+    // A passkey this browser did not sign in with starts nothing (G4, G5).
+    ["a passkey elsewhere, unknown here", { lookup: "passkey" }, "code"],
+    ["a passkey elsewhere, password here", { account: known("password"), lookup: "passkey" }, "password"],
+    // Only what can run.
+    ["a code while email is off (T10)", { options: EMAIL_OFF, account: known("code") }, "password"],
+    [
+      "a code while email is off, then the next way (T10)",
+      { options: EMAIL_OFF, account: known("code", "passkey"), lookup: "passkey" },
+      "passkey",
+    ],
+    ["the server's code while email is off", { options: EMAIL_OFF, serverNamed: "code" }, "password"],
+    ["a passkey the account has no more", { account: known("passkey", "password") }, "password"],
+    ["a passkey while passkeys are off", { account: known("passkey"), lookup: "off" }, "code"],
+    ["a passkey, and a lookup with no answer", { account: known("passkey"), lookup: "unknown" }, "passkey"],
+    ["the passkey asked for, of an account with none", { passkeyAsked: true }, "code"],
+    ["an entry whose ways were damaged", { account: known(), lookup: "passkey" }, "code"],
+    // Listed before the ways were kept: as it started then (G8).
+    ["an old entry with a passkey", { account: OLD_ENTRY, lookup: "passkey", lastMethod: "password" }, "passkey"],
+    ["an old entry and the browser's word", { account: OLD_ENTRY, lastMethod: "password" }, "password"],
+    ["an old entry and no word", { account: OLD_ENTRY }, "code"],
+    // The browser-wide word belongs to no one else (G2).
+    ["the browser's word, for an unknown address", { lastMethod: "password" }, "code"],
+    ["the browser's word, for an entry with its ways", { account: known("code"), lastMethod: "password" }, "code"],
+  ])("%s", (_, facts, way) => {
+    expect(startingWay({ ...UNKNOWN, ...facts })).toBe(way)
+  })
+})
+
+describe("the browser-wide word (D-215-4), read and never written", () => {
   beforeEach(() => {
     window.localStorage.clear()
     window.sessionStorage.clear()
-  })
-
-  it("puts the deployment's method first when nothing is remembered", () => {
-    expect(primarySignInMethod(OPTIONS, null)).toBe("code")
-    expect(primarySignInMethod({ ...OPTIONS, primaryMethod: "password" }, null)).toBe(
-      "password"
-    )
-  })
-
-  it("puts the remembered method first while the options offer it", () => {
-    expect(primarySignInMethod(OPTIONS, "password")).toBe("password")
-    expect(primarySignInMethod({ ...OPTIONS, primaryMethod: "password" }, "code")).toBe(
-      "code"
-    )
-  })
-
-  it("ignores a remembered code where no code can be sent", () => {
-    const emailOff = { ...OPTIONS, codeSignInOffered: false }
-
-    expect(primarySignInMethod(emailOff, "code")).toBe("password")
-    expect(primarySignInMethod(emailOff, null)).toBe("password")
-  })
-
-  // S23, D-S23-3 (c): the word the server named for the account comes before
-  // the remembered one, in both directions; the person's click beats both (the
-  // page's, tested there).
-  it("puts the server's word before the remembered one", () => {
-    expect(primarySignInMethod(OPTIONS, "password", "code")).toBe("code")
-    expect(primarySignInMethod(OPTIONS, "code", "password")).toBe("password")
-    expect(primarySignInMethod({ ...OPTIONS, primaryMethod: "code" }, null, "password")).toBe(
-      "password"
-    )
-    expect(primarySignInMethod(OPTIONS, "password", null)).toBe("password")
-  })
-
-  it("ignores the server's code where no code can be sent", () => {
-    const emailOff = { ...OPTIONS, codeSignInOffered: false }
-
-    expect(primarySignInMethod(emailOff, null, "code")).toBe("password")
-  })
-
-  it("stores one word and nothing about the account", () => {
-    signInEnded("code")
-
-    expect(readLastSignInMethod()).toBe("code")
-    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBe("code")
-    // The whole browser storage holds the word, and nothing else this module
-    // wrote: no address, no account.
-    expect(storedValues(window.localStorage)).toEqual(["code"])
-    expect(storedValues(window.sessionStorage)).toEqual([])
   })
 
   it("reads anything but the two words as nothing remembered", () => {
@@ -123,29 +158,36 @@ describe("the remembered sign-in method", () => {
     expect(readLastSignInMethod()).toBeNull()
   })
 
+  it("is written by no sign-in, challenged or not", () => {
+    signInEnded()
+    rememberMethodForChallenge("challenge-1", "code")
+    challengeEnded("challenge-1")
+
+    expect(window.localStorage.length).toBe(0)
+  })
+
   it("falls back to the deployment's setting when storage cannot be reached", () => {
     // A browser that blocks site data throws on the accessor itself.
     const restore = blockStorage()
     try {
-      expect(() => signInEnded("password")).not.toThrow()
+      expect(() => signInEnded()).not.toThrow()
       expect(() => requestFullProof()).not.toThrow()
       expect(readLastSignInMethod()).toBeNull()
       expect(isFullProofRequested()).toBe(false)
-      expect(primarySignInMethod(OPTIONS, readLastSignInMethod())).toBe("code")
     } finally {
       restore()
     }
   })
 
-  it("remembers a challenged sign-in's method only once its challenge ends in a session", () => {
+  it("answers the reason of a challenged sign-in only once its challenge ends", () => {
+    requestFullProof()
     rememberMethodForChallenge("challenge-1", "code")
 
-    expect(readLastSignInMethod()).toBeNull()
     challengeEnded("another-challenge")
-    expect(readLastSignInMethod()).toBeNull()
+    expect(isFullProofRequested()).toBe(true)
 
     challengeEnded("challenge-1")
-    expect(readLastSignInMethod()).toBe("code")
+    expect(isFullProofRequested()).toBe(false)
   })
 })
 
@@ -162,7 +204,7 @@ describe("the full-proof reason", () => {
     expect(window.sessionStorage.getItem(FULL_PROOF_KEY)).toBe("1")
     expect(isFullProofRequested()).toBe(true)
 
-    signInEnded("code")
+    signInEnded()
     expect(isFullProofRequested()).toBe(false)
   })
 })

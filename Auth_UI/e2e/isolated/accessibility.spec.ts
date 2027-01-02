@@ -154,6 +154,14 @@ async function installAnonymous(
       else await fulfillJson(route, { title: "Not Found" }, 404)
       return
     }
+    if (passkeys && path === "/api/v1/auth/email-code/start") {
+      await fulfillJson(route, {
+        pendingId: "isolated-pending",
+        maskedEmail: "a***@example.test",
+        expiresAt: "2099-01-01T00:00:00Z",
+      })
+      return
+    }
     await fulfillJson(route, { title: "Unauthenticated" }, 401)
   })
 }
@@ -224,16 +232,22 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 // S20, as OI-280 PR A changed it: while passkeys run there is no passkey button
-// for every visitor; an address that has a passkey leads to the passkey screen,
-// whose "Try another way" opens the other ways in place (D-S20-16). Both states
-// of that screen, scanned. Deliberate break, verified red: the list's password
+// for every visitor. OI-358: an address that has a passkey, and that this browser
+// does not know, carries it under the password and under the code; one whose passkey
+// worked here leads to the passkey screen, which shows the other ways in place
+// (D-S20-16) once its window closed. All three, scanned. Deliberate break, verified red: the list's password
 // item left without its words (axe: a button with no name).
 for (const theme of ["light", "dark"] as const) {
   for (const language of ["en", "ar"] as const) {
-    test(`the passkey screen, and its open list, pass WCAG AA in ${theme} ${language}`, async ({
+    test(`the password step and the code screen with the passkey, and the passkey screen after a closed window, pass WCAG AA in ${theme} ${language}`, async ({
       page,
     }) => {
       await installAnonymous(page, { theme, language, passkeys: true })
+      // The person closes every window the device opens.
+      await page.addInitScript(() => {
+        navigator.credentials.get = () =>
+          Promise.reject(Object.assign(new Error("cancelled"), { name: "NotAllowedError" }))
+      })
       // The first screen's shape comes with the branding answer. Before it the
       // page is the one-screen form, where Enter would submit an empty password
       // and nothing would ask about the address.
@@ -248,22 +262,36 @@ for (const theme of ["light", "dark"] as const) {
       // "Continue" in either language: the form's own submit.
       await page.getByRole("textbox").first().press("Enter")
       const passkey = page.getByTestId("passkey-sign-in").getByRole("button")
+      const scan = async () => {
+        const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+        expect(actionable(results), describeViolations(results)).toEqual([])
+      }
+      await expect(page.locator('input[type="password"]')).toBeVisible()
+      await expect(passkey).toBeEnabled()
+      await scan()
+
+      // The link to the code, under the passkey.
+      await page.locator("button[data-variant=link]").last().click()
+      await expect(page.locator("[data-slot=input-otp]")).toBeVisible()
+      await expect(passkey).toBeEnabled()
+      await scan()
+
+      await page.evaluate(() =>
+        localStorage.setItem(
+          "auth.signIn.accounts",
+          JSON.stringify([{ id: "ada", email: "ada@example.test", name: null, ways: ["passkey"] }])
+        )
+      )
+      await page.reload()
+      await page.locator("[data-account=ada]").click()
       await expect(passkey).toBeEnabled()
       await expect(passkey).toBeFocused()
-
-      const screen = await new AxeBuilder({ page })
-        .withTags(WCAG_TAGS)
-        .analyze()
-      expect(actionable(screen), describeViolations(screen)).toEqual([])
-
-      await page.getByTestId("try-another-way").click()
       await expect(page.getByTestId("other-ways")).toBeVisible()
       await expect(
         page.getByTestId("other-ways").getByRole("button")
       ).toHaveCount(2)
 
-      const list = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
-      expect(actionable(list), describeViolations(list)).toEqual([])
+      await scan()
     })
   }
 }

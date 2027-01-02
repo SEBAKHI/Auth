@@ -377,7 +377,7 @@ export function TwoFactorVerifyPage({
             <AlertDescription>
               <p>{passkeyNotice}</p>
               <Button asChild size="sm">
-                <Link to={signInAgain} replace onClick={clearPendingTwoFactorChallenge}>
+                <Link to={signInAgain} replace state={{ method: "passkey" }} onClick={clearPendingTwoFactorChallenge}>
                   {t("auth.passkey.signInWithYourPasskey")}
                 </Link>
               </Button>

@@ -4810,8 +4810,8 @@ without one reads exactly as an unknown one. The answer is never logged, and not
 
 * no `passkey.configuration` or `passkey.rpid-mismatch` line in the log;
 * on a real device, add a passkey in the console (Profile › Security › Passkeys), rename it, sign out, and sign
-  in at the accounts application: the address, **Continue**, then **Sign in with a passkey** on the passkey
-  screen. The rename is the API's only `PATCH`, so it
+  in at the accounts application: the address, **Continue**, then **Sign in with a passkey** under the password
+  or the code; sign out and in again there, and the passkey screen opens the window by itself (OI-358). The rename is the API's only `PATCH`, so it
   also shows that the hosting in front of the API lets that method through;
 * **start from an application, sign in with the passkey, and land back at that application**: with the passkey
   screen's button, with the suggestion in the address field, and under an application that requires two-step verification;
@@ -4819,7 +4819,8 @@ without one reads exactly as an unknown one. The answer is never logged, and not
 * on a computer that holds none of the person's passkeys, the passkey screen's button offers the phone (a QR
   code);
 * an address without a passkey, and an address nobody has, both go on to the next step as before (the password,
-  or the emailed code), and the passkey screen's **Try another way** opens the same list for every account;
+  or the emailed code), and the passkey screen shows the same other ways to every account, from **Try another
+  way** or once its window was closed;
 * the question answers **429** to the twenty-first check in a minute from one address;
 * **the offer and the set-up page (OI-280 PR B):** a sign-in by code on a computer or phone that can make a
   passkey of its own (a fingerprint, a face or a screen lock) shows **Sign in faster with a passkey** before the

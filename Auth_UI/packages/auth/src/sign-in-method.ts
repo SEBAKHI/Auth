@@ -1,22 +1,21 @@
 import type { SignInMethod, SignInOptions } from "@authsystem/ui/branding"
 
+import type { PasskeyLookup } from "./passkey-lookup"
+import type { RememberedAccount, SignInWay } from "./remembered-accounts"
+
 /**
- * What the sign-in page remembers between visits, and what it carries across a
- * "sign in again" (OI-215).
+ * Which way the sign-in page starts an address with, and what it carries across
+ * a "sign in again" (OI-215, OI-358).
  *
- * THE LAST METHOD (D-215-4). One word in `localStorage`, "code" or "password",
- * written only once a sign-in ended in a session: "code" when the emailed code
- * was the first proof, "password" when a password was typed. It decides which
- * method the page puts first, and nothing else: the other method stays a visible
- * link, and a word the current options do not offer is ignored. The word holds
- * nothing about the account.
+ * THE STARTING WAY (owner, 2027-01-02). Each browser starts with the last way
+ * that worked there for THAT account, kept with the account in the list
+ * (remembered-accounts.ts); an account this browser does not know starts with
+ * the deployment's way, never with the one another person used. The other ways
+ * stay one press away.
  *
- * D-215-4 ALSO SAID the page never keeps the address, so that the next person at
- * a shared browser learned nothing about the last account. The owner REVERSED
- * that half on 2026-11-22, under the private-device default (2026-10-19): the
- * page now lists the accounts this browser signed in with, as Microsoft's
- * "Pick an account" does (remembered-accounts.ts). Its price is that shared
- * browser, where the next person sees who signed in; each entry can be removed.
+ * THE LAST METHOD (D-215-4) was one word for the whole browser. It is written no
+ * more, and read for one case: an account listed before the ways were kept,
+ * which starts as it did until its next sign-in.
  *
  * THE FULL-PROOF REASON. The "sign in again" dialog signs out before a security
  * change; the route guard then brings the person to the sign-in page. A sign-in
@@ -34,9 +33,6 @@ import type { SignInMethod, SignInOptions } from "@authsystem/ui/branding"
  * there still proves the password too. A forged one costs its forger a
  * reordered page.
  *
- * A PASSKEY SIGN-IN writes no method and leaves no proof (T-C6): it answers the
- * reason in the slot, and the next visit opens as the last method decided.
- *
  * Every read and write is wrapped: a browser that blocks storage falls back to
  * the deployment's setting and to an ordinary sign-in.
  */
@@ -53,28 +49,60 @@ export function readLastSignInMethod(): SignInMethod | null {
   }
 }
 
-function writeLastSignInMethod(method: SignInMethod): void {
-  try {
-    window.localStorage.setItem(LAST_SIGN_IN_METHOD_KEY, method)
-  } catch {
-    // Not remembered: the next visit opens with the deployment's setting.
-  }
+/** What the page knows about an address when it decides. */
+export interface StartingWayFacts {
+  /** The deployment's options; null until the branding answers. */
+  options: SignInOptions | null
+  /** The address's entry in this browser's list, if it has one. */
+  account: RememberedAccount | undefined
+  /** The way the person chose for this address on this visit. */
+  chosen: SignInMethod | null
+  /** The server, or the "sign in again" window, asked for the passkey. */
+  passkeyAsked: boolean
+  /** The method the server named for the account (S23, D-S23-3 (c)). */
+  serverNamed: SignInMethod | null
+  /** Whether the address holds a passkey; "off" while passkeys do not run. */
+  lookup: PasskeyLookup
+  /** The browser-wide word kept before OI-358. */
+  lastMethod: SignInMethod | null
 }
 
 /**
- * The method the page puts first: the one the server named for the account
- * when an application's two-step requirement sent the person back (S23,
- * D-S23-3 (c)), else the remembered one, else the deployment's — each only
- * while the options offer code sign-in at all. The person's own click, which
- * beats all three, is the caller's.
+ * The one rule for what follows an address, typed or pressed in the list
+ * (OI-358): the way the person chose for it, else the one the server asked for
+ * or named, else the newest way that worked here for the account, else the
+ * deployment's — the first of them that can run now. The code runs while the
+ * deployment sends email; the passkey unless the lookup said the address has
+ * none or that passkeys are off, so a question that got no answer does not
+ * overrule a passkey that worked here.
  */
-export function primarySignInMethod(
-  options: SignInOptions,
-  remembered: SignInMethod | null,
-  serverNamed: SignInMethod | null = null
-): SignInMethod {
-  if (!options.codeSignInOffered) return "password"
-  return serverNamed ?? remembered ?? options.primaryMethod
+export function startingWay({
+  options,
+  account,
+  chosen,
+  passkeyAsked,
+  serverNamed,
+  lookup,
+  lastMethod,
+}: StartingWayFacts): SignInWay {
+  const holdsPasskey = lookup === "passkey"
+  // Listed before the ways were kept: as it started then, a passkey first.
+  const ways: readonly (SignInWay | null)[] = account
+    ? (account.ways ?? [holdsPasskey ? "passkey" : null, lastMethod])
+    : []
+  const inOrder: (SignInWay | null | undefined)[] = [
+    chosen,
+    passkeyAsked && holdsPasskey ? "passkey" : null,
+    serverNamed,
+    ...ways,
+    options?.primaryMethod,
+  ]
+  const canRun = (way: SignInWay | null | undefined): way is SignInWay => {
+    if (way === "code") return options?.codeSignInOffered === true
+    if (way === "passkey") return lookup !== "none" && lookup !== "off"
+    return way === "password"
+  }
+  return inOrder.find(canRun) ?? "password"
 }
 
 const FULL_PROOF = "1"
@@ -116,7 +144,11 @@ export function isPasskeySignInRequested(): boolean {
   return readReason() === PASSKEY_FIRST
 }
 
-function clearFullProofRequest(): void {
+/**
+ * A sign-in ended in a session: the reason that asked for it is answered. How it
+ * ended is the completion rule's to keep, with the account.
+ */
+export function signInEnded(): void {
   try {
     window.sessionStorage.removeItem(FULL_PROOF_KEY)
   } catch {
@@ -125,28 +157,10 @@ function clearFullProofRequest(): void {
 }
 
 /**
- * A sign-in from the sign-in page ended in a session: remember how, and drop
- * the reason that asked for it.
- */
-export function signInEnded(method: SignInMethod): void {
-  writeLastSignInMethod(method)
-  clearFullProofRequest()
-}
-
-/**
- * A passkey sign-in ended in a session: the reason that asked for it is
- * answered, and no method is remembered (T-C6), so the next visit opens with
- * the method the last password or code sign-in left.
- */
-export function passkeySignInEnded(): void {
-  clearFullProofRequest()
-}
-
-/**
  * A sign-in that ends at the second step ends on another screen. The method
- * rides with its challenge, in memory only, and is written when that challenge
- * ends in a session (`completeTwoFactor`). One slot: a newer challenge replaces
- * an abandoned one.
+ * rides with its challenge, in memory only, and the second step's screen passes
+ * it on as the sign-in's proof. One slot: a newer challenge replaces an
+ * abandoned one.
  */
 let pendingChallengeMethod: { challengeToken: string; method: SignInMethod } | null =
   null
@@ -171,7 +185,6 @@ export function methodForChallenge(challengeToken: string): SignInMethod | null 
 
 export function challengeEnded(challengeToken: string): void {
   if (pendingChallengeMethod?.challengeToken !== challengeToken) return
-  const { method } = pendingChallengeMethod
   pendingChallengeMethod = null
-  signInEnded(method)
+  signInEnded()
 }

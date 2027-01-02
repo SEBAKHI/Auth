@@ -34,7 +34,8 @@ const PASSKEY_OPTIONS = {
 
 async function install(
   page: Page,
-  { passkeys, theme = "light", language = "en" }: { passkeys: boolean; theme?: "light" | "dark"; language?: string }
+  { passkeys, theme = "light", language = "en", primaryMethod = "password" }:
+    { passkeys: boolean; theme?: "light" | "dark"; language?: string; primaryMethod?: "password" | "code" }
 ) {
   await page.addInitScript(
     ([themeValue, languageValue]) => {
@@ -58,6 +59,10 @@ async function install(
         else await fulfillJson(route, { title: "Not Found" }, 404)
         return true
       }
+      if (path === "/api/v1/auth/email-code/start") {
+        await fulfillJson(route, { pendingId: "p", maskedEmail: "h***@example.com", expiresAt: "2099-01-01T00:00:00Z" })
+        return true
+      }
       return false
     },
     // OI-280: the deployment's hint, as the API sends it while passkeys run, with
@@ -65,10 +70,25 @@ async function install(
     // both other ways.
     {
       branding: passkeys
-        ? { passkeySignInOffered: true, codeSignInOffered: true, primaryMethod: "password" }
+        ? { passkeySignInOffered: true, codeSignInOffered: true, primaryMethod }
         : undefined,
     }
   )
+}
+
+/**
+ * This browser last signed the holder in with its passkey, and starts it with it
+ * (OI-358); the device's window closes at once, as the person would close it.
+ */
+async function passkeyWorkedHere(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "auth.signIn.accounts",
+      JSON.stringify([{ id: "holder", email: "holder@example.com", name: null, ways: ["passkey"] }])
+    )
+    navigator.credentials.get = () =>
+      Promise.reject(Object.assign(new Error("cancelled"), { name: "NotAllowedError" }))
+  })
 }
 
 test("the sign-in page shows no passkey control while passkeys do not run", async ({ page }) => {
@@ -110,6 +130,33 @@ test("the sign-in page shows no passkey button to every visitor while passkeys r
   await expect(page.getByRole("button", { name: /passkey/i })).toHaveCount(0)
 })
 
+// A browser takes the focus from a disabled button; jsdom does not. Deliberate break, verified red: the button does not take it back.
+for (const method of ["password", "code"] as const) {
+  test(`a closed window gives the focus back to the passkey button of the ${method} step`, async ({ page }) => {
+    await install(page, { passkeys: true, primaryMethod: method })
+    // Open long enough for the browser to drop the focus, as a real window is.
+    await page.addInitScript(() => {
+      navigator.credentials.get = (request) =>
+        new Promise((_, reject) => {
+          if (request?.mediation === "conditional") return
+          setTimeout(() => {
+            document.body.dataset.focusLost = String(document.activeElement === document.body)
+            reject(Object.assign(new Error("cancelled"), { name: "NotAllowedError" }))
+          }, 500)
+        })
+    })
+    await page.goto("/login")
+    await page.getByLabel("Email").fill("holder@example.com")
+    await page.getByRole("button", { name: /^Continue( with email)?$/ }).click()
+
+    const passkey = page.getByRole("button", { name: "Sign in with a passkey" })
+    await passkey.click()
+    await expect(page.locator("body")).toHaveAttribute("data-focus-lost", "true")
+    await expect(passkey).toBeEnabled()
+    await expect(passkey).toBeFocused()
+  })
+}
+
 test("the recovery page offers to cancel the deletion with a passkey while passkeys run", async ({ page }) => {
   await install(page, { passkeys: true })
 
@@ -126,10 +173,11 @@ for (const theme of ["light", "dark"] as const) {
     // screen and its open list, as the console's accessibility spec scans them.
     // Deliberate break, verified red: the list's password item left without its
     // words (axe: a button with no name).
-    test(`the sign-in page with passkeys, its passkey screen and its open list pass WCAG AA in ${theme} ${language}`, async ({
+    test(`the sign-in page with passkeys, and its passkey screen with the other ways, pass WCAG AA in ${theme} ${language}`, async ({
       page,
     }) => {
       await install(page, { passkeys: true, theme, language })
+      await passkeyWorkedHere(page)
       // The first screen's shape comes with the branding answer. Before it the
       // page is the one-screen form, where Enter would submit an empty password
       // and nothing would ask about the address.
@@ -142,6 +190,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.goto("/login")
       await branded
       await answered
+      await page.getByTestId("use-another-account").click()
       // Ready: the address field offers the passkeys, and the page asks for the
       // address first, with no password field ("Continue", in either language).
       const address = page.getByRole("textbox").first()
@@ -158,10 +207,6 @@ for (const theme of ["light", "dark"] as const) {
       await expect(passkey).toBeEnabled()
       await expect(passkey).toBeFocused()
 
-      const screen = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
-      expect(actionable(screen), describeViolations(screen)).toEqual([])
-
-      await page.getByTestId("try-another-way").click()
       await expect(page.getByTestId("other-ways")).toBeVisible()
       await expect(page.getByTestId("other-ways").getByRole("button")).toHaveCount(2)
 
@@ -188,10 +233,7 @@ test("a refused password leaves the only-way screen, whose hint asks for a passk
   page,
 }) => {
   // The person cancels the device's window, as on a computer without the passkey.
-  await page.addInitScript(() => {
-    navigator.credentials.get = () =>
-      Promise.reject(Object.assign(new Error("cancelled"), { name: "NotAllowedError" }))
-  })
+  await passkeyWorkedHere(page)
   await installAnonymousApi(
     page,
     async (route, url) => {
@@ -224,11 +266,7 @@ test("a refused password leaves the only-way screen, whose hint asks for a passk
   const answered = page.waitForResponse((response) => response.url().endsWith(OPTIONS_PATH))
   await page.goto("/login")
   await answered
-  await expect(page.getByLabel("Email")).toHaveAttribute("autocomplete", "username webauthn")
-
-  await page.getByLabel("Email").fill("holder@example.com")
-  await page.getByRole("button", { name: "Continue", exact: true }).click()
-  await page.getByTestId("try-another-way").click()
+  await page.locator("[data-account=holder]").click()
   await page.getByRole("button", { name: "Sign in with a password instead" }).click()
   await page.getByLabel("Password").fill("correct-password")
   await page.getByRole("button", { name: "Sign in", exact: true }).click()

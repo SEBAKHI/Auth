@@ -122,7 +122,7 @@ export function RegisterPage() {
       onPasskeyRequired={() =>
         navigate(
           { pathname: "/login", search },
-          { state: { email: form.getValues("email") } }
+          { state: { email: form.getValues("email"), method: "passkey" } }
         )
       }
     >

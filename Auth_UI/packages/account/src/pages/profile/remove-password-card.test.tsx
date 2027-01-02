@@ -49,6 +49,12 @@ vi.mock("@authsystem/auth/reauthenticate-dialog", () => ({
   ),
 }))
 
+import { setAccessToken } from "@authsystem/api/token-store"
+import {
+  readRememberedAccounts,
+  REMEMBERED_ACCOUNTS_KEY,
+} from "@authsystem/auth/remembered-accounts"
+
 import { RemovePasswordCard } from "./remove-password-card"
 import { removePasswordOffer } from "./remove-password-offer"
 
@@ -101,6 +107,11 @@ describe("RemovePasswordCard", () => {
 
   it("removes the password only after the confirmation", async () => {
     mocks.post.mockResolvedValue({ response: new Response(null, { status: 204 }) })
+    setAccessToken(`e30.${btoa(JSON.stringify({ sub: ME.id }))}.sig`)
+    window.localStorage.setItem(
+      REMEMBERED_ACCOUNTS_KEY,
+      JSON.stringify([{ id: ME.id, email: ME.email, name: null, ways: ["password"] }])
+    )
     renderCard()
     const user = userEvent.setup()
 
@@ -117,6 +128,10 @@ describe("RemovePasswordCard", () => {
     await waitFor(() =>
       expect(mocks.post).toHaveBeenCalledWith("/api/v1/Auth/remove-password")
     )
+    // This browser asks the account for no password from now on (OI-358, T11).
+    await waitFor(() => expect(readRememberedAccounts()[0].ways).toEqual(["code"]))
+    window.localStorage.clear()
+    setAccessToken(null)
   })
 
   it("explains the emailed second step instead of a button that would be refused", () => {

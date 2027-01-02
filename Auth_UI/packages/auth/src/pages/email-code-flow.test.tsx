@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type * as React from "react"
 import { MemoryRouter } from "react-router-dom"
@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   recoverWithEmailCode: vi.fn(),
   complete: vi.fn(),
   challenge: vi.fn(),
+  startPasskey: vi.fn(),
 }))
 
 // S13: the bot check is turnstile-widget.test.tsx's own. Here a stand-in records
@@ -105,15 +106,18 @@ vi.mock("@authsystem/ui/common/otp-input", async (importOriginal) => {
       value,
       onChange,
       onComplete,
+      disabled,
       label,
     }: {
       value: string
       onChange: (value: string) => void
       onComplete?: (value: string) => void
+      disabled?: boolean
       label: string
     }) => (
       <input
         aria-label={label}
+        disabled={disabled}
         value={value}
         onChange={(event) => {
           onChange(event.target.value)
@@ -126,7 +130,8 @@ vi.mock("@authsystem/ui/common/otp-input", async (importOriginal) => {
   }
 })
 
-import { LAST_SIGN_IN_METHOD_KEY, challengeEnded } from "../sign-in-method"
+import type { PasskeyCeremony } from "../passkey/use-passkey-sign-in"
+import { LAST_SIGN_IN_METHOD_KEY, challengeEnded, methodForChallenge } from "../sign-in-method"
 import { EmailCodeFlow } from "./email-code-flow"
 
 const PENDING = {
@@ -225,7 +230,7 @@ describe("EmailCodeFlow", () => {
     }
   })
 
-  it("signs in once the code matched, and remembers the method as one word", async () => {
+  it("signs in once the code matched, says the code proved it, and keeps nothing itself", async () => {
     answerVerify({ step: "signIn" })
     // The outcome whole: the server's word that it is the account's first sign-in (OI-357).
     const first = { status: "authenticated", firstSignIn: true }
@@ -243,10 +248,75 @@ describe("EmailCodeFlow", () => {
       requireFullProof: false,
       staySignedIn: true,
     })
-    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBe("code")
-    // Nothing else lands in the browser: never the address, never the code.
-    expect(storedValues(window.localStorage)).toEqual(["code"])
+    // The completion rule keeps the account and its way (OI-358). Nothing lands in
+    // the browser from here: never the address, never the code.
+    expect(storedValues(window.localStorage)).toEqual([])
     expect(storedValues(window.sessionStorage)).toEqual([])
+  })
+
+  describe("the page's passkey under the code (OI-358, G5)", () => {
+    const passkey = (phase: PasskeyCeremony["phase"]): PasskeyCeremony => ({
+      phase,
+      message: null,
+      cameToNothing: 0,
+      retryable: false,
+      suggestionSupported: false,
+      start: mocks.startPasskey,
+      retry: vi.fn(),
+      confirm: vi.fn(),
+    })
+    const flow = (ceremony?: PasskeyCeremony) => (
+      <MemoryRouter>
+        <EmailCodeFlow
+          pending={PENDING}
+          staySignedIn={false}
+          requireFullProof={false}
+          onChangeAddress={vi.fn()}
+          onPasswordRequired={vi.fn()}
+          passkey={ceremony}
+        />
+      </MemoryRouter>
+    )
+    const button = () => screen.queryByRole("button", { name: "Sign in with a passkey" })
+
+    it("is there only when the page passes one", () => {
+      const view = render(flow())
+      expect(button()).toBeNull()
+      view.rerender(flow(passkey("ready")))
+      expect(button()).toBeEnabled()
+      expect(button()).toHaveAttribute("data-variant", "secondary")
+    })
+
+    it("no code goes while its window is open; closed, the digits stand and the code signs in (T8, T9)", async () => {
+      answerVerify({ step: "signIn" })
+      mocks.signInWithEmailCode.mockResolvedValue({ status: "authenticated" })
+      const view = render(flow(passkey("ready")))
+      await typeCode("12345")
+      await userEvent.setup().click(button()!)
+      expect(mocks.startPasskey).toHaveBeenCalledTimes(1)
+
+      view.rerender(flow(passkey("busy")))
+      const code = screen.getByLabelText(/verification code/i)
+      expect(code).toBeDisabled()
+      // A password manager's or the phone's fill reaches a disabled box too.
+      fireEvent.change(code, { target: { value: "123456" } })
+      expect(mocks.post).not.toHaveBeenCalled()
+      expect(screen.getByRole("button", { name: "Verify" })).toBeDisabled()
+
+      view.rerender(flow(passkey("ready")))
+      expect(code).toHaveValue("123456")
+      await userEvent.setup().click(screen.getByRole("button", { name: "Verify" }))
+      await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
+    })
+
+    it("no window opens while a code is checked (T9)", async () => {
+      mocks.post.mockReturnValue(new Promise(() => {}))
+      render(flow(passkey("ready")))
+      await typeCode()
+
+      await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1))
+      expect(button()).toBeDisabled()
+    })
   })
 
   it("sends the full-proof reason with the code", async () => {
@@ -268,7 +338,7 @@ describe("EmailCodeFlow", () => {
     expect(mocks.complete).not.toHaveBeenCalled()
   })
 
-  it("hands a second step to the completion rule, and remembers the method when it ends", async () => {
+  it("hands a second step to the completion rule, with the code as its first step", async () => {
     answerVerify({ step: "signIn" })
     mocks.signInWithEmailCode.mockResolvedValue({
       status: "twoFactorRequired",
@@ -285,9 +355,9 @@ describe("EmailCodeFlow", () => {
         "recovery",
       ])
     )
-    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBeNull()
+    expect(methodForChallenge("challenge-1")).toBe("code")
     challengeEnded("challenge-1")
-    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBe("code")
+    expect(window.localStorage.getItem(LAST_SIGN_IN_METHOD_KEY)).toBeNull()
   })
 
   it.each([
