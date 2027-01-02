@@ -4,7 +4,9 @@ using Auth.Application.Features.Authentication.CompleteRegistration;
 using Auth.Application.Features.Authentication.ExternalLogin;
 using Auth.Application.Features.Authentication.Login;
 using Auth.Application.Features.Authentication.RefreshToken;
+using Auth.Application.Features.Authentication.SignInWithEmailCode;
 using Auth.Application.Features.Authentication.VerifyTwoFactorLogin;
+using Auth.Application.Features.Passkeys.VerifyPasskeyAssertion;
 using Auth.Application.Interfaces;
 using Auth.Domain.Entities;
 using Auth.Domain.Errors;
@@ -100,6 +102,9 @@ public class StaySignedInCookieTests
         { "/api/v1/auth/2fa/verify", """{"challengeToken":"c","code":"123456"STAY}""", typeof(VerifyTwoFactorLoginCommand) },
         // OI-359. Deliberate break, verified red: the controller passes false.
         { "/api/v1/auth/registration/complete", """{"pendingId":"p","otp":"123456"STAY}""", typeof(CompleteRegistrationCommand) },
+        // Deliberate break, verified red: each controller passes false.
+        { "/api/v1/auth/email-code/sign-in", """{"pendingId":"p","otp":"123456"STAY}""", typeof(SignInWithEmailCodeCommand) },
+        { "/api/v1/auth/passkeys/assertion/verify", """{"credential":{"id":"x"}STAY}""", typeof(VerifyPasskeyAssertionCommand) },
     };
 
     [Theory]

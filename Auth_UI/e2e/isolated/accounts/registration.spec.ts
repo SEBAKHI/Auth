@@ -305,6 +305,8 @@ async function signUpWalk(page: Page, shape: (typeof SHAPES)[number]) {
     password: "NewPass1!",
     firstName: "Jane",
     lastName: "Doe",
+    // The sign-up's own pages show no box (OI-359).
+    staySignedIn: false,
   })
   expect(Object.keys(body).sort()).toEqual([
     "firstName",
@@ -312,6 +314,7 @@ async function signUpWalk(page: Page, shape: (typeof SHAPES)[number]) {
     "otp",
     "password",
     "pendingId",
+    "staySignedIn",
     "timeZone",
   ])
 }

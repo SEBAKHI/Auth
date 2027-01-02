@@ -226,6 +226,28 @@ describe("LoginPage: the code and the password", () => {
     })
   })
 
+  // OI-359: the code screens create accounts too. Deliberate break, verified red: the page
+  // hands them false whatever the box says.
+  it("hands the code screens the ticked box", async () => {
+    mocks.post.mockResolvedValue({
+      data: {
+        pendingId: "handle-1",
+        maskedEmail: "j***@one.example",
+        expiresAt: "2099-09-10T10:05:00.000Z",
+      },
+      response: new Response(null, { status: 200 }),
+    })
+    renderPage()
+    const user = userEvent.setup()
+
+    await user.type(screen.getByLabelText("auth.email"), "jane@one.example")
+    await user.click(screen.getByRole("checkbox", { name: "auth.staySignedIn" }))
+    await user.click(screen.getByRole("button", { name: "auth.continueWithEmail" }))
+
+    expect(await screen.findByRole("button", { name: "code flow" })).toBeInTheDocument()
+    expect(mocks.flowProps.at(-1)).toMatchObject({ staySignedIn: true })
+  })
+
   it("asks only the password when the code sign-in needs it, and says the password proved it", async () => {
     mocks.post.mockResolvedValue({
       data: {

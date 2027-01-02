@@ -588,8 +588,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // verify step completes the session), a new password to choose first (no
   // tokens either), or a full token response.
   // `staySignedIn` rides with a challenge to the second factor, in memory only;
-  // only the password, provider and emailed-code sign-ins have one to give
-  // (OI-154, OI-215).
+  // only the password, provider, emailed-code, passkey and new-account sign-ins
+  // have one to give (OI-154, OI-215, OI-359).
   const adoptLoginResponse = React.useCallback(
     (
       data: {
