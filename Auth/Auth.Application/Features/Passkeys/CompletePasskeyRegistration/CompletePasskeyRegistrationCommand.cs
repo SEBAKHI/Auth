@@ -17,7 +17,7 @@ namespace Auth.Application.Features.Passkeys.CompletePasskeyRegistration;
 /// </param>
 /// <param name="ResponseJson">The browser's <c>PublicKeyCredential</c>, as JSON.</param>
 /// <param name="Name">The name the owner gives the passkey; blank takes a default.</param>
-/// <param name="EmailCode">The code emailed for the first qualifying factor, when the bind needs one.</param>
+/// <param name="EmailCode">The code emailed to the account's address, when the bind needs one (the gate's word).</param>
 public record CompletePasskeyRegistrationCommand(
     Guid UserId,
     Guid? CurrentSessionId,

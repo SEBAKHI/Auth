@@ -113,8 +113,8 @@ export function AddPasskeyDialog({
     try {
       const { data, error, response } = await api.POST("/api/v1/auth/passkeys/registration/email-code")
       if (error || !data) throw withRetryAfter(error ?? new Error("Email code failed"), response)
-      // The account gained a factor since these options asked for a code: none was
-      // sent, and none will come. Fresh options say what is asked now.
+      // No code is needed any more (the session gave its proof since these options asked for
+      // one): none was sent, and none will come. Fresh options say what is asked now.
       if (data.emailCodeRequired === false) {
         onStartAgain()
         return

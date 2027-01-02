@@ -3598,7 +3598,7 @@ export const zh: TranslationResources = {
       namePlaceholder: "工作笔记本电脑",
       nameHint: "便于区分您的各个通行密钥。留空则使用默认名称。",
       nameTooLong: "请使用较短的名称：最多 {{max}} 个字符。",
-      emailCodeNeeded: "这是您账户的第一个第二因素，因此需要先输入发送到您邮箱的验证码。",
+      emailCodeNeeded: "添加通行密钥前，需要先输入发送到您邮箱的验证码。",
       emailCode: "邮件中的验证码",
       create: "创建通行密钥",
       alreadyOnThisDevice: "此设备上已有您账户的通行密钥。",

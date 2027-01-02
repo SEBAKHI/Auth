@@ -23,7 +23,8 @@ namespace Auth_API.Tests.Passkeys;
 /// <summary>
 /// S20 (PK7, PK14, T-A4, ARR-1049): adding a passkey. The session rule runs before anything is
 /// minted, counted or written: a recent sign-in; one that proved a first factor; two factors
-/// when the account already holds a qualifying one (FA2); and, when it holds none, the code
+/// when the account already holds a qualifying one (FA2), except beside the passkey of an ordinary
+/// account (OI-358 B, the table at the end); and, when it holds none or is that account, the code
 /// emailed to its confirmed address, checked before the bind — so with email off a first
 /// passkey is refused (REVIEW 150 F13). The challenge is spent before the response is checked,
 /// the limit of ten is enforced by the insert, and the insert names the session the checks
@@ -35,7 +36,9 @@ namespace Auth_API.Tests.Passkeys;
 /// restored, F13); the session-ended outcome mapped to a stored passkey (F1). OI-280 PR B: the
 /// gate's time check dropped; D-B3 dropped (a code beside a second-factor bit counted); the
 /// setting read unclamped; the challenge spent before the code check. REVIEW 160 F1: the platform
-/// authority check dropped from the gate.
+/// authority check dropped from the gate. OI-358 B: the ease given to an account with the app, to one
+/// with a platform permission, and with email off; the ease taken back; the code asked of a
+/// two-factor session, and not asked of a password session.
 /// </remarks>
 public class RegisterPasskeyCommandHandlerTests
 {
@@ -52,6 +55,7 @@ public class RegisterPasskeyCommandHandlerTests
 
     private static readonly QualifyingSecondFactors AppOnly = new(Totp: true, Passkey: false);
     private static readonly QualifyingSecondFactors PasskeyOnly = new(Totp: false, Passkey: true);
+    private static readonly QualifyingSecondFactors AppAndPasskey = new(Totp: true, Passkey: true);
 
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Mock<IReauthenticationGuard> _guard = new();
@@ -172,7 +176,7 @@ public class RegisterPasskeyCommandHandlerTests
         _challenges.Verify(c => c.CreateAsync(It.IsAny<WebAuthnChallenge>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    public static TheoryData<QualifyingSecondFactors> FactorsThatNeedTwo => new() { AppOnly, PasskeyOnly };
+    public static TheoryData<QualifyingSecondFactors> FactorsThatNeedTwo => new() { AppOnly, AppAndPasskey };
 
     [Fact]
     public async Task Begin_BesideAQualifyingFactor_FromATwoFactorSession_AsksNoEmailedCode()
@@ -416,7 +420,7 @@ public class RegisterPasskeyCommandHandlerTests
     [Fact]
     public async Task Complete_BesideAQualifyingFactor_WithoutATwoFactorSession_IsRefused_WithNothingSpent()
     {
-        GivenFactors(PasskeyOnly);
+        GivenFactors(AppOnly);
 
         var created = await Complete().Handle(CompleteCommand(), CancellationToken.None);
 
@@ -855,7 +859,206 @@ public class RegisterPasskeyCommandHandlerTests
         { "a second-factor bit beside the code (D-B3)", PasswordlessCode.With(AuthenticationMethods.Totp), 1 },
     };
 
+    // ── A passkey for a second device (OI-358 B): who adds one, from which session, with what ──
+
+    /// <summary>
+    /// The gate as a table. Each row names the account, and answers for the six sessions of
+    /// <see cref="Sessions"/> in their order, each proved a minute ago: <c>R</c> sign in again,
+    /// <c>E</c> email sending is needed, <c>C</c> allowed with the emailed code, <c>N</c> allowed with
+    /// no code. OI-358 B changed one row, marked below; before it, that row read as the next one.
+    /// </summary>
+    private static readonly (QualifyingSecondFactors Factors, bool Platform, bool EmailOn, string Answers)[] Table =
+    [
+        (QualifyingSecondFactors.None, false, true, "CRNCCC"),
+        (QualifyingSecondFactors.None, true, true, "CRCCCC"),
+        (QualifyingSecondFactors.None, false, false, "EREEEE"),
+        (QualifyingSecondFactors.None, true, false, "EREEEE"),
+        (PasskeyOnly, false, true, "CRNCNN"), // was RRRRNN
+        (PasskeyOnly, true, true, "RRRRNN"),
+        (PasskeyOnly, false, false, "RRRRNN"),
+        (PasskeyOnly, true, false, "RRRRNN"),
+        (AppOnly, false, true, "RRRRNN"),
+        (AppOnly, true, true, "RRRRNN"),
+        (AppOnly, false, false, "RRRRNN"),
+        (AppOnly, true, false, "RRRRNN"),
+        (AppAndPasskey, false, true, "RRRRNN"),
+        (AppAndPasskey, true, true, "RRRRNN"),
+        (AppAndPasskey, false, false, "RRRRNN"),
+        (AppAndPasskey, true, false, "RRRRNN"),
+    ];
+
+    private static readonly (string Name, AuthenticationMethods Methods)[] Sessions =
+    [
+        ("password", AuthenticationMethods.Password),
+        ("code of an account with a password", AuthenticationMethods.ForEmailCodeSignIn(accountHasPassword: true)),
+        ("code of an account without one", AuthenticationMethods.ForEmailCodeSignIn(accountHasPassword: false)),
+        ("provider", AuthenticationMethods.ExternalIdentity),
+        ("password and app", AuthenticationMethods.Password.With(AuthenticationMethods.Totp)),
+        ("passkey", AuthenticationMethods.Passkey.With(AuthenticationMethods.PasskeyUserVerified)),
+    ];
+
+    public static TheoryData<QualifyingSecondFactors, bool, bool, string, AuthenticationMethods, char> GateTable()
+    {
+        var rows = new TheoryData<QualifyingSecondFactors, bool, bool, string, AuthenticationMethods, char>();
+        foreach (var (factors, platform, emailOn, answers) in Table)
+        {
+            for (var i = 0; i < Sessions.Length; i++)
+            {
+                rows.Add(factors, platform, emailOn, Sessions[i].Name, Sessions[i].Methods, answers[i]);
+            }
+        }
+
+        return rows;
+    }
+
+    [Theory]
+    [MemberData(nameof(GateTable))]
+    public async Task TheGate_AnswersTheSame_AtTheOptions_TheSend_AndTheBind(
+        QualifyingSecondFactors factors, bool platform, bool emailOn, string session, AuthenticationMethods methods, char answer)
+    {
+        GivenFactors(factors);
+        GivenPlatformPermissions(platform ? ["users.read"] : []);
+        _email.Enabled = emailOn;
+        GivenSession(methods, TimeSpan.FromMinutes(1));
+        _challenges.Setup(c => c.HasLiveRegistrationAsync(_userId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var started = await Begin().Handle(BeginCommand(), CancellationToken.None);
+        var sent = await Send().Handle(SendCommand(), CancellationToken.None);
+        var boundWithoutCode = await Complete().Handle(CompleteCommand(emailCode: null), CancellationToken.None);
+
+        if (answer is 'R' or 'E')
+        {
+            var refusal = answer == 'R' ? AuthErrors.ReauthenticationRequired.Code : PasskeyErrors.EmailRequired.Code;
+            var boundWithCode = await Complete().Handle(CompleteCommand(), CancellationToken.None);
+            new[] { started.FirstError.Code, sent.FirstError.Code, boundWithoutCode.FirstError.Code, boundWithCode.FirstError.Code }
+                .Should().AllBe(refusal, session);
+            _challenges.Verify(c => c.CreateAsync(It.IsAny<WebAuthnChallenge>(), It.IsAny<CancellationToken>()), Times.Never);
+            AssertNothingSpent();
+            return;
+        }
+
+        var codeAsked = answer == 'C';
+        started.Value.EmailCodeRequired.Should().Be(codeAsked, session);
+        sent.Value.EmailCodeRequired.Should().Be(codeAsked, session);
+        _bindCodes.Verify(r => r.CreateAsync(It.IsAny<TwoFactorBindCode>(), It.IsAny<CancellationToken>()), codeAsked ? Times.Once() : Times.Never());
+        if (codeAsked)
+        {
+            boundWithoutCode.FirstError.Code.Should().Be(TwoFactorErrors.EmailCodeRequired.Code, session);
+            AssertNothingSpent();
+            (await Complete().Handle(CompleteCommand(), CancellationToken.None)).IsError.Should().BeFalse(session);
+        }
+        else
+        {
+            boundWithoutCode.IsError.Should().BeFalse(session);
+        }
+
+        _passkeys.Verify(r => r.TryCreateAsync(
+            It.IsAny<UserPasskey>(), UserPasskey.MaxLivePerAccount, codeAsked ? _liveCode.Id : null, SessionId, !emailOn, CancellationToken.None), Times.Once);
+    }
+
+    /// <summary>
+    /// What eased the addition at the options is decided again at the bind: the app turned on, a
+    /// platform permission given or email switched off in between, and the passkey is not added,
+    /// whatever code came with it.
+    /// </summary>
+    [Theory]
+    [InlineData("app")]
+    [InlineData("permission")]
+    [InlineData("email")]
+    public async Task WhatEasedTheAddition_GoneBeforeTheBind_IsRefusedThere_WithNothingSpent(string change)
+    {
+        GivenFactors(PasskeyOnly);
+        (await Begin().Handle(BeginCommand(), CancellationToken.None)).Value.EmailCodeRequired.Should().BeTrue();
+
+        switch (change)
+        {
+            case "app": GivenFactors(AppAndPasskey); break;
+            case "permission": GivenPlatformPermissions("users.read"); break;
+            default: _email.Enabled = false; break;
+        }
+
+        var created = await Complete().Handle(CompleteCommand(), CancellationToken.None);
+
+        created.FirstError.Code.Should().Be(AuthErrors.ReauthenticationRequired.Code);
+        AssertNothingSpent();
+    }
+
+    [Fact]
+    public async Task BesideItsPasskey_TheGateKeepsTheFactorsBefore_AndWritesItsOwnLine()
+    {
+        GivenFactors(PasskeyOnly);
+
+        var session = await Gate().EnsureAsync(_userId, SessionId, CancellationToken.None);
+
+        session.Value.FactorsBefore.Should().Be(PasskeyOnly, "the passkey it holds is not hidden from what follows");
+        var line = _gateLog.Entries.Should().ContainSingle().Which;
+        line.Level.Should().Be(LogLevel.Information);
+        line.Message.Should().Contain("beside another");
+        line.Values.Should().Equal(_userId.ToString());
+    }
+
+    [Fact]
+    public async Task BesideItsPasskey_ThePlatformClaimsAreReadOnce_AndOnlyWhereTheyDecide()
+    {
+        // The session whose code is also counted: the second question is answered by the first read.
+        GivenFactors(PasskeyOnly);
+        GivenSession(PasswordlessCode, TimeSpan.FromMinutes(1));
+        await Begin().Handle(BeginCommand(), CancellationToken.None);
+        _claims.Verify(c => c.ResolveAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+
+        GivenSession(AuthenticationMethods.Password.With(AuthenticationMethods.Totp), TimeSpan.FromMinutes(1));
+        await Begin().Handle(BeginCommand(), CancellationToken.None);
+        GivenSession(AuthenticationMethods.Password, TimeSpan.FromMinutes(1));
+        GivenFactors(AppAndPasskey);
+        await Begin().Handle(BeginCommand(), CancellationToken.None);
+        GivenFactors(PasskeyOnly);
+        _email.Enabled = false;
+        await Begin().Handle(BeginCommand(), CancellationToken.None);
+
+        _claims.Verify(c => c.ResolveAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once,
+            "a two-factor session, an account with the app and email off are answered without them");
+    }
+
+    [Fact]
+    public async Task BesideItsPasskey_TheLivePasskeyIsExcluded_AndTheSameEventIsPublished()
+    {
+        GivenFactors(PasskeyOnly);
+        var held = PasskeyTestDoubles.Live(_userId, DateTime.UtcNow.AddDays(-3), "Phone");
+        _passkeys.Setup(r => r.GetLiveAsync(_userId, PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>())).ReturnsAsync([held]);
+
+        await Begin().Handle(BeginCommand(), CancellationToken.None);
+        var created = await Complete().Handle(CompleteCommand(), CancellationToken.None);
+
+        created.IsError.Should().BeFalse();
+        _verifier.Verify(v => v.CreateRegistrationOptions(
+            It.IsAny<PasskeyRelyingParty>(), It.IsAny<PasskeyRegistrationSubject>(),
+            It.Is<IReadOnlyList<byte[]>>(excluded => excluded.Count == 1 && excluded[0].SequenceEqual(held.CredentialId))), Times.Once);
+        _publisher.Verify(p => p.Publish(
+            It.Is<PasskeyRegisteredEvent>(e => e.UserId == _userId && e.RegisteredBy == _userId && e.Name == "Laptop"
+                && e.Email == "owner@example.com" && e.DeviceName == DeviceName),
+            CancellationToken.None), Times.Once, "the audit row and the notice come from this event");
+    }
+
+    [Fact]
+    public async Task BesideItsPasskey_TheLimitOfTenStands()
+    {
+        GivenFactors(PasskeyOnly);
+        var ten = Enumerable.Range(0, UserPasskey.MaxLivePerAccount)
+            .Select(_ => PasskeyTestDoubles.Live(_userId, DateTime.UtcNow.AddDays(-10)))
+            .ToList();
+        _passkeys.Setup(r => r.GetLiveAsync(_userId, PasskeyTestDoubles.RpId, It.IsAny<CancellationToken>())).ReturnsAsync(ten);
+
+        (await Begin().Handle(BeginCommand(), CancellationToken.None)).FirstError.Code.Should().Be(PasskeyErrors.LimitReached.Code);
+    }
+
     // ── Fixture ──
+
+    private void AssertNothingSpent()
+    {
+        _bindCodes.Verify(r => r.TryReserveAttemptAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        _challenges.Verify(c => c.TryConsumeRegistrationAsync(It.IsAny<CredentialHashCandidates>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        AssertNothingStored();
+    }
 
     /// <summary>
     /// The real window in front of the gate: a session of <paramref name="methods"/> that signed in

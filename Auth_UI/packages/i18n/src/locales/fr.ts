@@ -3851,7 +3851,7 @@ export const fr: TranslationResources = {
       namePlaceholder: "Ordinateur du bureau",
       nameHint: "Pour distinguer vos clés d’accès. Laissez vide pour un nom par défaut.",
       nameTooLong: "Choisissez un nom plus court : {{max}} caractères au maximum.",
-      emailCodeNeeded: "C’est le premier second facteur de votre compte : il faut d’abord un code envoyé à votre adresse e-mail.",
+      emailCodeNeeded: "Pour ajouter une clé d’accès, il faut d’abord un code envoyé à votre adresse e-mail.",
       emailCode: "Code reçu par e-mail",
       create: "Créer la clé d’accès",
       alreadyOnThisDevice: "Cet appareil a déjà une clé d’accès pour votre compte.",

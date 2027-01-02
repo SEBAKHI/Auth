@@ -120,9 +120,11 @@
  *                       session stamped with a password, the count kept, the audit row
  *                       written with the address and the browser. The proof survives a
  *                       reload. Then the passkey is added.
- *   proof-passkey       A password session of a passkey-only account adds a passkey (T-C7):
- *                       the window asks for the passkey alone, it proves the person, and the
- *                       addition goes on; the device is then asked. Then the removal.
+ *   proof-passkey       An administrator's password session, whose only factor is the passkey it
+ *                       has just added, adds another (T-C7; an ordinary account needs no passkey
+ *                       for it, OI-358 B): the window asks for the passkey alone, it proves the
+ *                       person, and the addition goes on; the device is then asked. Then the
+ *                       removal.
  *   proof-app           An account with an authenticator app, past the window: a wrong code
  *                       is refused, stamps nothing, and leaves a failure row of the proof's
  *                       action (the password was right); the password and a code that nothing
@@ -140,7 +142,8 @@
  *                       passkey that was confirmed; the page still answers a click after it.
  *   proof-not-the-union A session that proved two factors an hour ago and a password now
  *                       has proved a password now: with a token refreshed after that proof, the
- *                       change that needs two still refuses, and one that needs one goes on.
+ *                       change that needs two (the app's set-up beside a passkey) still refuses,
+ *                       and one that needs one goes on.
  *   proof-token-copy    A proof counts only for the tokens issued after it: a second browser
  *                       context holding a copy of the session's access token, taken before the
  *                       owner's proof, is refused a sensitive change after it, while the owner's
@@ -1302,17 +1305,13 @@ async function proofPassword() {
 // ── proof-passkey ───────────────────────────────────────────────────────────
 
 async function proofPasskey() {
-  const account = await freshAccount("again")
-  await withAuthenticator(async (page, clear) => {
+  const account = await freshAccount("again", { administrator: true })
+  await withAuthenticator(async (page) => {
+    // A password session of an administrator whose only factor is the passkey it just added:
+    // adding beside it needs a session that proved two factors, which only the passkey can give
+    // (T-C7). Not signed in again first: the password alone would be refused now (D-S20-4).
     await signInToConsole(page, account)
-    await addPasskey(page, account, "Again")
-    await clear()
-    await withoutSuggestion(page)
-
-    // A password session of an account whose only factor is a passkey: adding beside it
-    // needs a session that proved two factors, which only the passkey can give (T-C7).
-    await signInToConsole(page, account)
-    const card = await openSecurity(page)
+    const card = await addPasskey(page, account, "Again")
     const session = newestSession(account.id)
     const sessionsBefore = liveSessions(account.id)
     await markDocument(page)
@@ -1567,13 +1566,14 @@ async function proofNotTheUnion() {
   check("and records a password, never what the session once proved", row.proof === String(STORED.password) && row.methods === "97", JSON.stringify(row))
   // A proof counts only for the tokens issued after it (F23), as the window refreshes its own.
   const fresh = await signedIn.refresh()
-  const change = await call("POST", "/api/v1/auth/passkeys/registration/options", { token: fresh })
+  // The app's set-up beside a passkey: another passkey would ask one factor here (OI-358 B).
+  const change = await call("POST", "/api/v1/auth/2fa/setup", { token: fresh })
   check(
     "so the change that needs two factors still refuses it",
     change.status === 403 && change.json?.code === "Auth.ReauthenticationRequired",
     `${change.status} ${change.json?.code}`
   )
-  // A removal needs one recent factor, even beside a passkey (setting up the app there needs two).
+  // A removal needs one recent factor, even beside a passkey.
   const passkeyId = sql(`SELECT Id FROM dbo.UserPasskeys WHERE UserId = '${account.id}' AND RevokedAt IS NULL;`)[0]
   const one = await call("DELETE", `/api/v1/auth/passkeys/${passkeyId}`, { token: fresh })
   check("while a change that needs one recent factor, a removal, goes on with that token", one.status === 204, `${one.status} ${one.text.slice(0, 200)}`)

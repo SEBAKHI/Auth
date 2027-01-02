@@ -11,7 +11,8 @@ import i18n from "@authsystem/i18n"
  * OI-280 PR B (T-B9, V-B8): the offer's page decides before it shows anything, and
  * while it decides there is a spinner and nothing else. This device must be able to
  * make a passkey of its own (D-B6), and the account must hold none and be able to
- * add one (N9). Otherwise the sign-in goes on at once. «Add» runs the one addition
+ * add one (N9), or hold one that is not among the ways this browser keeps for it and be
+ * able to add another without it (OI-358 B). Otherwise the sign-in goes on at once. «Add» runs the one addition
  * every page shares; «Not now» stores nothing; «Don't ask again on this device» stores one
  * flag. Every way out is the completion, with the sign-in's own proof.
  *
@@ -19,7 +20,9 @@ import i18n from "@authsystem/i18n"
  * click; the screen shown before the account answered; the way out left with
  * `endsSignIn: false`. REVIEW 160, each verified red: the sentence shown to everyone (F2); the
  * restore hook removed (F4); the deadline removed (F5); a visit with no sign-in behind it leaving
- * the sign-in's rule (F9).
+ * the sign-in's rule (F9). OI-358 B, each verified red: the offer where the passkey works; on a
+ * browser that does not keep the account; to an administrator; while the server withholds its
+ * permissions; with email off; past the limit; the browser's list read again while the screen stands.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -119,11 +122,14 @@ import {
   notePasskeyOfferNavigation,
   pendingPasskeyOfferNavigation,
 } from "../passkey/passkey-offer"
+import { REMEMBERED_ACCOUNTS_KEY } from "../remembered-accounts"
 import { PasskeyOfferPage } from "./passkey-offer"
 
 const OPTIONS_PATH = "/api/v1/auth/passkeys/registration/options"
 const VERIFY_PATH = "/api/v1/auth/passkeys/registration/verify"
 const ME = { id: "u-1", email: "person@example.test", passkeyCount: 0, emailCodeAvailable: true, qualifyingMfa: false }
+/** Its passkey is on another device. */
+const HOLDER = { ...ME, passkeyCount: 1, qualifyingMfa: true, totpEnabled: false }
 const REGISTRATION = {
   options: { challenge: "r1", rp: { id: "localhost", name: "Example" }, user: { id: "aGFuZGxl" } },
   expiresAt: "2099-01-01T00:00:00Z",
@@ -153,6 +159,14 @@ function givenAccount(account: Record<string, unknown> | "fails" | "pending" = M
     }
     return Promise.resolve(problem(404, "Http.NotFound"))
   })
+}
+
+/** The ways this account came in by on this browser (OI-358). */
+function givenWaysHere(...ways: string[]) {
+  window.localStorage.setItem(
+    REMEMBERED_ACCOUNTS_KEY,
+    JSON.stringify([{ id: ME.id, email: ME.email, name: null, ways }])
+  )
 }
 
 function renderOffer(state: unknown = { from: "/users", passkeyOffer: EXIT }) {
@@ -195,6 +209,7 @@ beforeEach(() => {
   mocks.permissions = []
   mocks.mfaRequirement = "none"
   window.localStorage.removeItem(PASSKEY_OFFER_OFF_KEY)
+  window.localStorage.removeItem(REMEMBERED_ACCOUNTS_KEY)
   answeredOff.reset()
   givenAccount()
 })
@@ -206,8 +221,35 @@ afterEach(() => {
 describe("the offer decides before it shows anything (e, f, g)", () => {
   it.each([
     ["this device cannot make a passkey of its own (e)", () => mocks.platformAvailable.mockResolvedValue(false)],
-    ["the account already holds one (f)", () => givenAccount({ ...ME, passkeyCount: 1 })],
-    ["the account says nothing of its passkeys", () => givenAccount({ ...ME, passkeyCount: undefined })],
+    ["the account's passkey worked on this browser", () => {
+      givenWaysHere("password", "passkey")
+      givenAccount(HOLDER)
+    }],
+    // A Google or Apple sign-in keeps no entry, so nothing here could ever say that the passkey works.
+    ["the account holds a passkey and this browser does not keep the account", () => givenAccount(HOLDER)],
+    // Each of these keeps the account, so that its own condition alone ends the offer.
+    ["the account holds a passkey and administers the platform", () => {
+      givenWaysHere("code")
+      mocks.permissions = ["users:read"]
+      givenAccount(HOLDER)
+    }],
+    ["it administers, and the server withholds its permissions", () => {
+      givenWaysHere("code")
+      mocks.mfaRequirement = "passkey"
+      givenAccount(HOLDER)
+    }],
+    ["the account holds a passkey and email is off", () => {
+      givenWaysHere("code")
+      givenAccount({ ...HOLDER, emailCodeAvailable: false })
+    }],
+    ["the account holds as many as it may", () => {
+      givenWaysHere("code")
+      givenAccount({ ...HOLDER, passkeyCount: 10 })
+    }],
+    ["the account says nothing of its passkeys", () => {
+      givenWaysHere("code")
+      givenAccount({ ...ME, passkeyCount: undefined })
+    }],
     ["adding one would end in N9: email off and no factor (g)", () => givenAccount({ ...ME, emailCodeAvailable: false })],
     ["the account cannot be read", () => givenAccount("fails")],
     ["the deployment says passkeys do not run", () => {
@@ -230,6 +272,41 @@ describe("the offer decides before it shows anything (e, f, g)", () => {
     givenAccount({ ...ME, emailCodeAvailable: false, qualifyingMfa: true })
     renderOffer()
 
+    expect(await offerShown()).toBeInTheDocument()
+    expect(mocks.complete).not.toHaveBeenCalled()
+  })
+
+  it("shows it to an account whose passkey is on another device, with the same three ways on", async () => {
+    givenWaysHere("code")
+    givenAccount(HOLDER)
+    renderOffer()
+
+    expect(await offerShown()).toBeInTheDocument()
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      i18n.t("auth.passkeyOffer.add"),
+      i18n.t("auth.passkeyOffer.notNow"),
+      i18n.t("auth.passkeyOffer.dontAsk"),
+    ])
+    expect(mocks.complete).not.toHaveBeenCalled()
+  })
+
+  it("keeps the screen, and the sentence on it, when this device turns out to hold the account's passkey", async () => {
+    givenWaysHere("code")
+    givenAccount(HOLDER)
+    mocks.post.mockResolvedValue(ok(REGISTRATION))
+    mocks.startRegistration.mockImplementation(() => {
+      // What the addition then writes for this browser (OI-358 A).
+      givenWaysHere("passkey", "code")
+      return Promise.reject(Object.assign(new Error("held"), { name: "InvalidStateError" }))
+    })
+    renderOffer()
+    await offerShown()
+    await userEvent.click(screen.getByRole("button", { name: i18n.t("auth.passkeyOffer.add") }))
+    const dialog = await screen.findByRole("dialog")
+    await userEvent.click(within(dialog).getByRole("button", { name: i18n.t("profile.passkeys.create") }))
+
+    expect(await within(dialog).findByText(i18n.t("profile.passkeys.alreadyOnThisDevice"))).toBeInTheDocument()
+    await userEvent.keyboard("{Escape}")
     expect(await offerShown()).toBeInTheDocument()
     expect(mocks.complete).not.toHaveBeenCalled()
   })

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   cancelCeremony: vi.fn(),
   signal: vi.fn(),
   logout: vi.fn(),
+  permissions: [] as string[],
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }))
@@ -37,7 +38,9 @@ vi.mock("@authsystem/auth/passkey/webauthn", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@authsystem/auth/passkey/webauthn")>()),
   loadWebAuthn: mocks.loadWebAuthn,
 }))
-vi.mock("@authsystem/auth/auth-context", () => ({ useAuth: () => ({ logout: mocks.logout }) }))
+vi.mock("@authsystem/auth/auth-context", () => ({
+  useAuth: () => ({ logout: mocks.logout, permissions: mocks.permissions, mfaRequirement: "none" }),
+}))
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }))
 
 import { setAccessToken } from "@authsystem/api/token-store"
@@ -153,6 +156,8 @@ beforeEach(() => {
   mocks.del.mockReset()
   mocks.signal.mockReset().mockResolvedValue(undefined)
   mocks.logout.mockReset()
+  mocks.permissions = []
+  proofOptions = PROOF_OPTIONS
   mocks.toastSuccess.mockReset()
   mocks.toastError.mockReset()
   mocks.startRegistration.mockReset().mockResolvedValue(CREATED)
@@ -724,12 +729,32 @@ describe("PasskeysCard: adding a passkey", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
-  it("asks for the passkey alone in place, for an account whose factor is one (T-C7), and its way out names it", async () => {
+  // OI-358 B. Deliberate break, verified red: the window narrowed for every account whose factor is
+  // a passkey, as before: somebody whose passkey is elsewhere could not go on from it.
+  it("asks an ordinary account whose factor is a passkey for what the gate takes, its password too", async () => {
     proofOptions = { ...PROOF_OPTIONS, passkey: true }
     givenLists(ok(list([LAPTOP])))
     mocks.post.mockResolvedValue(problem(403, "Auth.ReauthenticationRequired"))
     const user = userEvent.setup()
     renderCard({ ...ME, qualifyingMfa: true, totpEnabled: false })
+
+    await user.click(await screen.findByRole("button", { name: i18n.t("profile.passkeys.add") }))
+
+    const dialog = await screen.findByRole("dialog", { name: i18n.t("auth.reauthenticate.title") })
+    expect(await within(dialog).findByLabelText(i18n.t("auth.password"))).toBeInTheDocument()
+    expect(within(dialog).queryByText(i18n.t("auth.reauthenticate.passkeyBody"))).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["administers the platform", ["users:read"], true],
+    ["has no email to prove its mailbox with", [], false],
+  ])("asks for the passkey alone in place, for an account whose factor is one and that %s (T-C7), and its way out names it", async (_label, permissions, emailCodeAvailable) => {
+    mocks.permissions = permissions
+    proofOptions = { ...PROOF_OPTIONS, passkey: true }
+    givenLists(ok(list([LAPTOP])))
+    mocks.post.mockResolvedValue(problem(403, "Auth.ReauthenticationRequired"))
+    const user = userEvent.setup()
+    renderCard({ ...ME, qualifyingMfa: true, totpEnabled: false, emailCodeAvailable })
 
     await user.click(await screen.findByRole("button", { name: i18n.t("profile.passkeys.add") }))
 
@@ -746,6 +771,38 @@ describe("PasskeysCard: adding a passkey", () => {
     await waitFor(() => expect(mocks.logout).toHaveBeenCalledTimes(1))
     // The sign-in page then offers the passkey first.
     expect(window.sessionStorage.getItem(FULL_PROOF_KEY)).toBe("passkey")
+  })
+
+  // OI-358 B. Deliberate break, verified red for both: the account not read again. The window then
+  // took the password, the gate refused again, and the window came back with no word why.
+  it.each(["options", "verify"])("narrows the window to the passkey when email went off since the page read the account, at the %s", async (refusedAt) => {
+    proofOptions = { ...PROOF_OPTIONS, passkey: true }
+    givenLists(ok(list([LAPTOP])))
+    mocks.post.mockImplementation(async (path: string) =>
+      path.endsWith(refusedAt) ? problem(403, "Auth.ReauthenticationRequired") : ok(REGISTRATION)
+    )
+    const account = { ...ME, qualifyingMfa: true, totpEnabled: false }
+    const readAgain = vi.fn().mockResolvedValue({ ...account, emailCodeAvailable: false })
+    function Page() {
+      const { data } = useQuery({ queryKey: ["me"], queryFn: readAgain, initialData: account, staleTime: Infinity })
+      return <Section me={data} />
+    }
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Page />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: i18n.t("profile.passkeys.add") }))
+    if (refusedAt === "verify") {
+      const adding = await screen.findByRole("dialog", { name: i18n.t("profile.passkeys.addTitle") })
+      await user.click(within(adding).getByRole("button", { name: i18n.t("profile.passkeys.create") }))
+    }
+
+    const proof = await screen.findByRole("dialog", { name: i18n.t("auth.reauthenticate.title") })
+    expect(await within(proof).findByText(i18n.t("auth.reauthenticate.passkeyBody"))).toBeInTheDocument()
+    expect(within(proof).queryByLabelText(i18n.t("auth.password"))).not.toBeInTheDocument()
+    expect(readAgain).toHaveBeenCalledTimes(1)
   })
 
   it("asks for the proof where the person stands, and the addition goes on from there", async () => {

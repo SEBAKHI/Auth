@@ -11,8 +11,9 @@ namespace Auth.Application.Features.Authentication.Common;
 /// the notice that tells the owner where the change was made.
 /// </param>
 /// <param name="Methods">
-/// What the session proved when it signed in, and since: the rule that binding a
-/// further factor needs a session that proved two.
+/// What the session proved when it signed in, and since: binding the authenticator app beside
+/// another factor needs a session that proved two; a passkey asks what its gate says
+/// (<c>PasskeyRegistrationGate</c>, OI-358 B).
 /// </param>
 /// <param name="ProvedAtUtc">
 /// When what <paramref name="Methods"/> carries was proved (OI-280 PR B, D-B2): the session's
