@@ -567,7 +567,8 @@ An account's first factor also needs a code emailed to its confirmed address whi
 is checked after the authenticator code,
 under the same five-failure lock, and spent by the transaction that switches two-factor on — so a password alone no
 longer binds an attacker's authenticator app.
-A first passkey asks for the same code, with one exception (OI-280 PR B): within
+A first passkey asks for the same code, and so does the next one of an ordinary account whose only factor is a
+passkey (OI-358 B), with one exception (OI-280 PR B): within
 `Passkeys:CodeSignInProofMinutes` (5 minutes by default, 1 to 15) of a proof by an emailed code — the sign-in by
 code, or the code given in the proof window — that proof stands for it, and no second code is sent, except on an
 account that holds a platform permission, which is asked for the code every time. The owner
