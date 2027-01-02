@@ -96,8 +96,8 @@ export interface CompletionOptions {
   endsSignIn?: boolean
   /**
    * This sign-in's first step was a passkey (S20): no offer to add one follows
-   * (OI-280 PR B, T-B9 a). Said by the screen that ended it, never read from
-   * storage: a passkey sign-in writes no method and leaves no proof (T-C6).
+   * (OI-280 PR B, T-B9 a), and it is the account's newest way here (OI-358).
+   * Said by the screen that ended it: a passkey sign-in leaves no proof (T-C6).
    */
   signedInWithPasskey?: boolean
   /**
@@ -267,18 +267,20 @@ export function useLoginCompletion(
 
       // The sign-in page's account list (owner, 2026-11-22, reversing D-215-4):
       // a sign-in whose first step was the address keeps its account there, as
-      // the token just stored names it, before anything below leaves the page.
-      // A password or a code, said by the screen that ended it (the second
-      // step's screen passes on the sign-in page's word), or a passkey. Not a
-      // Google or Apple sign-in, whose button stays the way in (Q1 (a)), and not
-      // a completion that ends no sign-in.
+      // the token just stored names it, and the way it came in by (OI-358),
+      // before anything below leaves the page. A password or a code, said by the
+      // screen that ended it (the second step's screen passes on the sign-in
+      // page's word), or a passkey. Not a Google or Apple sign-in, whose button
+      // stays the way in (Q1 (a)). Only with the sign-in's own outcome: the
+      // offer's way out comes here again with the same proof, after a passkey may
+      // have been added there, and would put the older way first again.
+      const way = options?.signedInWithPasskey === true ? "passkey" : options?.proof
       if (
+        result.status === "authenticated" &&
         options?.endsSignIn !== false &&
-        (options?.proof === "password" ||
-          options?.proof === "code" ||
-          options?.signedInWithPasskey === true)
+        (way === "password" || way === "code" || way === "passkey")
       ) {
-        rememberSignedInAccount()
+        rememberSignedInAccount(way)
       }
 
       // The offer to add a passkey (OI-280 PR B: D-S20-12), after every sign-in

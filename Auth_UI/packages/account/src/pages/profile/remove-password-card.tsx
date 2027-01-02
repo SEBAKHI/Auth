@@ -7,6 +7,7 @@ import { api } from "@authsystem/api/client"
 import { getErrorCodes, getErrorMessage } from "@authsystem/api/errors"
 import type { Schemas } from "@authsystem/api/types"
 import { ReauthenticateDialog } from "@authsystem/auth/reauthenticate-dialog"
+import { dropSignedInAccountPassword } from "@authsystem/auth/remembered-accounts"
 import { useSignInOptions } from "@authsystem/ui/branding"
 import { Button } from "@authsystem/ui/button"
 import {
@@ -46,6 +47,8 @@ export function RemovePasswordCard({ me }: { me: Schemas["UserDto"] }) {
       if (error) throw error
     },
     onSuccess: async () => {
+      // This browser never starts the account with a password it no longer has (OI-358).
+      dropSignedInAccountPassword()
       setConfirmOpen(false)
       toast.success(t("profile.passwordRemoved"))
       await queryClient.invalidateQueries({ queryKey: ["me"] })

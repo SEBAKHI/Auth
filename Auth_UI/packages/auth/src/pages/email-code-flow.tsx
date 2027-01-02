@@ -49,6 +49,8 @@ import { useFlowBranding } from "../flow-branding"
 import { useBotCheck } from "../bot-defense/bot-check"
 import { useLoginCompletion, type CompletionOptions } from "../login-completion"
 import { offerCredential } from "../offer-credential"
+import { PasskeyButton } from "../passkey/passkey-button"
+import type { PasskeyCeremony } from "../passkey/use-passkey-sign-in"
 import { PasswordField } from "../password-field"
 import { applyPasswordServerErrors, passwordSchema } from "../password-rules"
 import { rememberMethodForChallenge, signInEnded } from "../sign-in-method"
@@ -83,6 +85,7 @@ export function EmailCodeFlow({
   completionOptions,
   startCode = startEmailCode,
   onPasskeyRequired,
+  passkey,
 }: {
   pending: PendingEmailCode
   /** The sign-in page's "Stay signed in" answer, false where the box is not offered. */
@@ -109,6 +112,12 @@ export function EmailCodeFlow({
    * button. Without it, the code screen shows the sentence as any refusal.
    */
   onPasskeyRequired?: (notice: string) => void
+  /**
+   * The sign-in page's own passkey ceremony, for an address that holds a passkey
+   * (OI-358): its button stands under the code screen's own, and the page stays
+   * the one that signs in with it. The sign-up passes none.
+   */
+  passkey?: PasskeyCeremony
 }) {
   const { t } = useTranslation()
   const { signInWithEmailCode, recoverWithEmailCode, completeRegistration } =
@@ -152,7 +161,7 @@ export function EmailCodeFlow({
     }
     if (result.status !== "nextStep") {
       onEnded?.()
-      signInEnded("code")
+      signInEnded()
       complete(result, { ...completionOptions, proof: "code", welcome })
       return
     }
@@ -271,6 +280,7 @@ export function EmailCodeFlow({
       pageFooter={pageFooter}
       onChangeAddress={onChangeAddress}
       startCode={startCode}
+      passkey={passkey}
       onResent={(next) => {
         setPending(next)
         onPendingChange?.(next)
@@ -297,6 +307,7 @@ function CodeStage({
   onResent,
   onVerified,
   startCode,
+  passkey,
 }: {
   pending: PendingEmailCode
   notice: string | null
@@ -306,8 +317,12 @@ function CodeStage({
   onResent: (pending: PendingEmailCode) => void
   onVerified: (otp: string, next: EmailCodeNextStep) => Promise<void>
   startCode: (email: string, preferredLanguage: string, botToken?: string) => Promise<PendingEmailCode>
+  passkey?: PasskeyCeremony
 }) {
   const { t, i18n } = useTranslation()
+  // One sign-in at a time: no code is checked while the passkey's window is
+  // open, and the window does not open while a code is checked.
+  const passkeyBusy = passkey?.phase === "busy"
   // S13: a new code is a code start, which carries the bot check's token.
   const botCheck = useBotCheck("email-code")
   const [otp, setOtp] = React.useState("")
@@ -342,7 +357,7 @@ function CodeStage({
   const submit = async (value: string) => {
     // A spent code (its own five tries, or the address's for the day) is never
     // sent again from here: the six boxes still auto-submit on the sixth digit.
-    if (value.length < OTP_CODE_LENGTH || submittingRef.current || exhausted) return
+    if (value.length < OTP_CODE_LENGTH || submittingRef.current || exhausted || passkeyBusy) return
     // The clock here only reports; the server decides.
     submittingRef.current = true
     setSubmitting(true)
@@ -407,7 +422,7 @@ function CodeStage({
             setErrorMessage(null)
           }}
           onComplete={(value) => void submit(value)}
-          disabled={submitting}
+          disabled={submitting || passkeyBusy}
           autoFocus
           label={t("auth.verifyEmailCodeLabel")}
         />
@@ -428,12 +443,22 @@ function CodeStage({
 
         <Button
           className="w-full"
-          disabled={otp.length < OTP_CODE_LENGTH || submitting || exhausted}
+          disabled={otp.length < OTP_CODE_LENGTH || submitting || exhausted || passkeyBusy}
           onClick={() => void submit(otp)}
         >
           {submitting ? <Spinner data-icon="inline-start" /> : null}
           {t("auth.verify")}
         </Button>
+
+        {passkey ? (
+          <div className="w-full">
+            <PasskeyButton
+              ceremony={passkey}
+              label={t("auth.passkey.signIn")}
+              disabled={submitting}
+            />
+          </div>
+        ) : null}
 
         {botCheck.field}
 

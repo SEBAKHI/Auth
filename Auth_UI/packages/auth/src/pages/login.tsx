@@ -58,11 +58,10 @@ import type { SignInReasonWord } from "../sign-in-reason"
 import {
   isFullProofRequested,
   isPasskeySignInRequested,
-  passkeySignInEnded,
-  primarySignInMethod,
   readLastSignInMethod,
   rememberMethodForChallenge,
   signInEnded,
+  startingWay,
 } from "../sign-in-method"
 import { StaySignedInProvider } from "../stay-signed-in"
 import { Spinner } from "@authsystem/ui/spinner"
@@ -79,8 +78,8 @@ const EmailCodeFlow = React.lazy(() =>
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /**
- * A password choice made on the first screen's address field, before any address
- * is known: it holds for whatever that field holds. Never an address itself.
+ * A choice made on the first screen's address field, before any address is known:
+ * it holds for whatever that field holds. Never an address itself.
  */
 const ANY_ADDRESS = "*"
 
@@ -216,46 +215,43 @@ export function LoginPage({
   // Hidden when the deployment's administrator decides for everyone (OI-165).
   // The server applies that decision whatever this page sends.
   const { staySignedInOffered, signInOptions } = useBranding()
-  // OI-215. Before the code, only what the visitor already knows decides the
-  // page's method: the deployment's options, the method that last worked on
-  // this browser, and their own click. When an application's two-step
-  // requirement sent the person back (S23), the server's word for the account
-  // comes before the remembered one (D-S23-3 (c)). The one thing the page asks
-  // about the address is whether it has a passkey, after "Continue" (OI-280,
-  // D-S20-10), and only while passkeys may run here.
+  // OI-215, OI-358. What follows an address is `startingWay`'s to say, for both
+  // doors, the field and a listed account's row: the person's own choice, the
+  // server's word when an application's two-step requirement sent them back (S23,
+  // D-S23-3 (c)), the way that last worked here for that account, then the
+  // deployment's. The one thing the page asks the server about the address is
+  // whether it has a passkey, after "Continue" (OI-280, D-S20-10), and only while
+  // passkeys may run here.
   const options = signInOptions ?? null
   const codeOffered = options?.codeSignInOffered === true
-  const [remembered] = React.useState(readLastSignInMethod)
-  const [chosen, setChosen] = React.useState<SignInMethod | null>(
-    state?.method === "password" ? "password" : null
-  )
-  const method: SignInMethod =
-    options && codeOffered
-      ? (chosen ??
-        primarySignInMethod(options, remembered, reason?.method ?? null))
-      : "password"
-  // The person asked for the password themself: the first screen's link, the
-  // passkey screen's list, or another screen that sent them here for it. The
-  // page then asks for it at once, beside the address, and asks the server
-  // nothing about the address first (owner, 2026-11-24): a choice the page then
-  // overrode with the passkey screen was a choice it never kept. The choice holds
-  // for the address it was made for (owner, 2026-11-25, P3 (b)): the passkey
-  // screen's address, the address handed over, or, for the first screen's link,
-  // whatever that field holds, and only while it is the field. A remembered
-  // account's row is asked about as any address is, unless the choice was made
-  // for that row's own address (REVIEW-FIXES 185 R2-1): a choice made on the
-  // empty field never carries over to a row.
-  const [passwordFor, setPasswordFor] = React.useState<string | null>(() =>
+  const [lastMethod] = React.useState(readLastSignInMethod)
+  // The method the person asked for themself: the first screen's link, the
+  // passkey screen's list, the password step's link, or another screen that sent
+  // them here for the password. A password chosen is asked for at once, beside
+  // the address, and nothing is asked about the address first (owner,
+  // 2026-11-24): a choice the page then overrode with the passkey screen was a
+  // choice it never kept. Either method holds for the address it was made for
+  // (owner, 2026-11-25, P3 (b); OI-358): the step's address, the address handed
+  // over, or, for the first screen's link, whatever that field holds, and only
+  // while it is the field: a choice made on the empty field never carries over to
+  // a listed account's row (REVIEW-FIXES 185 R2-1).
+  const [choice, setChoice] = React.useState<{
+    method: SignInMethod
+    address: string
+  } | null>(() =>
     state?.method === "password"
-      ? state.email
-        ? sameAddressKey(state.email)
-        : ANY_ADDRESS
+      ? {
+          method: "password",
+          address: state.email ? sameAddressKey(state.email) : ANY_ADDRESS,
+        }
       : null
   )
-  const passwordChosenFor = (address: string) =>
-    chosen === "password" &&
-    passwordFor !== null &&
-    (passwordFor === ANY_ADDRESS || passwordFor === sameAddressKey(address))
+  const chosenFor = (address: string, door: "field" | "row") =>
+    choice !== null &&
+    (choice.address === sameAddressKey(address) ||
+      (door === "field" && choice.address === ANY_ADDRESS))
+      ? choice.method
+      : null
   // Full proof: a sign-in by code proves the password too where the account
   // has one. Asked by the "sign in again" dialog, and under every sign-in
   // reason (S23): a password account that takes the code link must not come
@@ -304,23 +300,26 @@ export function LoginPage({
   // OI-280: the lookup answered that passkeys do not run here; it is not asked
   // again for the rest of this page's life, which is then the page as before.
   const [lookupOff, setLookupOff] = React.useState(false)
+  // The lookup's last answer for each address of this visit, never stored: an
+  // address that holds a passkey carries it on its password step and its code
+  // screen (OI-358).
+  const [lookups, setLookups] = React.useState<Record<string, PasskeyLookup>>({})
+  const holdsPasskey = (address: string) =>
+    lookups[sameAddressKey(address)] === "passkey"
   // The lookup on its way, as the press's own handle (REVIEW 159 F1, F2). While
   // it is out, the question is on its way, not a code, so the button keeps its
   // words. Leaving the page, another step or the other method gives it up: its
   // answer is then dropped, and nothing is sent.
   const [pendingLookup, setPendingLookup] =
     React.useState<AbortController | null>(null)
-  React.useEffect(() => {
-    if (!pendingLookup) return
-    return () => pendingLookup.abort()
-  }, [pendingLookup, method, step.kind])
   const lookingUp = pendingLookup !== null
   // The "sign in again" dialog of a passkey account (T-C7), and an application's
   // requirement only the passkey meets (`mfa_passkey`), put the passkey first.
   const [passkeyAsked] = React.useState(isPasskeySignInRequested)
   const passkeyButtonRef = React.useRef<HTMLButtonElement>(null)
   const passkeyScreenButtonRef = React.useRef<HTMLButtonElement>(null)
-  // "Try another way" on the passkey screen (D-S20-16): closed until asked.
+  // "Try another way" on the passkey screen (D-S20-16): closed until asked, or
+  // until a window ended without a sign-in (`waysAfterWindow`, OI-358).
   const [otherWaysOpen, setOtherWaysOpen] = React.useState(false)
   // Each arrival on the passkey screen, counted by "Continue" (OI-280 PR B,
   // T-B14): the window opens by itself once per arrival.
@@ -331,15 +330,6 @@ export function LoginPage({
 
   const passwordToFinish = step.kind === "password" && step.afterCode
   const passwordStep = step.kind === "password" && !step.afterCode
-
-  // S13 (D4): one bot check for the whole page, kept across the address, passkey
-  // and password steps. Its token is made for the request the page sends next:
-  // the password sign-in, or the code start.
-  const botAction: BotAction =
-    step.kind === "password" || (step.kind === "credentials" && method === "password")
-      ? "login"
-      : "email-code"
-  const botCheck = useBotCheck(botAction)
 
   // The password is required where it is shown; that check is the submit's,
   // since the form keeps the resolver it was made with.
@@ -370,10 +360,57 @@ export function LoginPage({
     offered.current = staySignedInOffered
   }, [staySignedInOffered])
   const { getValues } = form
-  // The address the first screen's field holds now, for the password choice made
-  // for it (P3 (b)).
+  // The address the first screen's field holds now: the choice made for it
+  // (P3 (b)), and the way it starts with, decide what the field stands with.
   const typedEmail = useWatch({ control: form.control, name: "email" })
-  const passwordChosen = passwordChosenFor(typedEmail)
+  const passwordChosen = chosenFor(typedEmail, "field") === "password"
+  // The first step lists the remembered accounts instead of asking the address;
+  // the password, where it would share that step, waits for the account pressed.
+  const accountsView =
+    step.kind === "credentials" && showAccounts && accounts.length > 0
+  // Under these the server already said passkeys run here: a first failure is said.
+  const passkeyExpected = passkeyAsked || reason?.reason === "mfa_passkey"
+  const wayFor = (
+    address: string,
+    chosen: SignInMethod | null,
+    lookup: PasskeyLookup
+  ) =>
+    startingWay({
+      options,
+      account: accounts.find(
+        (account) => sameAddressKey(account.email) === sameAddressKey(address)
+      ),
+      chosen,
+      // A door's notice asks for it as the reason and the window do.
+      passkeyAsked: passkeyExpected || passkeyNotice !== null,
+      serverNamed: reason?.method ?? null,
+      lookup,
+      lastMethod,
+    })
+  // What the first screen stands with beside the address: a method, never the
+  // passkey, which only the lookup's answer leads to. The list has no address yet.
+  const method: SignInMethod =
+    wayFor(
+      accountsView ? "" : typedEmail,
+      chosenFor(typedEmail, "field"),
+      "none"
+    ) === "code"
+      ? "code"
+      : "password"
+  React.useEffect(() => {
+    if (!pendingLookup) return
+    return () => pendingLookup.abort()
+  }, [pendingLookup, method, step.kind])
+
+  // S13 (D4): one bot check for the whole page, kept across the address, passkey
+  // and password steps. Its token is made for the request the page sends next:
+  // the password sign-in, or the code start.
+  const botAction: BotAction =
+    step.kind === "password" || (step.kind === "credentials" && method === "password")
+      ? "login"
+      : "email-code"
+  const botCheck = useBotCheck(botAction)
+
   const readStaySignedIn = React.useCallback(
     () => offered.current === true && getValues("staySignedIn") === true,
     [getValues]
@@ -407,9 +444,9 @@ export function LoginPage({
     return true
   }
 
-  // S20: the passkey proves two factors, so no second step follows. It writes no
-  // method and leaves no proof (T-C6); a passkey of another account signs that
-  // account in. Everything but the verify is the ceremony's (usePasskeySignIn).
+  // S20: the passkey proves two factors, so no second step follows. It leaves no
+  // proof (T-C6); a passkey of another account signs that account in. Everything
+  // but the verify is the ceremony's (usePasskeySignIn).
   const signInWithPasskey = async (
     credential: AuthenticationResponseJSON
   ): Promise<PasskeyOutcome> => {
@@ -419,8 +456,9 @@ export function LoginPage({
         challenge(result.challengeToken, result.methods)
         return { leaving: true }
       }
-      passkeySignInEnded()
-      // The person holds a passkey: no offer to add one follows (OI-280 PR B).
+      signInEnded()
+      // The person holds a passkey: no offer to add one follows (OI-280 PR B), and
+      // it is the way this browser starts the account with (OI-358).
       complete(result, {
         signedInWithPasskey: true,
         welcome: t("auth.welcomeBack"),
@@ -431,8 +469,6 @@ export function LoginPage({
       return { message: passkeyFailureMessage(error) }
     }
   }
-  // Under these the server already said passkeys run here: a first failure is said.
-  const passkeyExpected = passkeyAsked || reason?.reason === "mfa_passkey"
   const passkey = usePasskeySignIn({
     suggestion: true,
     passkeysExpected: passkeyExpected,
@@ -464,10 +500,6 @@ export function LoginPage({
   // the person chose (`showPassword`) needs no exception here.
   const addressFirst =
     step.kind === "credentials" && passkeysMayRun && method === "password"
-  // The first step lists the remembered accounts instead of asking the address;
-  // the password, where it would share that step, waits for the account pressed.
-  const accountsView =
-    step.kind === "credentials" && showAccounts && accounts.length > 0
   // Whether the page has shown anything but the list while accounts were listed: the
   // list then takes the focus when it comes back, since the control pressed went with
   // the step it left. As the page opens on the list, nothing has it (owner, 2026-12-19).
@@ -500,10 +532,36 @@ export function LoginPage({
     if (passkeyNotice && passkeyReady) passkeyButtonRef.current?.focus()
   }, [passkeyNotice, passkeyReady])
   const onPasskeyScreen = step.kind === "passkey"
+  // The other ways stand once a window of this arrival ended without a sign-in, or
+  // the passkey's options could not be had (OI-358, owner 2027-01-02): the press
+  // on "Try another way" is spared. They stay while the person tries again, and the
+  // next arrival starts without them. A window of the arrival before, still open
+  // now, is not this one's; options that had failed already are.
+  const [arrived, setArrived] = React.useState({ arrival: 0, cameToNothing: 0 })
+  if (arrived.arrival !== passkeyArrival) {
+    setArrived({
+      arrival: passkeyArrival,
+      cameToNothing:
+        passkey.cameToNothing +
+        (passkey.phase === "busy" ? 1 : 0) -
+        (passkey.phase === "failed" ? 1 : 0),
+    })
+  }
+  const waysAfterWindow =
+    onPasskeyScreen && passkey.cameToNothing > arrived.cameToNothing
   // Not once the other ways are open: the focus moved to the first of them, and
-  // options arriving late must not pull it back (REVIEW 185 F12).
+  // options arriving late must not pull it back (REVIEW 185 F12). The ways a window
+  // left in sight take no focus: a repeated Enter, left from closing the window,
+  // would send an email nobody asked for. Nor is it taken from a person already
+  // among them.
+  const otherWaysRef = React.useRef<HTMLFieldSetElement>(null)
   React.useEffect(() => {
-    if (onPasskeyScreen && passkeyReady && !otherWaysOpen) {
+    if (
+      onPasskeyScreen &&
+      passkeyReady &&
+      !otherWaysOpen &&
+      !otherWaysRef.current?.contains(document.activeElement)
+    ) {
       passkeyScreenButtonRef.current?.focus()
     }
   }, [onPasskeyScreen, passkeyReady, otherWaysOpen])
@@ -511,11 +569,12 @@ export function LoginPage({
   // screen opens the browser's window by itself, once, as soon as the options
   // are in hand. Tried, never detected by the browser's name: a browser that
   // grants the window only to a click (WebKit, T-C2) answers NotAllowedError,
-  // which the ceremony takes as a cancel, so the screen stays as it is, its
-  // button focused and nothing said. Never twice for one arrival, and not at all
-  // once "Try another way" is open, while the cookies note shows, or when
-  // passkeys are gone; the first screen's passkey-first entries never reach
-  // here. The button stays the way to try again, inside its own click.
+  // which the ceremony takes as a cancel, so the screen stays, its button
+  // focused, the other ways under it and nothing said. Never twice for one
+  // arrival, and not at all once "Try another way" is open, while the cookies
+  // note shows, or when passkeys are gone; the first screen's passkey-first
+  // entries never reach here. The button stays the way to try again, inside its
+  // own click.
   const { start: startPasskey } = passkey
   const passkeyGoneHere = passkey.phase === "unavailable"
   const openedForArrival = React.useRef(0)
@@ -565,7 +624,6 @@ export function LoginPage({
   // "Try another way" goes as the ways it opens appear, so the focus it held
   // moves to the first of them, which a screen reader then reads out; set in the
   // link's click, and spent once.
-  const otherWaysRef = React.useRef<HTMLFieldSetElement>(null)
   const focusOtherWaysOnOpen = React.useRef(false)
   React.useEffect(() => {
     if (!otherWaysOpen || !onPasskeyScreen || !focusOtherWaysOnOpen.current) return
@@ -637,7 +695,7 @@ export function LoginPage({
         challenge(result.challengeToken, result.methods)
         return
       }
-      signInEnded("password")
+      signInEnded()
       complete(result, { proof: "password", welcome: t("auth.welcomeBack") })
     } catch (error) {
       // Unconfirmed email: send the user to enter the verification code, which
@@ -693,12 +751,13 @@ export function LoginPage({
   }
 
   // OI-280 (D-S20-10): after the address and "Continue", the one question. Its
-  // answer decides the next step and nothing else: `passkey`, the passkey
-  // screen; anything else, the next step as before — the code, or the password
-  // step — and nothing said. No code is sent before the answer.
-  const continueAfterAddress = async (values: z.infer<typeof schema>) => {
-    // The method "Continue" was pressed in.
-    const pressedIn = method
+  // answer and what this browser knows of the account decide the next step
+  // (`startingWay`): the passkey screen, the code, or the password step, and
+  // nothing said. No code is sent before the answer.
+  const continueAfterAddress = async (
+    values: z.infer<typeof schema>,
+    chosen: SignInMethod | null
+  ) => {
     const press = new AbortController()
     setPendingLookup(press)
     // Never rejects: every failure is the answer `unknown`.
@@ -711,16 +770,18 @@ export function LoginPage({
     // Dropped, and nothing sent; so too when the person changed the address,
     // whose answer this is not: "Continue" asks again.
     if (dropped || form.getValues("email") !== values.email) return
-    if (answer === "passkey") {
-      // The server said passkeys run here, for this address.
-      confirmPasskeys()
+    setLookups((known) => ({ ...known, [sameAddressKey(values.email)]: answer }))
+    if (answer === "off") setLookupOff(true)
+    const way = wayFor(values.email, chosen, answer)
+    // The server said passkeys run here, for this address, or one signed in here.
+    if (answer === "passkey" || way === "passkey") confirmPasskeys()
+    if (way === "passkey") {
       setOtherWaysOpen(false)
       setPasskeyArrival((arrival) => arrival + 1)
       setStep({ kind: "passkey", email: values.email })
       return
     }
-    if (answer === "off") setLookupOff(true)
-    if (pressedIn === "code") return sendCode(values)
+    if (way === "code") return sendCode(values)
     toPasswordStep(values.email)
   }
 
@@ -733,7 +794,9 @@ export function LoginPage({
       }
       return signInWithPassword(values)
     }
-    if (passkeysMayRun) return continueAfterAddress(values)
+    if (passkeysMayRun) {
+      return continueAfterAddress(values, chosenFor(values.email, "field"))
+    }
     return sendCode(values)
   }
 
@@ -744,8 +807,7 @@ export function LoginPage({
     sendingFromListRef.current = true
     setSendingFromList(true)
     try {
-      setChosen("code")
-      setPasswordFor(null)
+      setChoice({ method: "code", address: sameAddressKey(email) })
       await sendCode({ ...getValues(), email })
     } finally {
       sendingFromListRef.current = false
@@ -755,9 +817,9 @@ export function LoginPage({
 
   // A listed account pressed: its address, then what "Continue" does with it.
   // While passkeys may run, the one question and its answer's step; otherwise
-  // the code, in code mode, or the password step with the address chip, which
-  // the address field's password mode joins on one screen. Latched in the
-  // press: one question, and at most one code, per press.
+  // the code, or the password step with the address chip, which the address
+  // field's password mode joins on one screen. Latched in the press: one
+  // question, and at most one code, per press.
   const pickAccount = async (account: RememberedAccount) => {
     if (pickingRef.current) return
     pickingRef.current = true
@@ -771,11 +833,12 @@ export function LoginPage({
       // The password chosen for this account goes to its password step; a choice
       // made for another address, or on the empty field, does not carry over to
       // this one (P3 (b), REVIEW-FIXES 185 R2-1).
-      const chosenForThisRow =
-        passwordFor !== ANY_ADDRESS && passwordChosenFor(account.email)
-      if (passkeysMayRun && !chosenForThisRow) await continueAfterAddress(values)
-      else if (method === "password") toPasswordStep(account.email)
-      else await sendCode(values)
+      const chosen = chosenFor(account.email, "row")
+      if (passkeysMayRun && chosen !== "password") {
+        await continueAfterAddress(values, chosen)
+      } else if (wayFor(account.email, chosen, "off") === "code") {
+        await sendCode(values)
+      } else toPasswordStep(account.email)
     } finally {
       pickingRef.current = false
       setPicking(null)
@@ -843,6 +906,7 @@ export function LoginPage({
           onPasswordRequired={continueWithPassword}
           // The code proved this address: the passkey screen, with no other way.
           onPasskeyRequired={(notice) => toPasskeyOnly(step.pending.email, notice)}
+          passkey={holdsPasskey(step.pending.email) ? passkey : undefined}
         />
       </React.Suspense>
     )
@@ -976,7 +1040,8 @@ export function LoginPage({
     // The server refused this address's other ways after their own proof: none
     // is offered, neither the link nor the list.
     const onlyWay = step.onlyWay === true
-    const listShown = !onlyWay && (otherWaysOpen || passkeyGone)
+    const listShown =
+      !onlyWay && (otherWaysOpen || waysAfterWindow || passkeyGone)
     return (
       <AuthLayout
         title={t("auth.passkey.screenTitle")}
@@ -1022,9 +1087,10 @@ export function LoginPage({
               />
               {/* The link shows the other ways in place, and goes: the ways
                   themselves are what it promised, with no second line saying so
-                  (D-S20-16, owner 2026-11-24). Without the button the ways are all
-                  the screen offers, so they are shown. */}
-              {passkeyGone || otherWaysOpen || onlyWay ? null : (
+                  (D-S20-16, owner 2026-11-24). A window that ended without a sign-in
+                  shows them in its place (OI-358). Without the button the ways are
+                  all the screen offers, so they are shown. */}
+              {listShown || onlyWay ? null : (
                 <Button
                   type="button"
                   variant="link"
@@ -1086,8 +1152,10 @@ export function LoginPage({
                         className="w-full"
                         onClick={() => {
                           // The password, for this screen's address (P3 (b)).
-                          setChosen("password")
-                          setPasswordFor(sameAddressKey(email))
+                          setChoice({
+                            method: "password",
+                            address: sameAddressKey(email),
+                          })
                           toPasswordStep(email)
                         }}
                       >
@@ -1225,7 +1293,11 @@ export function LoginPage({
                 // The password step has no passkey above it: its button is the page's.
                 variant={passkeyLeads && !passwordStep ? "secondary" : "default"}
                 className="w-full"
-                disabled={form.formState.isSubmitting}
+                // One sign-in at a time: not while the passkey's window is open.
+                disabled={
+                  form.formState.isSubmitting ||
+                  (passwordStep && passkey.phase === "busy")
+                }
               >
                 {form.formState.isSubmitting ? (
                   <>
@@ -1249,6 +1321,18 @@ export function LoginPage({
                 )}
               </Button>
             )}
+            {/* An account that holds a passkey, on a browser where another way
+                worked last: the passkey, second (OI-358). One press opens the
+                window over this step, which stays as it was when it closes. */}
+            {step.kind === "password" &&
+            !step.afterCode &&
+            holdsPasskey(step.email) ? (
+              <PasskeyButton
+                ceremony={passkey}
+                label={t("auth.passkey.signIn")}
+                disabled={form.formState.isSubmitting}
+              />
+            ) : null}
             {backToAccounts ? (
               <Button
                 type="button"
@@ -1277,9 +1361,11 @@ export function LoginPage({
                     void sendCodeFromList(step.email)
                     return
                   }
-                  setChosen(codeFirst ? "password" : "code")
-                  // The password chosen on the field holds for what it holds.
-                  setPasswordFor(codeFirst ? ANY_ADDRESS : null)
+                  // Chosen on the field, it holds for what the field holds.
+                  setChoice({
+                    method: codeFirst ? "password" : "code",
+                    address: ANY_ADDRESS,
+                  })
                 }}
               >
                 {codeFirst

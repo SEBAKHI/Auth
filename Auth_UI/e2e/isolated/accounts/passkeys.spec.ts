@@ -71,6 +71,21 @@ async function install(
   )
 }
 
+/**
+ * This browser last signed the holder in with its passkey, and starts it with it
+ * (OI-358); the device's window closes at once, as the person would close it.
+ */
+async function passkeyWorkedHere(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "auth.signIn.accounts",
+      JSON.stringify([{ id: "holder", email: "holder@example.com", name: null, ways: ["passkey"] }])
+    )
+    navigator.credentials.get = () =>
+      Promise.reject(Object.assign(new Error("cancelled"), { name: "NotAllowedError" }))
+  })
+}
+
 test("the sign-in page shows no passkey control while passkeys do not run", async ({ page }) => {
   await install(page, { passkeys: false })
   const answered = page.waitForResponse((response) => response.url().endsWith(OPTIONS_PATH))
@@ -126,10 +141,11 @@ for (const theme of ["light", "dark"] as const) {
     // screen and its open list, as the console's accessibility spec scans them.
     // Deliberate break, verified red: the list's password item left without its
     // words (axe: a button with no name).
-    test(`the sign-in page with passkeys, its passkey screen and its open list pass WCAG AA in ${theme} ${language}`, async ({
+    test(`the sign-in page with passkeys, and its passkey screen with the other ways, pass WCAG AA in ${theme} ${language}`, async ({
       page,
     }) => {
       await install(page, { passkeys: true, theme, language })
+      await passkeyWorkedHere(page)
       // The first screen's shape comes with the branding answer. Before it the
       // page is the one-screen form, where Enter would submit an empty password
       // and nothing would ask about the address.
@@ -142,6 +158,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.goto("/login")
       await branded
       await answered
+      await page.getByTestId("use-another-account").click()
       // Ready: the address field offers the passkeys, and the page asks for the
       // address first, with no password field ("Continue", in either language).
       const address = page.getByRole("textbox").first()
@@ -158,10 +175,6 @@ for (const theme of ["light", "dark"] as const) {
       await expect(passkey).toBeEnabled()
       await expect(passkey).toBeFocused()
 
-      const screen = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
-      expect(actionable(screen), describeViolations(screen)).toEqual([])
-
-      await page.getByTestId("try-another-way").click()
       await expect(page.getByTestId("other-ways")).toBeVisible()
       await expect(page.getByTestId("other-ways").getByRole("button")).toHaveCount(2)
 
@@ -188,10 +201,7 @@ test("a refused password leaves the only-way screen, whose hint asks for a passk
   page,
 }) => {
   // The person cancels the device's window, as on a computer without the passkey.
-  await page.addInitScript(() => {
-    navigator.credentials.get = () =>
-      Promise.reject(Object.assign(new Error("cancelled"), { name: "NotAllowedError" }))
-  })
+  await passkeyWorkedHere(page)
   await installAnonymousApi(
     page,
     async (route, url) => {
@@ -224,11 +234,7 @@ test("a refused password leaves the only-way screen, whose hint asks for a passk
   const answered = page.waitForResponse((response) => response.url().endsWith(OPTIONS_PATH))
   await page.goto("/login")
   await answered
-  await expect(page.getByLabel("Email")).toHaveAttribute("autocomplete", "username webauthn")
-
-  await page.getByLabel("Email").fill("holder@example.com")
-  await page.getByRole("button", { name: "Continue", exact: true }).click()
-  await page.getByTestId("try-another-way").click()
+  await page.locator("[data-account=holder]").click()
   await page.getByRole("button", { name: "Sign in with a password instead" }).click()
   await page.getByLabel("Password").fill("correct-password")
   await page.getByRole("button", { name: "Sign in", exact: true }).click()

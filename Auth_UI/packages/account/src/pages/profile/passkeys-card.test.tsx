@@ -40,6 +40,11 @@ vi.mock("@authsystem/auth/passkey/webauthn", async (importOriginal) => ({
 vi.mock("@authsystem/auth/auth-context", () => ({ useAuth: () => ({ logout: mocks.logout }) }))
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }))
 
+import { setAccessToken } from "@authsystem/api/token-store"
+import {
+  readRememberedAccounts,
+  REMEMBERED_ACCOUNTS_KEY,
+} from "@authsystem/auth/remembered-accounts"
 import { FULL_PROOF_KEY } from "@authsystem/auth/sign-in-method"
 
 import { PASSKEYS_QUERY_KEY, usePasskeys } from "./passkey-list"
@@ -412,6 +417,60 @@ describe("PasskeysCard: adding a passkey", () => {
       )
     )
     expect(listReads()).toBe(2)
+  })
+
+  // OI-358 (G7): only a passkey this device holds is a faster way in here.
+  it.each<[string, () => void, string[]]>([
+    [
+      "made by this device",
+      () => mocks.startRegistration.mockResolvedValue({ ...CREATED, authenticatorAttachment: "platform" }),
+      ["passkey", "password"],
+    ],
+    ["by a browser that does not say", () => {}, ["passkey", "password"]],
+    [
+      "made on a phone or a security key",
+      () => mocks.startRegistration.mockResolvedValue({ ...CREATED, authenticatorAttachment: "cross-platform" }),
+      ["password"],
+    ],
+    [
+      "already on this device",
+      () =>
+        mocks.startRegistration.mockRejectedValue(
+          Object.assign(new Error("excluded"), { name: "InvalidStateError" })
+        ),
+      ["passkey", "password"],
+    ],
+    [
+      "given up",
+      () =>
+        mocks.startRegistration.mockRejectedValue(
+          Object.assign(new Error("cancelled"), { name: "NotAllowedError" })
+        ),
+      ["password"],
+    ],
+  ])("a passkey %s: how this browser starts the account from then on", async (_, given, ways) => {
+    onTestFinished(() => {
+      window.localStorage.removeItem(REMEMBERED_ACCOUNTS_KEY)
+      setAccessToken(null)
+    })
+    setAccessToken(`e30.${btoa(JSON.stringify({ sub: ME.id }))}.sig`)
+    window.localStorage.setItem(
+      REMEMBERED_ACCOUNTS_KEY,
+      JSON.stringify([{ id: ME.id, email: ME.email, name: null, ways: ["password"] }])
+    )
+    givenLists(ok(list([])), ok(list([LAPTOP])))
+    mocks.post.mockImplementation(async (path: string) =>
+      path === "/api/v1/auth/passkeys/registration/options" ? ok(REGISTRATION) : ok({ ...LAPTOP })
+    )
+    given()
+    renderCard()
+    const dialog = await openDialog(userEvent.setup())
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: i18n.t("profile.passkeys.create") }))
+    })
+
+    await waitFor(() => expect(readRememberedAccounts()[0].ways).toEqual(ways))
   })
 
   it("says a passkey of the account is already on this device (InvalidStateError)", async () => {

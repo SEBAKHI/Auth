@@ -44,6 +44,13 @@ export type PasskeyPhase = "unavailable" | "checking" | "preparing" | "ready" | 
 export interface PasskeyCeremony {
   phase: PasskeyPhase
   message: string | null
+  /**
+   * How many times the passkey came to nothing on this page: a window that ended
+   * without a sign-in, or options that could not be had. Counted rather than read
+   * from the phases: a browser that refuses at once goes back to `ready` before
+   * `busy` was ever rendered.
+   */
+  cameToNothing: number
   /** Whether the person may try again by themself (a fault, not a refusal or a wait). */
   retryable: boolean
   /** The address field's passkey suggestion runs: the field says `username webauthn`. */
@@ -154,6 +161,7 @@ export function usePasskeySignIn({
     browserHasWebAuthn() ? "checking" : "unavailable"
   )
   const [message, setMessage] = React.useState<string | null>(null)
+  const [cameToNothing, setCameToNothing] = React.useState(0)
   const [retryable, setRetryable] = React.useState(false)
   const [suggestionSupported, setSuggestionSupported] = React.useState(false)
   // Bumped with every set of options in hand, so the suggestion restarts with them.
@@ -206,6 +214,7 @@ export function usePasskeySignIn({
       if (knownRef.current) {
         failureShownRef.current = true
         setPhase("failed")
+        setCameToNothing((times) => times + 1)
         setMessage((failureMessageRef.current ?? passkeyFailureMessage)(error))
         setRetryable(isPasskeyFailureRetryable(error))
       }
@@ -234,6 +243,7 @@ export function usePasskeySignIn({
       } catch (error) {
         if (!mountedRef.current) return
         setPhase("failed")
+        setCameToNothing((times) => times + 1)
         setMessage((failureMessageRef.current ?? passkeyFailureMessage)(error))
         setRetryable(true)
         return
@@ -279,6 +289,7 @@ export function usePasskeySignIn({
       setMessage(outcome.message ?? null)
       setRetryable(false)
       if (outcome.leaving) return
+      setCameToNothing((times) => times + 1)
       setPhase("preparing")
       void prepare()
     },
@@ -292,6 +303,7 @@ export function usePasskeySignIn({
     if (!mountedRef.current) return
     setMessage((failureMessageRef.current ?? ceremonyFailureMessage)(error))
     setRetryable(false)
+    setCameToNothing((times) => times + 1)
     setPhase(preparedRef.current ? "ready" : "preparing")
     // Restart the suggestion, which the ceremony aborted.
     setPreparedVersion((version) => version + 1)
@@ -361,5 +373,5 @@ export function usePasskeySignIn({
     void prepare()
   }, [prepare])
 
-  return { phase, message, retryable, suggestionSupported, start, retry, confirm }
+  return { phase, message, cameToNothing, retryable, suggestionSupported, start, retry, confirm }
 }

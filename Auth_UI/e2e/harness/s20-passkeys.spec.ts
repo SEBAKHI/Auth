@@ -87,6 +87,47 @@ function passkeyDto(passkey: Registered) {
 
 const FIRST_LOAD = { timeout: 20_000 }
 
+const ACCOUNTS_KEY = "auth.signIn.accounts"
+
+/** A sign-in's answer whose token names the account, as the API's does: the page lists it (OI-358). */
+function signInAnswer(user: { id: string; email: string; displayName: string }) {
+  const answer = loginResponse(user)
+  const [header, claims, signature] = answer.token.accessToken.split(".")
+  const named = {
+    ...(JSON.parse(Buffer.from(claims, "base64url").toString()) as object),
+    email: user.email,
+    name: user.displayName,
+  }
+  answer.token.accessToken = [
+    header,
+    Buffer.from(JSON.stringify(named)).toString("base64url"),
+    signature,
+  ].join(".")
+  return answer
+}
+
+/** The accounts app last signed this account in with its passkey: it starts it with it (OI-358). */
+async function passkeyWorkedHere(page: Page) {
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      ACCOUNTS_KEY,
+      JSON.stringify([{ id: USER.id, email: USER.email, name: USER.displayName, ways: ["passkey"] }]),
+    ] as const
+  )
+}
+
+/** The next visit to the accounts app's sign-in page, signed out: its list, and a row pressed. */
+async function nextVisit(page: Page, email?: string) {
+  await expect.poll(() => new URL(page.url()).pathname, FIRST_LOAD).not.toBe("/login")
+  await page.evaluate(() => localStorage.removeItem("auth.refreshToken"))
+  await page.goto(`${ORIGINS.accounts}/login`)
+  await expect(page.getByTestId("account-list")).toBeVisible(FIRST_LOAD)
+  if (email) await row(page, email).click()
+}
+
+const row = (page: Page, email: string) => page.locator("[data-account]", { hasText: email })
+
 /** The browser of this page offers no passkey suggestion (conditional mediation). */
 async function withoutSuggestion(page: import("@playwright/test").Page) {
   await page.addInitScript(() => {
@@ -140,14 +181,16 @@ function anonymousPasskeyModel(
       const signed = clientData(body.credential)
       asserted.push({ credentialId: body.credential.id, origin: signed.origin, type: signed.type })
       await hold
-      await fulfillJson(route, loginResponse(USER))
+      await fulfillJson(route, signInAnswer(USER))
       return true
     }
     return false
   }
 }
 
-test("s20: a passkey added in the console signs in at the accounts app", async ({ page, api }) => {
+// OI-358 (a): one browser, two sites, each with its own list. Deliberate break, verified
+// red: a holder's address led to the passkey screen whatever worked here.
+test("s20: a passkey added in the console: the accounts app carries it the first time, and opens the window by itself the second", async ({ page, api }) => {
   const authenticator = await attachVirtualAuthenticator(page)
   const registered: Registered[] = []
   const asserted: Asserted[] = []
@@ -225,16 +268,15 @@ test("s20: a passkey added in the console signs in at the accounts app", async (
   expect(["none", "packed"]).toContain(registered[0].fmt)
   expect(await authenticator.credentialCount()).toBe(1)
 
-  // The accounts app, signed out: the passkey signs in, two factors in one step.
+  // The accounts app, signed out: it has not seen this account, so it starts with the
+  // platform's way, and its step carries the passkey: two factors in one press.
   await api.useAnonymous(anonymousPasskeyModel(asserted), {
     branding: PASSKEYS_MAY_RUN,
   })
 
   // The passkey screen, not the address field's suggestion: on this page the
   // browser says it offers no suggestion (T-C5). The suggestion has its own test
-  // below. OI-280: no button for every visitor; the address and "Continue" lead to
-  // the passkey screen, which opens the browser's window by itself (PR B, T-B14),
-  // and the virtual authenticator answers it: no click.
+  // below. OI-280: no button for every visitor.
   await withoutSuggestion(page)
   await page.goto(`${ORIGINS.accounts}/login`)
   await expect(page.getByLabel("Email")).toHaveAttribute(
@@ -243,15 +285,79 @@ test("s20: a passkey added in the console signs in at the accounts app", async (
   )
   await page.getByLabel("Email").fill(USER.email)
   await page.getByRole("button", { name: "Continue", exact: true }).click(FIRST_LOAD)
+  await expect(page.getByLabel("Password")).toBeVisible(FIRST_LOAD)
+  expect(asserted).toEqual([])
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click()
 
   await expect.poll(() => asserted.length, FIRST_LOAD).toBe(1)
-  expect(asserted[0]).toEqual({
+  const signed = {
     credentialId: registered[0].credentialId,
     origin: ORIGINS.accounts,
     type: "webauthn.get",
-  })
+  }
+  expect(asserted[0]).toEqual(signed)
+
+  // The second visit: the account pressed, and the passkey screen opens the browser's
+  // window by itself (T-B14); the virtual authenticator answers it with no click.
+  await nextVisit(page, USER.email)
+  await expect.poll(() => asserted, FIRST_LOAD).toEqual([signed, signed])
   // The page left the sign-in form: the session was adopted.
   await expect.poll(() => new URL(page.url()).pathname).not.toBe("/login")
+})
+
+// OI-358 (b). Deliberate break, verified red: one word for the whole browser again.
+test("s20: an account with a password and one without take turns on one browser, each starting its own way", async ({
+  page,
+  api,
+}) => {
+  const seen: SeenRequest[] = []
+  const answers: Record<string, unknown> = {
+    "/api/v1/auth/login": signInAnswer(USER),
+    "/api/v1/auth/email-code/start": {
+      pendingId: "harness-pending",
+      maskedEmail: "a***@example.com",
+      expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    },
+    "/api/v1/auth/email-code/verify": { step: "signIn" },
+    "/api/v1/auth/email-code/sign-in": signInAnswer(ANOTHER_ACCOUNT),
+  }
+  await api.useAnonymous(
+    async (route, url) => {
+      const answer = answers[url.pathname.toLowerCase()]
+      if (!answer) return false
+      await fulfillJson(route, answer)
+      return true
+    },
+    { seen, branding: { codeSignInOffered: true, primaryMethod: "password" } }
+  )
+  const byPassword = async () => {
+    await page.getByLabel("Password").fill("the password")
+    await page.getByRole("button", { name: "Sign in", exact: true }).click()
+  }
+  const byCode = async () => {
+    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible(FIRST_LOAD)
+    await page.locator("[data-slot=input-otp]").click()
+    await page.keyboard.type("123456")
+  }
+
+  await page.goto(`${ORIGINS.accounts}/login`)
+  await page.getByLabel("Email").fill(USER.email, FIRST_LOAD)
+  await byPassword()
+  await nextVisit(page)
+  await page.getByTestId("use-another-account").click()
+  await page.getByRole("button", { name: "Sign in with a code sent to your email" }).click()
+  await page.getByLabel("Email").fill(ANOTHER_ACCOUNT.email)
+  await page.getByRole("button", { name: "Continue with email" }).click()
+  await byCode()
+
+  // From here on, one press on the row is enough for each.
+  await nextVisit(page, USER.email)
+  await byPassword()
+  await nextVisit(page, ANOTHER_ACCOUNT.email)
+  await byCode()
+  await nextVisit(page, USER.email)
+  await expect(page.getByLabel("Password")).toBeVisible()
+  expect(seen.filter(({ path }) => path.endsWith("/email-code/start"))).toHaveLength(2)
 })
 
 test("s20: where the browser offers it, the address field's suggestion signs in with the passkey", async ({
@@ -297,7 +403,7 @@ test("s20: where the browser offers it, the address field's suggestion signs in 
 const HANDLE = "0123456789abcdef".repeat(4)
 const PENDING = `client_id=CRM&auth_request=${HANDLE}`
 
-// OI-280 (V11): the screen's way is the address, "Continue" and the passkey screen,
+// OI-280 (V11): the screen's way is the listed account and the passkey screen,
 // which opens the browser's window by itself (PR B, T-B14, V-B16): the virtual
 // authenticator answers it and nothing is clicked. The suggestion and the leading
 // button under mfa_passkey are as they were. Deliberate breaks, each verified red:
@@ -305,7 +411,7 @@ const PENDING = `client_id=CRM&auth_request=${HANDLE}`
 // that has a passkey); the screen's auto-start removed (the leg waits on a click).
 const WAYS_BACK = [
   {
-    name: "the passkey screen, which opens the window by itself, after the address",
+    name: "the passkey screen, which opens the window by itself, for an account it worked for here",
     query: PENDING,
     way: "screen" as const,
   },
@@ -359,13 +465,11 @@ for (const way of WAYS_BACK) {
     )
 
     if (way.way !== "suggestion") await withoutSuggestion(page)
+    if (way.way === "screen") await passkeyWorkedHere(page)
     await page.goto(`${ORIGINS.accounts}/login?${way.query}`)
 
     if (way.way === "screen") {
-      await page.getByLabel("Email").fill(USER.email)
-      await page
-        .getByRole("button", { name: "Continue", exact: true })
-        .click(FIRST_LOAD)
+      await row(page, USER.email).click(FIRST_LOAD)
       // No click: the screen opens the window, and the authenticator answers it.
     }
     if (way.way === "leading") {
@@ -389,10 +493,11 @@ for (const way of WAYS_BACK) {
 }
 
 /**
- * OI-280 (T-A8, D-S20-16): "Try another way" opens the other ways on the passkey
- * screen itself; the code is today's, sent for the address on the screen.
+ * OI-280 (T-A8, D-S20-16), OI-358: a window that ended without a sign-in (no
+ * authenticator here) leaves the other ways on the passkey screen itself; the code is
+ * today's, sent for the address on the screen.
  */
-test("s20: try another way on the passkey screen: the code, sent for the address on the screen", async ({
+test("s20: the other ways on the passkey screen: the code, sent for the address on the screen", async ({
   page,
   api,
 }) => {
@@ -407,11 +512,9 @@ test("s20: try another way on the passkey screen: the code, sent for the address
   })
 
   await withoutSuggestion(page)
+  await passkeyWorkedHere(page)
   await page.goto(`${ORIGINS.accounts}/login`)
-  await page.getByLabel("Email").fill(USER.email)
-  await page
-    .getByRole("button", { name: "Continue", exact: true })
-    .click(FIRST_LOAD)
+  await row(page, USER.email).click(FIRST_LOAD)
   await expect(
     page.getByTestId("passkey-sign-in").getByRole("button")
   ).toBeEnabled(FIRST_LOAD)
@@ -420,7 +523,6 @@ test("s20: try another way on the passkey screen: the code, sent for the address
     "/api/v1/auth/passkeys/lookup",
   ])
 
-  await page.getByRole("button", { name: "Try another way" }).click()
   const list = page.getByTestId("other-ways")
   await expect(list.getByRole("button")).toHaveText([
     "Sign in with a code sent to your email",
@@ -546,8 +648,8 @@ test("s20: under mfa_passkey the list holds the lost-passkey link alone, and it 
   await expect(
     page.getByRole("heading", { name: "Use your passkey" })
   ).toBeVisible(FIRST_LOAD)
-  await page.getByRole("button", { name: "Try another way" }).click()
 
+  // Its window ended without a sign-in: the list stands.
   const list = page.getByTestId("other-ways")
   await expect(list.getByRole("link")).toHaveText(["I lost my passkey"])
   await expect(list.getByRole("button")).toHaveCount(0)

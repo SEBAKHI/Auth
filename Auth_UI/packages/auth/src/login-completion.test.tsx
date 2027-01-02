@@ -29,7 +29,11 @@ import {
   setPendingReturnTo,
 } from "./pending-challenge"
 import { setAccessToken } from "@authsystem/api/token-store"
-import { readRememberedAccounts } from "./remembered-accounts"
+import {
+  readRememberedAccounts,
+  rememberSignedInAccount,
+  startSignedInAccountWithPasskey,
+} from "./remembered-accounts"
 import { requestKey, SIGN_IN_MARKER_KEY } from "./sign-in-marker"
 
 const AUTHORIZE =
@@ -866,30 +870,62 @@ describe("the sign-in page's account list (owner, 2026-11-22, reversing D-215-4)
   }
 
   it.each([
-    ["a password", { proof: "password" as const }],
-    ["a code", { proof: "code" as const }],
-    ["a passkey", { signedInWithPasskey: true }],
+    ["a password", { proof: "password" as const }, "password"],
+    ["a code", { proof: "code" as const }, "code"],
+    ["a passkey", { signedInWithPasskey: true }, "passkey"],
   ])(
-    "keeps the account of a sign-in by %s, before a resume leaves the page",
-    async (_, options) => {
+    "keeps the account of a sign-in by %s, with its way, before a resume leaves the page",
+    async (_, options, way) => {
       const { act } = renderCompletion(loginEntry(AUTHORIZE), (completion) =>
-        completion.complete({}, options)
+        completion.complete({ status: "authenticated" }, options)
       )
 
       await act()
 
       expect(assign).toHaveBeenCalledWith(AUTHORIZE)
       expect(readRememberedAccounts()).toEqual([
-        { id: "user-1", email: "ada@example.com", name: "Ada Lovelace" },
+        {
+          id: "user-1",
+          email: "ada@example.com",
+          name: "Ada Lovelace",
+          ways: [way],
+        },
       ])
     }
   )
 
   it("keeps nothing for a Google or Apple sign-in, nor where the screen said nothing", async () => {
     const { act } = renderCompletion(loginEntry(), (completion) => {
-      completion.complete({}, { proof: "external" })
-      completion.complete({})
+      completion.complete({ status: "authenticated" }, { proof: "external" })
+      completion.complete({ status: "authenticated" })
     })
+
+    await act()
+
+    expect(kept()).toEqual([])
+  })
+
+  // The offer's page comes back to this rule with the sign-in's own proof, and a
+  // passkey may have been added there in between (OI-358, T1).
+  it("writes no way on the offer's way out: the passkey added there stays first", async () => {
+    rememberSignedInAccount("password")
+    startSignedInAccountWithPasskey()
+    const { act } = renderCompletion(loginEntry(), (completion) =>
+      completion.complete({}, { proof: "password" })
+    )
+
+    await act()
+
+    expect(readRememberedAccounts()[0].ways).toEqual(["passkey", "password"])
+  })
+
+  it("keeps nothing for a sign-in that stopped at the new-password page", async () => {
+    const { act } = renderCompletion(loginEntry(), (completion) =>
+      completion.complete(
+        { status: "passwordChangeRequired", ticket: "ticket-1" },
+        { proof: "password" }
+      )
+    )
 
     await act()
 
@@ -898,7 +934,10 @@ describe("the sign-in page's account list (owner, 2026-11-22, reversing D-215-4)
 
   it("keeps nothing for a completion that ends no sign-in", async () => {
     const { act } = renderCompletion(loginEntry(AUTHORIZE), (completion) =>
-      completion.complete({}, { proof: "password", endsSignIn: false })
+      completion.complete(
+        { status: "authenticated" },
+        { proof: "password", endsSignIn: false }
+      )
     )
 
     await act()

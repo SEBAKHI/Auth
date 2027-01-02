@@ -798,8 +798,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (result.status === "twoFactorRequired") {
         throw new Error("Two-factor verification failed")
       }
-      // The sign-in page's method, remembered now that the challenge is over
-      // (D-215-4); nothing when the challenge did not start there.
+      // The challenge is over: the sign-in page's word for it is spent, and the
+      // reason that asked for the sign-in is answered; nothing when the
+      // challenge did not start there.
       challengeEnded(challengeToken)
       // A recovery code is single-use: the security page says so once, with the
       // way to a new set (AM-S08-1).

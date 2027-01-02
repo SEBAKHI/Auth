@@ -93,7 +93,7 @@ vi.mock("./email-code-flow", () => ({
   },
 }))
 
-import { REMEMBERED_ACCOUNTS_KEY } from "../remembered-accounts"
+import { REMEMBERED_ACCOUNTS_KEY, type RememberedAccount } from "../remembered-accounts"
 import { LoginPage } from "./login"
 
 const OPTIONS_PATH = "/api/v1/auth/passkeys/assertion/options"
@@ -148,7 +148,7 @@ function posted(): string[] {
   return mocks.post.mock.calls.map((call) => call[0] as string).filter((path) => path !== OPTIONS_PATH)
 }
 
-function remember(...accounts: Array<{ id: string; email: string; name: string | null }>) {
+function remember(...accounts: RememberedAccount[]) {
   window.localStorage.setItem(REMEMBERED_ACCOUNTS_KEY, JSON.stringify(accounts))
 }
 
@@ -541,15 +541,14 @@ describe("leaving a passkey-only refusal for the list (REVIEW 185 F5)", () => {
    */
   async function refusedOnTheOnlyWayScreen(user: ReturnType<typeof userEvent.setup>) {
     mocks.branding.signInOptions = PASSKEYS_PASSWORD
-    remember(GRACE)
+    remember(GRACE, { ...ADA, ways: ["passkey"] })
     renderPage()
     await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(OPTIONS_PATH))
     await user.click(screen.getByRole("button", { name: /auth\.useDifferentAccount/ }))
     await user.type(screen.getByLabelText("auth.email"), ADA.email)
     await user.click(screen.getByRole("button", { name: "auth.continue" }))
     await screen.findByRole("heading", { name: "auth.passkey.screenTitle" })
-    await user.click(screen.getByRole("button", { name: "auth.passkey.tryAnotherWay" }))
-    await user.click(screen.getByRole("button", { name: "auth.signInWithPasswordInstead" }))
+    await user.click(await screen.findByRole("button", { name: "auth.signInWithPasswordInstead" }))
     await user.type(await screen.findByLabelText("auth.password"), "pw")
     mocks.login.mockRejectedValueOnce(PASSKEY_REQUIRED)
     await user.click(screen.getByRole("button", { name: "auth.signIn" }))
@@ -599,8 +598,7 @@ describe("a password chosen for one account holds for that account only", () => 
     // The password, chosen for Ada on her passkey screen.
     await user.click(row("Ada Lovelace"))
     await screen.findByRole("heading", { name: "auth.passkey.screenTitle" })
-    await user.click(screen.getByRole("button", { name: "auth.passkey.tryAnotherWay" }))
-    await user.click(screen.getByRole("button", { name: "auth.signInWithPasswordInstead" }))
+    await user.click(await screen.findByRole("button", { name: "auth.signInWithPasswordInstead" }))
     await screen.findByLabelText("auth.password")
 
     // Back to the list, and Grace pressed.
